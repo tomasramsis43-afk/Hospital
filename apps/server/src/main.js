@@ -7,24 +7,27 @@ const { config } = require('./config');
 const { logger } = require('./core/logger/logger');
 const { eventBus, DomainEvents } = require('./core/events/EventBus');
 const { Money } = require('./core/money/Money');
-const { AppError, ErrorCodes } = require('./core/errors/AppError');
+const { initDb } = require('./core/db/pool');
 
-logger.info('Hospital System starting', {
-  env: config.env,
-  port: config.port,
-  design: 'Luxury Minimal'
+async function bootstrap() {
+  logger.info('Hospital System starting', {
+    env: config.env,
+    port: config.port,
+    design: 'Luxury Minimal — Quiet Elegance'
+  });
+
+  await initDb(config.db);
+
+  eventBus.subscribe(DomainEvents.INVOICE_PAID, (event) => {
+    logger.info('Domain event', { name: event.name, id: event.id });
+  });
+
+  logger.info('Phase 0.3 Foundation complete');
+  logger.info('Loaded: Config • Logger • Errors • Money • EventBus • DB Pool • Middleware');
+  logger.info('Next: Auth module + Patients + Reception screen');
+}
+
+bootstrap().catch((err) => {
+  logger.error('Failed to start', { message: err.message });
+  process.exit(1);
 });
-
-// Test money handling (NUMERIC style)
-logger.debug('Money utilities ready', {
-  exampleSum: Money.add('150.50', '49.50')
-});
-
-// Domain events ready
-eventBus.subscribe(DomainEvents.INVOICE_PAID, (event) => {
-  logger.info('Domain event received', { name: event.name, id: event.id });
-});
-
-logger.info('Phase 0 Foundation core loaded');
-logger.info('Core ready: Config, Logger, Errors, Money, EventBus + Outbox pattern');
-logger.info('Next: Database layer + Auth + first modules');
