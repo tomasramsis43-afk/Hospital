@@ -265,10 +265,12 @@ test('invoice line prices come from the active service catalog, never the recept
   assert.strictEqual(rows[0].service_id, service.body.id);
   assert.strictEqual(rows[0].description, 'خدمة اختبار التسعير');
   assert.strictEqual(rows[0].amount, '175.00');
-  const manual = await callMoney('/api/invoices', {
-    visitId: visit.body.id, items: [{ description: 'سعر يدوي', amount: '1.00' }]
-  }, rec, newKey());
-  assert.strictEqual(manual.status, 400, 'manual description/amount payload is rejected');
+  const manualResponse = await fetch(base + '/api/invoices', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${rec}`, 'Idempotency-Key': newKey() },
+    body: JSON.stringify({ visitId: visit.body.id, items: [{ description: 'سعر يدوي', amount: '1.00' }] })
+  });
+  assert.strictEqual(manualResponse.status, 400, 'manual description/amount payload is rejected');
 });
 
 test('invoice, payment, refund and shift close: money rules hold end to end', async () => {
