@@ -1,164 +1,175 @@
 /**
- * Emergency Service
- * Phase 5 - ER / Emergency
- * Rules from plan:
- * - Ticket opens in seconds
- * - Services added on the ticket
- * - Can be completed later
- * - Discharge permission required
- * - Events: er.ticket_opened, er.ticket_closed
+ * Emergency Service — Phase 6, persisted.
+ * Rules from the plan:
+ * - Triage level 1 (critical) → 5 (non-urgent); the board orders by acuity, then arrival
+ * - Every stage change is audited; tickets are never deleted
+ * - A ticket ends as discharged, admitted or left without treatment
  */
-
 const { AppError, ErrorCodes } = require('../../core/errors/AppError');
 const { logger } = require('../../core/logger/logger');
-const { eventBus, DomainEvents } = require('../../core/events/EventBus');
-const { Money } = require('../../core/money/Money');
+const { DomainEvents } = require('../../core/events/EventBus');
+const { isDatabaseMock, getPool, withTransaction } = require('../../core/db/pool');
+const audit = require('../../core/audit/audit');
+const outbox = require('../../jobs/outbox-relay');
 
-const tickets = new Map();
-let ticketCounter = 100;
+const branchOf = (user) => user?.branchId || 1;
+const userId = (user) => (Number.isInteger(user?.id) ? user.id : null);
+const CLOSED = ['discharged', 'admitted', 'left'];
 
-function generateTicketNumber() {
-  ticketCounter += 1;
-  return `ER${String(ticketCounter).padStart(5, '0')}`;
+function requireDb() {
+  if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'الطوارئ تحتاج قاعدة بيانات', 503);
 }
 
-/**
- * Open ER ticket quickly
- */
-async function openTicket(data, user) {
-  const {
-    patientId = null,          // can be unknown initially
-    patientName = 'مجهول',
-    age = null,
-    gender = null,
-    chiefComplaint = '',
-    triageLevel = 3,           // 1=critical ... 5=non-urgent
-    arrivalMode = 'walkin',    // walkin | ambulance | police
-    branchId = user?.branchId || 1
-  } = data;
+const rowToTicket = (r) => ({
+  id: r.id, ticketNumber: r.ticket_number, patientId: r.patient_id, visitId: r.visit_id,
+  complaint: r.complaint, triageLevel: r.triage_level, status: r.status,
+  vitals: r.vitals || {}, doctorId: r.doctor_id, doctorName: r.doctor_name || null,
+  triagedBy: r.triaged_by, triagedAt: r.triaged_at, closedAt: r.closed_at,
+  disposition: r.disposition, createdAt: r.created_at, branchId: r.branch_id,
+  patientName: r.patient_name, mrn: r.mrn, allergies: r.allergies || []
+});
 
-  const ticket = {
-    id: `ert_${Date.now()}`,
-    ticketNumber: generateTicketNumber(),
-    patientId,
-    patientName,
-    age,
-    gender,
-    chiefComplaint,
-    triageLevel,
-    arrivalMode,
-    status: 'open',            // open | in_treatment | pending_discharge | closed
-    services: [],              // services added later
-    totalAmount: '0.00',
-    branchId,
-    openedAt: new Date().toISOString(),
-    openedBy: user?.id,
-    closedAt: null,
-    dischargeApprovedBy: null
-  };
-
-  tickets.set(ticket.id, ticket);
-
-  await eventBus.publish(DomainEvents.ER_TICKET_OPENED, {
-    ticketId: ticket.id,
-    ticketNumber: ticket.ticketNumber,
-    triageLevel,
-    patientName
-  });
-
-  logger.info('ER ticket opened', {
-    ticketNumber: ticket.ticketNumber,
-    triageLevel,
-    arrivalMode
-  });
-
-  return ticket;
-}
-
-/**
- * Add service to ER ticket
- */
-async function addService(ticketId, service, user) {
-  const ticket = tickets.get(ticketId);
-  if (!ticket) {
+async function loadTicket(client, ticketId, user, forUpdate = false) {
+  const { rows } = await client.query(
+    `SELECT * FROM er_tickets WHERE id = $1${forUpdate ? ' FOR UPDATE' : ''}`, [ticketId]);
+  const ticket = rows[0];
+  if (!ticket || ticket.branch_id !== branchOf(user)) {
     throw new AppError(ErrorCodes.NOT_FOUND, 'تذكرة الطوارئ غير موجودة', 404);
   }
-  if (ticket.status === 'closed') {
-    throw new AppError(ErrorCodes.CONFLICT, 'التذكرة مغلقة', 409);
-  }
-
-  const item = {
-    id: `srv_${Date.now()}`,
-    name: service.name,
-    amount: Money.normalize(service.amount || 0),
-    addedAt: new Date().toISOString(),
-    addedBy: user?.id
-  };
-
-  ticket.services.push(item);
-  ticket.totalAmount = Money.add(ticket.totalAmount, item.amount);
-  ticket.updatedAt = new Date().toISOString();
-
-  logger.info('Service added to ER ticket', {
-    ticketNumber: ticket.ticketNumber,
-    service: item.name
-  });
-
   return ticket;
 }
 
-/**
- * Approve discharge (requires permission)
- */
-async function approveDischarge(ticketId, user) {
-  const ticket = tickets.get(ticketId);
-  if (!ticket) {
-    throw new AppError(ErrorCodes.NOT_FOUND, 'التذكرة غير موجودة', 404);
+async function openTicket(data, user) {
+  requireDb();
+  const { patientId, complaint, triageLevel = null, visitId = null, vitals = {} } = data;
+  if (!patientId || !String(complaint || '').trim()) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'المريض والشكوى مطلوبان', 400, {
+      fields: ['patientId', 'complaint']
+    });
   }
-
-  ticket.status = 'pending_discharge';
-  ticket.dischargeApprovedBy = user?.id;
-  ticket.dischargeApprovedAt = new Date().toISOString();
-
+  if (triageLevel != null && !(Number(triageLevel) >= 1 && Number(triageLevel) <= 5)) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'درجة الفرز من 1 إلى 5', 400, { fields: ['triageLevel'] });
+  }
+  const ticket = await withTransaction(async (client) => {
+    const patient = await client.query(
+      'SELECT id, branch_id FROM patients WHERE id = $1 AND is_active = true', [patientId]);
+    if (!patient.rows[0] || patient.rows[0].branch_id !== branchOf(user)) {
+      throw new AppError(ErrorCodes.NOT_FOUND, 'المريض غير موجود', 404);
+    }
+    const { rows } = await client.query(
+      `INSERT INTO er_tickets (ticket_number, patient_id, visit_id, complaint, triage_level,
+         vitals, created_by, branch_id)
+       VALUES ('ER' || lpad(nextval('er_ticket_seq')::text, 8, '0'), $1,$2,$3,$4,$5::jsonb,$6,$7)
+       RETURNING *`,
+      [patientId, visitId, String(complaint).trim(), triageLevel, JSON.stringify(vitals),
+        userId(user), branchOf(user)]);
+    await audit.record(client, {
+      user, action: 'er.ticket.open', entity: 'er_ticket', entityId: rows[0].id,
+      after: { patientId, triageLevel, complaint }
+    });
+    await outbox.enqueue(client, DomainEvents.ER_TICKET_OPENED, {
+      ticketId: rows[0].id, patientId, triageLevel
+    });
+    return rowToTicket(rows[0]);
+  }, user);
+  outbox.notify();
+  logger.info('ER ticket opened', { ticketId: ticket.id, triageLevel });
   return ticket;
 }
 
-/**
- * Close ticket
- */
-async function closeTicket(ticketId, user) {
-  const ticket = tickets.get(ticketId);
-  if (!ticket) {
-    throw new AppError(ErrorCodes.NOT_FOUND, 'التذكرة غير موجودة', 404);
+async function triage(ticketId, data, user) {
+  requireDb();
+  const { triageLevel, vitals = {}, doctorId = null } = data;
+  const level = Number(triageLevel);
+  if (!(level >= 1 && level <= 5)) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'درجة الفرز من 1 إلى 5', 400, { fields: ['triageLevel'] });
   }
-
-  ticket.status = 'closed';
-  ticket.closedAt = new Date().toISOString();
-  ticket.closedBy = user?.id;
-
-  await eventBus.publish(DomainEvents.ER_TICKET_CLOSED, {
-    ticketId: ticket.id,
-    ticketNumber: ticket.ticketNumber
-  });
-
-  logger.info('ER ticket closed', { ticketNumber: ticket.ticketNumber });
+  const ticket = await withTransaction(async (client) => {
+    const current = await loadTicket(client, ticketId, user, true);
+    if (CLOSED.includes(current.status)) throw new AppError(ErrorCodes.CONFLICT, 'التذكرة مغلقة', 409);
+    const { rows } = await client.query(
+      `UPDATE er_tickets SET triage_level = $2, vitals = vitals || $3::jsonb,
+         status = CASE WHEN status = 'waiting' THEN 'triaged' ELSE status END,
+         triaged_by = $4, triaged_at = NOW(),
+         doctor_id = COALESCE($5, doctor_id)
+       WHERE id = $1 RETURNING *`,
+      [ticketId, level, JSON.stringify(vitals), userId(user), doctorId]);
+    await audit.record(client, {
+      user, action: 'er.ticket.triage', entity: 'er_ticket', entityId: ticketId,
+      before: { triageLevel: current.triage_level, status: current.status },
+      after: { triageLevel: level, status: rows[0].status }
+    });
+    return rowToTicket(rows[0]);
+  }, user);
   return ticket;
 }
 
-/**
- * List active tickets
- */
-async function listActiveTickets(branchId) {
-  return Array.from(tickets.values())
-    .filter(t => t.status !== 'closed')
-    .filter(t => !branchId || t.branchId === branchId)
-    .sort((a, b) => a.triageLevel - b.triageLevel || new Date(a.openedAt) - new Date(b.openedAt));
+async function startTreatment(ticketId, doctorId, user) {
+  requireDb();
+  const ticket = await withTransaction(async (client) => {
+    const current = await loadTicket(client, ticketId, user, true);
+    if (CLOSED.includes(current.status)) throw new AppError(ErrorCodes.CONFLICT, 'التذكرة مغلقة', 409);
+    const { rows } = await client.query(
+      `UPDATE er_tickets SET status = 'in_treatment', doctor_id = COALESCE($2, doctor_id)
+       WHERE id = $1 RETURNING *`, [ticketId, doctorId ? Number(doctorId) : userId(user)]);
+    await audit.record(client, {
+      user, action: 'er.ticket.start', entity: 'er_ticket', entityId: ticketId,
+      before: { status: current.status }, after: { status: 'in_treatment' }
+    });
+    return rowToTicket(rows[0]);
+  }, user);
+  return ticket;
 }
 
-module.exports = {
-  openTicket,
-  addService,
-  approveDischarge,
-  closeTicket,
-  listActiveTickets
-};
+async function closeTicket(ticketId, data, user) {
+  requireDb();
+  const status = data.status;
+  if (!CLOSED.includes(status)) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'حالة الإغلاق غير صحيحة', 400, { fields: ['status'] });
+  }
+  const ticket = await withTransaction(async (client) => {
+    const current = await loadTicket(client, ticketId, user, true);
+    if (CLOSED.includes(current.status)) throw new AppError(ErrorCodes.CONFLICT, 'التذكرة مغلقة بالفعل', 409);
+    const { rows } = await client.query(
+      `UPDATE er_tickets SET status = $2, disposition = $3, closed_at = NOW()
+       WHERE id = $1 RETURNING *`, [ticketId, status, data.disposition || null]);
+    await audit.record(client, {
+      user, action: `er.ticket.${status}`, entity: 'er_ticket', entityId: ticketId,
+      before: { status: current.status }, after: { status, disposition: data.disposition || null }
+    });
+    return rowToTicket(rows[0]);
+  }, user);
+  logger.info('ER ticket closed', { ticketId, status });
+  return ticket;
+}
+
+async function listTickets(user, status = 'active') {
+  requireDb();
+  const active = status === 'active';
+  const { rows } = await getPool().query(
+    `SELECT t.*, p.full_name AS patient_name, p.mrn, p.allergies, u.full_name AS doctor_name
+       FROM er_tickets t
+       JOIN patients p ON p.id = t.patient_id
+       LEFT JOIN users u ON u.id = t.doctor_id
+      WHERE t.branch_id = $1
+        AND (CASE WHEN $2::boolean THEN t.status NOT IN ('discharged','admitted','left')
+                  ELSE t.status = $3 END)
+      ORDER BY CASE WHEN $2::boolean THEN COALESCE(t.triage_level, 6) END,
+               t.created_at`, [branchOf(user), active, status]);
+  return rows.map(rowToTicket);
+}
+
+async function getTicket(ticketId, user) {
+  requireDb();
+  const { rows } = await getPool().query(
+    `SELECT t.*, p.full_name AS patient_name, p.mrn, p.allergies, u.full_name AS doctor_name
+       FROM er_tickets t
+       JOIN patients p ON p.id = t.patient_id
+       LEFT JOIN users u ON u.id = t.doctor_id
+      WHERE t.id = $1 AND t.branch_id = $2`, [ticketId, branchOf(user)]);
+  if (!rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'التذكرة غير موجودة', 404);
+  await audit.recordAccess(user, [rows[0].patient_id], 'er.ticket.view');
+  return rowToTicket(rows[0]);
+}
+
+module.exports = { openTicket, triage, startTreatment, closeTicket, listTickets, getTicket, CLOSED };

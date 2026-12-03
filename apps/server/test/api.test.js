@@ -607,6 +607,57 @@ test('inpatient: admission locks the bed, nursing notes append, discharge frees 
   assert.ok(history.body.some((a) => a.id === admission.body.id));
 });
 
+// ---------------- Phase 6: emergency ----------------
+
+test('emergency: triage re-orders acuity, treatment and closure are audited', async () => {
+  const admin = (await login('admin')).body.token;
+  const reception = (await login('desk')).body.token;
+  const nurse = (await login('nurse1')).body.token;
+  const doctor = (await login('doctor')).body.token;
+
+  const patient = await call('/api/patients', { fullName: 'حالة طوارئ', phone: '01044440001' }, admin);
+  const ticket = await call('/api/er/tickets', {
+    patientId: patient.body.id, complaint: 'ألم صدر', triageLevel: 3
+  }, reception);
+  assert.strictEqual(ticket.status, 201);
+  assert.match(ticket.body.ticketNumber, /^ER/);
+  assert.strictEqual(ticket.body.status, 'waiting');
+
+  const invalid = await call('/api/er/tickets', {
+    patientId: patient.body.id, complaint: 'خطأ', triageLevel: 9
+  }, reception);
+  assert.strictEqual(invalid.status, 400);
+
+  const triaged = await call(`/api/er/tickets/${ticket.body.id}/triage`, {
+    triageLevel: 1, vitals: { bp: '90/60', pulse: 120, spo2: 91 }
+  }, nurse);
+  assert.strictEqual(triaged.status, 200);
+  assert.strictEqual(triaged.body.status, 'triaged');
+  assert.strictEqual(triaged.body.triageLevel, 1);
+
+  const board = await call('/api/er/tickets', null, nurse);
+  assert.strictEqual(board.status, 200);
+  assert.ok(board.body.some((t) => t.id === ticket.body.id && t.patientName === 'حالة طوارئ'));
+
+  const started = await call(`/api/er/tickets/${ticket.body.id}/start`, {}, doctor);
+  assert.strictEqual(started.status, 200);
+  assert.strictEqual(started.body.status, 'in_treatment');
+  assert.ok(started.body.doctorId);
+
+  const closed = await call(`/api/er/tickets/${ticket.body.id}/close`, {
+    status: 'discharged', disposition: 'استبعاد جلطة، متابعة عيادة'
+  }, doctor);
+  assert.strictEqual(closed.status, 200);
+  assert.strictEqual(closed.body.status, 'discharged');
+  assert.ok(closed.body.closedAt);
+
+  assert.strictEqual((await call(`/api/er/tickets/${ticket.body.id}/close`, { status: 'left' }, doctor)).status, 409);
+  const closedBoard = await call('/api/er/tickets', null, nurse);
+  assert.ok(!closedBoard.body.some((t) => t.id === ticket.body.id));
+  const history = await call('/api/er/tickets?status=discharged', null, nurse);
+  assert.ok(history.body.some((t) => t.id === ticket.body.id));
+});
+
 // ---------------- Phase 0: two-factor authentication ----------------
 
 test('2FA: enrolment, challenge-only login, TOTP and single-use backup codes', async () => {

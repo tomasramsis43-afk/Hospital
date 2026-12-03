@@ -75,6 +75,12 @@ const Permissions = {
   'nursing:read': 'عرض ملاحظات التمريض',
   'nursing:write': 'كتابة ملاحظات التمريض',
 
+  // Emergency
+  'er:read': 'عرض تذاكر الطوارئ',
+  'er:create': 'فتح تذكرة طوارئ',
+  'er:triage': 'فرز حالات الطوارئ',
+  'er:manage': 'إدارة علاج وإغلاق تذاكر الطوارئ',
+
   // Admin
   'user:manage': 'إدارة المستخدمين',
   'role:assign': 'منح أدوار',
@@ -92,12 +98,14 @@ const RolePermissions = {
     'patient:read', 'visit:read', 'invoice:read', 'invoice:pay', 'discount:approve',
     'emr:read', 'user:manage', 'role:assign', 'settings:prices',
     'audit:read', 'report:financial', 'patient:export',
-    'bed:read', 'admission:read', 'admission:discharge'
+    'bed:read', 'admission:read', 'admission:discharge',
+    'er:read', 'er:create', 'er:triage', 'er:manage'
   ],
   [Roles.MEDICAL_DIRECTOR]: [
     'patient:read', 'visit:read', 'emr:read', 'emr:write', 'order:create',
     'bed:read', 'bed:manage', 'admission:create', 'admission:read', 'admission:discharge',
-    'nursing:read', 'report:financial', 'audit:read'
+    'nursing:read', 'report:financial', 'audit:read',
+    'er:read', 'er:create', 'er:triage', 'er:manage'
   ],
   [Roles.FINANCIAL_DIRECTOR]: [
     'invoice:read', 'invoice:pay', 'invoice:void', 'invoice:refund', 'discount:approve',
@@ -113,21 +121,25 @@ const RolePermissions = {
   ],
   [Roles.RECEPTION]: [
     'patient:create', 'patient:read', 'patient:update', 'visit:create',
-    'visit:read', 'queue:manage', 'appointment:create', 'appointment:read', 'appointment:manage'
+    'visit:read', 'queue:manage', 'appointment:create', 'appointment:read', 'appointment:manage',
+    'er:create', 'er:read'
   ],
   [Roles.RECEPTION_SUPERVISOR]: [
     'patient:create', 'patient:read', 'patient:update', 'patient:merge',
     'visit:create', 'visit:read', 'queue:manage',
     'appointment:create', 'appointment:read', 'appointment:manage',
-    'bed:read', 'admission:read'
+    'bed:read', 'admission:read',
+    'er:create', 'er:read'
   ],
   [Roles.DOCTOR]: [
     'patient:read', 'visit:read', 'emr:read', 'emr:write', 'order:create', 'appointment:read',
-    'bed:read', 'admission:create', 'admission:read', 'admission:discharge', 'nursing:read'
+    'bed:read', 'admission:create', 'admission:read', 'admission:discharge', 'nursing:read',
+    'er:read', 'er:create', 'er:triage', 'er:manage'
   ],
   [Roles.NURSE]: [
     'patient:read', 'visit:read', 'emr:read',
-    'bed:read', 'bed:manage', 'admission:read', 'nursing:read', 'nursing:write'
+    'bed:read', 'bed:manage', 'admission:read', 'nursing:read', 'nursing:write',
+    'er:read', 'er:create', 'er:triage'
   ],
   [Roles.LAB_TECH]: [
     'patient:read', 'order:create', 'lab:result'

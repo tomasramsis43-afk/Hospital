@@ -26,6 +26,7 @@ const orders = require('./modules/emr/orders.service');
 const lab = require('./modules/lab/lab.service');
 const radiology = require('./modules/radiology/radiology.service');
 const inpatient = require('./modules/inpatient/inpatient.service');
+const emergency = require('./modules/emergency/emergency.service');
 const { idempotent } = require('./middleware/idempotency');
 
 // Route ids must be plain positive integers
@@ -228,6 +229,26 @@ function buildApiRouter() {
   }));
   r.get('/admissions/:id/notes', authenticate, requirePermission('nursing:read'), intParam, wrap(async (req, res) => {
     res.json(await inpatient.getNursingNotes(req.params.id, req.user));
+  }));
+
+  // ---------- Emergency ----------
+  r.post('/er/tickets', authenticate, requirePermission('er:create'), validate('erTicket'), wrap(async (req, res) => {
+    res.status(201).json(await emergency.openTicket(req.body, req.user));
+  }));
+  r.get('/er/tickets', authenticate, requirePermission('er:read'), wrap(async (req, res) => {
+    res.json(await emergency.listTickets(req.user, req.query.status || 'active'));
+  }));
+  r.get('/er/tickets/:id', authenticate, requirePermission('er:read'), intParam, wrap(async (req, res) => {
+    res.json(await emergency.getTicket(req.params.id, req.user));
+  }));
+  r.post('/er/tickets/:id/triage', authenticate, requirePermission('er:triage'), intParam, validate('erTriage'), wrap(async (req, res) => {
+    res.json(await emergency.triage(req.params.id, req.body, req.user));
+  }));
+  r.post('/er/tickets/:id/start', authenticate, requirePermission('er:manage'), intParam, validate('erStart'), wrap(async (req, res) => {
+    res.json(await emergency.startTreatment(req.params.id, req.body.doctorId, req.user));
+  }));
+  r.post('/er/tickets/:id/close', authenticate, requirePermission('er:manage'), intParam, validate('erClose'), wrap(async (req, res) => {
+    res.json(await emergency.closeTicket(req.params.id, req.body, req.user));
   }));
 
   // ---------- Appointments ----------

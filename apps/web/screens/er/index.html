@@ -3,40 +3,32 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>الطوارئ | ER</title>
+  <title>الطوارئ | Emergency</title>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="../../assets/css/tokens.css" />
   <link rel="stylesheet" href="../../assets/css/dashboard.css" />
   <style>
-    .er-grid { display: grid; grid-template-columns: 1fr 360px; gap: var(--space-5); }
-    .panel {
-      background: var(--color-surface); border-radius: var(--card-radius);
-      border: 1px solid var(--color-border); box-shadow: var(--card-shadow); padding: var(--space-5);
-    }
-    .panel-title { font-weight: 600; margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--color-border); }
-    .ticket {
-      padding: 12px; border-radius: 10px; margin-bottom: 10px; border: 1px solid var(--color-border);
-      cursor: pointer; transition: all 0.15s;
-    }
-    .ticket:hover { border-color: var(--color-champagne-gold); }
-    .ticket.critical { border-right: 4px solid #C45C5C; background: rgba(196,92,92,0.04); }
-    .ticket.urgent { border-right: 4px solid #C4A35A; }
-    .triage {
-      display: inline-block; width: 24px; height: 24px; border-radius: 50%;
-      text-align: center; line-height: 24px; font-size: 0.75rem; font-weight: 700; color: white;
-    }
-    .t1 { background: #C45C5C; } .t2 { background: #D17A4A; } .t3 { background: #C4A35A; }
-    .t4 { background: #5B9A6F; } .t5 { background: #7894B2; }
-    .btn-primary {
-      background: var(--color-midnight-navy); color: white; border: none;
-      padding: 10px 16px; border-radius: 8px; font-family: inherit; font-weight: 600; cursor: pointer; width: 100%;
-    }
-    .form-group { margin-bottom: 12px; }
-    .form-group label { display: block; font-size: 0.8rem; color: var(--color-text-muted); margin-bottom: 4px; }
-    .form-group input, .form-group select, .form-group textarea {
-      width: 100%; padding: 8px 10px; border: 1px solid var(--color-border);
-      border-radius: 8px; font-family: inherit; background: var(--color-bg); color: var(--color-text-primary);
-    }
+    .er-grid { display: grid; grid-template-columns: 1fr 380px; gap: var(--space-5); align-items: start; }
+    .panel { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--card-radius); box-shadow: var(--card-shadow); padding: var(--space-5); margin-bottom: var(--space-4); }
+    .panel-title { font-size: 1rem; font-weight: 600; margin-bottom: var(--space-3); padding-bottom: var(--space-3); border-bottom: 1px solid var(--color-border); display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .ticket { display: flex; gap: 10px; align-items: center; border-bottom: 1px solid var(--color-border); padding: 10px 6px; cursor: pointer; border-radius: 8px; }
+    .ticket:hover, .ticket.active { background: var(--color-bg); }
+    .triage { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; color: #fff; flex: 0 0 auto; }
+    .t1 { background: #b91c1c; } .t2 { background: #ea580c; } .t3 { background: #d97706; } .t4 { background: #059669; } .t5 { background: #6b7280; } .tn { background: #9ca3af; }
+    .ticket .name { font-weight: 600; }
+    .ticket .meta { color: var(--color-text-muted); font-size: 0.8rem; }
+    .field { margin-bottom: 10px; }
+    .field label { display: block; font-size: 0.78rem; color: var(--color-text-muted); margin-bottom: 4px; }
+    .field input, .field select, .field textarea { width: 100%; padding: 8px 10px; border: 1px solid var(--color-border); border-radius: 8px; font: inherit; background: var(--color-bg); color: var(--color-text-primary); }
+    .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+    .message { min-height: 22px; color: #2E7D4F; font-size: 0.9rem; }
+    .message.error { color: #b91c1c; }
+    .muted { color: var(--color-text-muted); font-size: 0.84rem; }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+    .allergy { background: rgba(239,68,68,0.1); border: 1px solid rgba(239,68,68,0.35); color: #b91c1c; border-radius: 10px; padding: 6px 10px; font-size: 0.84rem; margin-bottom: 8px; }
+    .badge { font-size: 0.72rem; padding: 2px 9px; border-radius: 20px; font-weight: 600; background: var(--color-bg); border: 1px solid var(--color-border); }
+    @media (max-width: 900px) { .er-grid { grid-template-columns: 1fr; } .row3 { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body>
@@ -44,91 +36,261 @@
     <main class="main-content">
       <header class="top-header">
         <div>
-          <strong>الطوارئ</strong>
-          <span style="color:var(--color-text-muted); margin-right:12px; font-size:0.9rem">فتح تذكرة سريع</span>
+          <strong style="font-size:1.15rem">الطوارئ</strong>
+          <span style="color:var(--color-text-muted); margin-right:12px; font-size:0.9rem">الفرز والعلاج</span>
         </div>
         <div class="header-actions">
-          <button class="icon-btn" id="themeToggle">🌙</button>
+          <span class="muted" id="userName"></span>
+          <button class="btn" id="langToggle" type="button"></button>
+          <button class="btn" id="themeToggle" type="button"></button>
         </div>
       </header>
-
       <div class="page-content">
+        <p class="message" id="message" role="status"></p>
         <div class="er-grid">
-          <div class="panel">
-            <div class="panel-title">التذاكر النشطة</div>
-            
-            <div class="ticket critical">
-              <div style="display:flex; justify-content:space-between; align-items:center">
-                <div>
-                  <span class="triage t1">1</span>
-                  <strong style="margin-right:8px">مجهول — إصابة حادث</strong>
-                </div>
-                <span style="font-size:0.8rem; color:var(--color-text-muted)">ER00101 • منذ 4 دقائق</span>
-              </div>
-            </div>
+          <div>
+            <section class="panel">
+              <div class="panel-title"><span>لوحة الطوارئ</span><button class="mini btn" id="refresh" type="button">تحديث</button></div>
+              <div id="ticketList"><div class="muted">جارٍ التحميل…</div></div>
+            </section>
 
-            <div class="ticket urgent">
-              <div style="display:flex; justify-content:space-between; align-items:center">
-                <div>
-                  <span class="triage t2">2</span>
-                  <strong style="margin-right:8px">سارة أحمد — ألم صدري</strong>
+            <section class="panel">
+              <div class="panel-title"><span>تذكرة جديدة</span></div>
+              <div class="field"><label for="patientSearch">بحث عن مريض</label><input id="patientSearch" autocomplete="off" /></div>
+              <div id="patientResults" class="muted"></div>
+              <div class="row2">
+                <div class="field"><label for="complaint">الشكوى</label><input id="complaint" /></div>
+                <div class="field"><label for="newLevel">درجة الفرز</label>
+                  <select id="newLevel">
+                    <option value="">غير مفروز</option>
+                    <option value="1">1 — حرج</option><option value="2">2 — عاجل جداً</option>
+                    <option value="3">3 — عاجل</option><option value="4">4 — أقل إلحاحاً</option>
+                    <option value="5">5 — غير عاجل</option>
+                  </select>
                 </div>
-                <span style="font-size:0.8rem; color:var(--color-text-muted)">ER00102 • منذ 12 دقيقة</span>
               </div>
-            </div>
-
-            <div class="ticket">
-              <div style="display:flex; justify-content:space-between; align-items:center">
-                <div>
-                  <span class="triage t3">3</span>
-                  <strong style="margin-right:8px">محمود حسن — حمى عالية</strong>
-                </div>
-                <span style="font-size:0.8rem; color:var(--color-text-muted)">ER00103 • منذ 25 دقيقة</span>
-              </div>
-            </div>
+              <div class="actions"><button class="btn btn-primary" id="openBtn" type="button">فتح التذكرة</button></div>
+            </section>
           </div>
 
-          <div class="panel">
-            <div class="panel-title">فتح تذكرة جديدة</div>
-            <div class="form-group">
-              <label>اسم المريض</label>
-              <input type="text" placeholder="أو اتركه مجهول" />
+          <section class="panel" id="detailPanel" hidden>
+            <div class="panel-title"><span id="detailTitle"></span><span class="badge" id="detailBadge"></span></div>
+            <div id="allergyBox"></div>
+            <div id="vitalsBox" class="muted" style="margin-bottom:8px"></div>
+
+            <div class="panel-title" style="margin-top:6px">الفرز</div>
+            <div class="row3">
+              <div class="field"><label for="triageLevel">الدرجة</label>
+                <select id="triageLevel">
+                  <option value="1">1</option><option value="2">2</option><option value="3">3</option>
+                  <option value="4">4</option><option value="5">5</option>
+                </select>
+              </div>
+              <div class="field"><label for="temp">حرارة</label><input id="temp" inputmode="decimal" /></div>
+              <div class="field"><label for="bp">ضغط</label><input id="bp" /></div>
             </div>
-            <div class="form-group">
-              <label>مستوى الفرز (Triage)</label>
-              <select>
-                <option value="1">1 - حرج</option>
-                <option value="2">2 - طارئ</option>
-                <option value="3" selected>3 - عاجل</option>
-                <option value="4">4 - أقل إلحاحاً</option>
-                <option value="5">5 - غير عاجل</option>
-              </select>
+            <div class="row3">
+              <div class="field"><label for="pulse">نبض</label><input id="pulse" inputmode="numeric" /></div>
+              <div class="field"><label for="spo2">أكسجين %</label><input id="spo2" inputmode="numeric" /></div>
+              <div class="field" style="display:flex;align-items:flex-end"><button class="btn" id="triageBtn" type="button" style="width:100%">تسجيل الفرز</button></div>
             </div>
-            <div class="form-group">
-              <label>طريقة الوصول</label>
-              <select>
-                <option value="walkin">مشي</option>
-                <option value="ambulance">إسعاف</option>
-                <option value="police">شرطة</option>
-              </select>
+
+            <div class="actions">
+              <button class="btn" id="startBtn" type="button">بدء العلاج</button>
             </div>
-            <div class="form-group">
-              <label>الشكوى الرئيسية</label>
-              <textarea rows="2" placeholder="وصف سريع..."></textarea>
+
+            <div class="panel-title" style="margin-top:10px">إغلاق التذكرة</div>
+            <div class="row2">
+              <div class="field"><label for="closeStatus">النتيجة</label>
+                <select id="closeStatus">
+                  <option value="discharged">خروج من الطوارئ</option>
+                  <option value="admitted">دخول المستشفى</option>
+                  <option value="left">انصراف بدون علاج</option>
+                </select>
+              </div>
+              <div class="field"><label for="disposition">ملاحظات</label><input id="disposition" /></div>
             </div>
-            <button class="btn-primary" onclick="alert('تم فتح تذكرة الطوارئ (تجريبي)')">فتح التذكرة الآن</button>
-          </div>
+            <div class="actions"><button class="btn btn-primary" id="closeBtn" type="button">إغلاق</button></div>
+          </section>
         </div>
       </div>
     </main>
   </div>
-  <script>
-    document.getElementById('themeToggle').addEventListener('click', () => {
-      document.documentElement.setAttribute('data-theme',
-        document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
-    });
-  </script>
+
+  <script src="../../assets/js/i18n.js"></script>
   <script src="../../assets/js/api.js"></script>
-  <script src="../../assets/js/nav.js"></script>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const roles = session.user?.roles || [];
+    const canCreate = roles.some((r) => ['super_admin', 'reception', 'reception_supervisor', 'nurse', 'doctor', 'medical_director', 'general_manager'].includes(r));
+    const canTriage = roles.some((r) => ['super_admin', 'nurse', 'doctor', 'medical_director'].includes(r));
+    const canManage = roles.some((r) => ['super_admin', 'doctor', 'medical_director', 'general_manager'].includes(r));
+    let tickets = [];
+    let current = null;
+    let selectedPatient = null;
+
+    function notify(text, isError = false) {
+      $('message').textContent = text || '';
+      $('message').classList.toggle('error', isError);
+    }
+
+    async function run(button, task) {
+      if (button) button.disabled = true;
+      notify('');
+      try { await task(); }
+      catch (err) { notify(err.message, true); }
+      finally { if (button) button.disabled = false; }
+    }
+
+    function el(tag, className, text) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text != null) node.textContent = text;
+      return node;
+    }
+
+    const STATUS_AR = { waiting: 'بانتظار الفرز', triaged: 'مفروز', in_treatment: 'تحت العلاج', admitted: 'داخل', discharged: 'خرج', left: 'انصرف' };
+
+    async function load() {
+      tickets = await api('/er/tickets');
+      render();
+    }
+
+    function render() {
+      const box = $('ticketList');
+      box.replaceChildren(...(tickets.length ? tickets.map((t) => {
+        const row = el('div', 'ticket');
+        if (current?.id === t.id) row.classList.add('active');
+        row.append(el('div', `triage t${t.triageLevel || 'n'}`, t.triageLevel || '—'));
+        const info = el('div');
+        info.style.flex = '1';
+        info.append(el('div', 'name', `${t.patientName} · ${t.mrn}`));
+        info.append(el('div', 'meta', `${t.complaint} · ${STATUS_AR[t.status] || t.status}${t.doctorName ? ` · د. ${t.doctorName}` : ''}`));
+        row.append(info);
+        row.append(el('span', 'badge', t.ticketNumber));
+        row.addEventListener('click', () => run(null, () => open(t)));
+        return row;
+      }) : [el('div', 'muted', 'لا توجد حالات نشطة')]));
+    }
+
+    async function open(ticket) {
+      current = await api(`/er/tickets/${ticket.id}`);
+      $('detailPanel').hidden = false;
+      $('detailTitle').textContent = `${current.patientName} · ${current.mrn}`;
+      $('detailBadge').textContent = `${current.ticketNumber} · ${STATUS_AR[current.status] || current.status}`;
+      $('triageLevel').value = String(current.triageLevel || 3);
+      $('temp').value = current.vitals.temp || '';
+      $('bp').value = current.vitals.bp || '';
+      $('pulse').value = current.vitals.pulse || '';
+      $('spo2').value = current.vitals.spo2 || '';
+      const allergy = $('allergyBox');
+      allergy.replaceChildren();
+      if (current.allergies?.length) allergy.append(el('div', 'allergy', `⚠ حساسية: ${current.allergies.join('، ')}`));
+      const parts = [];
+      if (current.vitals.temp) parts.push(`حرارة ${current.vitals.temp}`);
+      if (current.vitals.bp) parts.push(`ضغط ${current.vitals.bp}`);
+      if (current.vitals.pulse) parts.push(`نبض ${current.vitals.pulse}`);
+      if (current.vitals.spo2) parts.push(`أكسجين ${current.vitals.spo2}%`);
+      $('vitalsBox').textContent = parts.join(' · ') || 'لا توجد علامات حيوية مسجلة';
+      render();
+    }
+
+    async function searchPatients() {
+      const q = $('patientSearch').value.trim();
+      const box = $('patientResults');
+      selectedPatient = null;
+      if (q.length < 2) { box.textContent = ''; return; }
+      const results = await api(`/patients?q=${encodeURIComponent(q)}&limit=8`);
+      box.replaceChildren(...(results.length ? results.map((p) => {
+        const row = el('div', 'ticket');
+        const info = el('div');
+        info.append(el('div', 'name', p.fullName));
+        info.append(el('div', 'meta', `${p.mrn} · ${p.phone || ''}`));
+        row.append(info);
+        row.addEventListener('click', () => {
+          selectedPatient = p;
+          box.replaceChildren(el('div', 'muted', `تم اختيار ${p.fullName} (${p.mrn})`));
+        });
+        return row;
+      }) : [el('div', 'muted', 'لا نتائج')]));
+    }
+
+    async function openTicket() {
+      if (!selectedPatient) throw new Error('اختر المريض أولاً');
+      if (!$('complaint').value.trim()) throw new Error('أدخل الشكوى');
+      const level = $('newLevel').value ? Number($('newLevel').value) : undefined;
+      const ticket = await api('/er/tickets', {
+        patientId: selectedPatient.id,
+        complaint: $('complaint').value.trim(),
+        triageLevel: level
+      });
+      notify(`تم فتح تذكرة ${ticket.ticketNumber}`);
+      selectedPatient = null;
+      $('patientSearch').value = '';
+      $('patientResults').textContent = '';
+      $('complaint').value = '';
+      $('newLevel').value = '';
+      await load();
+      await open(ticket);
+    }
+
+    async function saveTriage() {
+      if (!current) throw new Error('اختر تذكرة أولاً');
+      const vitals = {};
+      if ($('temp').value.trim()) vitals.temp = $('temp').value.trim();
+      if ($('bp').value.trim()) vitals.bp = $('bp').value.trim();
+      if ($('pulse').value.trim()) vitals.pulse = Number($('pulse').value);
+      if ($('spo2').value.trim()) vitals.spo2 = Number($('spo2').value);
+      await api(`/er/tickets/${current.id}/triage`, {
+        triageLevel: Number($('triageLevel').value), vitals
+      });
+      notify('تم تسجيل الفرز');
+      await load();
+      await open(current);
+    }
+
+    async function startTreatment() {
+      if (!current) throw new Error('اختر تذكرة أولاً');
+      await api(`/er/tickets/${current.id}/start`, {});
+      notify('بدأ العلاج');
+      await load();
+      await open(current);
+    }
+
+    async function closeTicket() {
+      if (!current) throw new Error('اختر تذكرة أولاً');
+      await api(`/er/tickets/${current.id}/close`, {
+        status: $('closeStatus').value,
+        disposition: $('disposition').value.trim()
+      });
+      notify('تم إغلاق التذكرة');
+      current = null;
+      $('detailPanel').hidden = true;
+      await load();
+    }
+
+    $('refresh').addEventListener('click', (e) => run(e.currentTarget, load));
+    $('openBtn').addEventListener('click', (e) => run(e.currentTarget, openTicket));
+    $('triageBtn').addEventListener('click', (e) => run(e.currentTarget, saveTriage));
+    $('startBtn').addEventListener('click', (e) => run(e.currentTarget, startTreatment));
+    $('closeBtn').addEventListener('click', (e) => run(e.currentTarget, closeTicket));
+    $('patientSearch').addEventListener('input', () => {
+      clearTimeout(window.__erSearch);
+      window.__erSearch = setTimeout(() => run(null, searchPatients), 350);
+    });
+
+    if (!canCreate) $('openBtn').disabled = true;
+    if (!canTriage) { $('triageBtn').disabled = true; }
+    if (!canManage) { $('startBtn').disabled = true; $('closeBtn').disabled = true; }
+    $('userName').textContent = session.user?.fullName || '';
+    if (!session.token) session.logout();
+
+    i18n.ready.then(() => {
+      initTheme($('themeToggle'));
+      i18n.initToggle($('langToggle'));
+      document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
+      return load();
+    }).catch((err) => notify(err.message, true));
+  </script>
 </body>
 </html>
