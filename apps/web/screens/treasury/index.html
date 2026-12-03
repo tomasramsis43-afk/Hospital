@@ -112,7 +112,7 @@
         const row=node('div','invoice-row');
         row.tabIndex=0; row.setAttribute('role','button'); row.setAttribute('aria-selected',String(selected?.id===inv.id));
         const info=node('div','invoice-main');
-        info.append(node('strong','',inv.invoiceNumber),node('small','',`${inv.patientName || ('المريض #' + inv.patientId)} · ${inv.patientMrn || ''} · ${inv.status==='partial'?'سداد جزئي':'بانتظار التحصيل'}`));
+        info.append(node('strong','',inv.invoiceNumber),node('small','',`${inv.patientName || ('المريض #' + inv.patientId)} · ${inv.patientMrn || ''} · ${inv.status==='partial'?t('treasury.partial','سداد جزئي'):t('treasury.pending','بانتظار التحصيل')}`));
         const amount=node('div','amount',`${inv.remaining ?? (Number(inv.total)-Number(inv.paidAmount)).toFixed(2)}`);
         row.append(info,amount);
         const choose=()=>{selected=inv; renderInvoices(window.__invoices||[]); showSelected();};
@@ -144,11 +144,11 @@
         const items=await api('/receipt-cancellation-requests?status=pending');
         const rows=items.map(item=>{
           const row=node('div','request-row'); const info=node('div','invoice-main');
-          info.append(node('strong','',item.receiptNumber),node('small','',`المريض #${item.patientId} · مبلغ ${item.amount} · ${item.method}`),node('p','muted',item.requestReason));
+          info.append(node('strong','',item.receiptNumber),node('small','',t('treasury.cancellationMeta','المريض #{patient} · المبلغ {amount} · {method}',{patient:item.patientId,amount:item.amount,method:t('treasury.'+item.method,item.method)})),node('p','muted',item.requestReason));
           const actions=node('div','actions');
           const approve=node('button','btn btn-primary',t('treasury.approve','موافقة ورد المبلغ')); const reject=node('button','btn btn-danger',t('treasury.reject','رفض الطلب'));
-          approve.addEventListener('click',()=>safe(approve,async()=>{await api(`/receipt-cancellation-requests/${item.id}/decision`,{decision:'approve',reason:'تمت مراجعة الطلب واعتماد الإلغاء'},{idempotencyKey:key()});message(t('treasury.approved','تم اعتماد الإلغاء وإنشاء حركة رد مرتبطة بالإيصال الأصلي.'),'success');await loadCancellations();await loadInvoices();await loadShift();}));
-          reject.addEventListener('click',()=>safe(reject,async()=>{await api(`/receipt-cancellation-requests/${item.id}/decision`,{decision:'reject',reason:'تم رفض طلب الإلغاء بعد المراجعة'},{idempotencyKey:key()});message(t('treasury.rejected','تم رفض طلب الإلغاء مع الاحتفاظ بالإيصال الأصلي.'),'success');await loadCancellations();}));
+          approve.addEventListener('click',()=>safe(approve,async()=>{await api(`/receipt-cancellation-requests/${item.id}/decision`,{decision:'approve',reason:t('treasury.defaultApproveReason','تمت مراجعة الطلب واعتماد الإلغاء')},{idempotencyKey:key()});message(t('treasury.approved','تم اعتماد الإلغاء وإنشاء حركة رد مرتبطة بالإيصال الأصلي.'),'success');await loadCancellations();await loadInvoices();await loadShift();}));
+          reject.addEventListener('click',()=>safe(reject,async()=>{await api(`/receipt-cancellation-requests/${item.id}/decision`,{decision:'reject',reason:t('treasury.defaultRejectReason','تم رفض طلب الإلغاء بعد المراجعة')},{idempotencyKey:key()});message(t('treasury.rejected','تم رفض طلب الإلغاء مع الاحتفاظ بالإيصال الأصلي.'),'success');await loadCancellations();}));
           actions.append(approve,reject);row.append(info,actions);return row;
         });
         $('cancellationList').replaceChildren(...(rows.length?rows:[node('p','muted',t('treasury.noCancellations','لا توجد طلبات إلغاء معلقة.'))]));
