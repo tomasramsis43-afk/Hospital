@@ -196,9 +196,6 @@
   "invoice.badItem": "أدخل وصف البند ومبلغاً صحيحاً",
   "invoice.mine": "فواتير الخزنة",
   "invoice.empty": "لا توجد فواتير",
-  "invoice.recall": "سحب",
-  "invoice.recallReason": "سبب سحب الفاتورة",
-  "invoice.recalled": "تم سحب الفاتورة {number}",
   "invoice.returnedReason": "أرجعتها الخزنة: {reason}",
   "invoice.status.sent": "بانتظار اعتماد الخزنة",
   "invoice.status.returned": "مرتجعة من الخزنة",
@@ -206,5 +203,10 @@
   "invoice.status.partial": "مدفوعة جزئياً",
   "invoice.status.paid": "مسددة",
   "invoice.status.voided": "ملغاة",
-  "invoice.status.draft": "مسودة"
+  "invoice.status.draft": "مسودة",
+  "invoice.cancelRequest": "طلب إلغاء",
+  "invoice.cancelReason": "سبب طلب الإلغاء",
+  "invoice.cancelSent": "تم إرسال طلب إلغاء الفاتورة {number} للخزنة — لن تُلغى إلا بعد اعتمادها",
+  "invoice.cancelPending": "طلب الإلغاء بانتظار اعتماد الخزنة",
+  "invoice.cancelRejected": "رفضت الخزنة الإلغاء: {note}"
 }

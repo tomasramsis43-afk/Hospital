@@ -328,7 +328,7 @@ test('invoice, payment, refund and shift close: money rules hold end to end', as
   assert.strictEqual((await callMoney(`/api/shifts/${shift.body.id}/close`, { closingBalance: '1' }, sup, newKey())).status, 409);
 });
 
-test('returning, recalling and voiding follow who may do what and when', async () => {
+test('cancelling: reception asks, the treasury decides, no approval means no cancellation', async () => {
   const admin = (await login('admin')).body.token;
   const rec = (await login('desk')).body.token;
   const cash = (await login('cash1')).body.token;
@@ -337,36 +337,81 @@ test('returning, recalling and voiding follow who may do what and when', async (
   const visit = await call('/api/visits', { patientId: p.body.id }, admin);
   const send = (amount = '200') => callMoney('/api/invoices',
     { visitId: visit.body.id, items: [{ description: 'كشف', amount }] }, rec, newKey());
-
-  // treasury cannot void; a stale version is refused; a supervisor can void before approval
-  const a = await send();
-  assert.strictEqual((await callMoney(`/api/invoices/${a.body.id}/void`, { reason: 'خطأ إدخال' }, cash, newKey())).status, 403);
-  assert.strictEqual((await callMoney(`/api/invoices/${a.body.id}/void`, { reason: 'خطأ إدخال' }, sup, newKey(), { 'If-Match': '7' })).status, 412);
-  const voided = await callMoney(`/api/invoices/${a.body.id}/void`, { reason: 'خطأ إدخال' }, sup, newKey(), { 'If-Match': '1' });
-  assert.strictEqual(voided.body.status, 'voided');
+  const approve = (invoice) => callMoney(`/api/invoices/${invoice.body.id}/approve`, {}, cash, newKey());
+  const ask = (invoice, reason = 'طلب المريض') => callMoney(`/api/invoices/${invoice.body.id}/cancel-request`, { reason }, rec, newKey());
+  const decide = (request, verb, body, token = cash) => callMoney(`/api/invoices/cancel-requests/${request.body.id}/${verb}`, body, token, newKey());
   const shift = await callMoney('/api/shifts/open', { openingBalance: '0' }, cash, newKey());
   assert.strictEqual(shift.status, 201);
+
+  // a supervisor of the treasury can still void directly; the treasury desk and reception cannot
+  const a = await send();
+  assert.strictEqual((await callMoney(`/api/invoices/${a.body.id}/void`, { reason: 'خطأ إدخال' }, cash, newKey())).status, 403);
+  assert.strictEqual((await callMoney(`/api/invoices/${a.body.id}/void`, { reason: 'خطأ إدخال' }, rec, newKey())).status, 403);
+  assert.strictEqual((await callMoney(`/api/invoices/${a.body.id}/void`, { reason: 'خطأ إدخال' }, sup, newKey(), { 'If-Match': '7' })).status, 412);
+  assert.strictEqual((await callMoney(`/api/invoices/${a.body.id}/void`, { reason: 'خطأ إدخال' }, sup, newKey(), { 'If-Match': '1' })).body.status, 'voided');
   assert.strictEqual((await callMoney(`/api/invoices/${a.body.id}/pay`, { amount: '10', method: 'cash' }, cash, newKey())).status, 409);
 
-  // treasury returns it with a reason; it cannot be approved or paid; reception recalls it
+  // treasury returns an invoice with a reason; it cannot be approved or paid
   const b = await send();
   assert.strictEqual((await callMoney(`/api/invoices/${b.body.id}/return`, {}, cash, newKey())).status, 400, 'reason required');
   const returned = await callMoney(`/api/invoices/${b.body.id}/return`, { reason: 'بند خاطئ' }, cash, newKey());
   assert.strictEqual(returned.body.status, 'returned');
   assert.strictEqual(returned.body.returnReason, 'بند خاطئ');
-  assert.strictEqual((await callMoney(`/api/invoices/${b.body.id}/approve`, {}, cash, newKey())).status, 409);
+  assert.strictEqual((await approve(b)).status, 409);
   assert.strictEqual((await callMoney(`/api/invoices/${b.body.id}/pay`, { amount: '10', method: 'cash' }, cash, newKey())).status, 409);
-  assert.strictEqual((await callMoney(`/api/invoices/${b.body.id}/void`, { reason: 'تصحيح وإعادة إرسال' }, rec, newKey())).body.status, 'voided');
 
-  // once approved, reception can no longer pull it back
+  // reception only files a request; until the treasury approves, nothing changes
+  assert.strictEqual((await callMoney(`/api/invoices/${b.body.id}/cancel-request`, {}, rec, newKey())).status, 400, 'reason required');
+  assert.strictEqual((await callMoney(`/api/invoices/${b.body.id}/cancel-request`, { reason: 'x' }, cash, newKey())).status, 403, 'treasury does not file requests');
+  const askB = await ask(b, 'تصحيح وإعادة إرسال');
+  assert.strictEqual(askB.status, 201);
+  assert.strictEqual((await ask(b, 'مرة أخرى')).status, 409, 'one pending request at a time');
+  const waiting = await call(`/api/invoices/${b.body.id}`, null, rec);
+  assert.strictEqual(waiting.body.status, 'returned', 'not cancelled before approval');
+  assert.strictEqual(waiting.body.cancelRequest.status, 'pending');
+  const inbox = await call('/api/invoices/cancel-requests', null, cash);
+  assert.ok(inbox.body.some((r) => r.id === askB.body.id && r.invoiceNumber === b.body.invoiceNumber
+    && r.reason === 'تصحيح وإعادة إرسال' && r.patientName === 'مريض الإلغاء'));
+  assert.strictEqual((await call('/api/invoices/cancel-requests', null, rec)).status, 403);
+  assert.strictEqual((await decide(askB, 'approve', {}, rec)).status, 403, 'reception cannot approve');
+  const done = await decide(askB, 'approve', {});
+  assert.strictEqual(done.status, 200);
+  assert.strictEqual(done.body.invoice.status, 'voided');
+  assert.strictEqual(done.body.request.status, 'approved');
+  assert.strictEqual((await decide(askB, 'approve', {})).status, 409, 'decided once');
+
+  // a rejected request leaves the invoice untouched; a new request can still be approved
   const c = await send();
-  assert.strictEqual((await callMoney(`/api/invoices/${c.body.id}/approve`, {}, cash, newKey())).status, 200);
-  assert.strictEqual((await callMoney(`/api/invoices/${c.body.id}/void`, { reason: 'تراجع' }, rec, newKey())).status, 403);
+  assert.strictEqual((await approve(c)).status, 200);
+  const askC = await ask(c, 'تراجع المريض');
+  assert.strictEqual((await decide(askC, 'reject', {})).status, 400, 'rejection needs a note');
+  const rejected = await decide(askC, 'reject', { note: 'الخدمة قُدمت' });
+  assert.strictEqual(rejected.body.request.status, 'rejected');
+  assert.strictEqual(rejected.body.invoice.status, 'approved');
+  const afterReject = await call(`/api/invoices/${c.body.id}`, null, rec);
+  assert.strictEqual(afterReject.body.status, 'approved');
+  assert.strictEqual(afterReject.body.cancelRequest.decisionNote, 'الخدمة قُدمت');
+  const askC2 = await ask(c, 'تأكد أن الخدمة لم تُقدم');
+  assert.strictEqual(askC2.status, 201);
+  assert.strictEqual((await decide(askC2, 'approve', {})).body.invoice.status, 'voided');
 
-  // segregation of duties: even a super admin cannot approve what they sent
+  // money on the invoice: no request while paid; payment after a request blocks the approval
+  const e = await send('100');
+  assert.strictEqual((await approve(e)).status, 200);
+  const askE = await ask(e);
+  assert.strictEqual(askE.status, 201);
+  assert.strictEqual((await callMoney(`/api/invoices/${e.body.id}/pay`, { amount: '10', method: 'cash' }, cash, newKey())).status, 200);
+  assert.strictEqual((await decide(askE, 'approve', {})).status, 409, 'paid since the request was filed');
+  assert.strictEqual((await decide(askE, 'reject', { note: 'تم تحصيل جزء' })).status, 200);
+  assert.strictEqual((await ask(e)).status, 409, 'paid invoices are refunded first');
+
+  // segregation of duties: nobody decides their own request or approves their own invoice
   const d = await callMoney('/api/invoices', { visitId: visit.body.id, items: [{ description: 'كشف', amount: '50' }] }, admin, newKey());
   assert.strictEqual(d.status, 201);
   assert.strictEqual((await callMoney(`/api/invoices/${d.body.id}/approve`, {}, admin, newKey())).status, 403);
+  const askD = await callMoney(`/api/invoices/${d.body.id}/cancel-request`, { reason: 'اختبار' }, admin, newKey());
+  assert.strictEqual(askD.status, 201);
+  assert.strictEqual((await decide(askD, 'approve', {}, admin)).status, 403);
 });
 
 test('two identical payment requests at the same moment charge once', async () => {

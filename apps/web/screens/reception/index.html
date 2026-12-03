@@ -524,18 +524,27 @@
         info.append(element('div', 'list-meta', t('invoice.returnedReason', { reason: inv.returnReason })));
       }
       row.append(info);
-      // Reception can pull an invoice back until the treasury approves it
-      if (['sent', 'returned'].includes(inv.status)) {
-        const recall = element('button', 'btn', t('invoice.recall'));
-        recall.addEventListener('click', () => run(recall, async () => {
-          const reason = window.prompt(t('invoice.recallReason'));
-          if (!reason || !reason.trim()) return;
-          await api(`/invoices/${inv.id}/void`, { reason: reason.trim() },
-            { idempotencyKey: newKey(), ifMatch: inv.version });
-          notify(t('invoice.recalled', { number: inv.invoiceNumber }));
-          await loadInvoices();
-        }));
-        row.append(recall);
+      // Reception never cancels on its own: it asks, and the treasury decides
+      const asked = inv.cancelRequest;
+      if (asked?.status === 'pending') {
+        info.append(element('div', 'list-meta', t('invoice.cancelPending')));
+      } else {
+        if (asked?.status === 'rejected' && !['voided', 'paid', 'partial'].includes(inv.status)) {
+          info.append(element('div', 'list-meta', t('invoice.cancelRejected', { note: asked.decisionNote || '' })));
+        }
+        const cancellable = ['sent', 'returned', 'approved'].includes(inv.status) && Number(inv.paidAmount) === 0;
+        if (cancellable) {
+          const request = element('button', 'btn', t('invoice.cancelRequest'));
+          request.addEventListener('click', () => run(request, async () => {
+            const reason = window.prompt(t('invoice.cancelReason'));
+            if (!reason || !reason.trim()) return;
+            await api(`/invoices/${inv.id}/cancel-request`, { reason: reason.trim() },
+              { idempotencyKey: newKey() });
+            notify(t('invoice.cancelSent', { number: inv.invoiceNumber }));
+            await loadInvoices();
+          }));
+          row.append(request);
+        }
       }
       return row;
     }

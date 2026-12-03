@@ -54,6 +54,8 @@ const DomainEvents = {
   INVOICE_SENT: 'invoice.sent',
   INVOICE_APPROVED: 'invoice.approved',
   INVOICE_RETURNED: 'invoice.returned',
+  INVOICE_CANCEL_REQUESTED: 'invoice.cancel_requested',
+  INVOICE_CANCEL_REJECTED: 'invoice.cancel_rejected',
   INVOICE_PAID: 'invoice.paid',
   INVOICE_VOIDED: 'invoice.voided',
   REFUND_ISSUED: 'refund.issued',

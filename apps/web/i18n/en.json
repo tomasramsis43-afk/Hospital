@@ -203,9 +203,6 @@
   "invoice.badItem": "Enter an item and a valid amount",
   "invoice.mine": "Treasury invoices",
   "invoice.empty": "No invoices",
-  "invoice.recall": "Recall",
-  "invoice.recallReason": "Reason for recalling the invoice",
-  "invoice.recalled": "Invoice {number} recalled",
   "invoice.returnedReason": "Returned by the treasury: {reason}",
   "invoice.status.sent": "Waiting for treasury approval",
   "invoice.status.returned": "Returned by the treasury",
@@ -213,5 +210,10 @@
   "invoice.status.partial": "Partly paid",
   "invoice.status.paid": "Paid",
   "invoice.status.voided": "Voided",
-  "invoice.status.draft": "Draft"
+  "invoice.status.draft": "Draft",
+  "invoice.cancelRequest": "Request cancellation",
+  "invoice.cancelReason": "Reason for the cancellation request",
+  "invoice.cancelSent": "Cancellation request for invoice {number} sent to the treasury — it stays active until approved",
+  "invoice.cancelPending": "Cancellation waiting for treasury approval",
+  "invoice.cancelRejected": "The treasury refused the cancellation: {note}"
 }

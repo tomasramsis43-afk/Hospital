@@ -52,7 +52,8 @@ const Permissions = {
   'invoice:create': 'إنشاء فاتورة',
   'invoice:read': 'عرض الفواتير',
   'invoice:approve': 'اعتماد الفاتورة أو إرجاعها للاستقبال',
-  'invoice:recall': 'سحب فاتورة لم تُعتمد',
+  'invoice:cancel_request': 'طلب إلغاء فاتورة من الخزنة',
+  'invoice:cancel_decide': 'اعتماد أو رفض طلب إلغاء فاتورة',
   'invoice:pay': 'تأكيد السداد',
   'invoice:void': 'إلغاء إيصال',
   'invoice:refund': 'استرداد',
@@ -120,28 +121,28 @@ const RolePermissions = {
     'er:read', 'er:create', 'er:triage', 'er:manage'
   ],
   [Roles.FINANCIAL_DIRECTOR]: [
-    'invoice:read', 'invoice:pay', 'invoice:void', 'invoice:refund', 'discount:approve',
+    'invoice:read', 'invoice:cancel_decide', 'invoice:pay', 'invoice:void', 'invoice:refund', 'discount:approve',
     'shift:close', 'report:financial', 'audit:read', 'settings:prices'
   ],
   [Roles.CASHIER]: [
-    'patient:read', 'invoice:read', 'invoice:approve', 'invoice:pay', 'shift:open',
+    'patient:read', 'invoice:read', 'invoice:approve', 'invoice:cancel_decide', 'invoice:pay', 'shift:open',
     'discount:request'
   ],
   [Roles.CASHIER_SUPERVISOR]: [
-    'patient:read', 'invoice:read', 'invoice:approve', 'invoice:pay', 'invoice:void',
+    'patient:read', 'invoice:read', 'invoice:approve', 'invoice:cancel_decide', 'invoice:pay', 'invoice:void',
     'shift:open', 'shift:close', 'discount:request', 'discount:approve'
   ],
   [Roles.RECEPTION]: [
     'patient:create', 'patient:read', 'patient:update', 'visit:create',
     'visit:read', 'queue:manage', 'appointment:create', 'appointment:read', 'appointment:manage',
-    'invoice:create', 'invoice:read', 'invoice:recall', 'discount:request',
+    'invoice:create', 'invoice:read', 'invoice:cancel_request', 'discount:request',
     'er:create', 'er:read'
   ],
   [Roles.RECEPTION_SUPERVISOR]: [
     'patient:create', 'patient:read', 'patient:update', 'patient:merge',
     'visit:create', 'visit:read', 'queue:manage',
     'appointment:create', 'appointment:read', 'appointment:manage',
-    'invoice:create', 'invoice:read', 'invoice:recall', 'discount:request', 'discount:approve',
+    'invoice:create', 'invoice:read', 'invoice:cancel_request', 'discount:request', 'discount:approve',
     'bed:read', 'admission:read',
     'er:create', 'er:read'
   ],

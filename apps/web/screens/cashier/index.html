@@ -51,6 +51,14 @@
       <div class="page-content">
         <p class="message" id="message" role="status"></p>
         <div class="cashier-grid">
+          <div>
+            <section class="panel" id="cancelPanel" hidden>
+              <div class="panel-title">
+                <span>طلبات إلغاء من الاستقبال <span id="cancelCount" class="status-badge status-returned"></span></span>
+              </div>
+              <p class="muted">الفاتورة لا تُلغى إلا باعتمادك. لو لم تعتمد أو رفضت، تبقى كما هي.</p>
+              <div id="cancelList"></div>
+            </section>
           <div class="panel">
             <div class="panel-title">
               <span>الفواتير الواردة من الاستقبال <span id="inboxCount" class="status-badge status-sent" hidden></span></span>
@@ -67,6 +75,7 @@
               </span>
             </div>
             <div id="invoicesList"><div class="muted">جارٍ التحميل…</div></div>
+          </div>
           </div>
 
           <div>
@@ -288,6 +297,60 @@
         : [Object.assign(document.createElement('div'), { className: 'muted', textContent: 'لا توجد فواتير' })]));
     }
 
+    async function loadCancelRequests() {
+      const list = await api('/invoices/cancel-requests');
+      $('cancelPanel').hidden = list.length === 0;
+      $('cancelCount').textContent = String(list.length);
+      $('cancelList').replaceChildren(...list.map((r) => {
+        const row = document.createElement('div');
+        row.className = 'invoice-row';
+        const info = document.createElement('div');
+        const title = document.createElement('div');
+        title.style.fontWeight = '500';
+        title.textContent = `${r.invoiceNumber} · ${r.patientName || ''}`;
+        const meta = document.createElement('div');
+        meta.className = 'muted';
+        meta.textContent = `${money(r.total)} ج.م — السبب: ${r.reason}${r.requestedByName ? ` — طلبه ${r.requestedByName}` : ''}`;
+        info.append(title, meta);
+        if (Number(r.paidAmount) > 0) {
+          const warn = document.createElement('div');
+          warn.className = 'muted';
+          warn.textContent = 'عليها مدفوعات: لا يمكن اعتماد الإلغاء قبل استردادها.';
+          info.append(warn);
+        }
+        const actions = document.createElement('div');
+        actions.className = 'actions';
+        actions.style.marginTop = '0';
+        const yes = document.createElement('button');
+        yes.className = 'btn btn-primary';
+        yes.type = 'button';
+        yes.textContent = 'اعتماد الإلغاء';
+        yes.disabled = Number(r.paidAmount) > 0;
+        yes.addEventListener('click', () => run(yes, async () => {
+          if (!window.confirm(`تأكيد إلغاء الفاتورة ${r.invoiceNumber}؟`)) return;
+          await api(`/invoices/cancel-requests/${r.id}/approve`, {}, { idempotencyKey: newKey() });
+          notify(`تم إلغاء الفاتورة ${r.invoiceNumber}`);
+          await Promise.all([loadCancelRequests(), loadInvoices()]);
+          if (selected?.id === r.invoiceId) await openInvoice(r.invoiceId);
+        }));
+        const no = document.createElement('button');
+        no.className = 'btn';
+        no.type = 'button';
+        no.textContent = 'رفض';
+        no.addEventListener('click', () => run(no, async () => {
+          const note = window.prompt('سبب رفض الإلغاء (يظهر للاستقبال)');
+          if (!note || !note.trim()) return;
+          await api(`/invoices/cancel-requests/${r.id}/reject`, { note: note.trim() }, { idempotencyKey: newKey() });
+          notify('تم رفض طلب الإلغاء، الفاتورة كما هي');
+          await Promise.all([loadCancelRequests(), loadInvoices()]);
+          if (selected?.id === r.invoiceId) await openInvoice(r.invoiceId);
+        }));
+        actions.append(yes, no);
+        row.append(info, actions);
+        return row;
+      }));
+    }
+
     async function openInvoice(id) {
       const inv = await api(`/invoices/${id}`);
       selected = inv;
@@ -310,6 +373,7 @@
       items.textContent = (inv.items || []).map((i) => `${i.description} ×${i.quantity}`).join('، ') || '';
       details.append(items);
       if (inv.status === 'returned') details.append(kv('سبب الإرجاع', inv.returnReason || ''));
+      if (inv.cancelRequest?.status === 'pending') details.append(kv('طلب إلغاء من الاستقبال', inv.cancelRequest.reason || ''));
       if (inv.status === 'voided') details.append(kv('السبب', inv.voidReason || ''));
 
       const own = session.user?.id != null && inv.createdBy === session.user.id;
@@ -409,9 +473,11 @@
       document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
       // The inbox refreshes itself while the treasury is looking at it
       setInterval(() => {
-        if (!document.hidden && $('statusFilter').value === 'sent') loadInvoices().catch(() => {});
+        if (document.hidden) return;
+        loadCancelRequests().catch(() => {});
+        if ($('statusFilter').value === 'sent') loadInvoices().catch(() => {});
       }, 10000);
-      return Promise.all([loadShift(), loadInvoices()]);
+      return Promise.all([loadShift(), loadInvoices(), loadCancelRequests()]);
     }).catch((err) => notify(err.message, true));
   </script>
 </body>

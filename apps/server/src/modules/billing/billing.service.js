@@ -32,7 +32,9 @@ const rowToInvoice = (r) => ({
   createdBy: r.created_by, sentAt: r.sent_at, approvedAt: r.approved_at, approvedBy: r.approved_by,
   returnedAt: r.returned_at, returnReason: r.return_reason,
   voidedAt: r.voided_at, voidReason: r.void_reason,
-  patientName: r.patient_name, patientMrn: r.patient_mrn
+  patientName: r.patient_name, patientMrn: r.patient_mrn,
+  cancelRequest: r.cancel_status ? { status: r.cancel_status, reason: r.cancel_reason,
+    decisionNote: r.cancel_note, requestedAt: r.cancel_requested_at } : null
 });
 
 const rowToPayment = (p) => ({
@@ -139,8 +141,13 @@ async function getInvoice(id, user) {
   requireDb();
   const pool = getPool();
   const { rows } = await pool.query(
-    `SELECT i.*, i.total - i.paid_amount AS remaining, p.full_name AS patient_name, p.mrn AS patient_mrn
-     FROM invoices i JOIN patients p ON p.id = i.patient_id WHERE i.id = $1`, [id]);
+    `SELECT i.*, i.total - i.paid_amount AS remaining, p.full_name AS patient_name, p.mrn AS patient_mrn, cr.*
+     FROM invoices i JOIN patients p ON p.id = i.patient_id
+     LEFT JOIN LATERAL (
+       SELECT status AS cancel_status, reason AS cancel_reason, decision_note AS cancel_note, requested_at AS cancel_requested_at
+       FROM invoice_cancel_requests WHERE invoice_id = i.id ORDER BY id DESC LIMIT 1
+     ) cr ON true
+     WHERE i.id = $1`, [id]);
   const inv = rows[0];
   if (!inv || inv.branch_id !== branchOf(user)) throw new AppError(ErrorCodes.NOT_FOUND, 'الفاتورة غير موجودة', 404);
   const [items, payments] = await Promise.all([
@@ -171,8 +178,12 @@ async function listInvoices({ visitId, patientId, status, limit = 50 }, user) {
   // Oldest first for the treasury inbox, newest first otherwise
   const order = String(status || '') === 'sent' ? 'i.sent_at ASC' : 'i.id DESC';
   const { rows } = await getPool().query(
-    `SELECT i.*, i.total - i.paid_amount AS remaining, p.full_name AS patient_name, p.mrn AS patient_mrn
+    `SELECT i.*, i.total - i.paid_amount AS remaining, p.full_name AS patient_name, p.mrn AS patient_mrn, cr.*
      FROM invoices i JOIN patients p ON p.id = i.patient_id
+     LEFT JOIN LATERAL (
+       SELECT status AS cancel_status, reason AS cancel_reason, decision_note AS cancel_note, requested_at AS cancel_requested_at
+       FROM invoice_cancel_requests WHERE invoice_id = i.id ORDER BY id DESC LIMIT 1
+     ) cr ON true
      WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT $${params.length}`, params);
   await audit.recordAccess(user, [...new Set(rows.map((r) => r.patient_id))], 'invoice.list');
   return rows.map(rowToInvoice);
@@ -234,13 +245,6 @@ async function voidInvoice(invoiceId, reason, user, ifMatch) {
   const voided = await withTransaction(async (client) => {
     const inv = await lockInvoice(client, invoiceId, user, ifMatch);
     if (inv.status === 'voided') throw new AppError(ErrorCodes.CONFLICT, 'الفاتورة ملغاة بالفعل', 409);
-    // Reception can pull back its own invoice until the treasury approves it;
-    // after approval only a supervisor (invoice:void) can cancel
-    if (['sent', 'returned', 'draft'].includes(inv.status)) {
-      try { auth.checkPermission(user, 'invoice:recall'); } catch (e) { auth.checkPermission(user, 'invoice:void'); }
-    } else {
-      auth.checkPermission(user, 'invoice:void');
-    }
     if (Number(inv.paid_amount) > 0) {
       throw new AppError(ErrorCodes.CONFLICT, 'الفاتورة عليها مدفوعات، استرد المبالغ أولاً', 409, { paidAmount: inv.paid_amount });
     }
@@ -330,4 +334,97 @@ async function returnInvoice(invoiceId, reason, user, ifMatch) {
   return result;
 }
 
-module.exports = { createInvoice, getInvoice, listInvoices, approve, returnInvoice, pay, voidInvoice, refund };
+/**
+ * Reception asks; the treasury decides. Until it approves, the invoice stays exactly as it was.
+ * Invoices with money on them are refunded first (finance), then cancelled.
+ */
+async function requestCancellation(invoiceId, reason, user) {
+  requireDb();
+  const request = await withTransaction(async (client) => {
+    const inv = await lockInvoice(client, invoiceId, user);
+    if (inv.status === 'voided') throw new AppError(ErrorCodes.CONFLICT, 'الفاتورة ملغاة بالفعل', 409);
+    if (Number(inv.paid_amount) > 0) {
+      throw new AppError(ErrorCodes.CONFLICT, 'الفاتورة عليها مدفوعات، يجب استردادها أولاً قبل طلب الإلغاء', 409,
+        { paidAmount: inv.paid_amount });
+    }
+    const pending = await client.query(
+      "SELECT 1 FROM invoice_cancel_requests WHERE invoice_id = $1 AND status = 'pending'", [invoiceId]);
+    if (pending.rows[0]) throw new AppError(ErrorCodes.CONFLICT, 'يوجد طلب إلغاء قيد المراجعة لهذه الفاتورة', 409);
+    const { rows } = await client.query(
+      `INSERT INTO invoice_cancel_requests (invoice_id, reason, requested_by, branch_id)
+       VALUES ($1,$2,$3,$4) RETURNING *`, [invoiceId, reason, userId(user), inv.branch_id]);
+    await audit.record(client, { user, action: 'invoice.cancel_request', entity: 'invoice', entityId: invoiceId,
+      after: { requestId: rows[0].id, reason, status: inv.status } });
+    await outbox.enqueue(client, DomainEvents.INVOICE_CANCEL_REQUESTED, {
+      invoiceId, invoiceNumber: inv.invoice_number, requestId: rows[0].id, reason, branchId: inv.branch_id });
+    return rows[0];
+  }, user);
+  outbox.notify();
+  return rowToCancelRequest(request);
+}
+
+const rowToCancelRequest = (r) => ({
+  id: r.id, invoiceId: r.invoice_id, reason: r.reason, status: r.status,
+  requestedBy: r.requested_by, requestedByName: r.requested_by_name, requestedAt: r.requested_at,
+  decidedBy: r.decided_by, decidedAt: r.decided_at, decisionNote: r.decision_note,
+  invoiceNumber: r.invoice_number, invoiceStatus: r.invoice_status, total: r.total,
+  paidAmount: r.paid_amount, patientName: r.patient_name, patientMrn: r.patient_mrn
+});
+
+async function listCancelRequests({ status = 'pending', limit = 50 } = {}, user) {
+  requireDb();
+  const params = [branchOf(user), String(status).split(',').filter(Boolean)];
+  params.push(Math.min(Math.max(parseInt(limit, 10) || 50, 1), 200));
+  const { rows } = await getPool().query(
+    `SELECT c.*, i.invoice_number, i.status AS invoice_status, i.total, i.paid_amount, i.patient_id,
+            p.full_name AS patient_name, p.mrn AS patient_mrn, u.full_name AS requested_by_name
+     FROM invoice_cancel_requests c
+     JOIN invoices i ON i.id = c.invoice_id JOIN patients p ON p.id = i.patient_id
+     LEFT JOIN users u ON u.id = c.requested_by
+     WHERE c.branch_id = $1 AND c.status = ANY($2::text[])
+     ORDER BY c.requested_at ASC LIMIT $3`, params);
+  await audit.recordAccess(user, [...new Set(rows.map((r) => r.patient_id))], 'invoice.cancel_requests');
+  return rows.map(rowToCancelRequest);
+}
+
+async function decideCancellation(requestId, { approve, note = null }, user) {
+  requireDb();
+  const result = await withTransaction(async (client) => {
+    const cur = await client.query('SELECT * FROM invoice_cancel_requests WHERE id = $1 FOR UPDATE', [requestId]);
+    const req = cur.rows[0];
+    if (!req || req.branch_id !== branchOf(user)) throw new AppError(ErrorCodes.NOT_FOUND, 'طلب الإلغاء غير موجود', 404);
+    if (req.status !== 'pending') {
+      throw new AppError(ErrorCodes.CONFLICT, 'تم البت في هذا الطلب بالفعل', 409, { status: req.status });
+    }
+    if (req.requested_by === userId(user)) {
+      throw new AppError(ErrorCodes.FORBIDDEN, 'لا يمكنك البت في طلب قدمته بنفسك', 403);
+    }
+    const inv = await lockInvoice(client, req.invoice_id, user);
+    let invoice = inv;
+    if (approve) {
+      if (inv.status === 'voided') throw new AppError(ErrorCodes.CONFLICT, 'الفاتورة ملغاة بالفعل', 409);
+      if (Number(inv.paid_amount) > 0) {
+        throw new AppError(ErrorCodes.CONFLICT, 'أصبح على الفاتورة مدفوعات، استردها أولاً أو ارفض الطلب', 409,
+          { paidAmount: inv.paid_amount });
+      }
+      const upd = await client.query(
+        `UPDATE invoices SET status = 'voided', voided_at = NOW(), void_reason = $2, voided_by = $3, version = version + 1
+         WHERE id = $1 RETURNING *, total - paid_amount AS remaining`, [inv.id, req.reason, userId(user)]);
+      invoice = upd.rows[0];
+    }
+    const { rows } = await client.query(
+      `UPDATE invoice_cancel_requests SET status = $2, decided_by = $3, decided_at = NOW(), decision_note = $4
+       WHERE id = $1 RETURNING *`, [requestId, approve ? 'approved' : 'rejected', userId(user), note]);
+    await audit.record(client, { user, action: approve ? 'invoice.cancel_approve' : 'invoice.cancel_reject',
+      entity: 'invoice', entityId: inv.id,
+      before: { status: inv.status }, after: { status: invoice.status, requestId, reason: req.reason, note } });
+    await outbox.enqueue(client, approve ? DomainEvents.INVOICE_VOIDED : DomainEvents.INVOICE_CANCEL_REJECTED, {
+      invoiceId: inv.id, invoiceNumber: inv.invoice_number, requestId, reason: approve ? req.reason : note });
+    return { request: rowToCancelRequest(rows[0]), invoice: rowToInvoice(invoice) };
+  }, user);
+  outbox.notify();
+  return result;
+}
+
+module.exports = { createInvoice, getInvoice, listInvoices, approve, returnInvoice, pay, voidInvoice, refund,
+  requestCancellation, listCancelRequests, decideCancellation };

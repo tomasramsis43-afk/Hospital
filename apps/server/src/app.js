@@ -332,6 +332,19 @@ function buildApiRouter() {
     res.json(await billing.listInvoices({ visitId: parseInt(visitId, 10) || undefined,
       patientId: parseInt(patientId, 10) || undefined, status, limit }, req.user));
   }));
+  // Cancellation: reception requests, the treasury decides (declared before /invoices/:id)
+  r.get('/invoices/cancel-requests', authenticate, requirePermission('invoice:cancel_decide'), wrap(async (req, res) => {
+    res.json(await billing.listCancelRequests({ status: req.query.status, limit: req.query.limit }, req.user));
+  }));
+  r.post('/invoices/cancel-requests/:id/approve', authenticate, requirePermission('invoice:cancel_decide'), intParam, idempotent, validate('cancelApprove'), wrap(async (req, res) => {
+    res.json(await billing.decideCancellation(req.params.id, { approve: true, note: req.body.note }, req.user));
+  }));
+  r.post('/invoices/cancel-requests/:id/reject', authenticate, requirePermission('invoice:cancel_decide'), intParam, idempotent, validate('cancelReject'), wrap(async (req, res) => {
+    res.json(await billing.decideCancellation(req.params.id, { approve: false, note: req.body.note }, req.user));
+  }));
+  r.post('/invoices/:id/cancel-request', authenticate, requirePermission('invoice:cancel_request'), intParam, idempotent, validate('cancelRequest'), wrap(async (req, res) => {
+    res.status(201).json(await billing.requestCancellation(req.params.id, req.body.reason, req.user));
+  }));
   r.get('/invoices/:id', authenticate, requirePermission('invoice:read'), intParam, wrap(async (req, res) => {
     res.json(await billing.getInvoice(req.params.id, req.user));
   }));
@@ -344,7 +357,7 @@ function buildApiRouter() {
   r.post('/invoices/:id/pay', authenticate, requirePermission('invoice:pay'), intParam, idempotent, validate('payment'), wrap(async (req, res) => {
     res.json(await billing.pay(req.params.id, req.body, req.user));
   }));
-  r.post('/invoices/:id/void', authenticate, requireAnyPermission('invoice:void', 'invoice:recall'), intParam, idempotent, validate('voidInvoice'), wrap(async (req, res) => {
+  r.post('/invoices/:id/void', authenticate, requirePermission('invoice:void'), intParam, idempotent, validate('voidInvoice'), wrap(async (req, res) => {
     res.json(await billing.voidInvoice(req.params.id, req.body.reason, req.user, ifMatch(req)));
   }));
   r.post('/invoices/:id/refund', authenticate, requirePermission('invoice:refund'), intParam, idempotent, validate('refund'), wrap(async (req, res) => {
