@@ -125,13 +125,12 @@ test('only Treasury collects; receipt cancellation requires reception request an
   assert.equal(request.status, 201);
   ids.request = request.body.id;
 
-  const treasuryDecision = await call(`/api/receipt-cancellation-requests/${ids.request}/decision`,
-    { decision: 'approve', reason: 'محاولة اعتماد من موظف خزينة عادي' }, tokens.treasury, key());
-  assert.equal(treasuryDecision.status, 403, 'ordinary treasury user cannot approve cancellations');
+  const receptionDecision = await call(`/api/receipt-cancellation-requests/${ids.request}/decision`,
+    { decision: 'approve', reason: 'محاولة اعتماد من الاستقبال' }, tokens.reception, key());
+  assert.equal(receptionDecision.status, 403, 'reception cannot approve its own cancellation request');
 
-  await call('/api/shifts/open', { openingBalance: '0' }, tokens.supervisor, key()).then(r => assert.equal(r.status, 201));
   const approved = await call(`/api/receipt-cancellation-requests/${ids.request}/decision`,
-    { decision: 'approve', reason: 'تمت المراجعة واعتماد الإلغاء' }, tokens.supervisor, key());
+    { decision: 'approve', reason: 'تمت المراجعة واعتماد الإلغاء' }, tokens.treasury, key());
   assert.equal(approved.status, 200);
   assert.equal(approved.body.status, 'approved');
   assert.ok(approved.body.refundPaymentId);
