@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>المخازن | Inventory</title>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../assets/css/tokens.css" />
+  <link rel="stylesheet" href="../../assets/css/dashboard.css" />
+  <style>
+    .panel {
+      background: var(--color-surface); border-radius: var(--card-radius);
+      border: 1px solid var(--color-border); padding: var(--space-5); box-shadow: var(--card-shadow);
+      margin-bottom: var(--space-5);
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+    th { text-align: right; padding: 10px 8px; border-bottom: 1px solid var(--color-border); color: var(--color-text-muted); font-weight: 500; }
+    td { padding: 10px 8px; border-bottom: 1px solid var(--color-border); }
+    .low { color: #C45C5C; font-weight: 600; }
+    .ok { color: #2E7D4F; }
+  </style>
+</head>
+<body>
+  <div class="app-layout">
+    <main class="main-content" style="margin-right:0">
+      <header class="top-header">
+        <div>
+          <strong>المخازن</strong>
+          <span style="color:var(--color-text-muted); margin-right:12px; font-size:0.9rem">المخزون والتنبيهات</span>
+        </div>
+        <div class="header-actions">
+          <button class="icon-btn" id="themeToggle">🌙</button>
+        </div>
+      </header>
+
+      <div class="page-content">
+        <div class="panel">
+          <div style="font-weight:600; margin-bottom:16px">أصناف منخفضة المخزون</div>
+          <table>
+            <thead>
+              <tr>
+                <th>الكود</th>
+                <th>الصنف</th>
+                <th>الكمية</th>
+                <th>الحد الأدنى</th>
+                <th>الحالة</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>DRG-001</td>
+                <td>أموكسيسيلين 500 مجم</td>
+                <td class="low">8</td>
+                <td>20</td>
+                <td class="low">منخفض</td>
+              </tr>
+              <tr>
+                <td>SUP-014</td>
+                <td>سرنجة 5 مل</td>
+                <td class="low">45</td>
+                <td>100</td>
+                <td class="low">منخفض</td>
+              </tr>
+              <tr>
+                <td>DRG-088</td>
+                <td>إنسولين</td>
+                <td class="ok">120</td>
+                <td>30</td>
+                <td class="ok">طبيعي</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="panel">
+          <div style="font-weight:600; margin-bottom:16px">تنبيهات قرب انتهاء الصلاحية</div>
+          <table>
+            <thead>
+              <tr>
+                <th>الصنف</th>
+                <th>تاريخ الانتهاء</th>
+                <th>الكمية</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>محلول ملح 500 مل</td>
+                <td>15 يناير 2027</td>
+                <td>24</td>
+              </tr>
+              <tr>
+                <td>قفازات معقمة</td>
+                <td>02 فبراير 2027</td>
+                <td>8 علب</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </main>
+  </div>
+  <script>
+    document.getElementById('themeToggle').addEventListener('click', () => {
+      document.documentElement.setAttribute('data-theme',
+        document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+    });
+  </script>
+</body>
+</html>
