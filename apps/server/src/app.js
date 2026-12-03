@@ -5,7 +5,7 @@
 const path = require('path');
 const express = require('express');
 const { AppError, ErrorCodes } = require('./core/errors/AppError');
-const { isDatabaseMock } = require('./core/db/pool');
+const { isDatabaseMock, getPool } = require('./core/db/pool');
 const { requestIdMiddleware } = require('./middleware/requestId');
 const { errorHandler } = require('./middleware/errorHandler');
 const { authenticate } = require('./middleware/authenticate');
@@ -53,9 +53,15 @@ function createApp() {
 
   // Health
   app.get('/health', (req, res) => res.json({ status: 'ok' }));
-  app.get('/health/ready', (req, res) =>
-    res.json({ status: 'ready', database: isDatabaseMock() ? 'mock' : 'connected' })
-  );
+  app.get('/health/ready', async (req, res) => {
+    if (isDatabaseMock()) return res.json({ status: 'ready', database: 'mock' });
+    try {
+      await getPool().query('SELECT 1');
+      res.json({ status: 'ready', database: 'connected' });
+    } catch (e) {
+      res.status(503).json({ status: 'unavailable', database: 'disconnected' });
+    }
+  });
 
   // Auth
   app.post('/api/auth/login', loginThrottle, wrap(async (req, res) => {
@@ -103,7 +109,7 @@ function createApp() {
 
   // Web screens
   app.use(express.static(path.join(__dirname, '../../web')));
-  app.get('/', (req, res) => res.redirect('/screens/dashboard/'));
+  app.get('/', (req, res) => res.redirect('/screens/login/'));
 
   app.use('/api', (req, res, next) => next(new AppError(ErrorCodes.NOT_FOUND, 'Route not found', 404)));
   app.use(errorHandler);

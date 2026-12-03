@@ -143,7 +143,8 @@ function rowToVisit(r) {
     id: r.id, visitNumber: r.visit_number, patientId: r.patient_id, specialty: r.specialty,
     doctorId: r.doctor_id, visitType: r.visit_type, status: r.status, queueStatus: r.queue_status,
     notes: r.notes, branchId: r.branch_id, openedAt: r.opened_at, openedBy: r.opened_by,
-    closedAt: r.closed_at, calledAt: r.called_at
+    closedAt: r.closed_at, calledAt: r.called_at,
+    patientName: r.patient_name, patientMrn: r.patient_mrn
   };
 }
 
@@ -186,13 +187,15 @@ async function getVisitByIdDb(id) {
 }
 
 async function listOpenVisitsDb({ branchId, specialty, limit = 50 }) {
-  const where = ["status = 'open'"];
+  const where = ["v.status = 'open'"];
   const params = [];
-  if (branchId) { params.push(branchId); where.push(`branch_id = $${params.length}`); }
-  if (specialty) { params.push(specialty); where.push(`specialty = $${params.length}`); }
+  if (branchId) { params.push(branchId); where.push(`v.branch_id = $${params.length}`); }
+  if (specialty) { params.push(specialty); where.push(`v.specialty = $${params.length}`); }
   params.push(Math.min(Math.max(parseInt(limit, 10) || 50, 1), 200));
   const res = await getPool().query(
-    `SELECT * FROM visits WHERE ${where.join(' AND ')} ORDER BY opened_at ASC LIMIT $${params.length}`, params);
+    `SELECT v.*, p.full_name AS patient_name, p.mrn AS patient_mrn
+     FROM visits v JOIN patients p ON p.id = v.patient_id
+     WHERE ${where.join(' AND ')} ORDER BY v.opened_at ASC LIMIT $${params.length}`, params);
   return res.rows.map(rowToVisit);
 }
 

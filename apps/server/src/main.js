@@ -9,6 +9,7 @@ const { logger } = require('./core/logger/logger');
 const { eventBus, DomainEvents } = require('./core/events/EventBus');
 const { initDb, isDatabaseMock, getPool } = require('./core/db/pool');
 const { createApp } = require('./app');
+const { assertSecret } = require('./core/auth/token');
 const { ensureBootstrapAdmin } = require('./modules/auth/auth.service');
 
 async function bootstrap() {
@@ -18,6 +19,7 @@ async function bootstrap() {
     design: 'Luxury Minimal — Quiet Elegance'
   });
 
+  assertSecret();
   await initDb(config.db);
 
   if (isDatabaseMock()) {
@@ -40,8 +42,15 @@ async function bootstrap() {
   logger.info('Phases 0-10 foundation loaded + Neon connected');
 
   const app = createApp();
-  app.listen(config.port, '0.0.0.0', () => {
+  const server = app.listen(config.port, '0.0.0.0', () => {
     logger.info('HTTP server listening', { port: config.port });
+  });
+
+  process.once('SIGTERM', () => {
+    server.close(async () => {
+      if (!isDatabaseMock()) await getPool().end();
+      process.exit(0);
+    });
   });
 }
 

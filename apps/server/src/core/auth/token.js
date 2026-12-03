@@ -49,4 +49,4 @@ function verifyToken(token) {
   return payload;
 }
 
-module.exports = { signToken, verifyToken };
+module.exports = { signToken, verifyToken, assertSecret: getSecret };

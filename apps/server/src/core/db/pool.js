@@ -41,6 +41,8 @@ async function createPool(config) {
       };
 
   const realPool = new pg.Pool(poolConfig);
+  // Neon drops idle connections; without a listener that error kills the process
+  realPool.on('error', (err) => logger.error('Idle database client error', { message: err.message }));
 
   // Test connection
   try {
@@ -100,6 +102,9 @@ async function initDb(config = {}) {
   }
 
   pool = await createPool(config);
+  if (isMock && process.env.NODE_ENV === 'production') {
+    throw new Error('Database unavailable: refusing to run on the mock pool in production');
+  }
   return pool;
 }
 

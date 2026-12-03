@@ -4,238 +4,218 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>الاستقبال | تسجيل المرضى</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="../../assets/css/tokens.css" />
   <link rel="stylesheet" href="../../assets/css/dashboard.css" />
-  <style>
-    .reception-layout {
-      display: grid;
-      grid-template-columns: 1fr 380px;
-      gap: var(--space-6);
-    }
-    .form-card, .search-card {
-      background: var(--color-surface);
-      border-radius: var(--card-radius);
-      padding: var(--space-6);
-      box-shadow: var(--card-shadow);
-      border: 1px solid var(--color-border);
-    }
-    .form-group {
-      margin-bottom: var(--space-4);
-    }
-    .form-group label {
-      display: block;
-      font-size: 0.85rem;
-      font-weight: 500;
-      color: var(--color-text-secondary);
-      margin-bottom: 6px;
-    }
-    .form-group input, .form-group select {
-      width: 100%;
-      padding: 10px 12px;
-      border: 1px solid var(--color-border);
-      border-radius: 10px;
-      font-family: inherit;
-      font-size: 0.95rem;
-      background: var(--color-bg);
-      color: var(--color-text-primary);
-      outline: none;
-      transition: border-color 0.15s;
-    }
-    .form-group input:focus, .form-group select:focus {
-      border-color: var(--color-champagne-gold);
-      box-shadow: 0 0 0 3px rgba(183, 154, 112, 0.12);
-    }
-    .form-row {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: var(--space-4);
-    }
-    .btn-primary {
-      background: var(--color-midnight-navy);
-      color: white;
-      border: none;
-      padding: 12px 24px;
-      border-radius: 10px;
-      font-family: inherit;
-      font-size: 0.95rem;
-      font-weight: 600;
-      cursor: pointer;
-      transition: background 0.15s;
-    }
-    .btn-primary:hover {
-      background: var(--color-deep-navy);
-    }
-    .btn-secondary {
-      background: transparent;
-      color: var(--color-text-secondary);
-      border: 1px solid var(--color-border);
-      padding: 12px 24px;
-      border-radius: 10px;
-      font-family: inherit;
-      font-weight: 500;
-      cursor: pointer;
-    }
-    .patient-result {
-      padding: 12px 0;
-      border-bottom: 1px solid var(--color-border);
-      cursor: pointer;
-    }
-    .patient-result:hover {
-      background: var(--color-bg);
-    }
-    .patient-mrn {
-      font-size: 0.8rem;
-      color: var(--color-champagne-gold);
-      font-weight: 600;
-    }
-    .allergy-tag {
-      display: inline-block;
-      background: rgba(196, 92, 92, 0.12);
-      color: #C45C5C;
-      font-size: 0.75rem;
-      padding: 2px 8px;
-      border-radius: 20px;
-      margin-left: 4px;
-    }
-  </style>
+  <link rel="stylesheet" href="../../assets/css/forms.css" />
 </head>
-<body>
+<body class="reception-page">
   <div class="app-layout">
-    <!-- Simple top bar for this screen -->
     <main class="main-content" style="margin-right:0">
       <header class="top-header">
         <div>
-          <strong style="font-size:1.1rem">الاستقبال</strong>
-          <span style="color:var(--color-text-muted); margin-right:12px; font-size:0.9rem">تسجيل وفتح زيارة</span>
+          <strong>الاستقبال</strong>
+          <span class="list-meta" id="userName"></span>
         </div>
         <div class="header-actions">
-          <button class="icon-btn" id="themeToggle">🌙</button>
+          <button class="btn" id="themeToggle"></button>
+          <button class="btn" id="logout">خروج</button>
         </div>
       </header>
 
       <div class="page-content">
         <div class="reception-layout">
-          <!-- Register Form -->
-          <div class="form-card">
-            <h2 style="margin-bottom:20px; font-size:1.2rem">تسجيل مريض جديد</h2>
-            
-            <div class="form-row">
-              <div class="form-group">
-                <label>الاسم الكامل *</label>
-                <input type="text" id="fullName" placeholder="الاسم الرباعي" />
+          <div class="stack">
+            <form class="panel" id="patientForm">
+              <h2>تسجيل مريض جديد</h2>
+              <div class="field-row">
+                <div class="field">
+                  <label for="fullName">الاسم الكامل *</label>
+                  <input id="fullName" name="fullName" maxlength="200" required />
+                </div>
+                <div class="field">
+                  <label for="phone">رقم الهاتف *</label>
+                  <input id="phone" name="phone" type="tel" maxlength="20" required />
+                </div>
               </div>
-              <div class="form-group">
-                <label>رقم الهاتف *</label>
-                <input type="tel" id="phone" placeholder="01xxxxxxxxx" />
+              <div class="field-row">
+                <div class="field">
+                  <label for="nationalId">الرقم القومي</label>
+                  <input id="nationalId" name="nationalId" inputmode="numeric" maxlength="20" />
+                </div>
+                <div class="field">
+                  <label for="dateOfBirth">تاريخ الميلاد</label>
+                  <input id="dateOfBirth" name="dateOfBirth" type="date" />
+                </div>
               </div>
-            </div>
+              <div class="field-row">
+                <div class="field">
+                  <label for="gender">النوع</label>
+                  <select id="gender" name="gender">
+                    <option value="">—</option>
+                    <option value="male">ذكر</option>
+                    <option value="female">أنثى</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="bloodType">فصيلة الدم</label>
+                  <select id="bloodType" name="bloodType">
+                    <option value="">—</option>
+                    <option>A+</option><option>A-</option>
+                    <option>B+</option><option>B-</option>
+                    <option>AB+</option><option>AB-</option>
+                    <option>O+</option><option>O-</option>
+                  </select>
+                </div>
+              </div>
+              <div class="field">
+                <label for="allergies">الحساسية (افصل بفاصلة)</label>
+                <input id="allergies" name="allergies" />
+              </div>
+              <div class="actions">
+                <button class="btn btn-primary" type="submit">تسجيل المريض</button>
+                <button class="btn" type="reset">مسح</button>
+              </div>
+            </form>
 
-            <div class="form-row">
-              <div class="form-group">
-                <label>الرقم القومي</label>
-                <input type="text" id="nationalId" placeholder="14 رقم" />
-              </div>
-              <div class="form-group">
-                <label>تاريخ الميلاد</label>
-                <input type="date" id="dateOfBirth" />
-              </div>
-            </div>
-
-            <div class="form-row">
-              <div class="form-group">
-                <label>النوع</label>
-                <select id="gender">
-                  <option value="">—</option>
-                  <option value="male">ذكر</option>
-                  <option value="female">أنثى</option>
-                </select>
-              </div>
-              <div class="form-group">
-                <label>فصيلة الدم</label>
-                <select id="bloodType">
-                  <option value="">—</option>
-                  <option>A+</option><option>A-</option>
-                  <option>B+</option><option>B-</option>
-                  <option>AB+</option><option>AB-</option>
-                  <option>O+</option><option>O-</option>
-                </select>
-              </div>
-            </div>
-
-            <div class="form-group">
-              <label>الحساسية (إن وجدت)</label>
-              <input type="text" id="allergies" placeholder="مثال: بنسلين، سودوإيفيدرين" />
-            </div>
-
-            <div style="display:flex; gap:12px; margin-top:24px">
-              <button class="btn-primary" onclick="registerPatient()">تسجيل المريض</button>
-              <button class="btn-secondary">مسح</button>
-            </div>
+            <section class="panel">
+              <h2>قائمة الانتظار</h2>
+              <div id="queue"></div>
+            </section>
           </div>
 
-          <!-- Search -->
-          <div class="search-card">
-            <h3 style="margin-bottom:16px; font-size:1rem">بحث عن مريض</h3>
-            <div class="form-group">
-              <input type="text" id="searchQ" placeholder="اسم، هاتف، أو MRN..." oninput="searchPatients()" />
-            </div>
-            <div id="searchResults">
-              <p style="color:var(--color-text-muted); font-size:0.9rem">اكتب للبحث...</p>
-            </div>
+          <div class="stack">
+            <section class="panel">
+              <h2>الزيارة</h2>
+              <div class="field">
+                <label for="specialty">التخصص</label>
+                <select id="specialty">
+                  <option>عام</option>
+                  <option>باطنة</option>
+                  <option>أطفال</option>
+                  <option>جراحة</option>
+                  <option>عظام</option>
+                  <option>نساء وتوليد</option>
+                </select>
+              </div>
+              <button class="btn" id="callNext">نداء التالي</button>
+              <p class="message" id="message" role="status"></p>
+            </section>
+
+            <section class="panel">
+              <h2>بحث عن مريض</h2>
+              <div class="field">
+                <input id="searchQ" type="search" aria-label="بحث بالاسم أو الهاتف أو رقم الملف" placeholder="اسم، هاتف، أو MRN" />
+              </div>
+              <div id="searchResults"></div>
+            </section>
           </div>
         </div>
       </div>
     </main>
   </div>
 
+  <script src="../../assets/js/api.js"></script>
   <script>
-    // Theme toggle
-    document.getElementById('themeToggle').addEventListener('click', () => {
-      const html = document.documentElement;
-      html.setAttribute('data-theme', html.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+    if (!session.token) session.logout();
+
+    const $ = (id) => document.getElementById(id);
+    initTheme($('themeToggle'));
+    $('userName').textContent = session.user?.fullName || '';
+    $('logout').addEventListener('click', () => session.logout());
+
+    function element(tag, className, text) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text) node.textContent = text;
+      return node;
+    }
+
+    function notify(text, isError = false) {
+      $('message').textContent = text;
+      $('message').classList.toggle('error', isError);
+    }
+
+    async function run(button, task) {
+      button.disabled = true;
+      notify('');
+      try {
+        await task();
+      } catch (err) {
+        notify(err.details?.existingMRN ? `${err.message} (${err.details.existingMRN})` : err.message, true);
+        if (err.details?.existingMRN) search(err.details.existingMRN);
+      } finally {
+        button.disabled = false;
+      }
+    }
+
+    function patientRow(patient) {
+      const row = element('div', 'list-item');
+      const info = element('div');
+      info.append(element('div', '', patient.fullName), element('div', 'list-meta', `${patient.mrn} · ${patient.phone || ''}`));
+      (patient.allergies || []).forEach((a) => info.append(element('span', 'allergy-tag', a)));
+      const open = element('button', 'btn', 'فتح زيارة');
+      open.addEventListener('click', () => run(open, async () => {
+        const visit = await api('/visits', { patientId: patient.id, specialty: $('specialty').value });
+        notify(`تم فتح الزيارة ${visit.visitNumber}`);
+        await loadQueue();
+      }));
+      row.append(info, open);
+      return row;
+    }
+
+    let searchSeq = 0;
+    async function search(q) {
+      const seq = ++searchSeq;
+      if (!q) return $('searchResults').replaceChildren();
+      try {
+        const results = await api(`/patients?q=${encodeURIComponent(q)}`);
+        if (seq !== searchSeq) return;
+        $('searchResults').replaceChildren(...(results.length ? results.map(patientRow) : [element('div', 'list-meta', 'لا توجد نتائج')]));
+      } catch (err) {
+        notify(err.message, true);
+      }
+    }
+
+    let searchTimer;
+    $('searchQ').addEventListener('input', (e) => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => search(e.target.value.trim()), 300);
     });
 
-    // Mock data for demo (will be replaced by API)
-    const mockPatients = [
-      { mrn: 'MRN00001001', fullName: 'أحمد محمد علي', phone: '01012345678', allergies: ['بنسلين'] },
-      { mrn: 'MRN00001002', fullName: 'فاطمة حسن إبراهيم', phone: '01098765432', allergies: [] }
-    ];
-
-    function registerPatient() {
-      const fullName = document.getElementById('fullName').value.trim();
-      const phone = document.getElementById('phone').value.trim();
-      if (!fullName || !phone) {
-        alert('الاسم ورقم الهاتف مطلوبان');
-        return;
-      }
-      alert('تم تسجيل المريض بنجاح (واجهة تجريبية)\nسيتم الربط بالـ API قريباً');
+    async function loadQueue() {
+      const visits = await api('/visits/open');
+      const rows = visits.map((v) => {
+        const row = element('div', 'list-item');
+        const info = element('div');
+        info.append(element('div', '', v.patientName), element('div', 'list-meta', `${v.visitNumber} · ${v.specialty}`));
+        row.append(info, element('span', 'list-meta', v.queueStatus === 'called' ? 'تم النداء' : 'في الانتظار'));
+        return row;
+      });
+      $('queue').replaceChildren(...(rows.length ? rows : [element('div', 'list-meta', 'لا يوجد مرضى في الانتظار')]));
     }
 
-    function searchPatients() {
-      const q = document.getElementById('searchQ').value.trim().toLowerCase();
-      const container = document.getElementById('searchResults');
-      if (!q) {
-        container.innerHTML = '<p style="color:var(--color-text-muted); font-size:0.9rem">اكتب للبحث...</p>';
-        return;
-      }
-      const results = mockPatients.filter(p =>
-        p.fullName.includes(q) || p.phone.includes(q) || p.mrn.toLowerCase().includes(q)
-      );
-      if (results.length === 0) {
-        container.innerHTML = '<p style="color:var(--color-text-muted)">لا توجد نتائج</p>';
-        return;
-      }
-      container.innerHTML = results.map(p => `
-        <div class="patient-result">
-          <div class="patient-mrn">${p.mrn}</div>
-          <div style="font-weight:500">${p.fullName}</div>
-          <div style="font-size:0.85rem; color:var(--color-text-muted)">${p.phone}</div>
-          ${p.allergies.map(a => `<span class="allergy-tag">${a}</span>`).join('')}
-        </div>
-      `).join('');
-    }
+    $('patientForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const form = e.target;
+      run(form.querySelector('[type="submit"]'), async () => {
+        const data = Object.fromEntries(new FormData(form));
+        data.allergies = data.allergies.split(/[,،]/).map((a) => a.trim()).filter(Boolean);
+        const patient = await api('/patients', data);
+        form.reset();
+        notify(`تم تسجيل المريض ${patient.mrn}`);
+        $('searchQ').value = patient.mrn;
+        await search(patient.mrn);
+      });
+    });
+
+    $('callNext').addEventListener('click', (e) => run(e.target, async () => {
+      const visit = await api('/visits/queue/call-next', { specialty: $('specialty').value });
+      notify(`تم نداء ${visit.visitNumber}`);
+      await loadQueue();
+    }));
+
+    loadQueue().catch((err) => notify(err.message, true));
   </script>
 </body>
 </html>
