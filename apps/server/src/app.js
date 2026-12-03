@@ -26,6 +26,8 @@ function createApp() {
   const v1 = express.Router();
   v1.use('/auth', require('./routes/auth.routes'));
   v1.use('/patients', require('./routes/patients.routes'));
+  v1.use('/visits', require('./routes/visits.routes'));
+  v1.use('/queue', require('./routes/queue.routes'));
   app.use('/api/v1', v1);
 
   app.use((req, res, next) => next(new AppError(ErrorCodes.NOT_FOUND, 'المسار غير موجود', 404)));

@@ -12,7 +12,7 @@
     "migrate": "node scripts/migrate.js",
     "seed": "node scripts/seed-admin.js",
     "db:test": "node scripts/test-db.js",
-    "test": "node --test \"apps/server/tests/**/*.test.js\"",
+    "test": "node --test --test-concurrency=1 \"apps/server/tests/**/*.test.js\"",
     "dev:web": "echo Open apps/web/screens/dashboard/index.html"
   },
   "engines": {

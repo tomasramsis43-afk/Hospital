@@ -99,7 +99,7 @@ const RolePermissions = {
     'visit:create', 'visit:read', 'queue:manage'
   ],
   [Roles.DOCTOR]: [
-    'patient:read', 'visit:read', 'emr:read', 'emr:write', 'order:create'
+    'patient:read', 'visit:read', 'queue:manage', 'emr:read', 'emr:write', 'order:create'
   ],
   [Roles.NURSE]: [
     'patient:read', 'visit:read', 'emr:read'
