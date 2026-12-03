@@ -124,5 +124,10 @@
   "treasury.unitPrice": "Unit price",
   "treasury.lineTotal": "Line total",
   "treasury.collectedAmount": "Collected amount",
-  "treasury.receiptFooter": "This receipt was issued electronically by Treasury."
+  "treasury.receiptFooter": "This receipt was issued electronically by Treasury.",
+  "treasury.partial": "Partially paid",
+  "treasury.pending": "Awaiting collection",
+  "treasury.cancellationMeta": "Patient #{patient} · Amount {amount} · {method}",
+  "treasury.defaultApproveReason": "Reviewed and approved for cancellation",
+  "treasury.defaultRejectReason": "Cancellation request rejected after review"
 }
