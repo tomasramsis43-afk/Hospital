@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>الخزينة | Cashier</title>
+  <title>الخزنة | اعتماد وتحصيل</title>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="../../assets/css/tokens.css" />
   <link rel="stylesheet" href="../../assets/css/dashboard.css" />
@@ -15,7 +15,9 @@
     .invoice-row:hover, .invoice-row.active { background: var(--color-bg); }
     .amount { font-weight: 700; font-size: 1.05rem; color: var(--color-midnight-navy); white-space: nowrap; }
     .status-badge { font-size: 0.72rem; padding: 2px 10px; border-radius: 20px; font-weight: 500; white-space: nowrap; }
-    .status-pending { background: rgba(183,154,112,0.15); color: #8a734f; }
+    .status-sent { background: rgba(183,154,112,0.2); color: #8a734f; }
+    .status-approved { background: rgba(59,130,246,0.12); color: #1d4ed8; }
+    .status-returned { background: rgba(245,158,11,0.18); color: #92400e; }
     .status-partial { background: rgba(59,130,246,0.12); color: #1d4ed8; }
     .status-paid { background: rgba(143,169,154,0.2); color: #2E7D4F; }
     .status-voided { background: rgba(239,68,68,0.12); color: #b91c1c; }
@@ -37,7 +39,7 @@
       <header class="top-header">
         <div>
           <strong style="font-size:1.15rem">الخزينة</strong>
-          <span style="color:var(--color-text-muted); margin-right:12px; font-size:0.9rem">السداد والورديات</span>
+          <span style="color:var(--color-text-muted); margin-right:12px; font-size:0.9rem">اعتماد الفواتير والتحصيل والورديات</span>
         </div>
         <div class="header-actions">
           <span class="muted" id="userName"></span>
@@ -51,14 +53,15 @@
         <div class="cashier-grid">
           <div class="panel">
             <div class="panel-title">
-              <span>الفواتير</span>
+              <span>الفواتير الواردة من الاستقبال <span id="inboxCount" class="status-badge status-sent" hidden></span></span>
               <span>
                 <select id="statusFilter" style="padding:6px;border-radius:8px;border:1px solid var(--color-border);font:inherit">
-                  <option value="">الكل</option>
-                  <option value="pending">معلقة</option>
-                  <option value="partial">مدفوعة جزئياً</option>
+                  <option value="sent" selected>بانتظار الاعتماد</option>
+                  <option value="approved,partial">معتمدة — تحصيل</option>
                   <option value="paid">مسددة</option>
+                  <option value="returned">مرتجعة للاستقبال</option>
                   <option value="voided">ملغاة</option>
+                  <option value="">الكل</option>
                 </select>
                 <button class="btn" type="button" id="refreshInvoices">تحديث</button>
               </span>
@@ -75,6 +78,7 @@
             <section class="panel" id="invoicePanel" hidden>
               <div class="panel-title"><span>الفاتورة</span><span id="invoiceNumber" class="muted"></span></div>
               <div id="invoiceDetails"></div>
+              <div id="payFields">
               <div class="field" style="margin-top:12px">
                 <label for="payMethod">طريقة الدفع</label>
                 <select id="payMethod">
@@ -87,42 +91,17 @@
                 <label for="payAmount">المبلغ المدفوع</label>
                 <input id="payAmount" inputmode="decimal" />
               </div>
+              </div>
+              <p class="muted" id="invoiceHint" hidden></p>
               <div class="actions">
+                <button class="btn btn-primary" id="approvePayBtn" type="button">اعتماد وتحصيل</button>
+                <button class="btn" id="returnBtn" type="button">إرجاع للاستقبال</button>
                 <button class="btn btn-primary" id="payBtn" type="button">تأكيد السداد</button>
                 <button class="btn" id="refundBtn" type="button">استرداد</button>
                 <button class="btn" id="voidBtn" type="button">إلغاء الفاتورة</button>
               </div>
             </section>
 
-            <section class="panel">
-              <div class="panel-title"><span>فاتورة جديدة</span></div>
-              <div class="field">
-                <label for="visitSelect">زيارة مفتوحة</label>
-                <select id="visitSelect"><option value="">— اختر زيارة —</option></select>
-              </div>
-              <div class="field">
-                <label for="itemDescription">البند</label>
-                <input id="itemDescription" list="servicesList" placeholder="كشف عيادة…" />
-                <datalist id="servicesList"></datalist>
-              </div>
-              <div style="display:flex;gap:8px">
-                <div class="field" style="flex:1"><label for="itemAmount">المبلغ</label><input id="itemAmount" inputmode="decimal" /></div>
-                <div class="field" style="width:90px"><label for="itemQty">الكمية</label><input id="itemQty" type="number" min="1" value="1" /></div>
-              </div>
-              <div style="display:flex;gap:8px">
-                <div class="field" style="flex:1"><label for="discountPercent">خصم %</label><input id="discountPercent" type="number" min="0" max="100" step="0.01" value="0" /></div>
-                <div class="field" style="flex:2"><label for="discountReason">سبب الخصم (إن وجد)</label><input id="discountReason" /></div>
-              </div>
-              <div style="display:flex;gap:8px">
-                <div class="field" style="flex:1"><label for="approvalUsername">مشرف الاعتماد</label><input id="approvalUsername" autocomplete="off" /></div>
-                <div class="field" style="flex:1"><label for="approvalPassword">كلمة مروره</label><input id="approvalPassword" type="password" autocomplete="off" /></div>
-              </div>
-              <div class="actions">
-                <button class="btn" id="addItemBtn" type="button">إضافة بند</button>
-                <button class="btn btn-primary" id="createInvoiceBtn" type="button">إنشاء الفاتورة</button>
-              </div>
-              <div id="draftItems" class="muted" style="margin-top:10px"></div>
-            </section>
           </div>
         </div>
       </div>
@@ -135,11 +114,11 @@
     const $ = (id) => document.getElementById(id);
     const money = (v) => Number(v || 0).toFixed(2);
     const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : `idem-${Date.now()}-${Math.random()}`);
-    const canRefund = (session.user?.roles || []).some((r) => ['super_admin', 'cashier_supervisor', 'financial_director'].includes(r));
+    const canRefund = (session.user?.roles || []).some((r) => ['super_admin', 'financial_director'].includes(r));
+    const canVoid = (session.user?.roles || []).some((r) => ['super_admin', 'cashier_supervisor', 'financial_director'].includes(r));
     const canCloseShift = (session.user?.roles || []).some((r) => ['super_admin', 'cashier_supervisor', 'financial_director', 'accountant'].includes(r));
     let shift = null;
     let selected = null;
-    let draftItems = [];
 
     function notify(text, isError = false) {
       $('message').textContent = text || '';
@@ -172,7 +151,8 @@
     }
 
     function statusLabel(status) {
-      return { pending: 'معلقة', partial: 'مدفوعة جزئياً', paid: 'مسددة', voided: 'ملغاة' }[status] || status;
+      return { sent: 'بانتظار الاعتماد', approved: 'معتمدة', partial: 'مدفوعة جزئياً', paid: 'مسددة',
+        returned: 'مرتجعة للاستقبال', voided: 'ملغاة', draft: 'مسودة' }[status] || status;
     }
 
     async function loadShift() {
@@ -275,6 +255,10 @@
     async function loadInvoices() {
       const status = $('statusFilter').value;
       const list = await api(`/invoices${status ? `?status=${encodeURIComponent(status)}` : ''}`);
+      const waiting = status === 'sent' ? list.length
+        : (await api('/invoices?status=sent&limit=200').catch(() => [])).length;
+      $('inboxCount').textContent = `${waiting} بانتظار الاعتماد`;
+      $('inboxCount').hidden = waiting === 0;
       const rows = list.map((inv) => {
         const row = document.createElement('div');
         row.className = 'invoice-row';
@@ -285,7 +269,7 @@
         title.textContent = inv.invoiceNumber;
         const meta = document.createElement('div');
         meta.className = 'muted';
-        meta.textContent = `مريض #${inv.patientId} · ${new Date(inv.createdAt).toLocaleString('ar-EG')}`;
+        meta.textContent = `${inv.patientName || `مريض #${inv.patientId}`} · ${new Date(inv.sentAt || inv.createdAt).toLocaleString('ar-EG')}`;
         info.append(title, meta);
         const right = document.createElement('div');
         right.style.textAlign = 'left';
@@ -307,13 +291,13 @@
     async function openInvoice(id) {
       const inv = await api(`/invoices/${id}`);
       selected = inv;
-      const patient = await api(`/patients/${inv.patientId}`).catch(() => null);
       $('invoicePanel').hidden = false;
       $('invoiceNumber').textContent = inv.invoiceNumber;
       $('payAmount').value = money(inv.remaining ?? inv.total);
       const details = $('invoiceDetails');
       details.replaceChildren();
-      if (patient) details.append(kv('المريض', `${patient.fullName} · ${patient.mrn}`));
+      details.append(kv('المريض', `${inv.patientName || ''} · ${inv.patientMrn || ''}`));
+      details.append(kv('الحالة', statusLabel(inv.status)));
       details.append(kv('الإجمالي', `${money(inv.subtotal ?? inv.total)} ج.م`));
       if (Number(inv.discount) > 0) {
         details.append(kv(`خصم ${inv.discountPercent}%`, `- ${money(inv.discount)} ج.م`));
@@ -325,18 +309,64 @@
       items.style.marginTop = '8px';
       items.textContent = (inv.items || []).map((i) => `${i.description} ×${i.quantity}`).join('، ') || '';
       details.append(items);
+      if (inv.status === 'returned') details.append(kv('سبب الإرجاع', inv.returnReason || ''));
       if (inv.status === 'voided') details.append(kv('السبب', inv.voidReason || ''));
+
+      const own = session.user?.id != null && inv.createdBy === session.user.id;
+      const awaiting = inv.status === 'sent';
+      const collectable = ['approved', 'partial'].includes(inv.status);
+      const hint = $('invoiceHint');
+      hint.hidden = !(awaiting && own);
+      hint.textContent = 'لا يمكنك اعتماد فاتورة أنشأتها بنفسك، يعتمدها موظف خزنة آخر.';
+      $('payFields').hidden = !(awaiting || collectable);
+      $('approvePayBtn').hidden = !awaiting;
+      $('approvePayBtn').disabled = own;
+      $('returnBtn').hidden = !awaiting;
+      $('payBtn').hidden = !collectable;
+      $('refundBtn').hidden = !(canRefund && Number(inv.paidAmount) > 0);
+      $('voidBtn').hidden = !(canVoid && inv.status === 'approved' && Number(inv.paidAmount) === 0);
       await loadInvoices();
     }
 
     async function pay() {
       if (!shift) throw new Error('افتح وردية أولاً قبل استلام أي مبلغ');
-      const amount = $('payAmount').value.trim();
-      if (!/^\d+(\.\d{1,2})?$/.test(amount) || !/[1-9]/.test(amount)) throw new Error('أدخل مبلغاً صحيحاً');
+      const amount = validAmount();
       const result = await api(`/invoices/${selected.id}/pay`, {
         amount, method: $('payMethod').value
       }, { idempotencyKey: newKey() });
       notify(`تم السداد — إيصال ${result.payment.receiptNumber}`);
+      await openInvoice(selected.id);
+    }
+
+    function validAmount() {
+      const amount = $('payAmount').value.trim();
+      if (!/^\d+(\.\d{1,2})?$/.test(amount) || !/[1-9]/.test(amount)) throw new Error('أدخل مبلغاً صحيحاً');
+      return amount;
+    }
+
+    // One click for the treasury: approve the invoice, then collect
+    async function approveAndPay() {
+      if (!shift) throw new Error('افتح وردية أولاً قبل اعتماد وتحصيل أي فاتورة');
+      const amount = validAmount();
+      const id = selected.id;
+      await api(`/invoices/${id}/approve`, {}, { idempotencyKey: newKey(), ifMatch: selected.version });
+      try {
+        const result = await api(`/invoices/${id}/pay`, { amount, method: $('payMethod').value },
+          { idempotencyKey: newKey() });
+        notify(`تم الاعتماد والتحصيل — إيصال ${result.payment.receiptNumber}`);
+      } catch (err) {
+        notify(`تم الاعتماد لكن التحصيل لم يتم: ${err.message}`, true);
+      }
+      await openInvoice(id);
+      await loadShift();
+    }
+
+    async function returnToReception() {
+      const reason = window.prompt('سبب الإرجاع للاستقبال');
+      if (!reason || !reason.trim()) return;
+      await api(`/invoices/${selected.id}/return`, { reason: reason.trim() },
+        { idempotencyKey: newKey(), ifMatch: selected.version });
+      notify('تم إرجاع الفاتورة للاستقبال');
       await openInvoice(selected.id);
     }
 
@@ -361,85 +391,15 @@
       await openInvoice(selected.id);
     }
 
-    function renderDraft() {
-      $('draftItems').textContent = draftItems.length
-        ? draftItems.map((i) => `${i.description} ×${i.quantity} — ${money(Number(i.amount) * i.quantity)}`).join(' · ')
-        : '';
-    }
-
-    function addDraftItem() {
-      const description = $('itemDescription').value.trim();
-      const amount = $('itemAmount').value.trim();
-      const quantity = Math.max(1, parseInt($('itemQty').value, 10) || 1);
-      if (!description || !/^\d+(\.\d{1,2})?$/.test(amount) || !/[1-9]/.test(amount)) {
-        return notify('أدخل وصف البند والمبلغ', true);
-      }
-      draftItems.push({ description, amount, quantity });
-      $('itemDescription').value = '';
-      $('itemAmount').value = '';
-      $('itemQty').value = '1';
-      renderDraft();
-    }
-
-    async function createInvoice() {
-      const visitId = Number($('visitSelect').value);
-      if (!visitId) throw new Error('اختر زيارة مفتوحة');
-      if (!draftItems.length) throw new Error('أضف بنداً واحداً على الأقل');
-      const percent = Number($('discountPercent').value || 0);
-      const payload = { visitId, items: draftItems };
-      if (percent > 0) {
-        payload.discountPercent = percent;
-        payload.discountReason = $('discountReason').value.trim();
-        if ($('approvalUsername').value.trim()) {
-          payload.approvalUsername = $('approvalUsername').value.trim();
-          payload.approvalPassword = $('approvalPassword').value;
-        }
-      }
-      const inv = await api('/invoices', payload, { idempotencyKey: newKey() });
-      draftItems = [];
-      renderDraft();
-      $('discountPercent').value = '0';
-      $('discountReason').value = '';
-      $('approvalUsername').value = '';
-      $('approvalPassword').value = '';
-      notify(`تم إنشاء الفاتورة ${inv.invoiceNumber}`);
-      await Promise.all([loadInvoices(), loadVisits()]);
-      await openInvoice(inv.id);
-    }
-
-    async function loadVisits() {
-      const visits = await api('/visits/open');
-      const select = $('visitSelect');
-      const current = select.value;
-      select.replaceChildren(new Option('— اختر زيارة —', ''));
-      for (const v of visits) select.append(new Option(`${v.visitNumber} · ${v.patientName || ''} · ${v.specialty || ''}`, v.id));
-      if (current) select.value = current;
-    }
-
-    async function loadServices() {
-      const services = await api('/services').catch(() => []);
-      $('servicesList').replaceChildren(...services.map((s) => {
-        const option = document.createElement('option');
-        option.value = s.nameAr;
-        option.label = `${money(s.price)} ج.م`;
-        return option;
-      }));
-      $('itemDescription').addEventListener('change', () => {
-        const match = services.find((s) => s.nameAr === $('itemDescription').value);
-        if (match) $('itemAmount').value = money(match.price);
-      });
-    }
-
     $('refreshInvoices').addEventListener('click', (e) => run(e.currentTarget, loadInvoices));
     $('statusFilter').addEventListener('change', () => run(null, loadInvoices));
     $('payBtn').addEventListener('click', (e) => run(e.currentTarget, pay));
     $('refundBtn').addEventListener('click', (e) => run(e.currentTarget, refund));
     $('voidBtn').addEventListener('click', (e) => run(e.currentTarget, voidInvoice));
-    $('addItemBtn').addEventListener('click', addDraftItem);
-    $('createInvoiceBtn').addEventListener('click', (e) => run(e.currentTarget, createInvoice));
+    $('approvePayBtn').addEventListener('click', (e) => run(e.currentTarget, approveAndPay));
+    $('returnBtn').addEventListener('click', (e) => run(e.currentTarget, returnToReception));
 
     $('refundBtn').disabled = !canRefund;
-    $('voidBtn').disabled = !canRefund;
     $('userName').textContent = session.user?.fullName || '';
     if (!session.token) session.logout();
 
@@ -447,12 +407,11 @@
       initTheme($('themeToggle'));
       i18n.initToggle($('langToggle'));
       document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
-      return Promise.all([
-        loadShift(),
-        loadInvoices(),
-        loadVisits(),
-        loadServices()
-      ]);
+      // The inbox refreshes itself while the treasury is looking at it
+      setInterval(() => {
+        if (!document.hidden && $('statusFilter').value === 'sent') loadInvoices().catch(() => {});
+      }, 10000);
+      return Promise.all([loadShift(), loadInvoices()]);
     }).catch((err) => notify(err.message, true));
   </script>
 </body>

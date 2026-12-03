@@ -125,6 +125,64 @@
               <button class="btn btn-primary" id="bookAppointment" data-i18n="booking.submit">حجز الموعد</button>
             </section>
 
+            <section class="panel" id="invoicePanel">
+              <h2 data-i18n="invoice.title">فاتورة للخزنة</h2>
+              <div class="field">
+                <label for="invVisit" data-i18n="invoice.visit">الزيارة المفتوحة</label>
+                <select id="invVisit"><option value="" data-i18n="invoice.pickVisit">— اختر زيارة —</option></select>
+              </div>
+              <div class="field">
+                <label for="invItem" data-i18n="invoice.item">البند</label>
+                <input id="invItem" list="invServices" />
+                <datalist id="invServices"></datalist>
+              </div>
+              <div class="field-row">
+                <div class="field">
+                  <label for="invAmount" data-i18n="invoice.amount">المبلغ</label>
+                  <input id="invAmount" inputmode="decimal" />
+                </div>
+                <div class="field">
+                  <label for="invQty" data-i18n="invoice.qty">الكمية</label>
+                  <input id="invQty" type="number" min="1" max="1000" value="1" />
+                </div>
+              </div>
+              <div class="actions">
+                <button class="btn" type="button" id="invAddItem" data-i18n="invoice.addItem">إضافة بند</button>
+              </div>
+              <div id="invDraft" class="list-meta"></div>
+              <div class="field-row">
+                <div class="field">
+                  <label for="invDiscount" data-i18n="invoice.discount">خصم %</label>
+                  <input id="invDiscount" type="number" min="0" max="100" step="0.01" value="0" />
+                </div>
+                <div class="field">
+                  <label for="invDiscountReason" data-i18n="invoice.discountReason">سبب الخصم</label>
+                  <input id="invDiscountReason" maxlength="200" />
+                </div>
+              </div>
+              <details id="invApproval">
+                <summary class="list-meta" data-i18n="invoice.approvalNeeded">خصم يتجاوز حدك؟ بيانات مشرف الاعتماد</summary>
+                <div class="field-row">
+                  <div class="field">
+                    <label for="invApprover" data-i18n="invoice.approver">مشرف الاعتماد</label>
+                    <input id="invApprover" autocomplete="off" />
+                  </div>
+                  <div class="field">
+                    <label for="invApproverPassword" data-i18n="invoice.approverPassword">كلمة مروره</label>
+                    <input id="invApproverPassword" type="password" autocomplete="off" />
+                  </div>
+                </div>
+              </details>
+              <div class="actions">
+                <button class="btn btn-primary" type="button" id="invSend" data-i18n="invoice.send">إرسال للخزنة</button>
+              </div>
+            </section>
+
+            <section class="panel">
+              <h2 data-i18n="invoice.mine">فواتير الخزنة</h2>
+              <div id="invList"></div>
+            </section>
+
             <section class="panel">
               <h2 data-i18n="appointments.title">مواعيد اليوم</h2>
               <div class="field">
@@ -270,7 +328,7 @@
       open.addEventListener('click', () => run(open, async () => {
         const visit = await api('/visits', { patientId: patient.id, specialty: $('specialty').value });
         notify(t('visit.opened', { number: visit.visitNumber }));
-        await loadQueue();
+        await Promise.all([loadQueue(), loadInvoiceVisits()]);
       }));
       buttons.push(open);
 
@@ -415,13 +473,130 @@
       await loadQueue();
     }));
 
+    // ---------- Invoices: reception sends, the treasury approves and collects ----------
+    const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : `idem-${Date.now()}-${Math.random()}`);
+    const money = (v) => Number(v || 0).toFixed(2);
+    const isMoney = (v) => /^\d+(\.\d{1,2})?$/.test(v) && /[1-9]/.test(v);
+    let invDraft = [];
+
+    function renderInvDraft() {
+      $('invDraft').replaceChildren(...invDraft.map((item, index) => {
+        const row = element('div');
+        row.style.cssText = 'display:flex;justify-content:space-between;gap:8px;padding:4px 0';
+        const text = element('span', null, `${item.description} ×${item.quantity} — ${money(Number(item.amount) * item.quantity)}`);
+        const remove = element('button', 'btn', t('invoice.removeItem'));
+        remove.type = 'button';
+        remove.addEventListener('click', () => { invDraft.splice(index, 1); renderInvDraft(); });
+        row.append(text, remove);
+        return row;
+      }));
+    }
+
+    async function loadInvoiceVisits() {
+      const visits = await api('/visits/open');
+      const select = $('invVisit');
+      const current = select.value;
+      select.replaceChildren(new Option(t('invoice.pickVisit'), ''));
+      for (const v of visits) select.append(new Option(`${v.visitNumber} · ${v.patientName || ''} · ${v.specialty || ''}`, v.id));
+      if (current) select.value = current;
+    }
+
+    async function loadInvoiceServices() {
+      const services = await api('/services').catch(() => []);
+      $('invServices').replaceChildren(...services.map((s) => {
+        const option = document.createElement('option');
+        option.value = s.nameAr;
+        option.label = money(s.price);
+        return option;
+      }));
+      $('invItem').addEventListener('change', () => {
+        const match = services.find((s) => s.nameAr === $('invItem').value);
+        if (match) $('invAmount').value = money(match.price);
+      });
+    }
+
+    function invoiceRow(inv) {
+      const row = element('div', 'list-row');
+      const info = element('div');
+      info.append(element('strong', null, `${inv.invoiceNumber} · ${inv.patientName || ''}`),
+        element('div', 'list-meta', `${money(inv.total)} — ${t(`invoice.status.${inv.status}`)}`));
+      if (inv.status === 'returned' && inv.returnReason) {
+        info.append(element('div', 'list-meta', t('invoice.returnedReason', { reason: inv.returnReason })));
+      }
+      row.append(info);
+      // Reception can pull an invoice back until the treasury approves it
+      if (['sent', 'returned'].includes(inv.status)) {
+        const recall = element('button', 'btn', t('invoice.recall'));
+        recall.addEventListener('click', () => run(recall, async () => {
+          const reason = window.prompt(t('invoice.recallReason'));
+          if (!reason || !reason.trim()) return;
+          await api(`/invoices/${inv.id}/void`, { reason: reason.trim() },
+            { idempotencyKey: newKey(), ifMatch: inv.version });
+          notify(t('invoice.recalled', { number: inv.invoiceNumber }));
+          await loadInvoices();
+        }));
+        row.append(recall);
+      }
+      return row;
+    }
+
+    async function loadInvoices() {
+      const list = await api('/invoices?limit=30');
+      $('invList').replaceChildren(...(list.length ? list.map(invoiceRow) : [element('div', 'list-meta', t('invoice.empty'))]));
+    }
+
+    $('invAddItem').addEventListener('click', () => {
+      const description = $('invItem').value.trim();
+      const amount = $('invAmount').value.trim();
+      const quantity = Math.max(1, parseInt($('invQty').value, 10) || 1);
+      if (!description || !isMoney(amount)) return notify(t('invoice.badItem'), true);
+      invDraft.push({ description, amount, quantity });
+      $('invItem').value = '';
+      $('invAmount').value = '';
+      $('invQty').value = '1';
+      renderInvDraft();
+    });
+
+    $('invSend').addEventListener('click', (e) => run(e.currentTarget, async () => {
+      const visitId = Number($('invVisit').value);
+      if (!visitId) throw new Error(t('invoice.noVisit'));
+      if (!invDraft.length) throw new Error(t('invoice.noItems'));
+      const percent = Number($('invDiscount').value || 0);
+      const payload = { visitId, items: invDraft };
+      if (percent > 0) {
+        payload.discountPercent = percent;
+        payload.discountReason = $('invDiscountReason').value.trim();
+        if ($('invApprover').value.trim()) {
+          payload.approvalUsername = $('invApprover').value.trim();
+          payload.approvalPassword = $('invApproverPassword').value;
+        }
+      }
+      let inv;
+      try {
+        inv = await api('/invoices', payload, { idempotencyKey: newKey() });
+      } catch (err) {
+        if (err.details?.requiresApproval) $('invApproval').open = true;
+        throw err;
+      }
+      invDraft = [];
+      renderInvDraft();
+      for (const id of ['invDiscountReason', 'invApprover', 'invApproverPassword']) $(id).value = '';
+      $('invDiscount').value = '0';
+      $('invApproval').open = false;
+      notify(t('invoice.sent', { number: inv.invoiceNumber }));
+      await loadInvoices();
+    }));
+
     i18n.ready
       .then(() => {
         initTheme($('themeToggle'));
         $('apptDate').value = todayStr();
         $('apptListDate').value = todayStr();
         document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
-        return Promise.all([loadQueue(), loadDoctors(), loadAppointments()]);
+        // The treasury answers in the background: keep statuses fresh
+        setInterval(() => { if (!document.hidden) loadInvoices().catch(() => {}); }, 15000);
+        return Promise.all([loadQueue(), loadDoctors(), loadAppointments(),
+          loadInvoiceVisits(), loadInvoiceServices(), loadInvoices()]);
       })
       .catch((err) => notify(err.message, true));
   </script>
