@@ -58,6 +58,7 @@ const Permissions = {
   'shift:close': 'قفل وردية',
   'discount:request': 'طلب خصم',
   'discount:approve': 'اعتماد خصم',
+  'doctor:read': 'عرض دليل الأطباء',
   'service:read': 'عرض دليل الخدمات والأسعار',
   'service:manage': 'إدارة الخدمات والأسعار',
   'discount:read': 'عرض قواعد الخصم',
@@ -105,7 +106,7 @@ const RolePermissions = {
   ],
   [Roles.RECEPTION]: [
     'patient:create', 'patient:read', 'patient:update', 'visit:create', 'invoice:create', 'invoice:read',
-    'receipt:cancel:request', 'service:read', 'discount:read',
+    'receipt:cancel:request', 'doctor:read', 'service:read', 'discount:read',
     'visit:read', 'queue:manage', 'appointment:create', 'appointment:read', 'appointment:manage'
   ],
   [Roles.RECEPTION_SUPERVISOR]: [
