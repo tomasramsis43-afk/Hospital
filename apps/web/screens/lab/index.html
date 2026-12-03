@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>المعمل | Lab</title>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../assets/css/tokens.css" />
+  <link rel="stylesheet" href="../../assets/css/dashboard.css" />
+  <style>
+    .lab-layout { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-5); }
+    .panel {
+      background: var(--color-surface);
+      border-radius: var(--card-radius);
+      border: 1px solid var(--color-border);
+      box-shadow: var(--card-shadow);
+      padding: var(--space-5);
+    }
+    .panel-title { font-weight: 600; margin-bottom: 16px; padding-bottom: 10px; border-bottom: 1px solid var(--color-border); }
+    .sample-row {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 12px 0; border-bottom: 1px solid var(--color-border); cursor: pointer;
+    }
+    .sample-row:hover { background: var(--color-bg); }
+    .badge {
+      font-size: 0.75rem; padding: 2px 10px; border-radius: 20px; font-weight: 500;
+    }
+    .badge-received { background: rgba(120,148,178,0.15); color: #4a6a8a; }
+    .badge-critical { background: rgba(196,92,92,0.15); color: #9b3b3b; }
+    .form-group { margin-bottom: 12px; }
+    .form-group label { display: block; font-size: 0.8rem; color: var(--color-text-muted); margin-bottom: 4px; }
+    .form-group input, .form-group select {
+      width: 100%; padding: 8px 10px; border: 1px solid var(--color-border);
+      border-radius: 8px; font-family: inherit; background: var(--color-bg);
+    }
+    .btn-primary {
+      background: var(--color-midnight-navy); color: white; border: none;
+      padding: 10px 16px; border-radius: 8px; font-family: inherit; font-weight: 600; cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-layout">
+    <main class="main-content" style="margin-right:0">
+      <header class="top-header">
+        <div>
+          <strong>المعمل</strong>
+          <span style="color:var(--color-text-muted); margin-right:12px; font-size:0.9rem">استلام العينات وإدخال النتائج</span>
+        </div>
+        <div class="header-actions">
+          <button class="icon-btn" id="themeToggle">🌙</button>
+        </div>
+      </header>
+
+      <div class="page-content">
+        <div class="lab-layout">
+          <div class="panel">
+            <div class="panel-title">العينات المستلمة</div>
+            <div class="sample-row">
+              <div>
+                <div style="font-weight:600">أحمد محمد علي</div>
+                <div style="font-size:0.8rem; color:var(--color-text-muted)">LAB38475621 • CBC + RBS</div>
+              </div>
+              <span class="badge badge-received">تم الاستلام</span>
+            </div>
+            <div class="sample-row">
+              <div>
+                <div style="font-weight:600">فاطمة حسن</div>
+                <div style="font-size:0.8rem; color:var(--color-text-muted)">LAB38475622 • كيمياء الدم</div>
+              </div>
+              <span class="badge badge-received">تم الاستلام</span>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-title">إدخال نتيجة</div>
+            <div class="form-group">
+              <label>المريض</label>
+              <input type="text" value="أحمد محمد علي — MRN00001001" readonly />
+            </div>
+            <div class="form-group">
+              <label>الفحص</label>
+              <input type="text" value="CBC" />
+            </div>
+            <div class="form-group">
+              <label>القيمة</label>
+              <input type="text" placeholder="مثال: 13.5" />
+            </div>
+            <div class="form-group">
+              <label>الوحدة</label>
+              <input type="text" placeholder="g/dL" />
+            </div>
+            <div class="form-group">
+              <label>العلم</label>
+              <select>
+                <option value="normal">طبيعي</option>
+                <option value="low">منخفض</option>
+                <option value="high">مرتفع</option>
+                <option value="critical">حرج</option>
+              </select>
+            </div>
+            <button class="btn-primary" style="margin-top:12px" onclick="alert('تم حفظ النتيجة (تجريبي)')">حفظ النتيجة</button>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+  <script>
+    document.getElementById('themeToggle').addEventListener('click', () => {
+      document.documentElement.setAttribute('data-theme',
+        document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+    });
+  </script>
+</body>
+</html>
