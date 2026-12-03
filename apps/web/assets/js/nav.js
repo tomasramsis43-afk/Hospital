@@ -5,7 +5,7 @@
   const screens = [
     ['reception', 'الاستقبال', true],
     ['dashboard', 'لوحة القيادة'],
-    ['cashier', 'الخزينة'],
+    ['treasury', 'الخزينة'],
     ['doctor', 'العيادات'],
     ['lab', 'المعمل'],
     ['er', 'الطوارئ'],
