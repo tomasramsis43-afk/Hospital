@@ -88,7 +88,7 @@ const Permissions = {
 const RolePermissions = {
   [Roles.GENERAL_MANAGER]: [
     'patient:read', 'visit:read', 'invoice:read', 'discount:approve',
-    'service:read', 'service:manage', 'discount:read', 'discount:manage', 'receipt:cancel:approve',
+    'service:read', 'service:manage', 'discount:read', 'discount:manage',
     'emr:read', 'user:manage', 'role:assign', 'settings:prices',
     'audit:read', 'report:financial', 'patient:export'
   ],
@@ -133,6 +133,9 @@ const RolePermissions = {
 };
 
 function hasPermission(userRoles = [], permission) {
+  // Separation of duties: even super-admins cannot collect or decide receipt cancellations.
+  if (permission === 'invoice:pay') return userRoles.some((r) => [Roles.TREASURY, Roles.TREASURY_SUPERVISOR].includes(r));
+  if (permission === 'receipt:cancel:approve') return userRoles.includes(Roles.TREASURY_SUPERVISOR);
   if (userRoles.includes(Roles.SUPER_ADMIN)) return true;
   for (const role of userRoles) {
     const perms = RolePermissions[role] || [];
