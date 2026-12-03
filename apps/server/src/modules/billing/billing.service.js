@@ -141,7 +141,10 @@ async function createInvoice({ visitId, items, discountPolicyId = null }, user) 
 async function getInvoice(id, user) {
   requireDb();
   const pool = getPool();
-  const { rows } = await pool.query('SELECT *, total - paid_amount AS remaining FROM invoices WHERE id = $1', [id]);
+  const { rows } = await pool.query(
+    `SELECT i.*, i.total - i.paid_amount AS remaining,
+            p.full_name AS patient_name, p.mrn AS patient_mrn
+     FROM invoices i JOIN patients p ON p.id = i.patient_id WHERE i.id = $1`, [id]);
   const inv = rows[0];
   if (!inv || inv.branch_id !== branchOf(user)) throw new AppError(ErrorCodes.NOT_FOUND, 'الفاتورة غير موجودة', 404);
   const [items, payments] = await Promise.all([
