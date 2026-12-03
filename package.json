@@ -1,0 +1,20 @@
+{
+  "name": "hospital-system",
+  "version": "1.0.0",
+  "description": "Specialized Hospital Management System - Luxury Minimal",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "node apps/server/src/main.js",
+    "worker": "node apps/server/src/worker.js",
+    "dev:web": "echo 'Open apps/web/screens/dashboard/index.html'",
+    "db:migrate": "echo 'Run migrations'",
+    "test": "echo 'Tests coming'"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
