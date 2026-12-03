@@ -207,6 +207,16 @@ async function pay(invoiceId, { amount, method }, user) {
          status = CASE WHEN paid_amount + $2::numeric = total THEN 'paid' ELSE 'partial' END,
          version = version + 1
        WHERE id = $1 RETURNING *, total - paid_amount AS remaining`, [invoiceId, amount]);
+    if (upd.rows[0].status === 'paid' && inv.visit_id) {
+      const released = await client.query(
+        `UPDATE visits SET queue_status = 'waiting'
+         WHERE id = $1 AND billing_required = true AND queue_status = 'awaiting_payment'
+         RETURNING id`, [inv.visit_id]);
+      if (released.rows[0]) {
+        await audit.record(client, { user, action: 'visit.payment_cleared', entity: 'visit',
+          entityId: inv.visit_id, after: { invoiceId, queueStatus: 'waiting' } });
+      }
+    }
     await audit.record(client, { user, action: 'invoice.pay', entity: 'invoice', entityId: invoiceId,
       before: { paidAmount: inv.paid_amount, status: inv.status },
       after: { paidAmount: upd.rows[0].paid_amount, status: upd.rows[0].status, receipt: payment.receipt_number, amount, method } });
