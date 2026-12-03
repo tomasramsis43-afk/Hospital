@@ -16,5 +16,26 @@
   },
   "engines": {
     "node": ">=20"
+  },
+  "main": "index.js",
+  "directories": {
+    "doc": "docs",
+    "test": "tests"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tomasramsis43-afk/Hospital.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/tomasramsis43-afk/Hospital/issues"
+  },
+  "homepage": "https://github.com/tomasramsis43-afk/Hospital#readme",
+  "dependencies": {
+    "dotenv": "^18.0.10",
+    "pg": "^8.23.1"
   }
 }

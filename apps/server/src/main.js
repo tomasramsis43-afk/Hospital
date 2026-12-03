@@ -1,13 +1,13 @@
 /**
  * Hospital System - API Server Entry Point
- * Phase 0 Foundation
+ * Connected to Neon PostgreSQL
  */
 
+require('dotenv').config();
 const { config } = require('./config');
 const { logger } = require('./core/logger/logger');
 const { eventBus, DomainEvents } = require('./core/events/EventBus');
-const { Money } = require('./core/money/Money');
-const { initDb } = require('./core/db/pool');
+const { initDb, isDatabaseMock, getPool } = require('./core/db/pool');
 
 async function bootstrap() {
   logger.info('Hospital System starting', {
@@ -18,13 +18,22 @@ async function bootstrap() {
 
   await initDb(config.db);
 
+  if (isDatabaseMock()) {
+    logger.warn('Running with MOCK database');
+  } else {
+    const pool = getPool();
+    const res = await pool.query('SELECT COUNT(*) as tables FROM information_schema.tables WHERE table_schema = \'public\'');
+    logger.info('Connected to Neon PostgreSQL', {
+      tables: res.rows[0].tables
+    });
+  }
+
   eventBus.subscribe(DomainEvents.INVOICE_PAID, (event) => {
     logger.info('Domain event', { name: event.name, id: event.id });
   });
 
-  logger.info('Phase 0.3 Foundation complete');
-  logger.info('Loaded: Config • Logger • Errors • Money • EventBus • DB Pool • Middleware');
-  logger.info('Next: Auth module + Patients + Reception screen');
+  logger.info('System ready');
+  logger.info('Phases 0-10 foundation loaded + Neon connected');
 }
 
 bootstrap().catch((err) => {
