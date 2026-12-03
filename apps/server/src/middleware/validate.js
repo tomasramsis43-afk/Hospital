@@ -67,6 +67,7 @@ const schemas = {
   }),
   payment: z.object({ amount: money, method }),
   voidInvoice: z.object({ reason: text(500) }),
+  returnInvoice: z.object({ reason: text(500) }),
   refund: z.object({ amount: money, method, reason: text(500) }),
   shiftOpen: z.object({ openingBalance: moneyOrZero.default('0') }),
   shiftClose: z.object({ closingBalance: moneyOrZero }),

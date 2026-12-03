@@ -51,6 +51,8 @@ const Permissions = {
   // Billing & Cashier
   'invoice:create': 'إنشاء فاتورة',
   'invoice:read': 'عرض الفواتير',
+  'invoice:approve': 'اعتماد الفاتورة أو إرجاعها للاستقبال',
+  'invoice:recall': 'سحب فاتورة لم تُعتمد',
   'invoice:pay': 'تأكيد السداد',
   'invoice:void': 'إلغاء إيصال',
   'invoice:refund': 'استرداد',
@@ -122,22 +124,24 @@ const RolePermissions = {
     'shift:close', 'report:financial', 'audit:read', 'settings:prices'
   ],
   [Roles.CASHIER]: [
-    'patient:read', 'invoice:create', 'invoice:read', 'invoice:pay', 'shift:open',
+    'patient:read', 'invoice:read', 'invoice:approve', 'invoice:pay', 'shift:open',
     'discount:request'
   ],
   [Roles.CASHIER_SUPERVISOR]: [
-    'patient:read', 'invoice:create', 'invoice:read', 'invoice:pay', 'invoice:void',
+    'patient:read', 'invoice:read', 'invoice:approve', 'invoice:pay', 'invoice:void',
     'shift:open', 'shift:close', 'discount:request', 'discount:approve'
   ],
   [Roles.RECEPTION]: [
     'patient:create', 'patient:read', 'patient:update', 'visit:create',
     'visit:read', 'queue:manage', 'appointment:create', 'appointment:read', 'appointment:manage',
+    'invoice:create', 'invoice:read', 'invoice:recall', 'discount:request',
     'er:create', 'er:read'
   ],
   [Roles.RECEPTION_SUPERVISOR]: [
     'patient:create', 'patient:read', 'patient:update', 'patient:merge',
     'visit:create', 'visit:read', 'queue:manage',
     'appointment:create', 'appointment:read', 'appointment:manage',
+    'invoice:create', 'invoice:read', 'invoice:recall', 'discount:request', 'discount:approve',
     'bed:read', 'admission:read',
     'er:create', 'er:read'
   ],

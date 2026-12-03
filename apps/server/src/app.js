@@ -335,10 +335,16 @@ function buildApiRouter() {
   r.get('/invoices/:id', authenticate, requirePermission('invoice:read'), intParam, wrap(async (req, res) => {
     res.json(await billing.getInvoice(req.params.id, req.user));
   }));
+  r.post('/invoices/:id/approve', authenticate, requirePermission('invoice:approve'), intParam, idempotent, wrap(async (req, res) => {
+    res.json(await billing.approve(req.params.id, req.user, ifMatch(req)));
+  }));
+  r.post('/invoices/:id/return', authenticate, requirePermission('invoice:approve'), intParam, idempotent, validate('returnInvoice'), wrap(async (req, res) => {
+    res.json(await billing.returnInvoice(req.params.id, req.body.reason, req.user, ifMatch(req)));
+  }));
   r.post('/invoices/:id/pay', authenticate, requirePermission('invoice:pay'), intParam, idempotent, validate('payment'), wrap(async (req, res) => {
     res.json(await billing.pay(req.params.id, req.body, req.user));
   }));
-  r.post('/invoices/:id/void', authenticate, requirePermission('invoice:void'), intParam, idempotent, validate('voidInvoice'), wrap(async (req, res) => {
+  r.post('/invoices/:id/void', authenticate, requireAnyPermission('invoice:void', 'invoice:recall'), intParam, idempotent, validate('voidInvoice'), wrap(async (req, res) => {
     res.json(await billing.voidInvoice(req.params.id, req.body.reason, req.user, ifMatch(req)));
   }));
   r.post('/invoices/:id/refund', authenticate, requirePermission('invoice:refund'), intParam, idempotent, validate('refund'), wrap(async (req, res) => {
