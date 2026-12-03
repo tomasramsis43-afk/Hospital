@@ -235,8 +235,8 @@ test('Money never uses floating point', () => {
 });
 
 test('invoice, payment, refund and shift close: money rules hold end to end', async () => {
-  await auth.createUser({ username: 'cash1', password, fullName: 'Cashier', roles: ['cashier'] });
-  await auth.createUser({ username: 'sup1', password, fullName: 'Supervisor', roles: ['cashier_supervisor'] });
+  await auth.createUser({ username: 'cash1', password, fullName: 'Cashier', roles: ['treasury'] });
+  await auth.createUser({ username: 'sup1', password, fullName: 'Supervisor', roles: ['treasury_supervisor'] });
   await auth.createUser({ username: 'fin1', password, fullName: 'Finance', roles: ['financial_director'] });
   const admin = (await login('admin')).body.token;
   const cash = (await login('cash1')).body.token;
@@ -246,11 +246,15 @@ test('invoice, payment, refund and shift close: money rules hold end to end', as
   const p = await call('/api/patients', { fullName: 'مريض الفاتورة', phone: '01077770000' }, admin);
   const visit = await call('/api/visits', { patientId: p.body.id }, admin);
 
-  // invoice: 150.50 + 3 x 0.10 = 150.80 exactly
-  const items = [{ description: 'كشف', amount: '150.50', quantity: 1 }, { description: 'تحليل', amount: 0.1, quantity: 3 }];
-  assert.strictEqual((await callMoney('/api/invoices', { visitId: visit.body.id, items }, cash, null)).status, 400, 'key required');
-  assert.strictEqual((await callMoney('/api/invoices', { visitId: visit.body.id, items: [{ description: 'x', amount: '1.005' }] }, cash, newKey())).status, 400);
-  const inv = await callMoney('/api/invoices', { visitId: visit.body.id, items }, cash, newKey());
+  // Invoice lines reference management-owned catalogue prices, never browser-supplied amounts.
+  const serviceA = await call('/api/services', { code: `BILL_A_${newKey().slice(0,8)}`,
+    nameAr: 'كشف', department: 'عام', price: '150.50' }, admin);
+  const serviceB = await call('/api/services', { code: `BILL_B_${newKey().slice(0,8)}`,
+    nameAr: 'تحليل', department: 'معمل', price: '0.10' }, admin);
+  const items = [{ serviceId: serviceA.body.id, quantity: 1 }, { serviceId: serviceB.body.id, quantity: 3 }];
+  assert.strictEqual((await callMoney('/api/invoices', { visitId: visit.body.id, items }, admin, null)).status, 400, 'key required');
+  assert.strictEqual((await callMoney('/api/invoices', { visitId: visit.body.id, items: [{ serviceId: serviceA.body.id, amount: '1.005' }] }, admin, newKey())).status, 400);
+  const inv = await callMoney('/api/invoices', { visitId: visit.body.id, items }, admin, newKey());
   assert.strictEqual(inv.status, 201);
   assert.strictEqual(inv.body.total, '150.80');
   const id = inv.body.id;
@@ -318,10 +322,14 @@ test('voiding: unpaid invoices only, stale versions refused, voided invoices tak
   const sup = (await login('sup1')).body.token;
   const p = await call('/api/patients', { fullName: 'مريض الإلغاء', phone: '01088880000' }, admin);
   const visit = await call('/api/visits', { patientId: p.body.id }, admin);
-  const inv = await callMoney('/api/invoices', { visitId: visit.body.id, items: [{ description: 'كشف', amount: '200' }] }, cash, newKey());
+  const service = await call('/api/services', { code: `VOID_${newKey().slice(0,8)}`,
+    nameAr: 'كشف', department: 'عام', price: '200.00' }, admin);
+  const inv = await callMoney('/api/invoices', { visitId: visit.body.id,
+    items: [{ serviceId: service.body.id, quantity: 1 }] }, admin, newKey());
   assert.strictEqual((await callMoney(`/api/invoices/${inv.body.id}/void`, { reason: 'خطأ إدخال' }, cash, newKey())).status, 403);
-  assert.strictEqual((await callMoney(`/api/invoices/${inv.body.id}/void`, { reason: 'خطأ إدخال' }, sup, newKey(), { 'If-Match': '7' })).status, 412);
-  const voided = await callMoney(`/api/invoices/${inv.body.id}/void`, { reason: 'خطأ إدخال' }, sup, newKey(), { 'If-Match': '1' });
+  const fin = (await login('fin1')).body.token;
+  assert.strictEqual((await callMoney(`/api/invoices/${inv.body.id}/void`, { reason: 'خطأ إدخال' }, fin, newKey(), { 'If-Match': '7' })).status, 412);
+  const voided = await callMoney(`/api/invoices/${inv.body.id}/void`, { reason: 'خطأ إدخال' }, fin, newKey(), { 'If-Match': '1' });
   assert.strictEqual(voided.body.status, 'voided');
   const shift = await callMoney('/api/shifts/open', { openingBalance: '0' }, cash, newKey());
   assert.strictEqual(shift.status, 201);
@@ -333,7 +341,10 @@ test('two identical payment requests at the same moment charge once', async () =
   const cash = (await login('cash1')).body.token;
   const p = await call('/api/patients', { fullName: 'مريض التزامن', phone: '01099990000' }, admin);
   const visit = await call('/api/visits', { patientId: p.body.id }, admin);
-  const inv = await callMoney('/api/invoices', { visitId: visit.body.id, items: [{ description: 'كشف', amount: '80' }] }, cash, newKey());
+  const service = await call('/api/services', { code: `CONCUR_${newKey().slice(0,8)}`,
+    nameAr: 'كشف', department: 'عام', price: '80.00' }, admin);
+  const inv = await callMoney('/api/invoices', { visitId: visit.body.id,
+    items: [{ serviceId: service.body.id, quantity: 1 }] }, admin, newKey());
   const key = newKey();
   const results = await Promise.all([1, 2, 3].map(() =>
     callMoney(`/api/invoices/${inv.body.id}/pay`, { amount: '80', method: 'card' }, cash, key)));
