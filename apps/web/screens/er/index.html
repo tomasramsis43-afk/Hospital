@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>الطوارئ | ER</title>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../assets/css/tokens.css" />
+  <link rel="stylesheet" href="../../assets/css/dashboard.css" />
+  <style>
+    .er-grid { display: grid; grid-template-columns: 1fr 360px; gap: var(--space-5); }
+    .panel {
+      background: var(--color-surface); border-radius: var(--card-radius);
+      border: 1px solid var(--color-border); box-shadow: var(--card-shadow); padding: var(--space-5);
+    }
+    .panel-title { font-weight: 600; margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--color-border); }
+    .ticket {
+      padding: 12px; border-radius: 10px; margin-bottom: 10px; border: 1px solid var(--color-border);
+      cursor: pointer; transition: all 0.15s;
+    }
+    .ticket:hover { border-color: var(--color-champagne-gold); }
+    .ticket.critical { border-right: 4px solid #C45C5C; background: rgba(196,92,92,0.04); }
+    .ticket.urgent { border-right: 4px solid #C4A35A; }
+    .triage {
+      display: inline-block; width: 24px; height: 24px; border-radius: 50%;
+      text-align: center; line-height: 24px; font-size: 0.75rem; font-weight: 700; color: white;
+    }
+    .t1 { background: #C45C5C; } .t2 { background: #D17A4A; } .t3 { background: #C4A35A; }
+    .t4 { background: #5B9A6F; } .t5 { background: #7894B2; }
+    .btn-primary {
+      background: var(--color-midnight-navy); color: white; border: none;
+      padding: 10px 16px; border-radius: 8px; font-family: inherit; font-weight: 600; cursor: pointer; width: 100%;
+    }
+    .form-group { margin-bottom: 12px; }
+    .form-group label { display: block; font-size: 0.8rem; color: var(--color-text-muted); margin-bottom: 4px; }
+    .form-group input, .form-group select, .form-group textarea {
+      width: 100%; padding: 8px 10px; border: 1px solid var(--color-border);
+      border-radius: 8px; font-family: inherit; background: var(--color-bg); color: var(--color-text-primary);
+    }
+  </style>
+</head>
+<body>
+  <div class="app-layout">
+    <main class="main-content" style="margin-right:0">
+      <header class="top-header">
+        <div>
+          <strong>الطوارئ</strong>
+          <span style="color:var(--color-text-muted); margin-right:12px; font-size:0.9rem">فتح تذكرة سريع</span>
+        </div>
+        <div class="header-actions">
+          <button class="icon-btn" id="themeToggle">🌙</button>
+        </div>
+      </header>
+
+      <div class="page-content">
+        <div class="er-grid">
+          <div class="panel">
+            <div class="panel-title">التذاكر النشطة</div>
+            
+            <div class="ticket critical">
+              <div style="display:flex; justify-content:space-between; align-items:center">
+                <div>
+                  <span class="triage t1">1</span>
+                  <strong style="margin-right:8px">مجهول — إصابة حادث</strong>
+                </div>
+                <span style="font-size:0.8rem; color:var(--color-text-muted)">ER00101 • منذ 4 دقائق</span>
+              </div>
+            </div>
+
+            <div class="ticket urgent">
+              <div style="display:flex; justify-content:space-between; align-items:center">
+                <div>
+                  <span class="triage t2">2</span>
+                  <strong style="margin-right:8px">سارة أحمد — ألم صدري</strong>
+                </div>
+                <span style="font-size:0.8rem; color:var(--color-text-muted)">ER00102 • منذ 12 دقيقة</span>
+              </div>
+            </div>
+
+            <div class="ticket">
+              <div style="display:flex; justify-content:space-between; align-items:center">
+                <div>
+                  <span class="triage t3">3</span>
+                  <strong style="margin-right:8px">محمود حسن — حمى عالية</strong>
+                </div>
+                <span style="font-size:0.8rem; color:var(--color-text-muted)">ER00103 • منذ 25 دقيقة</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-title">فتح تذكرة جديدة</div>
+            <div class="form-group">
+              <label>اسم المريض</label>
+              <input type="text" placeholder="أو اتركه مجهول" />
+            </div>
+            <div class="form-group">
+              <label>مستوى الفرز (Triage)</label>
+              <select>
+                <option value="1">1 - حرج</option>
+                <option value="2">2 - طارئ</option>
+                <option value="3" selected>3 - عاجل</option>
+                <option value="4">4 - أقل إلحاحاً</option>
+                <option value="5">5 - غير عاجل</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>طريقة الوصول</label>
+              <select>
+                <option value="walkin">مشي</option>
+                <option value="ambulance">إسعاف</option>
+                <option value="police">شرطة</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>الشكوى الرئيسية</label>
+              <textarea rows="2" placeholder="وصف سريع..."></textarea>
+            </div>
+            <button class="btn-primary" onclick="alert('تم فتح تذكرة الطوارئ (تجريبي)')">فتح التذكرة الآن</button>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+  <script>
+    document.getElementById('themeToggle').addEventListener('click', () => {
+      document.documentElement.setAttribute('data-theme',
+        document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+    });
+  </script>
+</body>
+</html>
