@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>لوحة قيادة المستشفى | Hospital Command Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../assets/css/tokens.css" />
+  <link rel="stylesheet" href="../../assets/css/dashboard.css" />
+</head>
+<body>
+  <div class="app-layout">
+    <!-- Sidebar -->
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <div class="sidebar-logo">H</div>
+        <span class="sidebar-brand">المستشفى التخصصي</span>
+      </div>
+
+      <nav class="sidebar-nav">
+        <div class="nav-section">
+          <div class="nav-section-title">الرئيسية</div>
+          <a class="nav-item active" href="#">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><path d="M9 22V12h6v10"/></svg>
+            لوحة القيادة
+          </a>
+        </div>
+
+        <div class="nav-section">
+          <div class="nav-section-title">العيادات</div>
+          <a class="nav-item" href="#">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M16 4h2a2 2 0 012 2v14a2 2 0 01-2 2H6a2 2 0 01-2-2V6a2 2 0 012-2h2"/><path d="M15 2H9a1 1 0 00-1 1v2a1 1 0 001 1h6a1 1 0 001-1V3a1 1 0 00-1-1z"/><path d="M9 14h6"/><path d="M9 18h6"/><path d="M9 10h6"/></svg>
+            العيادات الخارجية
+          </a>
+          <a class="nav-item" href="#">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg>
+            الداخلي والأسرة
+          </a>
+          <a class="nav-item" href="#">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/><path d="M10 9H8"/></svg>
+            الملف الطبي
+          </a>
+          <a class="nav-item" href="#">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
+            غرف العمليات
+          </a>
+        </div>
+
+        <div class="nav-section">
+          <div class="nav-section-title">التشخيص</div>
+          <a class="nav-item" href="#">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 3h6v4H9z"/><path d="M8 7h8v13a1 1 0 01-1 1H9a1 1 0 01-1-1V7z"/><path d="M10 11h4"/><path d="M12 11v4"/></svg>
+            المعمل
+          </a>
+          <a class="nav-item" href="#">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/></svg>
+            الأشعة
+          </a>
+          <a class="nav-item" href="#">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 3h6l1 4H8l1-4z"/><path d="M8 7v13a1 1 0 001 1h6a1 1 0 001-1V7"/><path d="M10 11v4"/><path d="M14 11v4"/></svg>
+            الصيدلية
+          </a>
+        </div>
+
+        <div class="nav-section">
+          <div class="nav-section-title">التشغيل</div>
+          <a class="nav-item" href="#">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>
+            المرضى
+          </a>
+          <a class="nav-item" href="#">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>
+            الموظفين
+          </a>
+          <a class="nav-item" href="#">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 16V8a2 2 0 00-1-1.73l-7-4a2 2 0 00-2 0l-7 4A2 2 0 003 8v8a2 2 0 001 1.73l7 4a2 2 0 002 0l7-4A2 2 0 0021 16z"/></svg>
+            المخازن
+          </a>
+        </div>
+
+        <div class="nav-section">
+          <div class="nav-section-title">المالية</div>
+          <a class="nav-item" href="#">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg>
+            الفواتير والخزينة
+          </a>
+          <a class="nav-item" href="#">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 20V10"/><path d="M12 20V4"/><path d="M6 20v-6"/></svg>
+            التقارير
+          </a>
+        </div>
+      </nav>
+    </aside>
+
+    <!-- Main -->
+    <main class="main-content">
+      <header class="top-header">
+        <div class="search-box">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+          <input type="text" placeholder="بحث عن مريض، موعد، سجل..." />
+        </div>
+        <div class="header-actions">
+          <button class="icon-btn" title="الوضع الليلي" id="themeToggle">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>
+          </button>
+          <button class="icon-btn" title="الإشعارات">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <div class="page-content">
+        <div class="page-header">
+          <h1 class="page-title">لوحة قيادة المستشفى</h1>
+          <p class="page-subtitle">نظرة تنفيذية على عمليات المستشفى</p>
+        </div>
+
+        <!-- Metrics -->
+        <div class="metrics-grid">
+          <div class="metric-card">
+            <div class="metric-card-header">
+              <span class="metric-label">إجمالي المرضى اليوم</span>
+              <div class="metric-icon navy">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>
+              </div>
+            </div>
+            <div class="metric-value">08</div>
+            <span class="metric-trend up">↑ 15% عن الأسبوع الماضي</span>
+          </div>
+
+          <div class="metric-card">
+            <div class="metric-card-header">
+              <span class="metric-label">زيارات العيادات</span>
+              <div class="metric-icon sage">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M16 4h2a2 2 0 012 2v14a2 2 0 01-2 2H6a2 2 0 01-2-2V6a2 2 0 012-2h2"/><path d="M15 2H9a1 1 0 00-1 1v2a1 1 0 001 1h6a1 1 0 001-1V3a1 1 0 00-1-1z"/></svg>
+              </div>
+            </div>
+            <div class="metric-value">248</div>
+            <span class="metric-trend up">↑ 10% عن الأسبوع الماضي</span>
+          </div>
+
+          <div class="metric-card">
+            <div class="metric-card-header">
+              <span class="metric-label">إشغال الأسرة</span>
+              <div class="metric-icon blue">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg>
+              </div>
+            </div>
+            <div class="metric-value">342</div>
+            <span class="metric-trend down">↓ 12% عن الأسبوع الماضي</span>
+          </div>
+
+          <div class="metric-card">
+            <div class="metric-card-header">
+              <span class="metric-label">إيراد اليوم</span>
+              <div class="metric-icon">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 1v22"/><path d="M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/></svg>
+              </div>
+            </div>
+            <div class="metric-value">65k</div>
+            <span class="metric-trend up">↑ 8% عن الأسبوع الماضي</span>
+          </div>
+        </div>
+
+        <!-- Charts -->
+        <div class="charts-grid">
+          <div class="chart-card">
+            <div class="chart-header">
+              <h3 class="chart-title">اتجاه الإيرادات</h3>
+              <select class="chart-select">
+                <option>شهري</option>
+                <option>أسبوعي</option>
+              </select>
+            </div>
+            <div class="line-chart-area">
+              مخطط الإيرادات (سيتم ربطه لاحقاً)
+            </div>
+          </div>
+
+          <div class="chart-card">
+            <div class="chart-header">
+              <h3 class="chart-title">تدفق المرضى</h3>
+            </div>
+            <div class="chart-placeholder">
+              <div class="chart-bar" style="height: 45%"></div>
+              <div class="chart-bar" style="height: 70%"></div>
+              <div class="chart-bar" style="height: 55%"></div>
+              <div class="chart-bar" style="height: 85%"></div>
+              <div class="chart-bar" style="height: 60%"></div>
+              <div class="chart-bar" style="height: 75%"></div>
+              <div class="chart-bar" style="height: 40%"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom -->
+        <div class="bottom-grid">
+          <div class="list-card">
+            <div class="list-card-header">
+              <h3 class="list-card-title">تنبيهات حرجة</h3>
+              <span class="badge">4</span>
+            </div>
+            <div class="list-item">
+              <div class="list-item-left">
+                <span class="status-dot"></span>
+                <div>
+                  <div class="list-item-title">نقص في مخزون الدم O-</div>
+                  <div class="list-item-sub">بنك الدم • منذ 12 دقيقة</div>
+                </div>
+              </div>
+            </div>
+            <div class="list-item">
+              <div class="list-item-left">
+                <span class="status-dot warning"></span>
+                <div>
+                  <div class="list-item-title">تأخير في نتائج معمل الطوارئ</div>
+                  <div class="list-item-sub">المعمل • منذ 28 دقيقة</div>
+                </div>
+              </div>
+            </div>
+            <div class="list-item">
+              <div class="list-item-left">
+                <span class="status-dot"></span>
+                <div>
+                  <div class="list-item-title">سرير عناية مركزة غير متاح</div>
+                  <div class="list-item-sub">العناية • منذ ساعة</div>
+                </div>
+              </div>
+            </div>
+            <div class="list-item">
+              <div class="list-item-left">
+                <span class="status-dot warning"></span>
+                <div>
+                  <div class="list-item-title">صيانة جهاز الأشعة المقطعية</div>
+                  <div class="list-item-sub">الأشعة • منذ ساعتين</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="list-card">
+            <div class="list-card-header">
+              <h3 class="list-card-title">موافقات معلقة</h3>
+              <span class="badge" style="background:rgba(183,154,112,0.15);color:#B79A70">3</span>
+            </div>
+            <div class="list-item">
+              <div class="list-item-left">
+                <span class="status-dot warning"></span>
+                <div>
+                  <div class="list-item-title">خصم استثنائي على فاتورة</div>
+                  <div class="list-item-sub">الخزينة • بانتظار المدير المالي</div>
+                </div>
+              </div>
+            </div>
+            <div class="list-item">
+              <div class="list-item-left">
+                <span class="status-dot warning"></span>
+                <div>
+                  <div class="list-item-title">طلب صرف أدوية خارج البروتوكول</div>
+                  <div class="list-item-sub">الصيدلية • بانتظار المدير الطبي</div>
+                </div>
+              </div>
+            </div>
+            <div class="list-item">
+              <div class="list-item-left">
+                <span class="status-dot success"></span>
+                <div>
+                  <div class="list-item-title">تعديل جدول العمليات</div>
+                  <div class="list-item-sub">غرف العمليات • تمت المراجعة</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    // Theme toggle
+    const toggle = document.getElementById('themeToggle');
+    toggle.addEventListener('click', () => {
+      const html = document.documentElement;
+      const current = html.getAttribute('data-theme');
+      html.setAttribute('data-theme', current === 'dark' ? 'light' : 'dark');
+    });
+  </script>
+</body>
+</html>
