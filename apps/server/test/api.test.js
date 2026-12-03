@@ -539,6 +539,74 @@ test('lab and radiology: payment first, sample, critical results, report verific
   assert.strictEqual(doctorRead.body.length, 1);
 });
 
+// ---------------- Phase 5: inpatient ----------------
+
+test('inpatient: admission locks the bed, nursing notes append, discharge frees it to cleaning', async () => {
+  await auth.createUser({ username: 'nurse1', password, fullName: 'Nurse One', roles: ['nurse'] });
+  const admin = (await login('admin')).body.token;
+  const doctor = (await login('doctor')).body.token;
+  const nurse = (await login('nurse1')).body.token;
+  const reception = (await login('desk')).body.token;
+
+  const patient = await call('/api/patients', { fullName: 'مريض داخلي', phone: '01055550000' }, admin);
+  const beds = await call('/api/beds', null, nurse);
+  assert.strictEqual(beds.status, 200);
+  assert.ok(beds.body.length >= 12);
+  const bed = beds.body.find((b) => b.status === 'available');
+  assert.ok(bed, 'a seeded available bed exists');
+
+  assert.strictEqual((await call('/api/admissions', null, reception)).status, 403);
+
+  const admission = await call('/api/admissions', {
+    patientId: patient.body.id, bedId: bed.id, diagnosis: 'التهاب رئوي'
+  }, doctor);
+  assert.strictEqual(admission.status, 201);
+  assert.strictEqual(admission.body.status, 'active');
+
+  const duplicate = await call('/api/admissions', {
+    patientId: patient.body.id, bedId: bed.id
+  }, doctor);
+  assert.strictEqual(duplicate.status, 409);
+
+  const occupied = (await call('/api/beds', null, nurse)).body.find((b) => b.id === bed.id);
+  assert.strictEqual(occupied.status, 'occupied');
+  assert.strictEqual(occupied.patientName, 'مريض داخلي');
+
+  const blocked = await call(`/api/beds/${bed.id}/status`, { status: 'maintenance' }, nurse);
+  assert.strictEqual(blocked.status, 409);
+
+  const note = await call(`/api/admissions/${admission.body.id}/notes`, {
+    note: 'المريض مستقر', vitals: { temp: '37.2', bp: '120/80', pulse: 82, spo2: 97 }
+  }, nurse);
+  assert.strictEqual(note.status, 201);
+  assert.strictEqual(note.body.vitals.spo2, 97);
+  assert.strictEqual(note.body.nurseName, 'Nurse One');
+
+  const notes = await call(`/api/admissions/${admission.body.id}/notes`, null, nurse);
+  assert.strictEqual(notes.status, 200);
+  assert.strictEqual(notes.body.length, 1);
+
+  const discharged = await call(`/api/admissions/${admission.body.id}/discharge`, {
+    reason: 'تحسن'
+  }, doctor);
+  assert.strictEqual(discharged.status, 200);
+  assert.strictEqual(discharged.body.status, 'discharged');
+
+  const cleaned = (await call('/api/beds', null, nurse)).body.find((b) => b.id === bed.id);
+  assert.strictEqual(cleaned.status, 'cleaning');
+
+  assert.strictEqual((await call(`/api/admissions/${admission.body.id}/discharge`, {}, doctor)).status, 409);
+
+  const freed = await call(`/api/beds/${bed.id}/status`, { status: 'available' }, nurse);
+  assert.strictEqual(freed.status, 200);
+  assert.strictEqual(freed.body.status, 'available');
+
+  assert.strictEqual((await call(`/api/beds/${bed.id}/status`, { status: 'occupied' }, nurse)).status, 409);
+
+  const history = await call('/api/admissions?status=discharged', null, doctor);
+  assert.ok(history.body.some((a) => a.id === admission.body.id));
+});
+
 // ---------------- Phase 0: two-factor authentication ----------------
 
 test('2FA: enrolment, challenge-only login, TOTP and single-use backup codes', async () => {

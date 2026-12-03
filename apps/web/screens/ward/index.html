@@ -3,39 +3,39 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>الداخلي | Wards & Beds</title>
+  <title>القسم الداخلي | Inpatient</title>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="../../assets/css/tokens.css" />
   <link rel="stylesheet" href="../../assets/css/dashboard.css" />
   <style>
-    .beds-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-      gap: 12px;
-    }
-    .bed-card {
-      background: var(--color-surface);
-      border: 1px solid var(--color-border);
-      border-radius: 12px;
-      padding: 14px;
-      text-align: center;
-      box-shadow: var(--card-shadow);
-      transition: all 0.15s;
-    }
-    .bed-card.available { border-color: #8FA99A; }
-    .bed-card.occupied { border-color: #C45C5C; background: rgba(196,92,92,0.04); }
-    .bed-card.cleaning { border-color: #C4A35A; }
-    .bed-code { font-weight: 700; font-size: 1.1rem; margin-bottom: 4px; }
-    .bed-status { font-size: 0.8rem; color: var(--color-text-muted); }
-    .ward-title {
-      font-size: 1rem; font-weight: 600; margin: 24px 0 12px;
-      color: var(--color-text-primary);
-    }
-    .legend {
-      display: flex; gap: 16px; margin-bottom: 20px; font-size: 0.85rem;
-    }
-    .legend span { display: flex; align-items: center; gap: 6px; }
-    .dot { width: 10px; height: 10px; border-radius: 50%; }
+    .ward-grid { display: grid; grid-template-columns: 1fr 380px; gap: var(--space-5); align-items: start; }
+    .panel { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--card-radius); box-shadow: var(--card-shadow); padding: var(--space-5); margin-bottom: var(--space-4); }
+    .panel-title { font-size: 1rem; font-weight: 600; margin-bottom: var(--space-3); padding-bottom: var(--space-3); border-bottom: 1px solid var(--color-border); display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .ward-title { font-weight: 600; margin: 12px 0 6px; font-size: 0.9rem; }
+    .beds { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
+    .bed { border: 1px solid var(--color-border); border-radius: 10px; padding: 8px; font-size: 0.8rem; cursor: pointer; background: var(--color-bg); }
+    .bed .code { font-weight: 700; font-size: 0.9rem; }
+    .bed.available { border-color: rgba(143,169,154,0.7); }
+    .bed.occupied { border-color: rgba(239,68,68,0.45); background: rgba(239,68,68,0.06); }
+    .bed.cleaning { border-color: rgba(245,158,11,0.5); background: rgba(245,158,11,0.07); }
+    .bed.maintenance { border-color: rgba(107,114,128,0.5); background: rgba(107,114,128,0.08); }
+    .bed.reserved { border-color: rgba(59,130,246,0.5); background: rgba(59,130,246,0.07); }
+    .bed .who { color: var(--color-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .field { margin-bottom: 10px; }
+    .field label { display: block; font-size: 0.78rem; color: var(--color-text-muted); margin-bottom: 4px; }
+    .field input, .field select { width: 100%; padding: 8px 10px; border: 1px solid var(--color-border); border-radius: 8px; font: inherit; background: var(--color-bg); color: var(--color-text-primary); }
+    .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .message { min-height: 22px; color: #2E7D4F; font-size: 0.9rem; }
+    .message.error { color: #b91c1c; }
+    .muted { color: var(--color-text-muted); font-size: 0.85rem; }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+    .adm { padding: 8px; border-bottom: 1px solid var(--color-border); cursor: pointer; border-radius: 8px; }
+    .adm:hover, .adm.active { background: var(--color-bg); }
+    .adm .name { font-weight: 600; }
+    .note { border: 1px solid var(--color-border); border-radius: 10px; padding: 8px; margin-bottom: 6px; background: var(--color-bg); }
+    .note .head { font-size: 0.76rem; color: var(--color-text-muted); margin-bottom: 4px; }
+    .allergy { background: rgba(239,68,68,0.1); border: 1px solid rgba(239,68,68,0.35); color: #b91c1c; border-radius: 10px; padding: 6px 10px; font-size: 0.84rem; margin-bottom: 8px; }
+    @media (max-width: 900px) { .ward-grid { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body>
@@ -43,56 +43,303 @@
     <main class="main-content">
       <header class="top-header">
         <div>
-          <strong>الداخلي والأسرة</strong>
-          <span style="color:var(--color-text-muted); margin-right:12px; font-size:0.9rem">إدارة الإشغال</span>
+          <strong style="font-size:1.15rem">القسم الداخلي</strong>
+          <span style="color:var(--color-text-muted); margin-right:12px; font-size:0.9rem">الأسرّة والإقامات والتمريض</span>
         </div>
         <div class="header-actions">
-          <button class="icon-btn" id="themeToggle">🌙</button>
+          <span class="muted" id="userName"></span>
+          <button class="btn" id="langToggle" type="button"></button>
+          <button class="btn" id="themeToggle" type="button"></button>
         </div>
       </header>
-
       <div class="page-content">
-        <div class="legend">
-          <span><div class="dot" style="background:#8FA99A"></div> متاح</span>
-          <span><div class="dot" style="background:#C45C5C"></div> مشغول</span>
-          <span><div class="dot" style="background:#C4A35A"></div> تنظيف</span>
-          <span><div class="dot" style="background:#7894B2"></div> صيانة</span>
-        </div>
+        <p class="message" id="message" role="status"></p>
+        <div class="ward-grid">
+          <div>
+            <section class="panel">
+              <div class="panel-title"><span>خريطة الأسرّة</span><button class="mini" id="refreshBeds" type="button">تحديث</button></div>
+              <div id="bedsBoard"><div class="muted">جارٍ التحميل…</div></div>
+            </section>
 
-        <div class="ward-title">العناية المركزة (ICU)</div>
-        <div class="beds-grid">
-          <div class="bed-card occupied"><div class="bed-code">ICU-01</div><div class="bed-status">مشغول</div></div>
-          <div class="bed-card occupied"><div class="bed-code">ICU-02</div><div class="bed-status">مشغول</div></div>
-          <div class="bed-card available"><div class="bed-code">ICU-03</div><div class="bed-status">متاح</div></div>
-          <div class="bed-card cleaning"><div class="bed-code">ICU-04</div><div class="bed-status">تنظيف</div></div>
-        </div>
+            <section class="panel">
+              <div class="panel-title"><span>الإقامات النشطة</span></div>
+              <div id="admissionsList"><div class="muted">—</div></div>
+            </section>
 
-        <div class="ward-title">الباطنة</div>
-        <div class="beds-grid">
-          <div class="bed-card occupied"><div class="bed-code">M-01</div><div class="bed-status">مشغول</div></div>
-          <div class="bed-card occupied"><div class="bed-code">M-02</div><div class="bed-status">مشغول</div></div>
-          <div class="bed-card available"><div class="bed-code">M-03</div><div class="bed-status">متاح</div></div>
-          <div class="bed-card available"><div class="bed-code">M-04</div><div class="bed-status">متاح</div></div>
-          <div class="bed-card available"><div class="bed-code">M-05</div><div class="bed-status">متاح</div></div>
-          <div class="bed-card occupied"><div class="bed-code">M-06</div><div class="bed-status">مشغول</div></div>
-        </div>
+            <section class="panel">
+              <div class="panel-title"><span>إدخال مريض</span></div>
+              <div class="field">
+                <label for="patientSearch">بحث عن مريض (اسم أو MRN أو هاتف)</label>
+                <input id="patientSearch" autocomplete="off" />
+              </div>
+              <div id="patientResults" class="muted"></div>
+              <div class="row2">
+                <div class="field"><label for="bedSelect">السرير</label><select id="bedSelect"></select></div>
+                <div class="field"><label for="diagnosis">التشخيص</label><input id="diagnosis" /></div>
+              </div>
+              <div class="actions"><button class="btn btn-primary" id="admitBtn" type="button">تسجيل الإدخال</button></div>
+            </section>
+          </div>
 
-        <div class="ward-title">الجراحة</div>
-        <div class="beds-grid">
-          <div class="bed-card available"><div class="bed-code">S-01</div><div class="bed-status">متاح</div></div>
-          <div class="bed-card occupied"><div class="bed-code">S-02</div><div class="bed-status">مشغول</div></div>
-          <div class="bed-card available"><div class="bed-code">S-03</div><div class="bed-status">متاح</div></div>
+          <div>
+            <section class="panel" id="detailPanel" hidden>
+              <div class="panel-title"><span id="detailTitle"></span></div>
+              <div id="detailMeta" class="muted"></div>
+              <div id="detailAllergy"></div>
+              <div class="actions">
+                <button class="btn" id="dischargeBtn" type="button">اعتماد الخروج</button>
+              </div>
+            </section>
+
+            <section class="panel" id="nursingPanel" hidden>
+              <div class="panel-title"><span>ملاحظات التمريض</span></div>
+              <div id="nursingList"></div>
+              <div class="field" style="margin-top:10px"><label for="nursingNote">ملاحظة جديدة</label><input id="nursingNote" /></div>
+              <div class="row2">
+                <div class="field"><label for="temp">الحرارة</label><input id="temp" inputmode="decimal" /></div>
+                <div class="field"><label for="bp">ضغط الدم</label><input id="bp" placeholder="120/80" /></div>
+              </div>
+              <div class="row2">
+                <div class="field"><label for="pulse">النبض</label><input id="pulse" inputmode="numeric" /></div>
+                <div class="field"><label for="spo2">الأكسجين %</label><input id="spo2" inputmode="numeric" /></div>
+              </div>
+              <div class="actions"><button class="btn" id="addNoteBtn" type="button">حفظ الملاحظة</button></div>
+            </section>
+          </div>
         </div>
       </div>
     </main>
   </div>
-  <script>
-    document.getElementById('themeToggle').addEventListener('click', () => {
-      document.documentElement.setAttribute('data-theme',
-        document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
-    });
-  </script>
+
+  <script src="../../assets/js/i18n.js"></script>
   <script src="../../assets/js/api.js"></script>
-  <script src="../../assets/js/nav.js"></script>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const roles = session.user?.roles || [];
+    const isManager = roles.some((r) => ['super_admin', 'nurse', 'doctor', 'medical_director', 'general_manager'].includes(r));
+    const canAdmit = roles.some((r) => ['super_admin', 'doctor', 'medical_director', 'general_manager'].includes(r));
+    const canDischarge = canAdmit;
+    const canNurse = roles.some((r) => ['super_admin', 'nurse', 'doctor', 'medical_director'].includes(r));
+    let beds = [];
+    let admissions = [];
+    let current = null;
+    let selectedPatient = null;
+
+    function notify(text, isError = false) {
+      $('message').textContent = text || '';
+      $('message').classList.toggle('error', isError);
+    }
+
+    async function run(button, task) {
+      if (button) button.disabled = true;
+      notify('');
+      try { await task(); }
+      catch (err) { notify(err.message, true); }
+      finally { if (button) button.disabled = false; }
+    }
+
+    function el(tag, className, text) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text != null) node.textContent = text;
+      return node;
+    }
+
+    const STATUS_AR = { available: 'متاح', occupied: 'مشغول', reserved: 'محجوز', maintenance: 'صيانة', cleaning: 'تنظيف' };
+
+    async function load() {
+      [beds, admissions] = await Promise.all([api('/beds'), api('/admissions?status=active')]);
+      renderBeds();
+      renderAdmissions();
+      renderBedSelect();
+    }
+
+    function renderBeds() {
+      const board = $('bedsBoard');
+      board.replaceChildren();
+      const wards = [...new Set(beds.map((b) => b.ward))];
+      if (!wards.length) { board.append(el('div', 'muted', 'لا توجد أسرّة')); return; }
+      for (const ward of wards) {
+        board.append(el('div', 'ward-title', ward));
+        const grid = el('div', 'beds');
+        for (const bed of beds.filter((b) => b.ward === ward)) {
+          const card = el('div', `bed ${bed.status}`);
+          card.append(el('div', 'code', bed.code));
+          card.append(el('div', null, STATUS_AR[bed.status] || bed.status));
+          if (bed.patientName) card.append(el('div', 'who', bed.patientName));
+          card.title = bed.status === 'cleaning' ? 'اضغط لتحويل السرير إلى متاح بعد التنظيف'
+            : bed.status === 'available' ? 'اضغط لتسجيل صيانة' : '';
+          card.addEventListener('click', () => run(null, () => bedAction(bed)));
+          grid.append(card);
+        }
+        board.append(grid);
+      }
+    }
+
+    async function bedAction(bed) {
+      if (bed.status === 'cleaning') {
+        await api(`/beds/${bed.id}/status`, { status: 'available' });
+        notify(`السرير ${bed.code} أصبح متاحاً`);
+        await load();
+      } else if (bed.status === 'available') {
+        if (!window.confirm(`تحويل السرير ${bed.code} إلى صيانة؟`)) return;
+        await api(`/beds/${bed.id}/status`, { status: 'maintenance' });
+        notify(`السرير ${bed.code} تحت الصيانة`);
+        await load();
+      } else if (bed.status === 'maintenance') {
+        await api(`/beds/${bed.id}/status`, { status: 'available' });
+        notify(`السرير ${bed.code} عاد للخدمة`);
+        await load();
+      } else if (bed.status === 'occupied' && bed.currentAdmissionId) {
+        const admission = admissions.find((a) => a.id === bed.currentAdmissionId);
+        if (admission) await openAdmission(admission);
+      }
+    }
+
+    function renderAdmissions() {
+      const box = $('admissionsList');
+      box.replaceChildren(...(admissions.length ? admissions.map((a) => {
+        const row = el('div', 'adm');
+        if (current?.id === a.id) row.classList.add('active');
+        row.append(el('div', 'name', `${a.patientName} · ${a.mrn}`));
+        row.append(el('div', 'muted', `${a.bedCode || ''} · ${a.ward || ''} · ${a.doctorName || 'بدون طبيب معالج'}`));
+        row.addEventListener('click', () => run(null, () => openAdmission(a)));
+        return row;
+      }) : [el('div', 'muted', 'لا توجد إقامات نشطة')]));
+    }
+
+    function renderBedSelect() {
+      const select = $('bedSelect');
+      const currentValue = select.value;
+      select.replaceChildren(new Option('— اختر سريراً —', ''));
+      for (const bed of beds.filter((b) => ['available', 'reserved'].includes(b.status))) {
+        select.append(new Option(`${bed.code} · ${bed.ward}`, bed.id));
+      }
+      if (currentValue) select.value = currentValue;
+    }
+
+    async function openAdmission(admission) {
+      const [detail, notes] = await Promise.all([
+        api(`/admissions/${admission.id}`),
+        api(`/admissions/${admission.id}/notes`)
+      ]);
+      current = detail;
+      $('detailPanel').hidden = false;
+      $('nursingPanel').hidden = false;
+      $('detailTitle').textContent = `${detail.patientName} · ${detail.mrn}`;
+      $('detailMeta').textContent = `${detail.bedCode || ''} · ${detail.ward || ''} · ${new Date(detail.admittedAt).toLocaleString('ar-EG')} · ${detail.doctorName || ''}`;
+      const allergy = $('detailAllergy');
+      allergy.replaceChildren();
+      if (detail.allergies?.length) allergy.append(el('div', 'allergy', `⚠ حساسية: ${detail.allergies.join('، ')}`));
+      $('dischargeBtn').disabled = !canDischarge;
+      renderNotes(notes);
+      renderAdmissions();
+    }
+
+    function renderNotes(notes) {
+      const box = $('nursingList');
+      box.replaceChildren(...(notes.length ? notes.map((n) => {
+        const card = el('div', 'note');
+        card.append(el('div', 'head', `${n.nurseName || 'تمريض'} · ${new Date(n.createdAt).toLocaleString('ar-EG')}`));
+        card.append(el('div', null, n.note));
+        const v = n.vitals || {};
+        const parts = [];
+        if (v.temp) parts.push(`حرارة ${v.temp}`);
+        if (v.bp) parts.push(`ضغط ${v.bp}`);
+        if (v.pulse) parts.push(`نبض ${v.pulse}`);
+        if (v.spo2) parts.push(`أكسجين ${v.spo2}%`);
+        if (parts.length) card.append(el('div', 'muted', parts.join(' · ')));
+        return card;
+      }) : [el('div', 'muted', 'لا توجد ملاحظات')]));
+    }
+
+    async function searchPatients() {
+      const q = $('patientSearch').value.trim();
+      const box = $('patientResults');
+      selectedPatient = null;
+      if (q.length < 2) { box.textContent = ''; return; }
+      const results = await api(`/patients?q=${encodeURIComponent(q)}&limit=8`);
+      box.replaceChildren(...(results.length ? results.map((p) => {
+        const row = el('div', 'adm');
+        row.append(el('div', 'name', p.fullName));
+        row.append(el('div', 'muted', `${p.mrn} · ${p.phone || ''}`));
+        row.addEventListener('click', () => {
+          selectedPatient = p;
+          box.replaceChildren(el('div', 'muted', `تم اختيار ${p.fullName} (${p.mrn})`));
+        });
+        return row;
+      }) : [el('div', 'muted', 'لا نتائج')]));
+    }
+
+    async function admit() {
+      if (!selectedPatient) throw new Error('اختر المريض أولاً');
+      const bedId = Number($('bedSelect').value);
+      if (!bedId) throw new Error('اختر السرير');
+      await api('/admissions', {
+        patientId: selectedPatient.id,
+        bedId,
+        diagnosis: $('diagnosis').value.trim()
+      });
+      notify('تم تسجيل الإدخال');
+      selectedPatient = null;
+      $('patientSearch').value = '';
+      $('patientResults').textContent = '';
+      $('diagnosis').value = '';
+      await load();
+    }
+
+    async function discharge() {
+      if (!current) throw new Error('اختر إقامة أولاً');
+      const reason = window.prompt('سبب/ملخص الخروج', 'تحسن الحالة');
+      if (reason == null) return;
+      await api(`/admissions/${current.id}/discharge`, { reason: reason.trim() });
+      notify('تم اعتماد الخروج وتحويل السرير للتنظيف');
+      current = null;
+      $('detailPanel').hidden = true;
+      $('nursingPanel').hidden = true;
+      await load();
+    }
+
+    async function addNote() {
+      if (!current) throw new Error('اختر إقامة أولاً');
+      const note = $('nursingNote').value.trim();
+      if (!note) throw new Error('اكتب الملاحظة');
+      const vitals = {};
+      if ($('temp').value.trim()) vitals.temp = $('temp').value.trim();
+      if ($('bp').value.trim()) vitals.bp = $('bp').value.trim();
+      if ($('pulse').value.trim()) vitals.pulse = Number($('pulse').value);
+      if ($('spo2').value.trim()) vitals.spo2 = Number($('spo2').value);
+      await api(`/admissions/${current.id}/notes`, { note, vitals });
+      notify('تم حفظ ملاحظة التمريض');
+      $('nursingNote').value = '';
+      $('temp').value = '';
+      $('bp').value = '';
+      $('pulse').value = '';
+      $('spo2').value = '';
+      const notes = await api(`/admissions/${current.id}/notes`);
+      renderNotes(notes);
+    }
+
+    $('refreshBeds').addEventListener('click', (e) => run(e.currentTarget, load));
+    $('admitBtn').addEventListener('click', (e) => run(e.currentTarget, admit));
+    $('dischargeBtn').addEventListener('click', (e) => run(e.currentTarget, discharge));
+    $('addNoteBtn').addEventListener('click', (e) => run(e.currentTarget, addNote));
+    $('patientSearch').addEventListener('input', () => {
+      clearTimeout(window.__searchTimer);
+      window.__searchTimer = setTimeout(() => run(null, searchPatients), 350);
+    });
+
+    if (!canAdmit) $('admitBtn').disabled = true;
+    if (!canNurse) $('addNoteBtn').disabled = true;
+    $('userName').textContent = session.user?.fullName || '';
+    if (!session.token) session.logout();
+
+    i18n.ready.then(() => {
+      initTheme($('themeToggle'));
+      i18n.initToggle($('langToggle'));
+      document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
+      return load();
+    }).catch((err) => notify(err.message, true));
+  </script>
 </body>
 </html>

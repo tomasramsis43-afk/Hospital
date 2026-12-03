@@ -25,6 +25,7 @@ const emr = require('./modules/emr/emr.service');
 const orders = require('./modules/emr/orders.service');
 const lab = require('./modules/lab/lab.service');
 const radiology = require('./modules/radiology/radiology.service');
+const inpatient = require('./modules/inpatient/inpatient.service');
 const { idempotent } = require('./middleware/idempotency');
 
 // Route ids must be plain positive integers
@@ -201,6 +202,32 @@ function buildApiRouter() {
   }));
   r.get('/patients/:id/radiology-reports', authenticate, requireAnyPermission('radiology:report', 'emr:read'), intParam, wrap(async (req, res) => {
     res.json(await radiology.getPatientReports(req.params.id, req.query.limit, req.user));
+  }));
+
+  // ---------- Inpatient: beds, admissions, nursing ----------
+  r.get('/beds', authenticate, requirePermission('bed:read'), wrap(async (req, res) => {
+    res.json(await inpatient.getBeds(req.query.ward, req.user));
+  }));
+  r.post('/beds/:id/status', authenticate, requirePermission('bed:manage'), intParam, validate('bedStatus'), wrap(async (req, res) => {
+    res.json(await inpatient.setBedStatus(req.params.id, req.body.status, req.user));
+  }));
+  r.get('/admissions', authenticate, requirePermission('admission:read'), wrap(async (req, res) => {
+    res.json(await inpatient.listAdmissions(req.user, req.query.status || 'active'));
+  }));
+  r.post('/admissions', authenticate, requirePermission('admission:create'), validate('admission'), wrap(async (req, res) => {
+    res.status(201).json(await inpatient.admitPatient(req.body, req.user));
+  }));
+  r.get('/admissions/:id', authenticate, requirePermission('admission:read'), intParam, wrap(async (req, res) => {
+    res.json(await inpatient.getAdmission(req.params.id, req.user));
+  }));
+  r.post('/admissions/:id/discharge', authenticate, requirePermission('admission:discharge'), intParam, validate('discharge'), wrap(async (req, res) => {
+    res.json(await inpatient.approveDischarge(req.params.id, req.user, req.body.reason));
+  }));
+  r.post('/admissions/:id/notes', authenticate, requirePermission('nursing:write'), intParam, validate('nursingNote'), wrap(async (req, res) => {
+    res.status(201).json(await inpatient.addNursingNote(req.params.id, req.body, req.user));
+  }));
+  r.get('/admissions/:id/notes', authenticate, requirePermission('nursing:read'), intParam, wrap(async (req, res) => {
+    res.json(await inpatient.getNursingNotes(req.params.id, req.user));
   }));
 
   // ---------- Appointments ----------

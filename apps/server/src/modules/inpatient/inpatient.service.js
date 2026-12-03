@@ -1,175 +1,251 @@
 /**
- * Inpatient Service
- * Phase 6 - Wards, Beds, Admission, Discharge
- * Rules from plan:
- * - Bed status: available | occupied | reserved | maintenance | cleaning
- * - Admission linked to patient + visit
- * - Nursing notes
- * - Discharge approval
+ * Inpatient Service — Phase 5, persisted.
+ * Rules from the plan:
+ * - Bed states: available | occupied | reserved | maintenance | cleaning
+ * - An admission links a patient and (optionally) a visit to one bed
+ * - Discharge is approved by an authorised user; the bed then needs cleaning
+ * - Nursing notes are appended with vitals, never edited in place
  * - Events: admission.created, bed.status_changed, discharge.approved
  */
-
 const { AppError, ErrorCodes } = require('../../core/errors/AppError');
 const { logger } = require('../../core/logger/logger');
-const { eventBus, DomainEvents } = require('../../core/events/EventBus');
+const { DomainEvents } = require('../../core/events/EventBus');
+const { isDatabaseMock, getPool, withTransaction } = require('../../core/db/pool');
+const audit = require('../../core/audit/audit');
+const outbox = require('../../jobs/outbox-relay');
 
-const beds = new Map();
-const admissions = new Map();
+const branchOf = (user) => user?.branchId || 1;
+const userId = (user) => (Number.isInteger(user?.id) ? user.id : null);
+const BED_STATUSES = ['available', 'occupied', 'reserved', 'maintenance', 'cleaning'];
 
-// Seed some beds
-function seedBeds() {
-  const wards = [
-    { name: 'الباطنة', prefix: 'M', count: 8 },
-    { name: 'الجراحة', prefix: 'S', count: 6 },
-    { name: 'العناية المركزة', prefix: 'ICU', count: 4 },
-    { name: 'الأطفال', prefix: 'P', count: 6 }
-  ];
+function requireDb() {
+  if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'القسم الداخلي يحتاج قاعدة بيانات', 503);
+}
 
-  wards.forEach(ward => {
-    for (let i = 1; i <= ward.count; i++) {
-      const id = `bed_${ward.prefix}_${i}`;
-      beds.set(id, {
-        id,
-        code: `${ward.prefix}-${String(i).padStart(2, '0')}`,
-        ward: ward.name,
-        status: 'available', // available | occupied | reserved | maintenance | cleaning
-        currentAdmissionId: null,
-        branchId: 1
-      });
-    }
+const rowToBed = (r) => ({
+  id: r.id, code: r.code, ward: r.ward, status: r.status,
+  currentAdmissionId: r.current_admission_id, branchId: r.branch_id,
+  patientName: r.patient_name || null, patientId: r.patient_id || null, mrn: r.mrn || null
+});
+
+const rowToAdmission = (r) => ({
+  id: r.id, patientId: r.patient_id, visitId: r.visit_id, bedId: r.bed_id,
+  ward: r.ward, diagnosis: r.diagnosis, status: r.status,
+  attendingDoctorId: r.attending_doctor_id, admittedAt: r.admitted_at,
+  admittedBy: r.admitted_by, dischargedAt: r.discharged_at,
+  dischargeApprovedBy: r.discharge_approved_by, dischargeReason: r.discharge_reason,
+  branchId: r.branch_id,
+  patientName: r.patient_name, mrn: r.mrn, bedCode: r.bed_code, doctorName: r.doctor_name
+});
+
+const rowToNote = (r) => ({
+  id: r.id, admissionId: r.admission_id, patientId: r.patient_id, note: r.note,
+  vitals: r.vitals || {}, nurseId: r.nurse_id, nurseName: r.nurse_name || null,
+  createdAt: r.created_at
+});
+
+async function getBeds(ward, user) {
+  requireDb();
+  const { rows } = await getPool().query(
+    `SELECT b.*, a.patient_id, p.full_name AS patient_name, p.mrn
+       FROM beds b
+       LEFT JOIN admissions a ON a.id = b.current_admission_id AND a.status = 'active'
+       LEFT JOIN patients p ON p.id = a.patient_id
+      WHERE b.branch_id = $1 AND ($2::text IS NULL OR b.ward = $2)
+      ORDER BY b.ward, b.code`, [branchOf(user), ward || null]);
+  return rows.map(rowToBed);
+}
+
+/**
+ * Manual bed state changes (cleaning done, maintenance started/ended).
+ * Occupied beds are only freed by a discharge.
+ */
+async function setBedStatus(bedId, status, user) {
+  requireDb();
+  if (!BED_STATUSES.includes(status)) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'حالة السرير غير معروفة', 400, { fields: ['status'] });
+  }
+  const pool = getPool();
+  const { rows } = await pool.query('SELECT * FROM beds WHERE id = $1 AND branch_id = $2', [bedId, branchOf(user)]);
+  const bed = rows[0];
+  if (!bed) throw new AppError(ErrorCodes.NOT_FOUND, 'السرير غير موجود', 404);
+  if (bed.status === 'occupied' && status !== 'occupied') {
+    throw new AppError(ErrorCodes.CONFLICT, 'لا يمكن تغيير حالة سرير مشغول قبل تسجيل الخروج', 409);
+  }
+  if (status === 'occupied' && bed.status !== 'occupied') {
+    throw new AppError(ErrorCodes.CONFLICT, 'السرير يُشغل من خلال تسجيل إدخال مريض', 409);
+  }
+  const updated = await pool.query(
+    'UPDATE beds SET status = $2, updated_at = NOW() WHERE id = $1 RETURNING *', [bedId, status]);
+  await audit.record(pool, {
+    user, action: 'bed.status', entity: 'bed', entityId: bedId,
+    before: { status: bed.status }, after: { status }
   });
-}
-seedBeds();
-
-/**
- * Get beds overview
- */
-async function getBeds(ward = null) {
-  let list = Array.from(beds.values());
-  if (ward) list = list.filter(b => b.ward === ward);
-  return list;
+  await outbox.enqueue(pool, DomainEvents.BED_STATUS_CHANGED, { bedId, status });
+  outbox.notify();
+  return rowToBed(updated.rows[0]);
 }
 
-/**
- * Admit patient to a bed
- */
 async function admitPatient(data, user) {
-  const {
-    patientId,
-    visitId = null,
-    bedId,
-    diagnosis = '',
-    attendingDoctorId = null,
-    ward,
-    branchId = user?.branchId || 1
-  } = data;
-
+  requireDb();
+  const { patientId, visitId = null, bedId, diagnosis = '', attendingDoctorId = null } = data;
   if (!patientId || !bedId) {
-    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'المريض والسرير مطلوبان', 400);
-  }
-
-  const bed = beds.get(bedId);
-  if (!bed) {
-    throw new AppError(ErrorCodes.NOT_FOUND, 'السرير غير موجود', 404);
-  }
-  if (bed.status !== 'available' && bed.status !== 'reserved') {
-    throw new AppError(ErrorCodes.CONFLICT, 'السرير غير متاح', 409);
-  }
-
-  const admission = {
-    id: `adm_${Date.now()}`,
-    patientId,
-    visitId,
-    bedId,
-    bedCode: bed.code,
-    ward: bed.ward,
-    diagnosis,
-    attendingDoctorId,
-    status: 'active', // active | discharged
-    admittedAt: new Date().toISOString(),
-    admittedBy: user?.id,
-    dischargedAt: null,
-    dischargeApprovedBy: null,
-    branchId
-  };
-
-  admissions.set(admission.id, admission);
-
-  // Update bed
-  bed.status = 'occupied';
-  bed.currentAdmissionId = admission.id;
-
-  await eventBus.publish(DomainEvents.ADMISSION_CREATED, {
-    admissionId: admission.id,
-    patientId,
-    bedCode: bed.code,
-    ward: bed.ward
-  });
-
-  await eventBus.publish(DomainEvents.BED_STATUS_CHANGED, {
-    bedId: bed.id,
-    status: 'occupied',
-    admissionId: admission.id
-  });
-
-  logger.info('Patient admitted', {
-    admissionId: admission.id,
-    bed: bed.code,
-    ward: bed.ward
-  });
-
-  return admission;
-}
-
-/**
- * Approve discharge
- */
-async function approveDischarge(admissionId, user) {
-  const admission = admissions.get(admissionId);
-  if (!admission) {
-    throw new AppError(ErrorCodes.NOT_FOUND, 'الإقامة غير موجودة', 404);
-  }
-  if (admission.status === 'discharged') {
-    throw new AppError(ErrorCodes.CONFLICT, 'تم الخروج بالفعل', 409);
-  }
-
-  admission.status = 'discharged';
-  admission.dischargedAt = new Date().toISOString();
-  admission.dischargeApprovedBy = user?.id;
-
-  // Free the bed
-  const bed = beds.get(admission.bedId);
-  if (bed) {
-    bed.status = 'cleaning'; // needs cleaning before available
-    bed.currentAdmissionId = null;
-
-    await eventBus.publish(DomainEvents.BED_STATUS_CHANGED, {
-      bedId: bed.id,
-      status: 'cleaning'
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'المريض والسرير مطلوبان', 400, {
+      fields: ['patientId', 'bedId']
     });
   }
 
-  await eventBus.publish(DomainEvents.DISCHARGE_APPROVED, {
-    admissionId: admission.id,
-    patientId: admission.patientId
-  });
-
-  logger.info('Discharge approved', { admissionId: admission.id });
+  const admission = await withTransaction(async (client) => {
+    const patient = await client.query(
+      'SELECT id, branch_id FROM patients WHERE id = $1 AND is_active = true', [patientId]);
+    if (!patient.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'المريض غير موجود', 404);
+    if (patient.rows[0].branch_id !== branchOf(user)) {
+      throw new AppError(ErrorCodes.NOT_FOUND, 'المريض غير موجود', 404);
+    }
+    const active = await client.query(
+      "SELECT id FROM admissions WHERE patient_id = $1 AND status = 'active'", [patientId]);
+    if (active.rows[0]) {
+      throw new AppError(ErrorCodes.CONFLICT, 'المريض مقيم بالفعل', 409, { admissionId: active.rows[0].id });
+    }
+    const { rows: bedRows } = await client.query(
+      'SELECT * FROM beds WHERE id = $1 AND branch_id = $2 FOR UPDATE', [bedId, branchOf(user)]);
+    const bed = bedRows[0];
+    if (!bed) throw new AppError(ErrorCodes.NOT_FOUND, 'السرير غير موجود', 404);
+    if (!['available', 'reserved'].includes(bed.status)) {
+      throw new AppError(ErrorCodes.CONFLICT, 'السرير غير متاح', 409, { bedStatus: bed.status });
+    }
+    const { rows } = await client.query(
+      `INSERT INTO admissions (patient_id, visit_id, bed_id, ward, diagnosis, attending_doctor_id,
+         admitted_by, branch_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+      [patientId, visitId, bedId, bed.ward, diagnosis, attendingDoctorId, userId(user), branchOf(user)]);
+    await client.query(
+      "UPDATE beds SET status = 'occupied', current_admission_id = $2, updated_at = NOW() WHERE id = $1",
+      [bedId, rows[0].id]);
+    await audit.record(client, {
+      user, action: 'admission.create', entity: 'admission', entityId: rows[0].id,
+      after: { patientId, bedId, ward: bed.ward, diagnosis }
+    });
+    await outbox.enqueue(client, DomainEvents.ADMISSION_CREATED, {
+      admissionId: rows[0].id, patientId, bedCode: bed.code, ward: bed.ward
+    });
+    await outbox.enqueue(client, DomainEvents.BED_STATUS_CHANGED, {
+      bedId, status: 'occupied', admissionId: rows[0].id
+    });
+    return rowToAdmission({ ...rows[0], bed_code: bed.code });
+  }, user);
+  outbox.notify();
+  logger.info('Patient admitted', { admissionId: admission.id, bed: admission.bedCode, ward: admission.ward });
   return admission;
 }
 
-/**
- * Get active admissions
- */
-async function getActiveAdmissions(ward = null) {
-  let list = Array.from(admissions.values()).filter(a => a.status === 'active');
-  if (ward) list = list.filter(a => a.ward === ward);
-  return list;
+async function listAdmissions(user, status = 'active') {
+  requireDb();
+  const { rows } = await getPool().query(
+    `SELECT a.*, p.full_name AS patient_name, p.mrn, b.code AS bed_code, u.full_name AS doctor_name
+       FROM admissions a
+       JOIN patients p ON p.id = a.patient_id
+       LEFT JOIN beds b ON b.id = a.bed_id
+       LEFT JOIN users u ON u.id = a.attending_doctor_id
+      WHERE a.branch_id = $1 AND ($2::text IS NULL OR a.status = $2)
+      ORDER BY a.admitted_at DESC`, [branchOf(user), status || null]);
+  return rows.map(rowToAdmission);
+}
+
+async function getAdmission(admissionId, user) {
+  requireDb();
+  const { rows } = await getPool().query(
+    `SELECT a.*, p.full_name AS patient_name, p.mrn, p.allergies, b.code AS bed_code,
+            u.full_name AS doctor_name
+       FROM admissions a
+       JOIN patients p ON p.id = a.patient_id
+       LEFT JOIN beds b ON b.id = a.bed_id
+       LEFT JOIN users u ON u.id = a.attending_doctor_id
+      WHERE a.id = $1 AND a.branch_id = $2`, [admissionId, branchOf(user)]);
+  if (!rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'الإقامة غير موجودة', 404);
+  await audit.recordAccess(user, [rows[0].patient_id], 'admission.view');
+  return { ...rowToAdmission(rows[0]), allergies: rows[0].allergies || [] };
+}
+
+async function approveDischarge(admissionId, user, reason = null) {
+  requireDb();
+  const admission = await withTransaction(async (client) => {
+    const { rows } = await client.query(
+      'SELECT * FROM admissions WHERE id = $1 AND branch_id = $2 FOR UPDATE',
+      [admissionId, branchOf(user)]);
+    const row = rows[0];
+    if (!row) throw new AppError(ErrorCodes.NOT_FOUND, 'الإقامة غير موجودة', 404);
+    if (row.status !== 'active') throw new AppError(ErrorCodes.CONFLICT, 'تم تسجيل الخروج بالفعل', 409);
+    const updated = await client.query(
+      `UPDATE admissions SET status = 'discharged', discharged_at = NOW(),
+         discharge_approved_by = $2, discharge_reason = $3
+       WHERE id = $1 RETURNING *`, [admissionId, userId(user), reason]);
+    await client.query(
+      "UPDATE beds SET status = 'cleaning', current_admission_id = NULL, updated_at = NOW() WHERE id = $1",
+      [row.bed_id]);
+    await audit.record(client, {
+      user, action: 'admission.discharge', entity: 'admission', entityId: admissionId,
+      before: { status: 'active' }, after: { status: 'discharged', reason }
+    });
+    await outbox.enqueue(client, DomainEvents.DISCHARGE_APPROVED, {
+      admissionId, patientId: row.patient_id, bedId: row.bed_id
+    });
+    await outbox.enqueue(client, DomainEvents.BED_STATUS_CHANGED, {
+      bedId: row.bed_id, status: 'cleaning'
+    });
+    return rowToAdmission(updated.rows[0]);
+  }, user);
+  outbox.notify();
+  logger.info('Discharge approved', { admissionId });
+  return admission;
+}
+
+async function addNursingNote(admissionId, data, user) {
+  requireDb();
+  const { note, vitals = {} } = data;
+  if (!note || !String(note).trim()) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'نص الملاحظة مطلوب', 400, { fields: ['note'] });
+  }
+  const pool = getPool();
+  const { rows: admissionRows } = await pool.query(
+    "SELECT * FROM admissions WHERE id = $1 AND branch_id = $2 AND status = 'active'",
+    [admissionId, branchOf(user)]);
+  const admission = admissionRows[0];
+  if (!admission) throw new AppError(ErrorCodes.NOT_FOUND, 'إقامة نشطة غير موجودة', 404);
+  const { rows } = await pool.query(
+    `INSERT INTO nursing_notes (admission_id, patient_id, note, vitals, nurse_id, branch_id)
+     VALUES ($1,$2,$3,$4::jsonb,$5,$6) RETURNING *`,
+    [admissionId, admission.patient_id, String(note).trim(), JSON.stringify(vitals), userId(user), branchOf(user)]);
+  await audit.record(pool, {
+    user, action: 'nursing.note.create', entity: 'nursing_note', entityId: rows[0].id,
+    after: { admissionId, vitals }
+  });
+  return rowToNote({ ...rows[0], nurse_name: user?.fullName || user?.username });
+}
+
+async function getNursingNotes(admissionId, user) {
+  requireDb();
+  const { rows } = await getPool().query(
+    `SELECT n.*, u.full_name AS nurse_name
+       FROM nursing_notes n LEFT JOIN users u ON u.id = n.nurse_id
+      WHERE n.admission_id = $1 AND n.branch_id = $2
+      ORDER BY n.created_at DESC`, [admissionId, branchOf(user)]);
+  if (!rows.length) {
+    const check = await getPool().query('SELECT patient_id FROM admissions WHERE id = $1 AND branch_id = $2',
+      [admissionId, branchOf(user)]);
+    if (!check.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'الإقامة غير موجودة', 404);
+  }
+  return rows.map(rowToNote);
 }
 
 module.exports = {
   getBeds,
+  setBedStatus,
   admitPatient,
+  listAdmissions,
+  getAdmission,
   approveDischarge,
-  getActiveAdmissions
+  addNursingNote,
+  getNursingNotes,
+  BED_STATUSES
 };
