@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>غرف العمليات | OR</title>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../assets/css/tokens.css" />
+  <link rel="stylesheet" href="../../assets/css/dashboard.css" />
+  <style>
+    .or-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-5); margin-bottom: var(--space-6); }
+    .or-card {
+      background: var(--color-surface); border-radius: var(--card-radius);
+      border: 1px solid var(--color-border); padding: var(--space-5); box-shadow: var(--card-shadow);
+    }
+    .or-card.available { border-top: 4px solid #8FA99A; }
+    .or-card.occupied { border-top: 4px solid #C45C5C; }
+    .or-card.maintenance { border-top: 4px solid #7894B2; }
+    .or-name { font-weight: 700; font-size: 1.1rem; margin-bottom: 6px; }
+    .or-status { font-size: 0.85rem; color: var(--color-text-muted); }
+    .surgery-row {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 12px 0; border-bottom: 1px solid var(--color-border);
+    }
+    .panel {
+      background: var(--color-surface); border-radius: var(--card-radius);
+      border: 1px solid var(--color-border); padding: var(--space-5); box-shadow: var(--card-shadow);
+    }
+  </style>
+</head>
+<body>
+  <div class="app-layout">
+    <main class="main-content" style="margin-right:0">
+      <header class="top-header">
+        <div>
+          <strong>غرف العمليات</strong>
+          <span style="color:var(--color-text-muted); margin-right:12px; font-size:0.9rem">الجدولة والحالة</span>
+        </div>
+        <div class="header-actions">
+          <button class="icon-btn" id="themeToggle">🌙</button>
+        </div>
+      </header>
+
+      <div class="page-content">
+        <div class="or-grid">
+          <div class="or-card occupied">
+            <div class="or-name">غرفة عمليات 1</div>
+            <div class="or-status">مشغولة — عملية جارية</div>
+          </div>
+          <div class="or-card available">
+            <div class="or-name">غرفة عمليات 2</div>
+            <div class="or-status">متاحة</div>
+          </div>
+          <div class="or-card maintenance">
+            <div class="or-name">غرفة عمليات 3</div>
+            <div class="or-status">صيانة</div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div style="font-weight:600; margin-bottom:16px">جدول العمليات اليوم</div>
+          <div class="surgery-row">
+            <div>
+              <div style="font-weight:500">استئصال مرارة بالمنظار</div>
+              <div style="font-size:0.85rem; color:var(--color-text-muted)">أحمد محمد • غرفة 1 • 09:00</div>
+            </div>
+            <span style="font-size:0.8rem; color:#C45C5C; font-weight:600">جارية</span>
+          </div>
+          <div class="surgery-row">
+            <div>
+              <div style="font-weight:500">تثبيت كسر</div>
+              <div style="font-size:0.85rem; color:var(--color-text-muted)">خالد علي • غرفة 2 • 11:30</div>
+            </div>
+            <span style="font-size:0.8rem; color:var(--color-champagne-gold); font-weight:600">مجدولة</span>
+          </div>
+          <div class="surgery-row">
+            <div>
+              <div style="font-weight:500">عملية قيصرية</div>
+              <div style="font-size:0.85rem; color:var(--color-text-muted)">فاطمة حسن • غرفة 1 • 14:00</div>
+            </div>
+            <span style="font-size:0.8rem; color:var(--color-champagne-gold); font-weight:600">مجدولة</span>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+  <script>
+    document.getElementById('themeToggle').addEventListener('click', () => {
+      document.documentElement.setAttribute('data-theme',
+        document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+    });
+  </script>
+</body>
+</html>
