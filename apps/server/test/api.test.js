@@ -295,7 +295,7 @@ test('invoice, payment, refund and shift close: money rules hold end to end', as
   assert.strictEqual(refund.status, 200);
   assert.strictEqual(refund.body.invoice.paidAmount, '130.80');
   assert.strictEqual(refund.body.invoice.status, 'partial');
-  assert.strictEqual((await callMoney(`/api/invoices/${id}/void`, { reason: 'x' }, sup, newKey())).status, 409, 'paid invoice cannot be voided');
+  assert.strictEqual((await callMoney(`/api/invoices/${id}/void`, { reason: 'x' }, fin, newKey())).status, 409, 'paid invoice cannot be voided');
 
   // the books balance: ledger matches the payment rows, entry by entry
   const detail = await call(`/api/invoices/${id}`, null, cash);
