@@ -66,3 +66,8 @@
   .reception-layout, .field-row { grid-template-columns: 1fr; }
   .reception-page .top-header, .reception-page .page-content { padding-inline: var(--space-4); }
 }
+.panel h1 { font-size: 1.3rem; margin-bottom: var(--space-5); }
+.top-header h1 { font-size: 1.1rem; display: inline; margin-inline-end: var(--space-3); }
+html[dir="ltr"] .list-item [dir="auto"] { text-align: left; }
+html[dir="rtl"] .list-item [dir="auto"] { text-align: right; }
+[data-theme="dark"] { color-scheme: dark; }

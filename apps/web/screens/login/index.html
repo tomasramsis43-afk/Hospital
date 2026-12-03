@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>تسجيل الدخول | المستشفى التخصصي</title>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <title data-i18n="login.title">تسجيل الدخول | المستشفى التخصصي</title>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="../../assets/css/tokens.css" />
   <link rel="stylesheet" href="../../assets/css/dashboard.css" />
   <link rel="stylesheet" href="../../assets/css/forms.css" />
@@ -12,25 +12,28 @@
 <body>
   <main class="login-page">
     <form class="panel" id="loginForm">
-      <h2>المستشفى التخصصي</h2>
+      <h1 data-i18n="app.name">المستشفى التخصصي</h1>
       <div class="field">
-        <label for="username">اسم المستخدم</label>
+        <label for="username" data-i18n="login.username">اسم المستخدم</label>
         <input id="username" name="username" autocomplete="username" required />
       </div>
       <div class="field">
-        <label for="password">كلمة المرور</label>
+        <label for="password" data-i18n="login.password">كلمة المرور</label>
         <input id="password" name="password" type="password" autocomplete="current-password" required />
       </div>
       <div class="actions">
-        <button class="btn btn-primary" type="submit">دخول</button>
+        <button class="btn btn-primary" type="submit" data-i18n="login.submit">دخول</button>
         <button class="btn" type="button" id="themeToggle"></button>
+        <button class="btn" type="button" id="langToggle"></button>
       </div>
       <p class="message error" id="message" role="alert"></p>
     </form>
   </main>
+  <script src="../../assets/js/i18n.js"></script>
   <script src="../../assets/js/api.js"></script>
   <script>
-    initTheme(document.getElementById('themeToggle'));
+    i18n.initToggle(document.getElementById('langToggle'));
+    i18n.ready.then(() => initTheme(document.getElementById('themeToggle')));
     const form = document.getElementById('loginForm');
     form.addEventListener('submit', async (e) => {
       e.preventDefault();

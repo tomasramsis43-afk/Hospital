@@ -11,6 +11,17 @@ const session = {
   }
 };
 
+const translate = (key, fallback) => (typeof i18n === 'undefined' ? fallback : i18n.t(key));
+
+function errorMessage(error) {
+  // Server messages are Arabic; other languages are resolved from the error code
+  if (typeof i18n === 'undefined' || i18n.lang === 'ar') return error?.message || translate('error.generic', 'تعذر تنفيذ الطلب');
+  const key = `error.${error?.code}`;
+  const text = i18n.t(i18n.has(key) ? key : 'error.generic');
+  const fields = error?.details?.fields;
+  return fields ? `${text}: ${fields.join(', ')}` : text;
+}
+
 async function api(path, body) {
   const headers = {};
   if (session.token) headers.Authorization = `Bearer ${session.token}`;
@@ -19,12 +30,12 @@ async function api(path, body) {
   try {
     res = await fetch(`/api${path}`, { method: body ? 'POST' : 'GET', headers, body: body && JSON.stringify(body) });
   } catch (e) {
-    throw new Error('تعذر الاتصال بالخادم');
+    throw new Error(translate('error.network', 'تعذر الاتصال بالخادم'));
   }
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && session.token) session.logout();
   if (!res.ok) {
-    const err = new Error(data.error?.message || 'تعذر تنفيذ الطلب');
+    const err = new Error(errorMessage(data.error));
     err.status = res.status;
     err.details = data.error?.details;
     throw err;
@@ -35,7 +46,9 @@ async function api(path, body) {
 function initTheme(button) {
   const apply = (theme) => {
     document.documentElement.dataset.theme = theme;
-    button.textContent = theme === 'dark' ? 'الوضع الفاتح' : 'الوضع الداكن';
+    button.textContent = theme === 'dark'
+      ? translate('theme.light', 'الوضع الفاتح')
+      : translate('theme.dark', 'الوضع الداكن');
   };
   apply(localStorage.getItem('theme') || 'light');
   button.addEventListener('click', () => {

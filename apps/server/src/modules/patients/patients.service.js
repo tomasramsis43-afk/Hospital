@@ -50,7 +50,7 @@ async function registerPatientMem(data, user) {
     if (p.phone === phone && p.isActive) {
       throw new AppError(
         ErrorCodes.CONFLICT,
-        'يوجد مريض مسجل بنفس رقم الهاتف. هل تريد الدمج؟',
+        'يوجد مريض مسجل بنفس رقم الهاتف',
         409,
         { existingId: p.id, existingMRN: p.mrn }
       );
@@ -157,7 +157,7 @@ async function registerPatientDb(data, user) {
   const pool = getPool();
   const dup = await pool.query('SELECT id, mrn FROM patients WHERE phone = $1 AND is_active = true LIMIT 1', [phone]);
   if (dup.rows[0]) {
-    throw new AppError(ErrorCodes.CONFLICT, 'يوجد مريض مسجل بنفس رقم الهاتف. هل تريد الدمج؟', 409,
+    throw new AppError(ErrorCodes.CONFLICT, 'يوجد مريض مسجل بنفس رقم الهاتف', 409,
       { existingId: dup.rows[0].id, existingMRN: dup.rows[0].mrn });
   }
   const patient = await withTransaction(async (client) => {

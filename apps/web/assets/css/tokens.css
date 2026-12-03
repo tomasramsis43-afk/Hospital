@@ -20,12 +20,12 @@
   --color-surface: var(--color-pure-white);
   --color-text-primary: var(--color-midnight-navy);
   --color-text-secondary: var(--color-graphite);
-  --color-text-muted: #6B7280;
+  --color-text-muted: #646B77;
   --color-border: #E5E2DC;
   --color-accent: var(--color-champagne-gold);
   --color-success: var(--color-soft-sage);
   --color-warning: #C4A35A;
-  --color-danger: #C45C5C;
+  --color-danger: #A8433F;
 
   /* Sidebar */
   --sidebar-width: 260px;
@@ -65,6 +65,10 @@
   --transition-normal: 220ms ease;
 }
 
+:root[lang="en"] {
+  --font-family: "Inter", "IBM Plex Sans Arabic", -apple-system, "Segoe UI", sans-serif;
+}
+
 /* Dark Theme */
 [data-theme="dark"] {
   --color-bg: #0F1724;
@@ -73,6 +77,7 @@
   --color-text-secondary: #C5CBD3;
   --color-text-muted: #8B95A5;
   --color-border: #2A3A4F;
+  --color-danger: #E08A8A;
   --sidebar-bg: #142033;
   --sidebar-active-bg: #1E2F45;
   --sidebar-text: #A8B3C2;
