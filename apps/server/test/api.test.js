@@ -216,7 +216,7 @@ const { Money } = require('../src/core/money/Money');
 async function callMoney(path, body, token, key, headers = {}) {
   if (path === '/api/invoices' && Array.isArray(body?.items) && body.items.every((item) => {
     const parts=String(item.amount??'').split('.');
-    return item.description && parts.length<=2 && /^\\d+$/.test(parts[0]) && (parts[1]===undefined || /^\\d{1,2}$/.test(parts[1]));
+    return item.description && parts.length<=2 && /^\d+$/.test(parts[0]) && (parts[1]===undefined || /^\d{1,2}$/.test(parts[1]));
   })) {
     const converted=[];
     for(const item of body.items){
