@@ -12,6 +12,7 @@ const { AppError, ErrorCodes } = require('../../core/errors/AppError');
 const { logger } = require('../../core/logger/logger');
 const { eventBus, DomainEvents } = require('../../core/events/EventBus');
 const { isDatabaseMock, getPool, withTransaction } = require('../../core/db/pool');
+const audit = require('../../core/audit/audit');
 const outbox = require('../../jobs/outbox-relay');
 
 const visits = new Map();
@@ -170,6 +171,7 @@ async function openVisitDb(data, user) {
       [pid, specialty || 'عام', doctorId, visitType, notes, branchId, Number.isInteger(user?.id) ? user.id : null]
     );
     const created = rowToVisit(res.rows[0]);
+    await audit.record(client, { user, action: 'visit.open', entity: 'visit', entityId: created.id, after: { patientId: pid, specialty: created.specialty } });
     await outbox.enqueue(client, DomainEvents.VISIT_OPENED, {
       visitId: created.id, visitNumber: created.visitNumber, patientId: pid, specialty: created.specialty, branchId
     });
@@ -218,6 +220,7 @@ async function callNextDb(specialty, user) {
        ) RETURNING *`, params);
     const row = res.rows[0];
     if (row) {
+      await audit.record(client, { user, action: 'queue.call', entity: 'visit', entityId: row.id, after: { specialty } });
       await outbox.enqueue(client, DomainEvents.QUEUE_CALLED, {
         visitId: row.id, visitNumber: row.visit_number, specialty, patientId: row.patient_id
       });
@@ -234,8 +237,19 @@ async function callNextDb(specialty, user) {
 // ---------------- Public API ----------------
 
 const openVisit = (data, user) => isDatabaseMock() ? openVisitMem(data, user) : openVisitDb(data, user);
-const getVisitById = (id) => isDatabaseMock() ? getVisitByIdMem(id) : getVisitByIdDb(id);
-const listOpenVisits = (q) => isDatabaseMock() ? listOpenVisitsMem(q) : listOpenVisitsDb(q);
+async function getVisitById(id, user) {
+  if (isDatabaseMock()) return getVisitByIdMem(id);
+  const visit = await getVisitByIdDb(id);
+  await audit.recordAccess(user, [visit.patientId], 'visit.view');
+  return visit;
+}
+
+async function listOpenVisits(query, user) {
+  if (isDatabaseMock()) return listOpenVisitsMem(query);
+  const visits = await listOpenVisitsDb(query);
+  if (user) await audit.recordAccess(user, [...new Set(visits.map((v) => v.patientId))], 'queue.view');
+  return visits;
+}
 const callNext = (specialty, user) => isDatabaseMock() ? callNextMem(specialty, user) : callNextDb(specialty, user);
 
 module.exports = {

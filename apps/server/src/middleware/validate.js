@@ -1,0 +1,60 @@
+const { z } = require('zod');
+const { AppError, ErrorCodes } = require('../core/errors/AppError');
+
+const optional = (schema) => z.preprocess((v) => (v === '' || v === null ? undefined : v), schema.optional());
+const text = (max) => z.string().trim().min(1).max(max);
+const latinDigits = (v) => (typeof v === 'string'
+  ? v.replace(/[٠-٩۰-۹]/g, (d) => String(d.charCodeAt(0) & 0xf)).replace(/[\s-]/g, '')
+  : v);
+const id = z.coerce.number().int().positive().max(2147483647);
+const roles = z.array(z.string().max(40)).max(10);
+
+const schemas = {
+  login: z.object({ username: text(50), password: z.string().min(1).max(200) }),
+  user: z.object({
+    username: text(50),
+    password: z.string().min(12).max(200),
+    fullName: text(150),
+    roles: roles.default([]),
+    branchId: id.default(1)
+  }),
+  patient: z.object({
+    fullName: text(200),
+    phone: z.preprocess(latinDigits, z.string().regex(/^\+?[0-9]{7,19}$/)),
+    nationalId: optional(text(20)),
+    dateOfBirth: optional(z.iso.date()),
+    gender: optional(z.enum(['male', 'female'])),
+    address: optional(text(500)),
+    bloodType: optional(z.enum(['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'])),
+    allergies: z.array(text(100)).max(30).default([])
+  }),
+  visit: z.object({
+    patientId: id,
+    specialty: optional(text(50)),
+    doctorId: optional(id),
+    visitType: optional(z.enum(['clinic', 'emergency', 'followup'])),
+    notes: optional(text(2000))
+  }),
+  callNext: z.object({ specialty: text(50) })
+};
+
+const labels = {
+  username: 'اسم المستخدم', password: 'كلمة المرور (12 حرفاً على الأقل)', fullName: 'الاسم الكامل',
+  phone: 'رقم الهاتف', nationalId: 'الرقم القومي', dateOfBirth: 'تاريخ الميلاد', gender: 'النوع',
+  bloodType: 'فصيلة الدم', allergies: 'الحساسية', patientId: 'المريض', specialty: 'التخصص'
+};
+
+function validate(name) {
+  return (req, res, next) => {
+    const result = schemas[name].safeParse(req.body || {});
+    if (!result.success) {
+      const fields = [...new Set(result.error.issues.map((i) => i.path[0]))];
+      return next(new AppError(ErrorCodes.VALIDATION_ERROR,
+        `بيانات غير صحيحة: ${fields.map((f) => labels[f] || f).join('، ')}`, 400, { fields }));
+    }
+    req.body = result.data;
+    next();
+  };
+}
+
+module.exports = { validate };

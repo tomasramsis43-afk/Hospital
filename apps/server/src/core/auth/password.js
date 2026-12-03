@@ -1,23 +1,23 @@
 /**
- * Password hashing with scrypt (built-in; Argon2id can replace later per plan)
+ * Argon2id hashing. scrypt hashes from earlier releases still verify and are upgraded at login.
  */
 const crypto = require('crypto');
+const argon2 = require('argon2');
 
-const N = 16384, R = 8, P = 1, KEYLEN = 64;
+const hashPassword = (password) => argon2.hash(password, { type: argon2.argon2id });
 
-function hashPassword(password) {
-  const salt = crypto.randomBytes(16);
-  const hash = crypto.scryptSync(password, salt, KEYLEN, { N, r: R, p: P });
-  return `scrypt$${N}$${salt.toString('base64')}$${hash.toString('base64')}`;
-}
-
-function verifyPassword(password, stored) {
-  const parts = String(stored || '').split('$');
-  if (parts.length !== 4 || parts[0] !== 'scrypt') return false;
-  const salt = Buffer.from(parts[2], 'base64');
-  const expected = Buffer.from(parts[3], 'base64');
-  const actual = crypto.scryptSync(password, salt, expected.length, { N: parseInt(parts[1], 10), r: R, p: P });
+function verifyScrypt(password, stored) {
+  const [, n, salt, hash] = stored.split('$');
+  const expected = Buffer.from(hash, 'base64');
+  const actual = crypto.scryptSync(password, Buffer.from(salt, 'base64'), expected.length, { N: parseInt(n, 10), r: 8, p: 1 });
   return crypto.timingSafeEqual(actual, expected);
 }
 
-module.exports = { hashPassword, verifyPassword };
+async function verifyPassword(password, stored) {
+  if (String(stored).startsWith('scrypt$')) return verifyScrypt(password, stored);
+  return argon2.verify(stored, password);
+}
+
+const needsRehash = (stored) => !String(stored).startsWith('$argon2id$');
+
+module.exports = { hashPassword, verifyPassword, needsRehash };

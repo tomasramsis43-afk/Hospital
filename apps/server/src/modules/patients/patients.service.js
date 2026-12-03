@@ -13,6 +13,7 @@ const { AppError, ErrorCodes } = require('../../core/errors/AppError');
 const { logger } = require('../../core/logger/logger');
 const { eventBus, DomainEvents } = require('../../core/events/EventBus');
 const { isDatabaseMock, getPool, withTransaction } = require('../../core/db/pool');
+const audit = require('../../core/audit/audit');
 const outbox = require('../../jobs/outbox-relay');
 
 // Temporary store for foundation stage
@@ -167,6 +168,7 @@ async function registerPatientDb(data, user) {
         bloodType || null, Array.isArray(allergies) ? allergies : [], branchId, Number.isInteger(user?.id) ? user.id : null]
     );
     const created = rowToPatient(res.rows[0]);
+    await audit.record(client, { user, action: 'patient.create', entity: 'patient', entityId: created.id, after: { mrn: created.mrn } });
     await outbox.enqueue(client, DomainEvents.PATIENT_REGISTERED, {
       patientId: created.id, mrn: created.mrn, fullName: created.fullName, branchId
     });
@@ -209,8 +211,19 @@ async function getPatientByIdDb(id) {
 // ---------------- Public API (DB when connected, in-memory fallback otherwise) ----------------
 
 const registerPatient = (data, user) => isDatabaseMock() ? registerPatientMem(data, user) : registerPatientDb(data, user);
-const findPatients = (query) => isDatabaseMock() ? findPatientsMem(query) : findPatientsDb(query);
-const getPatientById = (id) => isDatabaseMock() ? getPatientByIdMem(id) : getPatientByIdDb(id);
+async function findPatients(query, user) {
+  if (isDatabaseMock()) return findPatientsMem(query);
+  const results = await findPatientsDb(query);
+  await audit.recordAccess(user, results.map((p) => p.id), 'patient.search');
+  return results;
+}
+
+async function getPatientById(id, user) {
+  if (isDatabaseMock()) return getPatientByIdMem(id);
+  const patient = await getPatientByIdDb(id);
+  await audit.recordAccess(user, [patient.id], 'patient.view');
+  return patient;
+}
 
 module.exports = {
   registerPatient,

@@ -1,0 +1,30 @@
+# Secrets come from .env: POSTGRES_PASSWORD, JWT_SECRET, ADMIN_PASSWORD
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: pg_isready -U postgres
+      interval: 5s
+      retries: 10
+  api:
+    build: .
+    command: sh -c "npm run db:migrate && npm start"
+    environment: &env
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@db:5432/postgres?sslmode=disable
+      JWT_SECRET: ${JWT_SECRET:?}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      RUN_WORKER: "false"
+    ports: ["3000:3000"]
+    depends_on:
+      db: { condition: service_healthy }
+  worker:
+    build: .
+    command: npm run worker
+    environment: *env
+    depends_on:
+      api: { condition: service_started }
+volumes:
+  pgdata:
