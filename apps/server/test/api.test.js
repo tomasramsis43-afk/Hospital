@@ -214,10 +214,10 @@ test('check-in numbers the queue per specialty and cannot run twice', async () =
 const { Money } = require('../src/core/money/Money');
 
 async function callMoney(path, body, token, key, headers = {}) {
-  if (path === '/api/invoices' && Array.isArray(body?.items) && body.items.every((item) => {
+  if (path === '/api/invoices' && Array.isArray(body?.items) && body.items.every((item) => !item.serviceId && item.description && (() => {
     const parts=String(item.amount??'').split('.');
-    return item.description && parts.length<=2 && /^\d+$/.test(parts[0]) && (parts[1]===undefined || /^\d{1,2}$/.test(parts[1]));
-  })) {
+    return parts.length<=2 && /^\d+$/.test(parts[0]) && (parts[1]===undefined || /^\d{1,2}$/.test(parts[1]));
+  })()) {
     const converted=[];
     for(const item of body.items){
       const code='TEST-'+crypto.randomBytes(12).toString('hex');
@@ -245,6 +245,30 @@ test('Money never uses floating point', () => {
   assert.throws(() => Money.normalize('abc'));
   assert.throws(() => Money.normalize('1e3'));
   assert.strictEqual(Money.compare('2.00', '10.00'), -1);
+});
+
+test('invoice line prices come from the active service catalog, never the reception payload', async () => {
+  await auth.createUser({ username: 'pricing_reception', password, fullName: 'Pricing Reception', roles: ['reception'] });
+  const rec = (await login('pricing_reception')).body.token;
+  const admin = (await login('admin')).body.token;
+  const patient = await call('/api/patients', { fullName: 'اختبار تسعير الخدمة', phone: '01099990000' }, admin);
+  const visit = await call('/api/visits', { patientId: patient.body.id, specialty: 'عام' }, admin);
+  const code = 'PRICE-' + crypto.randomBytes(8).toString('hex');
+  const service = await call('/api/services', { code, nameAr: 'خدمة اختبار التسعير', category: 'clinic', price: '175.00' }, admin);
+  assert.strictEqual(service.status, 201);
+  const invoice = await callMoney('/api/invoices', {
+    visitId: visit.body.id,
+    items: [{ serviceId: service.body.id, quantity: 1, amount: '0.01', description: 'سعر مزور' }]
+  }, rec, newKey());
+  assert.strictEqual(invoice.status, 201);
+  const { rows } = await getPool().query('SELECT service_id, description, amount::text FROM invoice_items WHERE invoice_id = $1', [invoice.body.id]);
+  assert.strictEqual(rows[0].service_id, service.body.id);
+  assert.strictEqual(rows[0].description, 'خدمة اختبار التسعير');
+  assert.strictEqual(rows[0].amount, '175.00');
+  const manual = await callMoney('/api/invoices', {
+    visitId: visit.body.id, items: [{ description: 'سعر يدوي', amount: '1.00' }]
+  }, rec, newKey());
+  assert.strictEqual(manual.status, 400, 'manual description/amount payload is rejected');
 });
 
 test('invoice, payment, refund and shift close: money rules hold end to end', async () => {
