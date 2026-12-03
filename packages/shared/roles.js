@@ -43,6 +43,11 @@ const Permissions = {
   'visit:read': 'عرض الزيارات',
   'queue:manage': 'إدارة الطابور',
 
+  // Appointments
+  'appointment:create': 'حجز موعد',
+  'appointment:read': 'عرض المواعيد',
+  'appointment:manage': 'إلغاء وتسجيل وصول المواعيد',
+
   // Billing & Cashier
   'invoice:create': 'إنشاء فاتورة',
   'invoice:pay': 'تأكيد السداد',
@@ -92,14 +97,15 @@ const RolePermissions = {
   ],
   [Roles.RECEPTION]: [
     'patient:create', 'patient:read', 'patient:update', 'visit:create',
-    'visit:read', 'queue:manage'
+    'visit:read', 'queue:manage', 'appointment:create', 'appointment:read', 'appointment:manage'
   ],
   [Roles.RECEPTION_SUPERVISOR]: [
     'patient:create', 'patient:read', 'patient:update', 'patient:merge',
-    'visit:create', 'visit:read', 'queue:manage'
+    'visit:create', 'visit:read', 'queue:manage',
+    'appointment:create', 'appointment:read', 'appointment:manage'
   ],
   [Roles.DOCTOR]: [
-    'patient:read', 'visit:read', 'emr:read', 'emr:write', 'order:create'
+    'patient:read', 'visit:read', 'emr:read', 'emr:write', 'order:create', 'appointment:read'
   ],
   [Roles.NURSE]: [
     'patient:read', 'visit:read', 'emr:read'

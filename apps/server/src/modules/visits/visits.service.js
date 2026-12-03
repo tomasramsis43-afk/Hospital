@@ -15,6 +15,19 @@ const { isDatabaseMock, getPool, withTransaction } = require('../../core/db/pool
 const audit = require('../../core/audit/audit');
 const outbox = require('../../jobs/outbox-relay');
 
+/**
+ * Next queue number for today (Cairo time), per branch and specialty.
+ * The counter row is locked by the upsert, so two desks never get the same number.
+ */
+async function nextQueueNumber(client, branchId, specialty) {
+  const { rows } = await client.query(
+    `INSERT INTO queue_counters (branch_id, specialty, day, last_number)
+     VALUES ($1, $2, (NOW() AT TIME ZONE 'Africa/Cairo')::date, 1)
+     ON CONFLICT (branch_id, specialty, day) DO UPDATE SET last_number = queue_counters.last_number + 1
+     RETURNING last_number`, [branchId, specialty]);
+  return rows[0].last_number;
+}
+
 const visits = new Map();
 let visitCounter = 5000;
 
@@ -145,7 +158,7 @@ function rowToVisit(r) {
     id: r.id, visitNumber: r.visit_number, patientId: r.patient_id, specialty: r.specialty,
     doctorId: r.doctor_id, visitType: r.visit_type, status: r.status, queueStatus: r.queue_status,
     notes: r.notes, branchId: r.branch_id, openedAt: r.opened_at, openedBy: r.opened_by,
-    closedAt: r.closed_at, calledAt: r.called_at,
+    closedAt: r.closed_at, calledAt: r.called_at, queueNumber: r.queue_number,
     patientName: r.patient_name, patientMrn: r.patient_mrn
   };
 }
@@ -165,10 +178,12 @@ async function openVisitDb(data, user) {
   if (!pat.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'المريض غير موجود', 404);
 
   const v = await withTransaction(async (client) => {
+    const spec = specialty || 'عام';
+    const queueNumber = await nextQueueNumber(client, branchId, spec);
     const res = await client.query(
-      `INSERT INTO visits (visit_number, patient_id, specialty, doctor_id, visit_type, notes, branch_id, opened_by)
-       VALUES ('VIS' || lpad(nextval('visit_seq')::text, 8, '0'), $1,$2,$3,$4,$5,$6,$7) RETURNING *`,
-      [pid, specialty || 'عام', doctorId, visitType, notes, branchId, Number.isInteger(user?.id) ? user.id : null]
+      `INSERT INTO visits (visit_number, patient_id, specialty, doctor_id, visit_type, notes, branch_id, opened_by, queue_number)
+       VALUES ('VIS' || lpad(nextval('visit_seq')::text, 8, '0'), $1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+      [pid, spec, doctorId, visitType, notes, branchId, Number.isInteger(user?.id) ? user.id : null, queueNumber]
     );
     const created = rowToVisit(res.rows[0]);
     await audit.record(client, { user, action: 'visit.open', entity: 'visit', entityId: created.id, after: { patientId: pid, specialty: created.specialty } });
@@ -180,7 +195,7 @@ async function openVisitDb(data, user) {
   outbox.notify();
   logger.info('Visit opened', { visitNumber: v.visitNumber, patientId: pid, specialty: v.specialty });
   return { id: v.id, visitNumber: v.visitNumber, patientId: pid, specialty: v.specialty,
-    status: v.status, queueStatus: v.queueStatus, openedAt: v.openedAt };
+    status: v.status, queueStatus: v.queueStatus, queueNumber: v.queueNumber, openedAt: v.openedAt };
 }
 
 async function getVisitByIdDb(id) {
@@ -253,6 +268,7 @@ async function listOpenVisits(query, user) {
 const callNext = (specialty, user) => isDatabaseMock() ? callNextMem(specialty, user) : callNextDb(specialty, user);
 
 module.exports = {
+  nextQueueNumber,
   openVisit,
   getVisitById,
   listOpenVisits,

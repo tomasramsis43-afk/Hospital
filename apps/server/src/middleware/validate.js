@@ -26,7 +26,8 @@ const schemas = {
     gender: optional(z.enum(['male', 'female'])),
     address: optional(text(500)),
     bloodType: optional(z.enum(['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'])),
-    allergies: z.array(text(100)).max(30).default([])
+    allergies: z.array(text(100)).max(30).default([]),
+    confirmNotDuplicate: z.boolean().default(false)
   }),
   visit: z.object({
     patientId: id,
@@ -35,13 +36,23 @@ const schemas = {
     visitType: optional(z.enum(['clinic', 'emergency', 'followup'])),
     notes: optional(text(2000))
   }),
-  callNext: z.object({ specialty: text(50) })
+  callNext: z.object({ specialty: text(50) }),
+  appointment: z.object({
+    patientId: id,
+    specialty: text(50),
+    doctorId: optional(id),
+    scheduledAt: z.iso.datetime({ offset: true }),
+    durationMin: z.coerce.number().int().min(5).max(240).default(15),
+    notes: optional(text(1000))
+  }),
+  appointmentCancel: z.object({ reason: text(300) }),
+  patientMerge: z.object({ sourceId: id, targetId: id, reason: text(500) })
 };
 
 const labels = {
   username: 'اسم المستخدم', password: 'كلمة المرور (12 حرفاً على الأقل)', fullName: 'الاسم الكامل',
   phone: 'رقم الهاتف', nationalId: 'الرقم القومي', dateOfBirth: 'تاريخ الميلاد', gender: 'النوع',
-  bloodType: 'فصيلة الدم', allergies: 'الحساسية', patientId: 'المريض', specialty: 'التخصص'
+  bloodType: 'فصيلة الدم', scheduledAt: 'موعد الحجز', durationMin: 'مدة الموعد', doctorId: 'الطبيب', reason: 'السبب', sourceId: 'الملف المراد دمجه', targetId: 'الملف المراد الإبقاء عليه', allergies: 'الحساسية', patientId: 'المريض', specialty: 'التخصص'
 };
 
 function validate(name) {

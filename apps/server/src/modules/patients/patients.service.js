@@ -15,6 +15,7 @@ const { eventBus, DomainEvents } = require('../../core/events/EventBus');
 const { isDatabaseMock, getPool, withTransaction } = require('../../core/db/pool');
 const audit = require('../../core/audit/audit');
 const outbox = require('../../jobs/outbox-relay');
+const { normalizeArabic } = require('../../core/arabic/normalize');
 
 // Temporary store for foundation stage
 const patients = new Map();
@@ -155,10 +156,24 @@ async function registerPatientDb(data, user) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'الاسم ورقم الهاتف مطلوبان', 400);
   }
   const pool = getPool();
-  const dup = await pool.query('SELECT id, mrn FROM patients WHERE phone = $1 AND is_active = true LIMIT 1', [phone]);
-  if (dup.rows[0]) {
-    throw new AppError(ErrorCodes.CONFLICT, 'يوجد مريض مسجل بنفس رقم الهاتف', 409,
-      { existingId: dup.rows[0].id, existingMRN: dup.rows[0].mrn });
+  if (nationalId) {
+    const dup = await pool.query(
+      'SELECT id, mrn FROM patients WHERE national_id = $1 AND is_active = true LIMIT 1', [nationalId]);
+    if (dup.rows[0]) {
+      throw new AppError(ErrorCodes.CONFLICT, 'يوجد مريض مسجل بنفس الرقم القومي', 409,
+        { existingId: dup.rows[0].id, existingMRN: dup.rows[0].mrn });
+    }
+  }
+  if (!data.confirmNotDuplicate) {
+    // Same phone is common inside one family, so only a similar name on that phone counts
+    const similar = await pool.query(
+      `SELECT id, mrn, full_name FROM patients
+       WHERE phone = $1 AND is_active = true AND similarity(search_name, $2) >= 0.45
+       ORDER BY similarity(search_name, $2) DESC LIMIT 5`, [phone, normalizeArabic(fullName)]);
+    if (similar.rows.length) {
+      throw new AppError(ErrorCodes.CONFLICT, 'يوجد مريض بنفس الهاتف واسم مشابه، راجع الملف قبل التسجيل', 409,
+        { possibleDuplicates: similar.rows.map((r) => ({ id: r.id, mrn: r.mrn, fullName: r.full_name })) });
+    }
   }
   const patient = await withTransaction(async (client) => {
     const res = await client.query(
@@ -181,17 +196,38 @@ async function registerPatientDb(data, user) {
 
 async function findPatientsDb({ q, mrn, phone, limit = 20 }) {
   const lim = Math.min(Math.max(parseInt(limit, 10) || 20, 1), 100);
-  const where = ['is_active = true'];
+  const where = ['p.is_active = true'];
   const params = [];
-  if (mrn) { params.push(mrn); where.push(`mrn = $${params.length}`); }
-  else if (phone) { params.push(phone); where.push(`phone = $${params.length}`); }
-  else if (q) {
-    params.push(`%${String(q).replace(/[\\%_]/g, '\\$&')}%`);
-    where.push(`(full_name ILIKE $${params.length} OR phone LIKE $${params.length} OR mrn ILIKE $${params.length})`);
+  let order = 'p.created_at DESC';
+  if (mrn) {
+    // A scanned old MRN lands on the file it was merged into
+    params.push(String(mrn).trim().toUpperCase());
+    where.push(`p.mrn = $${params.length}`);
+  } else if (phone) {
+    params.push(phone);
+    where.push(`p.phone = $${params.length}`);
+  } else if (q) {
+    const norm = normalizeArabic(q);
+    const esc = (t) => t.replace(/[\\%_]/g, '\\$&');
+    const tokens = norm.split(' ').filter(Boolean).slice(0, 6);
+    const perToken = tokens.map((t) => {
+      params.push(`%${esc(t)}%`);
+      const i = params.length;
+      return `(p.search_name LIKE $${i} OR p.phone LIKE $${i} OR lower(p.mrn) LIKE $${i} OR p.national_id LIKE $${i})`;
+    });
+    if (perToken.length) where.push(perToken.join(' AND '));
+    params.push(norm);
+    order = `similarity(p.search_name, $${params.length}) DESC, p.created_at DESC`;
   }
   params.push(lim);
   const res = await getPool().query(
-    `SELECT * FROM patients WHERE ${where.join(' AND ')} ORDER BY created_at DESC LIMIT $${params.length}`, params);
+    `SELECT p.* FROM patients p WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT $${params.length}`, params);
+  if (!res.rows.length && mrn) {
+    const moved = await getPool().query(
+      `SELECT t.* FROM patients s JOIN patients t ON t.id = s.merged_into
+       WHERE s.mrn = $1 AND t.is_active = true`, [String(mrn).trim().toUpperCase()]);
+    res.rows.push(...moved.rows);
+  }
   return res.rows.map(r => {
     const p = rowToPatient(r);
     return { id: p.id, mrn: p.mrn, fullName: p.fullName, phone: p.phone, gender: p.gender, allergies: p.allergies, bloodType: p.bloodType };
@@ -203,9 +239,14 @@ async function getPatientByIdDb(id) {
   if (!Number.isInteger(n) || String(n) !== String(id)) {
     throw new AppError(ErrorCodes.NOT_FOUND, 'المريض غير موجود', 404);
   }
-  const res = await getPool().query('SELECT * FROM patients WHERE id = $1 AND is_active = true', [n]);
-  if (!res.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'المريض غير موجود', 404);
-  return rowToPatient(res.rows[0]);
+  const res = await getPool().query('SELECT * FROM patients WHERE id = $1', [n]);
+  const row = res.rows[0];
+  if (!row) throw new AppError(ErrorCodes.NOT_FOUND, 'المريض غير موجود', 404);
+  if (row.merged_into) {
+    throw new AppError(ErrorCodes.NOT_FOUND, 'تم دمج هذا الملف في ملف آخر', 404, { mergedInto: row.merged_into });
+  }
+  if (!row.is_active) throw new AppError(ErrorCodes.NOT_FOUND, 'المريض غير موجود', 404);
+  return rowToPatient(row);
 }
 
 // ---------------- Public API (DB when connected, in-memory fallback otherwise) ----------------
@@ -225,7 +266,77 @@ async function getPatientById(id, user) {
   return patient;
 }
 
+const PATIENT_TABLES = ['visits', 'invoices', 'admissions', 'emr_notes', 'clinical_orders', 'appointments'];
+
+/**
+ * Merge a duplicate file (source) into the file to keep (target).
+ * Moves every clinical and financial record, keeps both MRNs traceable, never deletes.
+ */
+async function mergePatients({ sourceId, targetId, reason }, user) {
+  if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'الدمج يحتاج قاعدة بيانات', 503);
+  if (sourceId === targetId) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'لا يمكن دمج الملف في نفسه', 400);
+  }
+  const result = await withTransaction(async (client) => {
+    // Lock in id order so two merges touching the same files cannot deadlock
+    const { rows } = await client.query(
+      'SELECT * FROM patients WHERE id = ANY($1::int[]) ORDER BY id FOR UPDATE', [[sourceId, targetId]]);
+    const source = rows.find((r) => r.id === sourceId);
+    const target = rows.find((r) => r.id === targetId);
+    if (!source || !target) throw new AppError(ErrorCodes.NOT_FOUND, 'المريض غير موجود', 404);
+    if (!source.is_active || source.merged_into || !target.is_active || target.merged_into) {
+      throw new AppError(ErrorCodes.CONFLICT, 'أحد الملفين مدموج أو غير نشط', 409);
+    }
+    const moved = {};
+    for (const table of PATIENT_TABLES) {
+      const r = await client.query(`UPDATE ${table} SET patient_id = $1 WHERE patient_id = $2`, [targetId, sourceId]);
+      moved[table] = r.rowCount;
+    }
+    // Allergies are safety data: the kept file gets the union of both
+    await client.query(
+      `UPDATE patients SET allergies = ARRAY(SELECT DISTINCT unnest(allergies || $2::text[])),
+         national_id = COALESCE(national_id, $3), updated_at = NOW() WHERE id = $1`,
+      [targetId, source.allergies || [], source.national_id]);
+    await client.query(
+      `UPDATE patients SET is_active = false, merged_into = $2, merged_at = NOW(), merged_by = $3, updated_at = NOW()
+       WHERE id = $1`, [sourceId, targetId, Number.isInteger(user?.id) ? user.id : null]);
+    // Files that were already merged into the source now point at the target
+    await client.query('UPDATE patients SET merged_into = $2 WHERE merged_into = $1', [sourceId, targetId]);
+    await client.query(
+      `INSERT INTO patient_merges (source_id, target_id, source_mrn, target_mrn, reason, moved, merged_by, branch_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+      [sourceId, targetId, source.mrn, target.mrn, reason, JSON.stringify(moved),
+        Number.isInteger(user?.id) ? user.id : null, user?.branchId ?? null]);
+    await audit.record(client, { user, action: 'patient.merge', entity: 'patient', entityId: targetId,
+      before: { sourceId, sourceMrn: source.mrn }, after: { targetId, targetMrn: target.mrn, moved, reason } });
+    await outbox.enqueue(client, DomainEvents.PATIENT_MERGED, {
+      sourceId, targetId, sourceMrn: source.mrn, targetMrn: target.mrn });
+    return { sourceId, targetId, sourceMrn: source.mrn, targetMrn: target.mrn, moved };
+  });
+  outbox.notify();
+  logger.info('Patients merged', { sourceMrn: result.sourceMrn, targetMrn: result.targetMrn });
+  return result;
+}
+
+/**
+ * Wristband / file-cover codes. They carry the MRN only, never personal data.
+ */
+async function getPatientCard(id, user) {
+  if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'الباركود يحتاج قاعدة بيانات', 503);
+  const bwip = require('bwip-js');
+  const patient = await getPatientByIdDb(id);
+  await audit.recordAccess(user, [patient.id], 'patient.card');
+  return {
+    mrn: patient.mrn,
+    fullName: patient.fullName,
+    barcodeSvg: bwip.toSVG({ bcid: 'code128', text: patient.mrn, scale: 2, height: 12, includetext: true, textxalign: 'center' }),
+    qrSvg: bwip.toSVG({ bcid: 'qrcode', text: patient.mrn, scale: 3 })
+  };
+}
+
 module.exports = {
+  mergePatients,
+  getPatientCard,
   registerPatient,
   findPatients,
   getPatientById

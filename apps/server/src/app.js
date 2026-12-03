@@ -16,6 +16,16 @@ const { validate } = require('./middleware/validate');
 const auth = require('./modules/auth/auth.service');
 const patients = require('./modules/patients/patients.service');
 const visits = require('./modules/visits/visits.service');
+const appointments = require('./modules/appointments/appointments.service');
+
+// Route ids must be plain positive integers
+function intParam(req, res, next) {
+  if (!/^[1-9][0-9]{0,9}$/.test(req.params.id) || Number(req.params.id) > 2147483647) {
+    return next(new AppError(ErrorCodes.NOT_FOUND, 'غير موجود', 404));
+  }
+  req.params.id = Number(req.params.id);
+  next();
+}
 
 function wrap(fn) {
   return (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
@@ -79,6 +89,12 @@ function createApp() {
     const { q, mrn, phone, limit } = req.query;
     res.json(await patients.findPatients({ q, mrn, phone, limit }, req.user));
   }));
+  app.post('/api/patients/merge', authenticate, requirePermission('patient:merge'), validate('patientMerge'), wrap(async (req, res) => {
+    res.json(await patients.mergePatients(req.body, req.user));
+  }));
+  app.get('/api/patients/:id/card', authenticate, requirePermission('patient:read'), intParam, wrap(async (req, res) => {
+    res.json(await patients.getPatientCard(req.params.id, req.user));
+  }));
   app.get('/api/patients/:id', authenticate, requirePermission('patient:read'), wrap(async (req, res) => {
     res.json(await patients.getPatientById(req.params.id, req.user));
   }));
@@ -96,6 +112,28 @@ function createApp() {
   }));
   app.get('/api/visits/:id', authenticate, requirePermission('visit:read'), wrap(async (req, res) => {
     res.json(await visits.getVisitById(req.params.id, req.user));
+  }));
+
+  // Appointments
+  app.post('/api/appointments', authenticate, requirePermission('appointment:create'), validate('appointment'), wrap(async (req, res) => {
+    res.status(201).json(await appointments.book(req.body, req.user));
+  }));
+  app.get('/api/appointments', authenticate, requirePermission('appointment:read'), wrap(async (req, res) => {
+    const { date, doctorId, specialty, status, patientId, limit } = req.query;
+    if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      throw new AppError(ErrorCodes.VALIDATION_ERROR, 'بيانات غير صحيحة: التاريخ', 400, { fields: ['date'] });
+    }
+    res.json(await appointments.list({ date, doctorId: parseInt(doctorId, 10) || undefined, specialty, status,
+      patientId: parseInt(patientId, 10) || undefined, limit }, req.user));
+  }));
+  app.post('/api/appointments/:id/cancel', authenticate, requirePermission('appointment:manage'), intParam, validate('appointmentCancel'), wrap(async (req, res) => {
+    res.json(await appointments.cancel(req.params.id, req.body.reason, req.user));
+  }));
+  app.post('/api/appointments/:id/no-show', authenticate, requirePermission('appointment:manage'), intParam, wrap(async (req, res) => {
+    res.json(await appointments.markNoShow(req.params.id, req.user));
+  }));
+  app.post('/api/appointments/:id/check-in', authenticate, requirePermission('appointment:manage'), intParam, wrap(async (req, res) => {
+    res.json(await appointments.checkIn(req.params.id, req.user));
   }));
 
   app.get('/api/audit', authenticate, requirePermission('audit:read'), wrap(async (req, res) => {

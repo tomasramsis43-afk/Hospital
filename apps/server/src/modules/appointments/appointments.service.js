@@ -1,0 +1,163 @@
+/**
+ * Appointments Service
+ * Phase 1 - booking and check-in
+ * - A doctor cannot be double-booked: the database enforces it (exclusion constraint)
+ * - Check-in opens the visit and issues today's queue number in one transaction
+ * - Cancel and no-show keep the row; nothing is deleted
+ */
+const { AppError, ErrorCodes } = require('../../core/errors/AppError');
+const { logger } = require('../../core/logger/logger');
+const { DomainEvents } = require('../../core/events/EventBus');
+const { isDatabaseMock, getPool, withTransaction } = require('../../core/db/pool');
+const audit = require('../../core/audit/audit');
+const outbox = require('../../jobs/outbox-relay');
+const { nextQueueNumber } = require('../visits/visits.service');
+
+const CAIRO_DAY = "(a.scheduled_at AT TIME ZONE 'Africa/Cairo')::date";
+
+function requireDb() {
+  if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'الحجز يحتاج قاعدة بيانات', 503);
+}
+
+function rowToAppointment(r) {
+  return {
+    id: r.id, patientId: r.patient_id, specialty: r.specialty, doctorId: r.doctor_id,
+    scheduledAt: r.scheduled_at, endsAt: r.ends_at, status: r.status, visitId: r.visit_id,
+    notes: r.notes, cancelReason: r.cancel_reason, branchId: r.branch_id,
+    patientName: r.patient_name, patientMrn: r.patient_mrn, doctorName: r.doctor_name
+  };
+}
+
+const userId = (user) => (Number.isInteger(user?.id) ? user.id : null);
+
+async function book(data, user) {
+  requireDb();
+  const { patientId, specialty, doctorId = null, scheduledAt, durationMin = 15, notes = null } = data;
+  const start = new Date(scheduledAt);
+  if (start.getTime() < Date.now() - 5 * 60000) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'لا يمكن الحجز في وقت سابق', 400, { fields: ['scheduledAt'] });
+  }
+  const end = new Date(start.getTime() + durationMin * 60000);
+  const branchId = user?.branchId || 1;
+  try {
+    const created = await withTransaction(async (client) => {
+      const pat = await client.query('SELECT id FROM patients WHERE id = $1 AND is_active = true', [patientId]);
+      if (!pat.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'المريض غير موجود', 404);
+      if (doctorId) {
+        const doc = await client.query(
+          "SELECT id FROM users WHERE id = $1 AND is_active = true AND 'doctor' = ANY(roles)", [doctorId]);
+        if (!doc.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'الطبيب غير موجود', 404);
+      }
+      const { rows } = await client.query(
+        `INSERT INTO appointments (patient_id, specialty, doctor_id, scheduled_at, ends_at, notes, branch_id, created_by)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+        [patientId, specialty, doctorId, start.toISOString(), end.toISOString(), notes, branchId, userId(user)]);
+      const appt = rowToAppointment(rows[0]);
+      await audit.record(client, { user, action: 'appointment.book', entity: 'appointment', entityId: appt.id,
+        after: { patientId, specialty, doctorId, scheduledAt: appt.scheduledAt } });
+      await outbox.enqueue(client, DomainEvents.APPOINTMENT_BOOKED, {
+        appointmentId: appt.id, patientId, specialty, doctorId, scheduledAt: appt.scheduledAt, branchId });
+      return appt;
+    });
+    outbox.notify();
+    return created;
+  } catch (err) {
+    if (err.code === '23P01') {
+      throw new AppError(ErrorCodes.CONFLICT, 'هذا الموعد محجوز للطبيب في نفس الوقت', 409);
+    }
+    throw err;
+  }
+}
+
+async function list({ date, doctorId, specialty, status, patientId, limit = 100 }, user) {
+  requireDb();
+  const where = ['a.branch_id = $1'];
+  const params = [user?.branchId || 1];
+  if (date) { params.push(date); where.push(`${CAIRO_DAY} = $${params.length}::date`); }
+  if (doctorId) { params.push(doctorId); where.push(`a.doctor_id = $${params.length}`); }
+  if (specialty) { params.push(specialty); where.push(`a.specialty = $${params.length}`); }
+  if (status) { params.push(status); where.push(`a.status = $${params.length}`); }
+  if (patientId) { params.push(patientId); where.push(`a.patient_id = $${params.length}`); }
+  params.push(Math.min(Math.max(parseInt(limit, 10) || 100, 1), 300));
+  const { rows } = await getPool().query(
+    `SELECT a.*, p.full_name AS patient_name, p.mrn AS patient_mrn, u.full_name AS doctor_name
+     FROM appointments a JOIN patients p ON p.id = a.patient_id LEFT JOIN users u ON u.id = a.doctor_id
+     WHERE ${where.join(' AND ')} ORDER BY a.scheduled_at ASC LIMIT $${params.length}`, params);
+  await audit.recordAccess(user, [...new Set(rows.map((r) => r.patient_id))], 'appointment.list');
+  return rows.map(rowToAppointment);
+}
+
+async function setStatus(id, from, to, { reason = null, event, action }, user) {
+  const updated = await withTransaction(async (client) => {
+    const cur = await client.query('SELECT * FROM appointments WHERE id = $1 FOR UPDATE', [id]);
+    const row = cur.rows[0];
+    if (!row || row.branch_id !== (user?.branchId || 1)) {
+      throw new AppError(ErrorCodes.NOT_FOUND, 'الموعد غير موجود', 404);
+    }
+    if (row.status !== from) {
+      throw new AppError(ErrorCodes.CONFLICT, 'حالة الموعد لا تسمح بهذا الإجراء', 409, { status: row.status });
+    }
+    const { rows } = await client.query(
+      `UPDATE appointments SET status = $2, cancel_reason = $3, updated_at = NOW() WHERE id = $1 RETURNING *`,
+      [id, to, reason]);
+    await audit.record(client, { user, action, entity: 'appointment', entityId: id,
+      before: { status: from }, after: { status: to, reason } });
+    await outbox.enqueue(client, event, { appointmentId: id, patientId: row.patient_id, reason });
+    return rowToAppointment(rows[0]);
+  });
+  outbox.notify();
+  return updated;
+}
+
+const cancel = (id, reason, user) => {
+  requireDb();
+  return setStatus(id, 'booked', 'cancelled', { reason, event: DomainEvents.APPOINTMENT_CANCELLED, action: 'appointment.cancel' }, user);
+};
+
+const markNoShow = (id, user) => {
+  requireDb();
+  return setStatus(id, 'booked', 'no_show', { event: DomainEvents.APPOINTMENT_CANCELLED, action: 'appointment.no_show' }, user);
+};
+
+/**
+ * Patient arrived: open the visit, take the next queue number, link both.
+ */
+async function checkIn(id, user) {
+  requireDb();
+  const result = await withTransaction(async (client) => {
+    const cur = await client.query(
+      `SELECT a.*, ((a.scheduled_at AT TIME ZONE 'Africa/Cairo')::date = (NOW() AT TIME ZONE 'Africa/Cairo')::date) AS is_today
+       FROM appointments a WHERE a.id = $1 FOR UPDATE`, [id]);
+    const row = cur.rows[0];
+    if (!row || row.branch_id !== (user?.branchId || 1)) {
+      throw new AppError(ErrorCodes.NOT_FOUND, 'الموعد غير موجود', 404);
+    }
+    if (row.status !== 'booked') {
+      throw new AppError(ErrorCodes.CONFLICT, 'حالة الموعد لا تسمح بتسجيل الوصول', 409, { status: row.status });
+    }
+    if (!row.is_today) {
+      throw new AppError(ErrorCodes.CONFLICT, 'تسجيل الوصول متاح في يوم الموعد فقط', 409);
+    }
+    const queueNumber = await nextQueueNumber(client, row.branch_id, row.specialty);
+    const v = await client.query(
+      `INSERT INTO visits (visit_number, patient_id, specialty, doctor_id, visit_type, notes, branch_id, opened_by, queue_number)
+       VALUES ('VIS' || lpad(nextval('visit_seq')::text, 8, '0'), $1,$2,$3,'clinic',$4,$5,$6,$7) RETURNING *`,
+      [row.patient_id, row.specialty, row.doctor_id, row.notes, row.branch_id, userId(user), queueNumber]);
+    const visit = v.rows[0];
+    await client.query(
+      "UPDATE appointments SET status = 'checked_in', visit_id = $2, updated_at = NOW() WHERE id = $1", [id, visit.id]);
+    await audit.record(client, { user, action: 'appointment.check_in', entity: 'appointment', entityId: id,
+      after: { visitId: visit.id, queueNumber } });
+    await outbox.enqueue(client, DomainEvents.APPOINTMENT_CHECKED_IN, {
+      appointmentId: id, visitId: visit.id, patientId: row.patient_id, queueNumber });
+    await outbox.enqueue(client, DomainEvents.VISIT_OPENED, {
+      visitId: visit.id, visitNumber: visit.visit_number, patientId: row.patient_id,
+      specialty: row.specialty, branchId: row.branch_id });
+    return { appointmentId: id, visitId: visit.id, visitNumber: visit.visit_number, queueNumber };
+  });
+  outbox.notify();
+  logger.info('Appointment checked in', result);
+  return result;
+}
+
+module.exports = { book, list, cancel, markNoShow, checkIn };
