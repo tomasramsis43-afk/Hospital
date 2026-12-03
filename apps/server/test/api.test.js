@@ -214,6 +214,18 @@ test('check-in numbers the queue per specialty and cannot run twice', async () =
 const { Money } = require('../src/core/money/Money');
 
 async function callMoney(path, body, token, key, headers = {}) {
+  if (path === '/api/invoices' && Array.isArray(body?.items) && body.items.every((item) => {
+    const parts=String(item.amount??'').split('.');
+    return item.description && parts.length<=2 && /^\\d+$/.test(parts[0]) && (parts[1]===undefined || /^\\d{1,2}$/.test(parts[1]));
+  })) {
+    const converted=[];
+    for(const item of body.items){
+      const code='TEST-'+crypto.randomUUID();
+      const {rows}=await getPool().query("INSERT INTO services(code,name_ar,category,price,branch_id) VALUES($1,$2,'other',$3,1) RETURNING id",[code,item.description,item.amount]);
+      converted.push({serviceId:rows[0].id,quantity:item.quantity||1});
+    }
+    body={...body,items:converted};
+  }
   const res = await fetch(base + path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`,

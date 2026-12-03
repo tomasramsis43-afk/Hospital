@@ -55,16 +55,18 @@ const schemas = {
   patientMerge: z.object({ sourceId: id, targetId: id, reason: text(500) }),
   invoice: z.object({
     visitId: id,
-    items: z.array(z.object({
-      description: text(255),
-      amount: money,
-      quantity: z.coerce.number().int().min(1).max(1000).default(1)
-    })).min(1).max(100),
+    items: z.array(z.object({ serviceId: id, quantity: z.coerce.number().int().min(1).max(1000).default(1) })).min(1).max(100),
     discountPercent: z.coerce.number().min(0).max(100).default(0),
     discountReason: optional(text(300)),
     approvalUsername: optional(text(50)),
     approvalPassword: z.string().max(200).optional()
   }),
+  serviceCreate: z.object({
+    code: text(40).transform((v) => v.toUpperCase()), nameAr: text(160), nameEn: optional(text(160)),
+    category: z.enum(['clinic','emergency','lab','radiology','pharmacy','inpatient','intermediate','icu','nursery','dialysis','procedure','other']),
+    price: moneyOrZero, specialty: optional(text(50))
+  }),
+  servicePrice: z.object({ price: moneyOrZero, reason: text(300) }),
   payment: z.object({ amount: money, method }),
   voidInvoice: z.object({ reason: text(500) }),
   returnInvoice: z.object({ reason: text(500) }),

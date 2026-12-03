@@ -1,0 +1,42 @@
+const { AppError, ErrorCodes } = require('../../core/errors/AppError');
+const { isDatabaseMock, getPool, withTransaction } = require('../../core/db/pool');
+const audit = require('../../core/audit/audit');
+const branchOf = (user) => user?.branchId || 1;
+function requireDb(){if(isDatabaseMock())throw new AppError(ErrorCodes.INTERNAL_ERROR,'إدارة الخدمات تحتاج قاعدة بيانات',503)}
+const mapService=s=>({id:s.id,code:s.code,nameAr:s.name_ar,nameEn:s.name_en,category:s.category,price:s.price,specialty:s.specialty,effectiveFrom:s.effective_from,isActive:s.is_active});
+async function listServices(category,user){
+ if(isDatabaseMock())return [];
+ const p=[branchOf(user)];let c='';if(category){p.push(category);c='AND category = $2'}
+ const {rows}=await getPool().query(`SELECT id,code,name_ar,name_en,category,price,specialty,effective_from,is_active FROM services WHERE branch_id=$1 AND is_active=true ${c} ORDER BY category,name_ar`,p);
+ return rows.map(mapService);
+}
+async function createService(data,user){
+ requireDb();
+ return withTransaction(async client=>{
+  const {rows}=await client.query(`INSERT INTO services(code,name_ar,name_en,category,price,specialty,branch_id,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,[data.code,data.nameAr,data.nameEn||null,data.category,data.price,data.specialty||null,branchOf(user),user.id]);
+  const s=rows[0];
+  await client.query(`INSERT INTO service_price_history(service_id,branch_id,old_price,new_price,changed_by,reason) VALUES($1,$2,NULL,$3,$4,'إنشاء الخدمة')`,[s.id,branchOf(user),s.price,user.id]);
+  await audit.record(client,{user,action:'service.create',entity:'service',entityId:s.id,after:{code:s.code,category:s.category,price:s.price}});
+  return mapService(s);
+ },user);
+}
+async function changePrice(id,{price,reason},user){
+ requireDb();
+ return withTransaction(async client=>{
+  const {rows}=await client.query('SELECT * FROM services WHERE id=$1 AND branch_id=$2 AND is_active=true FOR UPDATE',[id,branchOf(user)]);
+  const s=rows[0];if(!s)throw new AppError(ErrorCodes.NOT_FOUND,'الخدمة غير موجودة',404);
+  if(String(s.price)===String(price))throw new AppError(ErrorCodes.CONFLICT,'السعر الجديد مطابق للسعر الحالي',409);
+  const upd=await client.query('UPDATE services SET price=$2 WHERE id=$1 RETURNING *',[id,price]);
+  await client.query(`INSERT INTO service_price_history(service_id,branch_id,old_price,new_price,changed_by,reason) VALUES($1,$2,$3,$4,$5,$6)`,[id,branchOf(user),s.price,price,user.id,reason]);
+  await audit.record(client,{user,action:'service.price_changed',entity:'service',entityId:id,before:{price:s.price},after:{price,reason}});
+  return mapService(upd.rows[0]);
+ },user);
+}
+async function getPriceHistory(id,user){
+ requireDb();
+ const {rows:found}=await getPool().query('SELECT id FROM services WHERE id=$1 AND branch_id=$2',[id,branchOf(user)]);
+ if(!found[0])throw new AppError(ErrorCodes.NOT_FOUND,'الخدمة غير موجودة',404);
+ const {rows}=await getPool().query('SELECT old_price,new_price,reason,changed_by,created_at FROM service_price_history WHERE service_id=$1 AND branch_id=$2 ORDER BY id DESC',[id,branchOf(user)]);
+ return rows;
+}
+module.exports={listServices,createService,changePrice,getPriceHistory};

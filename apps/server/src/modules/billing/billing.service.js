@@ -99,17 +99,28 @@ async function createInvoice({ visitId, items, discountPercent = 0, discountReas
     const v = await client.query('SELECT id, patient_id, branch_id FROM visits WHERE id = $1', [visitId]);
     const visit = v.rows[0];
     if (!visit || visit.branch_id !== branchOf(user)) throw new AppError(ErrorCodes.NOT_FOUND, 'الزيارة غير موجودة', 404);
+    const serviceIds = [...new Set(items.map((item) => item.serviceId))];
+    const catalog = await client.query(
+      `SELECT id, name_ar, price FROM services WHERE id = ANY($1::int[])
+       AND branch_id = $2 AND is_active = true FOR SHARE`, [serviceIds, visit.branch_id]);
+    const byId = new Map(catalog.rows.map((service) => [service.id, service]));
+    if (byId.size !== serviceIds.length || items.some((item) => !byId.has(item.serviceId))) {
+      throw new AppError(ErrorCodes.VALIDATION_ERROR, 'إحدى الخدمات غير متاحة لهذا الفرع أو تم إيقافها', 400, { fields: ['items'] });
+    }
     const { rows } = await client.query(
       `INSERT INTO invoices (invoice_number, visit_id, patient_id, branch_id, created_by,
          discount_percent, discount_reason, discount_requested_by, discount_approved_by, status, sent_at)
        VALUES ('INV' || lpad(nextval('invoice_seq')::text, 8, '0'), $1,$2,$3,$4,$5,$6,$7,$8, 'sent', NOW()) RETURNING id`,
-      [visit.id, visit.patient_id, visit.branch_id, userId(user),
-        discount.percent, discount.reason, userId(user), discount.approvedBy]);
+      [visit.id, visit.patient_id, visit.branch_id, userId(user), discount.percent, discount.reason, userId(user), discount.approvedBy]);
     const invoiceId = rows[0].id;
+    const resolved = items.map((item) => {
+      const service = byId.get(item.serviceId);
+      return { serviceId: service.id, description: service.name_ar, amount: service.price, quantity: item.quantity };
+    });
     await client.query(
-      `INSERT INTO invoice_items (invoice_id, description, amount, quantity)
-       SELECT $1, d, a::numeric, q FROM unnest($2::text[], $3::text[], $4::int[]) AS t(d, a, q)`,
-      [invoiceId, items.map((i) => i.description), items.map((i) => i.amount), items.map((i) => i.quantity)]);
+      `INSERT INTO invoice_items (invoice_id, service_id, description, amount, quantity)
+       SELECT $1, sid, d, a::numeric, q FROM unnest($2::int[], $3::text[], $4::text[], $5::int[]) AS t(sid,d,a,q)`,
+      [invoiceId, resolved.map(i=>i.serviceId), resolved.map(i=>i.description), resolved.map(i=>i.amount), resolved.map(i=>i.quantity)]);
     const upd = await client.query(
       `WITH s AS (
          SELECT COALESCE(SUM(amount * quantity), 0) AS subtotal FROM invoice_items WHERE invoice_id = $1
