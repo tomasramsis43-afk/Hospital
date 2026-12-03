@@ -117,5 +117,10 @@
   "treasury.unitPrice": "سعر الوحدة",
   "treasury.lineTotal": "الإجمالي",
   "treasury.collectedAmount": "المبلغ المحصل",
-  "treasury.receiptFooter": "تم إصدار هذا الإيصال إلكترونياً بواسطة الخزينة."
+  "treasury.receiptFooter": "تم إصدار هذا الإيصال إلكترونياً بواسطة الخزينة.",
+  "treasury.partial": "سداد جزئي",
+  "treasury.pending": "بانتظار التحصيل",
+  "treasury.cancellationMeta": "المريض #{patient} · المبلغ {amount} · {method}",
+  "treasury.defaultApproveReason": "تمت مراجعة الطلب واعتماد الإلغاء",
+  "treasury.defaultRejectReason": "تم رفض طلب الإلغاء بعد المراجعة"
 }
