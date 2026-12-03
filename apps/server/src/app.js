@@ -20,6 +20,7 @@ const visits = require('./modules/visits/visits.service');
 const appointments = require('./modules/appointments/appointments.service');
 const billing = require('./modules/billing/billing.service');
 const cashier = require('./modules/cashier/cashier.service');
+const reports = require('./modules/reports/reports.service');
 const { idempotent } = require('./middleware/idempotency');
 
 // Route ids must be plain positive integers
@@ -222,6 +223,17 @@ function buildApiRouter() {
     const { rows } = await getPool().query(
       'SELECT * FROM audit_log WHERE ($1::bigint IS NULL OR id < $1) ORDER BY id DESC LIMIT $2', [before, limit]);
     res.json(rows);
+  }));
+
+  // ---------- Reports ----------
+  r.get('/reports/daily-revenue', authenticate, requirePermission('report:financial'), wrap(async (req, res) => {
+    res.json(await reports.dailyRevenueReport(req.query.date, req.user));
+  }));
+  r.get('/reports/patient-flow', authenticate, requireAnyPermission('report:financial', 'patient:read'), wrap(async (req, res) => {
+    res.json(await reports.patientFlowReport(req.query.from, req.query.to, req.user));
+  }));
+  r.get('/reports/occupancy', authenticate, requirePermission('report:financial'), wrap(async (req, res) => {
+    res.json(await reports.occupancyReport(req.user));
   }));
 
   r.use((req, res, next) => next(new AppError(ErrorCodes.NOT_FOUND, 'Route not found', 404)));

@@ -109,6 +109,14 @@
                 <div class="field" style="flex:1"><label for="itemAmount">المبلغ</label><input id="itemAmount" inputmode="decimal" /></div>
                 <div class="field" style="width:90px"><label for="itemQty">الكمية</label><input id="itemQty" type="number" min="1" value="1" /></div>
               </div>
+              <div style="display:flex;gap:8px">
+                <div class="field" style="flex:1"><label for="discountPercent">خصم %</label><input id="discountPercent" type="number" min="0" max="100" step="0.01" value="0" /></div>
+                <div class="field" style="flex:2"><label for="discountReason">سبب الخصم (إن وجد)</label><input id="discountReason" /></div>
+              </div>
+              <div style="display:flex;gap:8px">
+                <div class="field" style="flex:1"><label for="approvalUsername">مشرف الاعتماد</label><input id="approvalUsername" autocomplete="off" /></div>
+                <div class="field" style="flex:1"><label for="approvalPassword">كلمة مروره</label><input id="approvalPassword" type="password" autocomplete="off" /></div>
+              </div>
               <div class="actions">
                 <button class="btn" id="addItemBtn" type="button">إضافة بند</button>
                 <button class="btn btn-primary" id="createInvoiceBtn" type="button">إنشاء الفاتورة</button>
@@ -306,7 +314,11 @@
       const details = $('invoiceDetails');
       details.replaceChildren();
       if (patient) details.append(kv('المريض', `${patient.fullName} · ${patient.mrn}`));
-      details.append(kv('الإجمالي', `${money(inv.total)} ج.م`), kv('المدفوع', `${money(inv.paidAmount)} ج.م`),
+      details.append(kv('الإجمالي', `${money(inv.subtotal ?? inv.total)} ج.م`));
+      if (Number(inv.discount) > 0) {
+        details.append(kv(`خصم ${inv.discountPercent}%`, `- ${money(inv.discount)} ج.م`));
+      }
+      details.append(kv('المطلوب', `${money(inv.total)} ج.م`, true), kv('المدفوع', `${money(inv.paidAmount)} ج.م`),
         kv('المتبقي', `${money(inv.remaining)} ج.م`, true));
       const items = document.createElement('div');
       items.className = 'muted';
@@ -373,9 +385,23 @@
       const visitId = Number($('visitSelect').value);
       if (!visitId) throw new Error('اختر زيارة مفتوحة');
       if (!draftItems.length) throw new Error('أضف بنداً واحداً على الأقل');
-      const inv = await api('/invoices', { visitId, items: draftItems }, { idempotencyKey: newKey() });
+      const percent = Number($('discountPercent').value || 0);
+      const payload = { visitId, items: draftItems };
+      if (percent > 0) {
+        payload.discountPercent = percent;
+        payload.discountReason = $('discountReason').value.trim();
+        if ($('approvalUsername').value.trim()) {
+          payload.approvalUsername = $('approvalUsername').value.trim();
+          payload.approvalPassword = $('approvalPassword').value;
+        }
+      }
+      const inv = await api('/invoices', payload, { idempotencyKey: newKey() });
       draftItems = [];
       renderDraft();
+      $('discountPercent').value = '0';
+      $('discountReason').value = '';
+      $('approvalUsername').value = '';
+      $('approvalPassword').value = '';
       notify(`تم إنشاء الفاتورة ${inv.invoiceNumber}`);
       await Promise.all([loadInvoices(), loadVisits()]);
       await openInvoice(inv.id);

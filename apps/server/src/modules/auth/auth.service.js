@@ -287,8 +287,27 @@ async function regenerateBackupCodes(user, code) {
   return { backupCodes: codes };
 }
 
-async function setMfaRequired(userId, required, actor) {
-  if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'التحقق بخطوتين يحتاج قاعدة بيانات', 503);
+/**
+ * Re-authenticate another user for a sensitive action (discount approval).
+ * Does not issue a session and does not touch login lockout counters.
+ */
+async function verifyCredentials(username, password, permission) {
+  if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'الاعتماد يحتاج قاعدة بيانات', 503);
+  const pool = getPool();
+  const { rows } = await pool.query('SELECT * FROM users WHERE username = $1', [normalize(username)]);
+  const row = rows[0];
+  dummyHash = dummyHash || await hashPassword('not-a-real-password');
+  const ok = await verifyPassword(String(password || ''), row ? row.password_hash : dummyHash);
+  if (!row || !row.is_active || !ok) {
+    throw new AppError(ErrorCodes.UNAUTHORIZED, 'بيانات اعتماد المشرف غير صحيحة', 401);
+  }
+  if (permission && !hasPermission(row.roles || [], permission)) {
+    throw new AppError(ErrorCodes.FORBIDDEN, 'هذا المستخدم لا يملك صلاحية الاعتماد', 403);
+  }
+  return mapUser(row);
+}
+
+async function setMfaRequired(userId, required, actor) {  if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'التحقق بخطوتين يحتاج قاعدة بيانات', 503);
   const { rows } = await getPool().query(
     'UPDATE users SET mfa_required = $2 WHERE id = $1 RETURNING id, username, roles, mfa_required', [userId, Boolean(required)]);
   if (!rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'المستخدم غير موجود', 404);
@@ -332,6 +351,7 @@ module.exports = {
   disable2fa,
   regenerateBackupCodes,
   setMfaRequired,
+  verifyCredentials,
   ensureBootstrapAdmin,
   checkPermission,
   requiresMfa,

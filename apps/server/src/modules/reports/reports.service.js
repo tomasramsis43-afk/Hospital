@@ -1,55 +1,119 @@
 /**
- * Reports Service
- * Phase 10 - Basic operational & financial reports foundation
+ * Reports Service — Phase 2/3 financial and Phase 10 operational reports.
+ * All money aggregation happens in PostgreSQL NUMERIC; results are strings.
+ * Days are Cairo calendar days, storage stays UTC.
  */
+const { AppError, ErrorCodes } = require('../../core/errors/AppError');
+const { isDatabaseMock, getPool } = require('../../core/db/pool');
 
-const { logger } = require('../../core/logger/logger');
+const DAY = (col) => `(${col} AT TIME ZONE 'Africa/Cairo')::date`;
 
-/**
- * Placeholder report generators
- * In production these will query real tables
- */
+function requireDb() {
+  if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'التقارير تحتاج قاعدة بيانات', 503);
+}
 
-async function dailyRevenueReport(date = new Date().toISOString().slice(0, 10)) {
-  logger.info('Generating daily revenue report', { date });
+const branchOf = (user) => user?.branchId || 1;
+const isoDate = (value, fallback) => {
+  const s = String(value || '');
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  return fallback || new Date().toLocaleDateString('en-CA');
+};
+
+async function dailyRevenueReport(date, user) {
+  requireDb();
+  const day = isoDate(date);
+  const branchId = branchOf(user);
+  const pool = getPool();
+  const [invoices, payments, shifts] = await Promise.all([
+    pool.query(
+      `SELECT COALESCE(SUM(subtotal), 0) AS gross,
+              COALESCE(SUM(discount), 0) AS discounts,
+              COALESCE(SUM(total), 0) AS net,
+              COUNT(*)::int AS invoices,
+              COUNT(*) FILTER (WHERE discount > 0)::int AS discounted
+         FROM invoices
+        WHERE branch_id = $1 AND status <> 'voided' AND ${DAY('created_at')} = $2::date`,
+      [branchId, day]),
+    pool.query(
+      `SELECT method, kind, COALESCE(SUM(amount), 0) AS amount, COUNT(*)::int AS n
+         FROM payments
+        WHERE branch_id = $1 AND ${DAY('created_at')} = $2::date
+        GROUP BY method, kind`, [branchId, day]),
+    pool.query(
+      `SELECT COALESCE(SUM(variance), 0) AS variance, COUNT(*)::int AS closed
+         FROM shifts
+        WHERE branch_id = $1 AND status = 'closed' AND ${DAY('closed_at')} = $2::date`,
+      [branchId, day])
+  ]);
+
+  const byMethod = { cash: '0.00', card: '0.00', transfer: '0.00' };
+  let collected = 0;
+  let refunds = 0;
+  let paymentsCount = 0;
+  for (const row of payments.rows) {
+    const amount = Number(row.amount);
+    if (row.kind === 'payment') {
+      byMethod[row.method] = (Number(byMethod[row.method]) + amount).toFixed(2);
+      collected += amount;
+      paymentsCount += row.n;
+    } else {
+      refunds += amount;
+    }
+  }
+
   return {
-    date,
-    totalRevenue: '0.00',
-    invoicesCount: 0,
-    paymentsCount: 0,
-    byPaymentMethod: {},
-    note: 'Foundation stub - will be connected to ledger'
+    date: day,
+    currency: 'EGP',
+    gross: invoices.rows[0].gross,
+    discounts: invoices.rows[0].discounts,
+    net: invoices.rows[0].net,
+    invoicesCount: invoices.rows[0].invoices,
+    discountedInvoices: invoices.rows[0].discounted,
+    collected: collected.toFixed(2),
+    refunds: refunds.toFixed(2),
+    paymentsCount,
+    byMethod,
+    shiftVariance: shifts.rows[0].variance,
+    shiftsClosed: shifts.rows[0].closed
   };
 }
 
-async function occupancyReport() {
-  return {
-    totalBeds: 0,
-    occupied: 0,
-    available: 0,
-    occupancyRate: '0%',
-    note: 'Foundation stub - will be connected to inpatient'
-  };
+async function patientFlowReport(fromDate, toDate, user) {
+  requireDb();
+  const to = isoDate(toDate);
+  const from = isoDate(fromDate, to);
+  const branchId = branchOf(user);
+  const { rows } = await getPool().query(
+    `SELECT
+       (SELECT COUNT(*)::int FROM patients
+         WHERE branch_id = $1 AND ${DAY('created_at')} BETWEEN $2::date AND $3::date) AS new_patients,
+       (SELECT COUNT(*)::int FROM visits
+         WHERE branch_id = $1 AND ${DAY('opened_at')} BETWEEN $2::date AND $3::date) AS visits,
+       (SELECT COUNT(*)::int FROM admissions
+         WHERE branch_id = $1 AND ${DAY('admitted_at')} BETWEEN $2::date AND $3::date) AS admissions,
+       (SELECT COUNT(*)::int FROM admissions
+         WHERE branch_id = $1 AND discharged_at IS NOT NULL
+           AND ${DAY('discharged_at')} BETWEEN $2::date AND $3::date) AS discharges`,
+    [branchId, from, to]);
+  return { fromDate: from, toDate: to, ...rows[0] };
 }
 
-async function patientFlowReport(fromDate, toDate) {
-  return {
-    fromDate,
-    toDate,
-    newPatients: 0,
-    visits: 0,
-    admissions: 0,
-    discharges: 0,
-    note: 'Foundation stub'
-  };
+async function occupancyReport(user) {
+  requireDb();
+  const { rows } = await getPool().query(
+    `SELECT COUNT(*)::int AS total,
+            COUNT(*) FILTER (WHERE status = 'occupied')::int AS occupied,
+            COUNT(*) FILTER (WHERE status = 'available')::int AS available,
+            COUNT(*) FILTER (WHERE status = 'maintenance')::int AS maintenance
+       FROM beds WHERE branch_id = $1`, [branchOf(user)]);
+  const row = rows[0];
+  const rate = row.total ? ((row.occupied / row.total) * 100).toFixed(1) : '0.0';
+  return { ...row, occupancyRate: `${rate}%` };
 }
 
 async function stockAlertsReport() {
-  return {
-    lowStockItems: [],
-    expiringItems: [],
-    note: 'Foundation stub - will use inventory events'
-  };
+  // Inventory tables arrive with Phase 8; keep a stable shape for the dashboard.
+  return { lowStockItems: [], expiringItems: [], note: 'Phase 8 inventory tables not installed yet' };
 }
 
 module.exports = {

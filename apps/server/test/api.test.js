@@ -344,6 +344,44 @@ test('two identical payment requests at the same moment charge once', async () =
   assert.strictEqual(n, 1);
 });
 
+// ---------------- Phase 2: discounts and approvals ----------------
+
+test('discounts: staff limit, supervisor approval and exact NUMERIC totals', async () => {
+  const admin = (await login('admin')).body.token;
+  const cash = (await login('cash1')).body.token;
+  const patient = await call('/api/patients', { fullName: 'مريض خصم', phone: '01088880000' }, admin);
+  const visit = await call('/api/visits', { patientId: patient.body.id }, admin);
+  const items = [{ description: 'كشف عيادة', amount: '100.00' }];
+
+  const denied = await callMoney('/api/invoices', {
+    visitId: visit.body.id, items, discountPercent: 10, discountReason: 'حالة اجتماعية'
+  }, cash, newKey());
+  assert.strictEqual(denied.status, 403);
+  assert.strictEqual(denied.body.error.details.requiresApproval, true);
+  assert.strictEqual(denied.body.error.details.maxPercent, 5);
+
+  const approved = await callMoney('/api/invoices', {
+    visitId: visit.body.id, items, discountPercent: 10, discountReason: 'حالة اجتماعية',
+    approvalUsername: 'sup1', approvalPassword: password
+  }, cash, newKey());
+  assert.strictEqual(approved.status, 201);
+  assert.strictEqual(approved.body.subtotal, '100.00');
+  assert.strictEqual(approved.body.discount, '10.00');
+  assert.strictEqual(approved.body.total, '90.00');
+  assert.ok(approved.body.discountApprovedBy);
+
+  const ownLimit = await callMoney('/api/invoices', {
+    visitId: visit.body.id, items, discountPercent: 5, discountReason: 'خصم موظف'
+  }, cash, newKey());
+  assert.strictEqual(ownLimit.status, 201);
+  assert.strictEqual(ownLimit.body.total, '95.00');
+
+  const noReason = await callMoney('/api/invoices', {
+    visitId: visit.body.id, items, discountPercent: 5
+  }, cash, newKey());
+  assert.strictEqual(noReason.status, 400);
+});
+
 // ---------------- Phase 0: two-factor authentication ----------------
 
 test('2FA: enrolment, challenge-only login, TOTP and single-use backup codes', async () => {

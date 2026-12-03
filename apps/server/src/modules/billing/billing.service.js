@@ -12,6 +12,7 @@ const { isDatabaseMock, getPool, withTransaction } = require('../../core/db/pool
 const audit = require('../../core/audit/audit');
 const outbox = require('../../jobs/outbox-relay');
 const ledger = require('../ledger/ledger.service');
+const auth = require('../auth/auth.service');
 
 function requireDb() {
   if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'الفواتير تحتاج قاعدة بيانات', 503);
@@ -22,6 +23,8 @@ const branchOf = (user) => user?.branchId || 1;
 
 const rowToInvoice = (r) => ({
   id: r.id, invoiceNumber: r.invoice_number, visitId: r.visit_id, patientId: r.patient_id,
+  subtotal: r.subtotal, discount: r.discount, discountPercent: r.discount_percent,
+  discountReason: r.discount_reason, discountApprovedBy: r.discount_approved_by,
   total: r.total, paidAmount: r.paid_amount, remaining: r.remaining ?? undefined,
   status: r.status, version: r.version, branchId: r.branch_id, createdAt: r.created_at,
   voidedAt: r.voided_at, voidReason: r.void_reason
@@ -43,32 +46,83 @@ async function lockInvoice(client, id, user, ifMatch) {
   return inv;
 }
 
-async function createInvoice({ visitId, items }, user) {
+const MANAGER_ROLES = new Set(['super_admin', 'general_manager', 'financial_director']);
+const SUPERVISOR_ROLES = new Set(['cashier_supervisor', 'reception_supervisor', 'accountant']);
+
+function discountLimit(roles = [], policy = {}) {
+  if (roles.some((r) => MANAGER_ROLES.has(r))) return Number(policy.managerMaxPercent ?? 100);
+  if (roles.some((r) => SUPERVISOR_ROLES.has(r))) return Number(policy.supervisorMaxPercent ?? 15);
+  return Number(policy.receptionMaxPercent ?? 5);
+}
+
+/**
+ * A discount above the requester's own limit needs another user with
+ * `discount:approve`; the approver's own limit must cover the percentage.
+ */
+async function resolveDiscount(user, percent, reason, approvalUsername, approvalPassword) {
+  const value = Number(percent || 0);
+  if (!(value > 0)) return { percent: 0, reason: null, approvedBy: null };
+  if (!reason || !String(reason).trim()) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'سبب الخصم مطلوب', 400, { fields: ['discountReason'] });
+  }
+  const pool = getPool();
+  const { rows } = await pool.query("SELECT value FROM settings WHERE key = 'discount'");
+  const policy = rows[0]?.value || {};
+  const ownLimit = discountLimit(user.roles, policy);
+  if (value <= ownLimit) return { percent: value, reason: String(reason).trim(), approvedBy: null };
+  if (!approvalUsername || !approvalPassword) {
+    throw new AppError(ErrorCodes.INSUFFICIENT_PERMISSION,
+      `الخصم ${value}% يتجاوز حدك (${ownLimit}%) ويحتاج موافقة مشرف`,
+      403, { requiresApproval: true, maxPercent: ownLimit });
+  }
+  const approver = await auth.verifyCredentials(approvalUsername, approvalPassword, 'discount:approve');
+  const approverLimit = discountLimit(approver.roles, policy);
+  if (value > approverLimit) {
+    throw new AppError(ErrorCodes.FORBIDDEN, `حد اعتماد المشرف هو ${approverLimit}%`, 403,
+      { maxPercent: approverLimit });
+  }
+  return { percent: value, reason: String(reason).trim(), approvedBy: approver.id, approverName: approver.fullName };
+}
+
+async function createInvoice({ visitId, items, discountPercent = 0, discountReason = null,
+  approvalUsername = null, approvalPassword = null }, user) {
   requireDb();
+  const discount = await resolveDiscount(user, discountPercent, discountReason, approvalUsername, approvalPassword);
   const created = await withTransaction(async (client) => {
     const v = await client.query('SELECT id, patient_id, branch_id FROM visits WHERE id = $1', [visitId]);
     const visit = v.rows[0];
     if (!visit || visit.branch_id !== branchOf(user)) throw new AppError(ErrorCodes.NOT_FOUND, 'الزيارة غير موجودة', 404);
     const { rows } = await client.query(
-      `INSERT INTO invoices (invoice_number, visit_id, patient_id, branch_id, created_by)
-       VALUES ('INV' || lpad(nextval('invoice_seq')::text, 8, '0'), $1,$2,$3,$4) RETURNING id`,
-      [visit.id, visit.patient_id, visit.branch_id, userId(user)]);
+      `INSERT INTO invoices (invoice_number, visit_id, patient_id, branch_id, created_by,
+         discount_percent, discount_reason, discount_requested_by, discount_approved_by)
+       VALUES ('INV' || lpad(nextval('invoice_seq')::text, 8, '0'), $1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+      [visit.id, visit.patient_id, visit.branch_id, userId(user),
+        discount.percent, discount.reason, userId(user), discount.approvedBy]);
     const invoiceId = rows[0].id;
     await client.query(
       `INSERT INTO invoice_items (invoice_id, description, amount, quantity)
        SELECT $1, d, a::numeric, q FROM unnest($2::text[], $3::text[], $4::int[]) AS t(d, a, q)`,
       [invoiceId, items.map((i) => i.description), items.map((i) => i.amount), items.map((i) => i.quantity)]);
     const upd = await client.query(
-      `UPDATE invoices SET total = (SELECT COALESCE(SUM(amount * quantity), 0) FROM invoice_items WHERE invoice_id = $1)
-       WHERE id = $1 RETURNING *`, [invoiceId]);
+      `WITH s AS (
+         SELECT COALESCE(SUM(amount * quantity), 0) AS subtotal FROM invoice_items WHERE invoice_id = $1
+       )
+       UPDATE invoices SET subtotal = s.subtotal,
+         discount = round(s.subtotal * $2::numeric / 100, 2),
+         total = s.subtotal - round(s.subtotal * $2::numeric / 100, 2),
+         discount_approved_at = CASE WHEN discount_approved_by IS NULL THEN NULL ELSE NOW() END
+       FROM s WHERE invoices.id = $1 RETURNING invoices.*`, [invoiceId, discount.percent]);
     if (!(Number(upd.rows[0].total) > 0)) {
       throw new AppError(ErrorCodes.VALIDATION_ERROR, 'إجمالي الفاتورة يجب أن يكون أكبر من صفر', 400, { fields: ['items'] });
     }
     await audit.record(client, { user, action: 'invoice.create', entity: 'invoice', entityId: invoiceId,
-      after: { invoiceNumber: upd.rows[0].invoice_number, total: upd.rows[0].total, visitId } });
+      after: { invoiceNumber: upd.rows[0].invoice_number, subtotal: upd.rows[0].subtotal,
+        discount: upd.rows[0].discount, total: upd.rows[0].total, visitId,
+        discountApprovedBy: discount.approvedBy } });
     return rowToInvoice(upd.rows[0]);
   }, user);
-  logger.info('Invoice created', { invoiceNumber: created.invoiceNumber, total: created.total });
+  logger.info('Invoice created', { invoiceNumber: created.invoiceNumber, total: created.total,
+    discount: created.discount });
   return created;
 }
 
