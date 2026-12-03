@@ -44,14 +44,14 @@ test.before(async () => {
   await auth.createUser({ username: `treasury_${suffix}`, password, fullName: 'Test Treasury', roles: ['treasury'] });
   await auth.createUser({ username: `supervisor_${suffix}`, password, fullName: 'Test Treasury Supervisor', roles: ['treasury_supervisor'] });
   await auth.createUser({ username: `doctor_${suffix}`, password, fullName: 'Test Doctor', roles: ['doctor'] });
+  server = createApp().listen(0);
+  base = `http://127.0.0.1:${server.address().port}`;
   tokens.admin = await login(`admin_${suffix}`);
   tokens.reception = await login(`reception_${suffix}`);
   tokens.treasury = await login(`treasury_${suffix}`);
   tokens.supervisor = await login(`supervisor_${suffix}`);
   const doctor = await getPool().query('SELECT id FROM users WHERE username=$1', [`doctor_${suffix}`]);
   ids.doctor = doctor.rows[0].id;
-  server = createApp().listen(0);
-  base = `http://127.0.0.1:${server.address().port}`;
 });
 
 test.after(async () => {
