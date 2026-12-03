@@ -100,6 +100,13 @@ async function decideCancellation(requestId, decision, reason, user) {
       if (alreadyRefunded.rows[0]) {
         throw new AppError(ErrorCodes.CONFLICT, 'تم عكس هذا الإيصال مالياً بالفعل', 409);
       }
+      const legacyRefund = await client.query(
+        `SELECT id FROM payments WHERE invoice_id = $1 AND kind = 'refund'
+          AND refund_of_payment_id IS NULL LIMIT 1`, [request.invoice_id]);
+      if (legacyRefund.rows[0]) {
+        throw new AppError(ErrorCodes.CONFLICT,
+          'توجد عمليات استرداد قديمة غير مرتبطة بإيصال محدد؛ يلزم إجراء مطابقة مالية قبل الإلغاء', 409);
+      }
       const enoughPaid = await client.query(
         'SELECT $1::numeric <= $2::numeric AS allowed', [request.amount, request.paid_amount]);
       if (!enoughPaid.rows[0].allowed) {
@@ -135,6 +142,11 @@ async function decideCancellation(requestId, decision, reason, user) {
           status = CASE WHEN paid_amount - $2::numeric = 0 THEN 'pending' ELSE 'partial' END,
           version = version + 1 WHERE id = $1`,
         [request.invoice_id, request.amount]);
+      await client.query(
+        `UPDATE visits SET queue_status = 'awaiting_payment'
+         WHERE id = (SELECT visit_id FROM invoices WHERE id = $1)
+           AND billing_required = true AND queue_status = 'waiting'`,
+        [request.invoice_id]);
       await outbox.enqueue(client, DomainEvents.REFUND_ISSUED, {
         invoiceId: request.invoice_id, originalReceipt: request.receipt_number,
         refundReceipt: refund.receipt_number, amount: request.amount, reason
