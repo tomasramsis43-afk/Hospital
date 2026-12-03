@@ -86,13 +86,13 @@ const Permissions = {
  */
 const RolePermissions = {
   [Roles.GENERAL_MANAGER]: [
-    'patient:read', 'visit:read', 'invoice:read', 'invoice:pay', 'discount:approve',
+    'patient:read', 'visit:read', 'invoice:read', 'discount:approve',
     'service:read', 'service:manage', 'discount:read', 'discount:manage', 'receipt:cancel:approve',
     'emr:read', 'user:manage', 'role:assign', 'settings:prices',
     'audit:read', 'report:financial', 'patient:export'
   ],
   [Roles.FINANCIAL_DIRECTOR]: [
-    'invoice:read', 'invoice:pay', 'invoice:void', 'invoice:refund', 'discount:approve',
+    'invoice:read', 'invoice:void', 'invoice:refund', 'discount:approve',
     'shift:close', 'report:financial', 'audit:read', 'settings:prices',
     'service:read', 'service:manage', 'discount:read', 'discount:manage', 'receipt:cancel:approve'
   ],
@@ -127,7 +127,7 @@ const RolePermissions = {
     'user:manage', 'role:assign', 'audit:read'
   ],
   [Roles.INTERNAL_AUDITOR]: [
-    'audit:read', 'report:financial', 'patient:read', 'invoice:read', 'invoice:pay'
+    'audit:read', 'report:financial', 'patient:read', 'invoice:read'
   ]
 };
 
