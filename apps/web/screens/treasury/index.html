@@ -27,6 +27,7 @@
     .notice.error{color:var(--color-danger)}.notice.success{color:var(--color-success)}
     .actions{display:flex;gap:8px;flex-wrap:wrap}.actions .btn{flex:1}
     @media(max-width:900px){.treasury-grid{grid-template-columns:1fr}}
+    @media print{body *{visibility:hidden!important}.print-receipt,.print-receipt *{visibility:visible!important}.print-receipt{display:block!important;position:absolute;inset:0;width:100%;border:0!important;box-shadow:none!important;background:white!important;color:#17263C!important}.no-print{display:none!important}}
   </style>
 </head>
 <body>
@@ -67,6 +68,13 @@
             <div class="notice" id="message" role="status"></div>
           </section>
 
+          <section class="panel print-receipt" id="receiptPanel" style="grid-column:1/-1" hidden>
+            <div class="no-print" style="display:flex;justify-content:space-between;align-items:center;gap:12px">
+              <h2 id="receiptTitle">الإيصال</h2>
+              <button class="btn btn-primary" id="printReceiptButton" type="button">طباعة الإيصال</button>
+            </div>
+            <div id="printReceipt"></div>
+          </section>
           <section class="panel" style="grid-column:1/-1">
             <h2 id="cancellationsTitle">طلبات إلغاء الإيصالات من الاستقبال</h2>
             <div id="cancellationList" aria-live="polite"><p class="muted">جارٍ تحميل الطلبات…</p></div>
@@ -104,7 +112,7 @@
         const row=node('div','invoice-row');
         row.tabIndex=0; row.setAttribute('role','button'); row.setAttribute('aria-selected',String(selected?.id===inv.id));
         const info=node('div','invoice-main');
-        info.append(node('strong','',inv.invoiceNumber),node('small','',`المريض #${inv.patientId} · ${inv.status==='partial'?'سداد جزئي':'بانتظار التحصيل'}`));
+        info.append(node('strong','',inv.invoiceNumber),node('small','',`${inv.patientName || ('المريض #' + inv.patientId)} · ${inv.patientMrn || ''} · ${inv.status==='partial'?'سداد جزئي':'بانتظار التحصيل'}`));
         const amount=node('div','amount',`${inv.remaining ?? (Number(inv.total)-Number(inv.paidAmount)).toFixed(2)}`);
         row.append(info,amount);
         const choose=()=>{selected=inv; renderInvoices(window.__invoices||[]); showSelected();};
@@ -150,11 +158,44 @@
         shift=await api('/shifts/open',{openingBalance},{idempotencyKey:key()});
         await loadShift();message('تم فتح وردية الخزينة.','success');
       }));
+      function renderReceipt(invoice, payment) {
+        const host=$('printReceipt');
+        host.replaceChildren();
+        const title=node('h2','', 'المستشفى التخصصي');
+        const subtitle=node('p','muted','إيصال تحصيل رسمي');
+        const meta=node('div','summary');
+        for(const [label,value] of [
+          ['رقم الإيصال',payment.receiptNumber],['رقم الفاتورة',invoice.invoiceNumber],
+          ['اسم المريض',invoice.patientName || invoice.patientMrn || invoice.patientId],
+          ['تاريخ التحصيل',new Date(payment.createdAt).toLocaleString()],
+          ['طريقة الدفع',payment.method]
+        ]) { const line=node('div','summary-line');line.append(node('span','muted',label),node('strong','',String(value)));meta.append(line); }
+        const table=node('table','');
+        const head=node('thead','');const hr=node('tr','');
+        ['الخدمة','سعر الوحدة','الكمية','الإجمالي'].forEach(v=>hr.append(node('th','',v)));
+        head.append(hr);table.append(head);
+        const body=node('tbody','');
+        (invoice.items||[]).forEach(item=>{const tr=node('tr','');
+          [item.description,item.amount,item.quantity,item.lineTotal].forEach(v=>tr.append(node('td','',String(v))));
+          body.append(tr);
+        });
+        table.append(body);
+        const totals=node('div','summary');
+        for(const [label,value] of [['الإجمالي قبل الخصم',invoice.subtotal],['الخصم',invoice.discountTotal],['صافي الفاتورة',invoice.total],['المبلغ المحصل',payment.amount]]) {
+          const line=node('div','summary-line');line.append(node('span','muted',label),node('strong','amount',String(value)));totals.append(line);
+        }
+        host.append(title,subtitle,meta,table,totals,node('p','muted','تم إصدار هذا الإيصال إلكترونياً بواسطة الخزينة.'));
+        $('receiptPanel').hidden=false;
+      }
+      $('printReceiptButton').addEventListener('click',()=>window.print());
       $('collectButton').addEventListener('click',e=>safe(e.currentTarget,async()=>{
         if(!selected) return;
         if(!shift) throw new Error('يجب فتح وردية الخزينة أولاً.');
+        const invoiceId=selected.id;
         const remaining=selected.remaining ?? (Number(selected.total)-Number(selected.paidAmount)).toFixed(2);
-        const result=await api(`/invoices/${selected.id}/pay`,{amount:String(remaining),method:$('method').value},{idempotencyKey:key(),ifMatch:selected.version});
+        const result=await api(`/invoices/${invoiceId}/pay`,{amount:String(remaining),method:$('method').value},{idempotencyKey:key(),ifMatch:selected.version});
+        const detail=await api(`/invoices/${invoiceId}`);
+        renderReceipt(detail,result.payment);
         message(`تم التحصيل وإصدار الإيصال ${result.payment.receiptNumber}.`,'success');
         selected=null;await loadInvoices();await loadShift();
       }));
