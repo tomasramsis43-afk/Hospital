@@ -22,6 +22,7 @@ const branchOf = (user) => user?.branchId || 1;
 
 const rowToInvoice = (r) => ({
   id: r.id, invoiceNumber: r.invoice_number, visitId: r.visit_id, patientId: r.patient_id,
+  patientName: r.patient_name, patientMrn: r.patient_mrn,
   subtotal: r.subtotal ?? r.total, discountTotal: r.discount_total ?? '0.00',
   discountPolicyId: r.discount_policy_id ?? null,
   total: r.total, paidAmount: r.paid_amount, remaining: r.remaining ?? undefined,
@@ -159,15 +160,18 @@ async function getInvoice(id, user) {
 
 async function listInvoices({ visitId, patientId, status, limit = 50 }, user) {
   requireDb();
-  const where = ['branch_id = $1'];
+  const where = ['i.branch_id = $1'];
   const params = [branchOf(user)];
-  if (visitId) { params.push(visitId); where.push(`visit_id = $${params.length}`); }
-  if (patientId) { params.push(patientId); where.push(`patient_id = $${params.length}`); }
-  if (status) { params.push(status); where.push(`status = $${params.length}`); }
+  if (visitId) { params.push(visitId); where.push(`i.visit_id = ${params.length}`); }
+  if (patientId) { params.push(patientId); where.push(`i.patient_id = ${params.length}`); }
+  if (status) { params.push(status); where.push(`i.status = ${params.length}`); }
   params.push(Math.min(Math.max(parseInt(limit, 10) || 50, 1), 200));
   const { rows } = await getPool().query(
-    `SELECT *, total - paid_amount AS remaining FROM invoices WHERE ${where.join(' AND ')}
-     ORDER BY id DESC LIMIT $${params.length}`, params);
+    `SELECT i.*, i.total - i.paid_amount AS remaining,
+            p.full_name AS patient_name, p.mrn AS patient_mrn
+     FROM invoices i JOIN patients p ON p.id = i.patient_id
+     WHERE ${where.join(' AND ')}
+     ORDER BY i.id DESC LIMIT ${params.length}`, params);
   await audit.recordAccess(user, [...new Set(rows.map((r) => r.patient_id))], 'invoice.list');
   return rows.map(rowToInvoice);
 }
