@@ -22,13 +22,15 @@ function errorMessage(error) {
   return fields ? `${text}: ${fields.join(', ')}` : text;
 }
 
-async function api(path, body) {
+async function api(path, body, options = {}) {
   const headers = {};
   if (session.token) headers.Authorization = `Bearer ${session.token}`;
   if (body) headers['Content-Type'] = 'application/json';
+  if (options.idempotencyKey) headers['Idempotency-Key'] = options.idempotencyKey;
+  if (options.ifMatch != null) headers['If-Match'] = String(options.ifMatch);
   let res;
   try {
-    res = await fetch(`/api${path}`, { method: body ? 'POST' : 'GET', headers, body: body && JSON.stringify(body) });
+    res = await fetch(`/api${path}`, { method: options.method || (body ? 'POST' : 'GET'), headers, body: body && JSON.stringify(body) });
   } catch (e) {
     throw new Error(translate('error.network', 'تعذر الاتصال بالخادم'));
   }
