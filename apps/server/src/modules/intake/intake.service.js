@@ -66,22 +66,23 @@ async function createIntake({ patientId, specialty, doctorId = null, serviceId, 
       [invoice.id, service.name_ar, service.price, quantity, service.id]);
 
     const { rows: [priced] } = await client.query(
-      `UPDATE invoices i SET subtotal=$2,
+      `UPDATE invoices i SET subtotal=totals.subtotal,
         discount_total=CASE
           WHEN dp.id IS NULL THEN 0
-          WHEN dp.discount_type='percent' THEN LEAST($2::numeric,ROUND($2::numeric*dp.discount_value/100,2),COALESCE(dp.max_discount_amount,$2::numeric))
-          ELSE LEAST($2::numeric,dp.discount_value,COALESCE(dp.max_discount_amount,$2::numeric))
+          WHEN dp.discount_type='percent' THEN LEAST(totals.subtotal,ROUND(totals.subtotal*dp.discount_value/100,2),COALESCE(dp.max_discount_amount,totals.subtotal))
+          ELSE LEAST(totals.subtotal,dp.discount_value,COALESCE(dp.max_discount_amount,totals.subtotal))
         END,
-        total=$2::numeric-CASE
+        total=totals.subtotal-CASE
           WHEN dp.id IS NULL THEN 0
-          WHEN dp.discount_type='percent' THEN LEAST($2::numeric,ROUND($2::numeric*dp.discount_value/100,2),COALESCE(dp.max_discount_amount,$2::numeric))
-          ELSE LEAST($2::numeric,dp.discount_value,COALESCE(dp.max_discount_amount,$2::numeric))
+          WHEN dp.discount_type='percent' THEN LEAST(totals.subtotal,ROUND(totals.subtotal*dp.discount_value/100,2),COALESCE(dp.max_discount_amount,totals.subtotal))
+          ELSE LEAST(totals.subtotal,dp.discount_value,COALESCE(dp.max_discount_amount,totals.subtotal))
         END,
         discount_policy_id=dp.id, discount_applied_by=CASE WHEN dp.id IS NULL THEN NULL ELSE $3 END
-       FROM (SELECT $4::int AS policy_id) selected
-       LEFT JOIN discount_policies dp ON dp.id=selected.policy_id
+       FROM (SELECT COALESCE(SUM(amount*quantity),0)::numeric(14,2) AS subtotal
+             FROM invoice_items WHERE invoice_id=$1) totals
+       LEFT JOIN discount_policies dp ON dp.id=$2
        WHERE i.id=$1 RETURNING i.*, i.total-i.paid_amount AS remaining`,
-      [invoice.id, Number(service.price) * quantity, userId(user), discountPolicyId]);
+      [invoice.id, discountPolicyId, userId(user)]);
 
     if (!(Number(priced.total) > 0)) {
       throw new AppError(ErrorCodes.VALIDATION_ERROR, 'صافي الفاتورة يجب أن يكون أكبر من صفر', 400);
