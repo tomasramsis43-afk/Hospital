@@ -8,81 +8,27 @@
   <link rel="stylesheet" href="../../assets/css/tokens.css" />
   <link rel="stylesheet" href="../../assets/css/dashboard.css" />
   <style>
-    .cashier-grid {
-      display: grid;
-      grid-template-columns: 1fr 340px;
-      gap: var(--space-6);
-    }
-    .panel {
-      background: var(--color-surface);
-      border-radius: var(--card-radius);
-      padding: var(--space-5);
-      box-shadow: var(--card-shadow);
-      border: 1px solid var(--color-border);
-    }
-    .panel-title {
-      font-size: 1rem;
-      font-weight: 600;
-      margin-bottom: var(--space-4);
-      padding-bottom: var(--space-3);
-      border-bottom: 1px solid var(--color-border);
-    }
-    .invoice-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
- dual: 12px 0;
-      border-bottom: 1px solid var(--color-border);
-      cursor: pointer;
-    }
-    .invoice-row:hover { background: var(--color-bg); }
-    .amount {
-      font-weight: 700;
-      font-size: 1.1rem;
-      color: var(--color-midnight-navy);
-    }
-    .status-badge {
-      font-size: 0.75rem;
-      padding: 2px 10px;
-      border-radius: 20px;
-      font-weight: 500;
-    }
+    .cashier-grid { display: grid; grid-template-columns: 1fr 380px; gap: var(--space-6); align-items: start; }
+    .panel { background: var(--color-surface); border-radius: var(--card-radius); padding: var(--space-5); box-shadow: var(--card-shadow); border: 1px solid var(--color-border); margin-bottom: var(--space-4); }
+    .panel-title { font-size: 1rem; font-weight: 600; margin-bottom: var(--space-4); padding-bottom: var(--space-3); border-bottom: 1px solid var(--color-border); display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .invoice-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px 6px; border-bottom: 1px solid var(--color-border); cursor: pointer; }
+    .invoice-row:hover, .invoice-row.active { background: var(--color-bg); }
+    .amount { font-weight: 700; font-size: 1.05rem; color: var(--color-midnight-navy); white-space: nowrap; }
+    .status-badge { font-size: 0.72rem; padding: 2px 10px; border-radius: 20px; font-weight: 500; white-space: nowrap; }
     .status-pending { background: rgba(183,154,112,0.15); color: #8a734f; }
+    .status-partial { background: rgba(59,130,246,0.12); color: #1d4ed8; }
     .status-paid { background: rgba(143,169,154,0.2); color: #2E7D4F; }
-    .pay-box {
-      margin-top: var(--space-4);
-    }
-    .pay-box input {
-      width: 100%;
-      padding: 12px;
-      border: 1px solid var(--color-border);
-      border-radius: 10px;
-      font-size: 1.2rem;
-      font-weight: 600;
-      text-align: center;
-      margin-bottom: 12px;
-      font-family: inherit;
-    }
-    .btn-pay {
-      width: 100%;
-      background: var(--color-midnight-navy);
-      color: white;
-      border: none;
-      padding: 14px;
-      border-radius: 10px;
-      font-size: 1rem;
-      font-weight: 600;
-      cursor: pointer;
-      font-family: inherit;
-    }
-    .btn-pay:hover { background: var(--color-deep-navy); }
-    .shift-info {
-      background: var(--color-bg);
-      padding: 12px;
-      border-radius: 10px;
-      margin-bottom: var(--space-4);
-      font-size: 0.9rem;
-    }
+    .status-voided { background: rgba(239,68,68,0.12); color: #b91c1c; }
+    .field { margin-bottom: 10px; }
+    .field label { display: block; font-size: 0.8rem; color: var(--color-text-muted); margin-bottom: 4px; }
+    .field input, .field select { width: 100%; padding: 10px; border: 1px solid var(--color-border); border-radius: 10px; font: inherit; background: var(--color-bg); color: var(--color-text-primary); }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+    .message { min-height: 22px; font-size: 0.9rem; color: #2E7D4F; }
+    .message.error { color: #b91c1c; }
+    .muted { color: var(--color-text-muted); font-size: 0.82rem; }
+    .money-lg { font-size: 1.7rem; font-weight: 700; color: var(--color-midnight-navy); }
+    .kv { display: flex; justify-content: space-between; padding: 4px 0; font-size: 0.88rem; }
+    @media (max-width: 900px) { .cashier-grid { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body>
@@ -94,90 +40,394 @@
           <span style="color:var(--color-text-muted); margin-right:12px; font-size:0.9rem">السداد والورديات</span>
         </div>
         <div class="header-actions">
-          <button class="icon-btn" id="themeToggle">🌙</button>
+          <span class="muted" id="userName"></span>
+          <button class="btn" type="button" id="langToggle"></button>
+          <button class="btn" type="button" id="themeToggle"></button>
         </div>
       </header>
 
       <div class="page-content">
+        <p class="message" id="message" role="status"></p>
         <div class="cashier-grid">
-          <!-- Invoices List -->
           <div class="panel">
-            <div class="panel-title">الفواتير المعلقة</div>
-            <div id="invoicesList">
-              <div class="invoice-row">
-                <div>
-                  <div style="font-weight:500">أحمد محمد علي</div>
-                  <div style="font-size:0.8rem; color:var(--color-text-muted)">INV00010001 • عيادة باطنة</div>
-                </div>
-                <div style="text-align:left">
-                  <div class="amount">350.00</div>
-                  <span class="status-badge status-pending">معلق</span>
-                </div>
-              </div>
-              <div class="invoice-row">
-                <div>
-                  <div style="font-weight:500">فاطمة حسن</div>
-                  <div style="font-size:0.8rem; color:var(--color-text-muted)">INV00010002 • معمل</div>
-                </div>
-                <div style="text-align:left">
-                  <div class="amount">180.00</div>
-                  <span class="status-badge status-pending">معلق</span>
-                </div>
-              </div>
+            <div class="panel-title">
+              <span>الفواتير</span>
+              <span>
+                <select id="statusFilter" style="padding:6px;border-radius:8px;border:1px solid var(--color-border);font:inherit">
+                  <option value="">الكل</option>
+                  <option value="pending">معلقة</option>
+                  <option value="partial">مدفوعة جزئياً</option>
+                  <option value="paid">مسددة</option>
+                  <option value="voided">ملغاة</option>
+                </select>
+                <button class="btn" type="button" id="refreshInvoices">تحديث</button>
+              </span>
             </div>
+            <div id="invoicesList"><div class="muted">جارٍ التحميل…</div></div>
           </div>
 
-          <!-- Payment Panel -->
-          <div class="panel">
-            <div class="panel-title">السداد</div>
-            
-            <div class="shift-info">
-              <div>الوردية: <strong>مفتوحة</strong></div>
-              <div style="margin-top:4px">الكاشير: محمد أحمد</div>
-            </div>
+          <div>
+            <section class="panel">
+              <div class="panel-title">الوردية</div>
+              <div id="shiftBox"></div>
+            </section>
 
-            <div style="margin-bottom:16px">
-              <div style="font-size:0.85rem; color:var(--color-text-muted)">المريض</div>
-              <div style="font-weight:600; font-size:1.05rem">أحمد محمد علي</div>
-              <div style="font-size:0.85rem; color:var(--color-text-muted)">MRN00001001</div>
-            </div>
+            <section class="panel" id="invoicePanel" hidden>
+              <div class="panel-title"><span>الفاتورة</span><span id="invoiceNumber" class="muted"></span></div>
+              <div id="invoiceDetails"></div>
+              <div class="field" style="margin-top:12px">
+                <label for="payMethod">طريقة الدفع</label>
+                <select id="payMethod">
+                  <option value="cash">نقدي</option>
+                  <option value="card">بطاقة</option>
+                  <option value="transfer">تحويل</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="payAmount">المبلغ المدفوع</label>
+                <input id="payAmount" inputmode="decimal" />
+              </div>
+              <div class="actions">
+                <button class="btn btn-primary" id="payBtn" type="button">تأكيد السداد</button>
+                <button class="btn" id="refundBtn" type="button">استرداد</button>
+                <button class="btn" id="voidBtn" type="button">إلغاء الفاتورة</button>
+              </div>
+            </section>
 
-            <div style="margin-bottom:16px">
-              <div style="font-size:0.85rem; color:var(--color-text-muted)">إجمالي الفاتورة</div>
-              <div style="font-size:1.8rem; font-weight:700; color:var(--color-midnight-navy)">350.00 ج.م</div>
-            </div>
-
-            <div class="pay-box">
-              <input type="number" id="payAmount" placeholder="المبلغ المدفوع" value="350" />
-              <button class="btn-pay" onclick="confirmPay()">تأكيد السداد</button>
-            </div>
-
-            <div style="margin-top:20px; display:flex; gap:8px">
-              <button class="btn-secondary" style="flex:1">إلغاء فاتورة</button>
-              <button class="btn-secondary" style="flex:1">فتح وردية</button>
-            </div>
+            <section class="panel">
+              <div class="panel-title"><span>فاتورة جديدة</span></div>
+              <div class="field">
+                <label for="visitSelect">زيارة مفتوحة</label>
+                <select id="visitSelect"><option value="">— اختر زيارة —</option></select>
+              </div>
+              <div class="field">
+                <label for="itemDescription">البند</label>
+                <input id="itemDescription" list="servicesList" placeholder="كشف عيادة…" />
+                <datalist id="servicesList"></datalist>
+              </div>
+              <div style="display:flex;gap:8px">
+                <div class="field" style="flex:1"><label for="itemAmount">المبلغ</label><input id="itemAmount" inputmode="decimal" /></div>
+                <div class="field" style="width:90px"><label for="itemQty">الكمية</label><input id="itemQty" type="number" min="1" value="1" /></div>
+              </div>
+              <div class="actions">
+                <button class="btn" id="addItemBtn" type="button">إضافة بند</button>
+                <button class="btn btn-primary" id="createInvoiceBtn" type="button">إنشاء الفاتورة</button>
+              </div>
+              <div id="draftItems" class="muted" style="margin-top:10px"></div>
+            </section>
           </div>
         </div>
       </div>
     </main>
   </div>
 
-  <script>
-    document.getElementById('themeToggle').addEventListener('click', () => {
-      const html = document.documentElement;
-      html.setAttribute('data-theme', html.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
-    });
-
-    function confirmPay() {
-      const amount = document.getElementById('payAmount').value;
-      if (!amount || amount <= 0) {
-        alert('أدخل مبلغ صحيح');
-        return;
-      }
-      alert('تم تأكيد السداد بنجاح (تجريبي)\nالمبلغ: ' + amount + ' ج.م\n\nسيتم الربط بالـ API + Ledger + Idempotency قريباً');
-    }
-  </script>
+  <script src="../../assets/js/i18n.js"></script>
   <script src="../../assets/js/api.js"></script>
-  <script src="../../assets/js/nav.js"></script>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const money = (v) => Number(v || 0).toFixed(2);
+    const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : `idem-${Date.now()}-${Math.random()}`);
+    const canRefund = (session.user?.roles || []).some((r) => ['super_admin', 'cashier_supervisor', 'financial_director'].includes(r));
+    const canCloseShift = (session.user?.roles || []).some((r) => ['super_admin', 'cashier_supervisor', 'financial_director', 'accountant'].includes(r));
+    let shift = null;
+    let selected = null;
+    let draftItems = [];
+
+    function notify(text, isError = false) {
+      $('message').textContent = text || '';
+      $('message').classList.toggle('error', Boolean(isError));
+    }
+
+    async function run(button, task) {
+      if (button) button.disabled = true;
+      notify('');
+      try {
+        await task();
+      } catch (err) {
+        notify(err.message, true);
+      } finally {
+        if (button) button.disabled = false;
+      }
+    }
+
+    function kv(label, value, strong) {
+      const row = document.createElement('div');
+      row.className = 'kv';
+      const l = document.createElement('span');
+      l.className = 'muted';
+      l.textContent = label;
+      const v = document.createElement('span');
+      v.textContent = value;
+      if (strong) v.className = 'amount';
+      row.append(l, v);
+      return row;
+    }
+
+    function statusLabel(status) {
+      return { pending: 'معلقة', partial: 'مدفوعة جزئياً', paid: 'مسددة', voided: 'ملغاة' }[status] || status;
+    }
+
+    async function loadShift() {
+      const data = await api('/shifts/current');
+      shift = data.shift || null;
+      renderShift();
+    }
+
+    async function renderOpenShifts(box) {
+      if (!canCloseShift) return;
+      const list = await api('/shifts').catch(() => []);
+      const others = list.filter((s) => !shift || s.id !== shift.id);
+      if (!others.length) return;
+      const heading = document.createElement('div');
+      heading.className = 'muted';
+      heading.style.marginTop = '12px';
+      heading.textContent = 'ورديات مفتوحة أخرى';
+      box.append(heading);
+      for (const s of others) {
+        const row = document.createElement('div');
+        row.className = 'kv';
+        const name = document.createElement('span');
+        name.textContent = `${s.userName} · ${money(s.expectedBalance)} ج.م`;
+        const btn = document.createElement('button');
+        btn.className = 'btn';
+        btn.type = 'button';
+        btn.textContent = 'إقفال';
+        btn.addEventListener('click', () => {
+          const value = window.prompt(`رصيد إقفال ${s.userName}`, money(s.expectedBalance));
+          if (value == null) return;
+          run(btn, async () => {
+            const closed = await api(`/shifts/${s.id}/close`, { closingBalance: String(value) },
+              { idempotencyKey: newKey() });
+            notify(`تم إقفال وردية ${s.userName}. الفرق: ${money(closed.variance)} ج.م`);
+            await loadShift();
+          });
+        });
+        row.append(name, btn);
+        box.append(row);
+      }
+    }
+
+    function renderShift() {
+      const box = $('shiftBox');
+      box.replaceChildren();
+      if (shift) {
+        box.append(
+          kv('الحالة', 'مفتوحة'),
+          kv('رصيد الافتتاح', `${money(shift.openingBalance)} ج.م`),
+          kv('المتوقع في الدرج', `${money(shift.expectedBalance)} ج.م`, true),
+          kv('بدأت', new Date(shift.openedAt).toLocaleString('ar-EG'))
+        );
+        const actions = document.createElement('div');
+        actions.className = 'actions';
+        const close = document.createElement('button');
+        close.className = 'btn';
+        close.type = 'button';
+        close.textContent = 'إقفال الوردية';
+        close.disabled = !canCloseShift;
+        close.title = canCloseShift ? '' : 'يقفل الوردية مشرف الخزينة (فصل مهام)';
+        close.addEventListener('click', () => {
+          const value = window.prompt('رصيد الإقفال الفعلي', money(shift.expectedBalance));
+          if (value == null) return;
+          run(close, async () => {
+            const closed = await api(`/shifts/${shift.id}/close`, { closingBalance: String(value) },
+              { idempotencyKey: newKey() });
+            notify(`تم إقفال الوردية. الفرق: ${money(closed.variance)} ج.م`);
+            await loadShift();
+          });
+        });
+        actions.append(close);
+        box.append(actions);
+        renderOpenShifts(box).catch(() => {});
+        if (!canCloseShift) box.append(Object.assign(document.createElement('div'), {
+          className: 'muted', textContent: 'الإقفال يتم بواسطة مشرف الخزينة حسب فصل المهام.'
+        }));
+      } else {        box.append(kv('الحالة', 'مغلقة'));
+        const field = document.createElement('div');
+        field.className = 'field';
+        field.innerHTML = '<label for="openingBalance">رصيد الافتتاح</label>';
+        const input = document.createElement('input');
+        input.id = 'openingBalance';
+        input.inputMode = 'decimal';
+        input.value = '0';
+        field.append(input);
+        const open = document.createElement('button');
+        open.className = 'btn btn-primary';
+        open.type = 'button';
+        open.textContent = 'فتح وردية';
+        open.addEventListener('click', () => run(open, async () => {
+          await api('/shifts/open', { openingBalance: String(input.value || '0') }, { idempotencyKey: newKey() });
+          notify('تم فتح الوردية');
+          await loadShift();
+        }));
+        box.append(field, open);
+        renderOpenShifts(box).catch(() => {});
+      }
+    }
+
+    async function loadInvoices() {
+      const status = $('statusFilter').value;
+      const list = await api(`/invoices${status ? `?status=${encodeURIComponent(status)}` : ''}`);
+      const rows = list.map((inv) => {
+        const row = document.createElement('div');
+        row.className = 'invoice-row';
+        if (selected?.id === inv.id) row.classList.add('active');
+        const info = document.createElement('div');
+        const title = document.createElement('div');
+        title.style.fontWeight = '500';
+        title.textContent = inv.invoiceNumber;
+        const meta = document.createElement('div');
+        meta.className = 'muted';
+        meta.textContent = `مريض #${inv.patientId} · ${new Date(inv.createdAt).toLocaleString('ar-EG')}`;
+        info.append(title, meta);
+        const right = document.createElement('div');
+        right.style.textAlign = 'left';
+        const amount = document.createElement('div');
+        amount.className = 'amount';
+        amount.textContent = money(inv.remaining ?? inv.total);
+        const badge = document.createElement('span');
+        badge.className = `status-badge status-${inv.status}`;
+        badge.textContent = statusLabel(inv.status);
+        right.append(amount, badge);
+        row.append(info, right);
+        row.addEventListener('click', () => openInvoice(inv.id));
+        return row;
+      });
+      $('invoicesList').replaceChildren(...(rows.length ? rows
+        : [Object.assign(document.createElement('div'), { className: 'muted', textContent: 'لا توجد فواتير' })]));
+    }
+
+    async function openInvoice(id) {
+      const inv = await api(`/invoices/${id}`);
+      selected = inv;
+      const patient = await api(`/patients/${inv.patientId}`).catch(() => null);
+      $('invoicePanel').hidden = false;
+      $('invoiceNumber').textContent = inv.invoiceNumber;
+      $('payAmount').value = money(inv.remaining ?? inv.total);
+      const details = $('invoiceDetails');
+      details.replaceChildren();
+      if (patient) details.append(kv('المريض', `${patient.fullName} · ${patient.mrn}`));
+      details.append(kv('الإجمالي', `${money(inv.total)} ج.م`), kv('المدفوع', `${money(inv.paidAmount)} ج.م`),
+        kv('المتبقي', `${money(inv.remaining)} ج.م`, true));
+      const items = document.createElement('div');
+      items.className = 'muted';
+      items.style.marginTop = '8px';
+      items.textContent = (inv.items || []).map((i) => `${i.description} ×${i.quantity}`).join('، ') || '';
+      details.append(items);
+      if (inv.status === 'voided') details.append(kv('السبب', inv.voidReason || ''));
+      await loadInvoices();
+    }
+
+    async function pay() {
+      if (!shift) throw new Error('افتح وردية أولاً قبل استلام أي مبلغ');
+      const amount = $('payAmount').value.trim();
+      if (!/^\d+(\.\d{1,2})?$/.test(amount) || !/[1-9]/.test(amount)) throw new Error('أدخل مبلغاً صحيحاً');
+      const result = await api(`/invoices/${selected.id}/pay`, {
+        amount, method: $('payMethod').value
+      }, { idempotencyKey: newKey() });
+      notify(`تم السداد — إيصال ${result.payment.receiptNumber}`);
+      await openInvoice(selected.id);
+    }
+
+    async function refund() {
+      const amount = window.prompt('مبلغ الاسترداد', money(selected.paidAmount));
+      if (amount == null) return;
+      const reason = window.prompt('سبب الاسترداد');
+      if (!reason || !reason.trim()) return;
+      await api(`/invoices/${selected.id}/refund`, {
+        amount: String(amount), method: $('payMethod').value, reason: reason.trim()
+      }, { idempotencyKey: newKey(), ifMatch: selected.version });
+      notify('تم تسجيل الاسترداد');
+      await openInvoice(selected.id);
+    }
+
+    async function voidInvoice() {
+      const reason = window.prompt('سبب إلغاء الفاتورة');
+      if (!reason || !reason.trim()) return;
+      await api(`/invoices/${selected.id}/void`, { reason: reason.trim() },
+        { idempotencyKey: newKey(), ifMatch: selected.version });
+      notify('تم إلغاء الفاتورة');
+      await openInvoice(selected.id);
+    }
+
+    function renderDraft() {
+      $('draftItems').textContent = draftItems.length
+        ? draftItems.map((i) => `${i.description} ×${i.quantity} — ${money(Number(i.amount) * i.quantity)}`).join(' · ')
+        : '';
+    }
+
+    function addDraftItem() {
+      const description = $('itemDescription').value.trim();
+      const amount = $('itemAmount').value.trim();
+      const quantity = Math.max(1, parseInt($('itemQty').value, 10) || 1);
+      if (!description || !/^\d+(\.\d{1,2})?$/.test(amount) || !/[1-9]/.test(amount)) {
+        return notify('أدخل وصف البند والمبلغ', true);
+      }
+      draftItems.push({ description, amount, quantity });
+      $('itemDescription').value = '';
+      $('itemAmount').value = '';
+      $('itemQty').value = '1';
+      renderDraft();
+    }
+
+    async function createInvoice() {
+      const visitId = Number($('visitSelect').value);
+      if (!visitId) throw new Error('اختر زيارة مفتوحة');
+      if (!draftItems.length) throw new Error('أضف بنداً واحداً على الأقل');
+      const inv = await api('/invoices', { visitId, items: draftItems }, { idempotencyKey: newKey() });
+      draftItems = [];
+      renderDraft();
+      notify(`تم إنشاء الفاتورة ${inv.invoiceNumber}`);
+      await Promise.all([loadInvoices(), loadVisits()]);
+      await openInvoice(inv.id);
+    }
+
+    async function loadVisits() {
+      const visits = await api('/visits/open');
+      const select = $('visitSelect');
+      const current = select.value;
+      select.replaceChildren(new Option('— اختر زيارة —', ''));
+      for (const v of visits) select.append(new Option(`${v.visitNumber} · ${v.patientName || ''} · ${v.specialty || ''}`, v.id));
+      if (current) select.value = current;
+    }
+
+    async function loadServices() {
+      const services = await api('/services').catch(() => []);
+      $('servicesList').replaceChildren(...services.map((s) => {
+        const option = document.createElement('option');
+        option.value = s.nameAr;
+        option.label = `${money(s.price)} ج.م`;
+        return option;
+      }));
+      $('itemDescription').addEventListener('change', () => {
+        const match = services.find((s) => s.nameAr === $('itemDescription').value);
+        if (match) $('itemAmount').value = money(match.price);
+      });
+    }
+
+    $('refreshInvoices').addEventListener('click', (e) => run(e.currentTarget, loadInvoices));
+    $('statusFilter').addEventListener('change', () => run(null, loadInvoices));
+    $('payBtn').addEventListener('click', (e) => run(e.currentTarget, pay));
+    $('refundBtn').addEventListener('click', (e) => run(e.currentTarget, refund));
+    $('voidBtn').addEventListener('click', (e) => run(e.currentTarget, voidInvoice));
+    $('addItemBtn').addEventListener('click', addDraftItem);
+    $('createInvoiceBtn').addEventListener('click', (e) => run(e.currentTarget, createInvoice));
+
+    $('refundBtn').disabled = !canRefund;
+    $('voidBtn').disabled = !canRefund;
+    $('userName').textContent = session.user?.fullName || '';
+    if (!session.token) session.logout();
+
+    i18n.ready.then(() => {
+      initTheme($('themeToggle'));
+      i18n.initToggle($('langToggle'));
+      document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
+      return Promise.all([
+        loadShift(),
+        loadInvoices(),
+        loadVisits(),
+        loadServices()
+      ]);
+    }).catch((err) => notify(err.message, true));
+  </script>
 </body>
 </html>

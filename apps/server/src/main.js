@@ -12,6 +12,8 @@ const { createApp } = require('./app');
 const { assertSecret } = require('./core/auth/token');
 const outbox = require('./jobs/outbox-relay');
 const { ensureBootstrapAdmin } = require('./modules/auth/auth.service');
+const { initCache, closeCache } = require('./core/cache/cache');
+const { initRealtime, closeRealtime } = require('./realtime/gateway');
 
 async function bootstrap() {
   logger.info('Hospital System starting', {
@@ -22,6 +24,7 @@ async function bootstrap() {
 
   assertSecret();
   await initDb(config.db);
+  await initCache();
 
   if (isDatabaseMock()) {
     logger.warn('Running with MOCK database');
@@ -48,16 +51,21 @@ async function bootstrap() {
   const server = app.listen(config.port, '0.0.0.0', () => {
     logger.info('HTTP server listening', { port: config.port });
   });
+  initRealtime(server);
 
-  process.once('SIGTERM', () => {
+  const shutdown = () => {
     server.close(async () => {
+      await closeRealtime();
+      await closeCache();
       if (!isDatabaseMock()) {
         await outbox.drain();
         await getPool().end();
       }
       process.exit(0);
     });
-  });
+  };
+  process.once('SIGTERM', shutdown);
+  process.once('SIGINT', shutdown);
 }
 
 bootstrap().catch((err) => {

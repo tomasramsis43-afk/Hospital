@@ -4,6 +4,8 @@
 const { verifyToken } = require('../core/auth/token');
 const { AppError, ErrorCodes } = require('../core/errors/AppError');
 const { getPool, isDatabaseMock } = require('../core/db/pool');
+const { config } = require('../config');
+const { requiresMfa } = require('../modules/auth/auth.service');
 
 async function authenticate(req, res, next) {
   const invalid = () => next(new AppError(ErrorCodes.UNAUTHORIZED, 'الجلسة غير صالحة أو منتهية', 401));
@@ -15,15 +17,25 @@ async function authenticate(req, res, next) {
   } catch (e) {
     return invalid();
   }
+  if (p.type && p.type !== 'access') return invalid();
   req.user = { id: p.sub, username: p.username, fullName: p.fullName, roles: p.roles || [], branchId: p.branchId || 1, requestId: req.requestId };
   if (isDatabaseMock()) return next();
   try {
     const { rows } = await getPool().query(
-      'SELECT roles, branch_id, is_active, token_version FROM users WHERE id = $1', [p.sub]);
+      'SELECT roles, branch_id, is_active, token_version, totp_enabled, mfa_required FROM users WHERE id = $1', [p.sub]);
     const row = rows[0];
     if (!row || !row.is_active || row.token_version !== (p.tv || 0)) return invalid();
+    // Enabling 2FA revokes every password-only session.
+    if (row.totp_enabled && p.mfa !== true) return invalid();
     req.user.roles = row.roles || [];
     req.user.branchId = row.branch_id || 1;
+    req.user.twoFactorEnabled = Boolean(row.totp_enabled);
+    if (config.security.require2fa && !row.totp_enabled
+      && (row.mfa_required || requiresMfa(row.roles))
+      && !String(req.originalUrl).startsWith('/api/auth/')) {
+      return next(new AppError(ErrorCodes.MFA_REQUIRED,
+        'يجب تفعيل التحقق بخطوتين لهذا الحساب قبل استخدام النظام', 403));
+    }
     next();
   } catch (err) {
     next(err);

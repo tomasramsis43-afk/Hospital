@@ -58,7 +58,7 @@ async function book(data, user) {
       await outbox.enqueue(client, DomainEvents.APPOINTMENT_BOOKED, {
         appointmentId: appt.id, patientId, specialty, doctorId, scheduledAt: appt.scheduledAt, branchId });
       return appt;
-    });
+    }, user);
     outbox.notify();
     return created;
   } catch (err) {
@@ -104,7 +104,7 @@ async function setStatus(id, from, to, { reason = null, event, action }, user) {
       before: { status: from }, after: { status: to, reason } });
     await outbox.enqueue(client, event, { appointmentId: id, patientId: row.patient_id, reason });
     return rowToAppointment(rows[0]);
-  });
+  }, user);
   outbox.notify();
   return updated;
 }
@@ -154,7 +154,7 @@ async function checkIn(id, user) {
       visitId: visit.id, visitNumber: visit.visit_number, patientId: row.patient_id,
       specialty: row.specialty, branchId: row.branch_id });
     return { appointmentId: id, visitId: visit.id, visitNumber: visit.visit_number, queueNumber };
-  });
+  }, user);
   outbox.notify();
   logger.info('Appointment checked in', result);
   return result;

@@ -39,7 +39,7 @@ async function openShift(openingBalance, user) {
       await audit.record(client, { user, action: 'shift.open', entity: 'shift', entityId: rows[0].id, after: { openingBalance } });
       await outbox.enqueue(client, DomainEvents.SHIFT_OPENED, { shiftId: rows[0].id, userId: user.id });
       return rowToShift(rows[0]);
-    });
+    }, user);
     outbox.notify();
     return shift;
   } catch (err) {
@@ -54,6 +54,20 @@ async function getCurrentShift(user) {
   if (!rows[0]) return null;
   const { rows: [{ expected }] } = await getPool().query(EXPECTED_SQL, [rows[0].id]);
   return { ...rowToShift(rows[0]), expectedBalance: expected };
+}
+
+// Supervisors need to see other cashiers' drawers to count and close them.
+async function listOpenShifts(user) {
+  requireDb();
+  const { rows } = await getPool().query(
+    `SELECT s.*, u.full_name AS user_name,
+       s.opening_balance + COALESCE((
+         SELECT SUM(CASE WHEN p.kind = 'payment' THEN p.amount WHEN p.kind = 'refund' THEN -p.amount END)
+         FROM payments p WHERE p.shift_id = s.id AND p.method = 'cash'), 0) AS expected
+     FROM shifts s JOIN users u ON u.id = s.user_id
+     WHERE s.status = 'open' AND s.branch_id = $1
+     ORDER BY s.opened_at`, [user.branchId || 1]);
+  return rows.map((r) => ({ ...rowToShift(r), userName: r.user_name, expectedBalance: r.expected }));
 }
 
 async function closeShift(shiftId, closingBalance, user) {
@@ -77,10 +91,10 @@ async function closeShift(shiftId, closingBalance, user) {
     await outbox.enqueue(client, DomainEvents.SHIFT_CLOSED, {
       shiftId, userId: row.user_id, closedBy: user.id, variance: closed.variance });
     return closed;
-  });
+  }, user);
   outbox.notify();
   logger.info('Shift closed', { shiftId, variance: shift.variance });
   return shift;
 }
 
-module.exports = { openShift, getCurrentShift, closeShift };
+module.exports = { openShift, getCurrentShift, listOpenShifts, closeShift };

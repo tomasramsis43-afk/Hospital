@@ -10,6 +10,7 @@ process.env.JWT_SECRET = process.env.JWT_SECRET || crypto.randomBytes(32).toStri
 const { initDb, getPool, isDatabaseMock } = require('../src/core/db/pool');
 const { createApp } = require('../src/app');
 const auth = require('../src/modules/auth/auth.service');
+const totp = require('../src/core/auth/totp');
 
 const password = 'Test-password-123';
 let server;
@@ -342,3 +343,50 @@ test('two identical payment requests at the same moment charge once', async () =
   const { rows: [{ n }] } = await getPool().query('SELECT count(*)::int AS n FROM payments WHERE invoice_id = $1', [inv.body.id]);
   assert.strictEqual(n, 1);
 });
+
+// ---------------- Phase 0: two-factor authentication ----------------
+
+test('2FA: enrolment, challenge-only login, TOTP and single-use backup codes', async () => {
+  const oldToken = (await login('admin')).body.token;
+  const setup = await call('/api/auth/2fa/setup', {}, oldToken);
+  assert.strictEqual(setup.status, 200);
+  assert.match(setup.body.otpauthUrl, /^otpauth:\/\/totp\//);
+
+  const enabled = await call('/api/auth/2fa/enable', { code: totp.totp(setup.body.secret) }, oldToken);
+  assert.strictEqual(enabled.status, 200);
+  assert.strictEqual(enabled.body.backupCodes.length, 10);
+
+  // Enabling revokes every password-only session.
+  assert.strictEqual((await call('/api/auth/me', null, oldToken)).status, 401);
+
+  // Password alone no longer issues an access token.
+  const first = await call('/api/auth/login', { username: 'admin', password });
+  assert.strictEqual(first.status, 200);
+  assert.strictEqual(first.body.requires2fa, true);
+  assert.ok(first.body.challengeToken);
+  assert.strictEqual(first.body.token, undefined);
+
+  const verified = await call('/api/auth/2fa/verify', {
+    challengeToken: first.body.challengeToken,
+    code: totp.totp(setup.body.secret)
+  });
+  assert.strictEqual(verified.status, 200);
+  assert.ok(verified.body.token);
+  assert.strictEqual((await call('/api/auth/me', null, verified.body.token)).status, 200);
+
+  // A backup code works once and is then removed.
+  const second = await call('/api/auth/login', { username: 'admin', password });
+  const withBackup = await call('/api/auth/2fa/verify', {
+    challengeToken: second.body.challengeToken,
+    code: enabled.body.backupCodes[0]
+  });
+  assert.strictEqual(withBackup.status, 200);
+  assert.strictEqual(withBackup.body.backupCodesRemaining, 9);
+  const third = await call('/api/auth/login', { username: 'admin', password });
+  const reused = await call('/api/auth/2fa/verify', {
+    challengeToken: third.body.challengeToken,
+    code: enabled.body.backupCodes[0]
+  });
+  assert.strictEqual(reused.status, 401);
+});
+

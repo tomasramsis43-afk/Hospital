@@ -1,0 +1,141 @@
+/**
+ * Realtime gateway (Socket.IO).
+ *
+ * Every screen joins only the rooms it needs. Events come from the outbox relay
+ * *after* the transaction commits, so a screen never sees an event for data it
+ * cannot read yet. Clients treat events as "something changed" notifications and
+ * refetch from the API, which stays the source of truth (plan §8).
+ */
+const { eventBus } = require('../core/events/EventBus');
+const { verifyToken } = require('../core/auth/token');
+const { logger } = require('../core/logger/logger');
+
+let io = null;
+let stopListening = null;
+const redisClients = [];
+
+// Which rooms should hear each domain event.
+const EVENT_ROOMS = {
+  'patient.registered': (p) => ['role:reception', 'role:reception_supervisor', 'role:doctor', 'branch:' + (p.branchId || 1)],
+  'patient.merged': (p) => ['role:reception', 'role:reception_supervisor', 'role:doctor', 'role:audit'],
+  'visit.opened': (p) => ['role:reception', 'role:doctor', 'role:nurse', `clinic:${p.specialty || 'عام'}`, 'queue-display:' + (p.specialty || 'عام')],
+  'appointment.booked': (p) => ['role:reception', 'role:reception_supervisor'],
+  'appointment.cancelled': (p) => ['role:reception', 'role:reception_supervisor'],
+  'appointment.checked_in': (p) => ['role:reception', 'role:doctor', 'queue-display:' + (p.specialty || 'عام')],
+  'queue.called': (p) => ['role:doctor', 'role:nurse', `queue-display:${p.specialty || 'عام'}`, 'clinic:' + (p.specialty || 'عام')],
+  'order.created': (p) => ['role:cashier', 'role:cashier_supervisor', 'role:lab_tech', 'role:radiology_tech'],
+  'invoice.paid': () => ['role:cashier', 'role:cashier_supervisor', 'role:lab_tech', 'role:radiology_tech', 'role:pharmacist', 'role:accountant'],
+  'invoice.voided': () => ['role:cashier_supervisor', 'role:accountant', 'role:financial_director'],
+  'refund.issued': () => ['role:cashier_supervisor', 'role:accountant', 'role:financial_director'],
+  'shift.opened': () => ['role:cashier', 'role:cashier_supervisor', 'role:accountant'],
+  'shift.closed': () => ['role:cashier_supervisor', 'role:accountant', 'role:financial_director'],
+  'lab.sample_received': () => ['role:lab_tech', 'role:doctor'],
+  'lab.result_ready': (p) => ['role:doctor', 'role:nurse', 'role:lab_tech', 'patient:' + (p.patientId || ''), 'role:patient_portal'],
+  'radiology.report_ready': (p) => ['role:doctor', 'role:radiology_tech', 'patient:' + (p.patientId || ''), 'role:patient_portal'],
+  'er.ticket_opened': () => ['role:reception', 'role:cashier', 'role:doctor', 'role:nurse', 'role:er'],
+  'er.ticket_closed': () => ['role:reception', 'role:cashier', 'role:er'],
+  'admission.created': () => ['role:nurse', 'role:doctor', 'role:cashier'],
+  'bed.status_changed': () => ['role:nurse', 'role:doctor', 'role:cashier'],
+  'discharge.approved': () => ['role:cashier', 'role:nurse', 'role:doctor'],
+  'surgery.scheduled': () => ['role:doctor', 'role:nurse', 'role:cashier', 'role:cssd'],
+  'surgery.completed': () => ['role:doctor', 'role:cashier', 'role:cssd'],
+  'pharmacy.dispensed': () => ['role:cashier', 'role:pharmacist'],
+  'stock.low': () => ['role:storekeeper', 'role:pharmacist', 'role:admin'],
+  'stock.expiring': () => ['role:storekeeper', 'role:pharmacist', 'role:admin'],
+  'settings.changed': () => ['role:admin', 'role:cashier', 'role:reception', 'role:doctor']
+};
+
+function roomsFor(eventName, payload = {}) {
+  const fn = EVENT_ROOMS[eventName];
+  const rooms = fn ? fn(payload) : ['role:admin'];
+  return [...new Set(rooms.filter(Boolean))];
+}
+
+function initRealtime(httpServer) {
+  if (io) return io;
+  let Server;
+  try { ({ Server } = require('socket.io')); } catch (e) {
+    logger.warn('socket.io is not installed; realtime disabled');
+    return null;
+  }
+
+  io = new Server(httpServer, {
+    path: '/socket.io',
+    cors: { origin: false, credentials: false },
+    serveClient: false,
+    pingInterval: 25000,
+    pingTimeout: 60000
+  });
+
+  // Redis adapter lets several API replicas share rooms (plan §3, §8)
+  if (process.env.REDIS_URL) {
+    try {
+      const Redis = require('ioredis');
+      const { createAdapter } = require('@socket.io/redis-adapter');
+      const pub = new Redis(process.env.REDIS_URL, { maxRetriesPerRequest: 1 });
+      const sub = pub.duplicate();
+      pub.on('error', (e) => logger.warn('Redis adapter error', { message: e.message }));
+      sub.on('error', (e) => logger.warn('Redis adapter error', { message: e.message }));
+      io.adapter(createAdapter(pub, sub));
+      redisClients.push(pub, sub);
+      logger.info('Realtime Redis adapter enabled');
+    } catch (err) {
+      logger.warn('Realtime running without Redis adapter', { message: err.message });
+    }
+  }
+
+  io.use((socket, next) => {
+    const raw = socket.handshake.auth?.token
+      || (socket.handshake.headers.authorization || '').replace(/^Bearer /i, '');
+    try {
+      const user = verifyToken(raw);
+      if (user.type && user.type !== 'access') throw new Error('wrong token type');
+      socket.user = { id: user.sub, roles: user.roles || [], branchId: user.branchId || 1, username: user.username };
+      next();
+    } catch (e) {
+      next(new Error('unauthorized'));
+    }
+  });
+
+  io.on('connection', (socket) => {
+    const { id, roles, branchId } = socket.user;
+    const joined = [`user:${id}`, `branch:${branchId}`, ...roles.map((r) => `role:${r}`)];
+    // Screens can opt into a department room, but only after authentication
+    for (const room of joined) socket.join(room);
+    for (const room of ['clinic', 'queue-display', 'ward', 'patient', 'er', 'lab', 'radiology']) {
+      socket.on(`join:${room}`, (suffix) => {
+        if (typeof suffix === 'string' && /^[\w\u0600-\u06FF -]{1,60}$/.test(suffix)) {
+          socket.join(`${room}:${suffix}`);
+        }
+      });
+    }
+    socket.emit('ready', { userId: id, rooms: joined });
+    logger.debug('Realtime client connected', { userId: id });
+  });
+
+  const handler = (event) => {
+    try {
+      const rooms = roomsFor(event.name, event.payload);
+      for (const room of rooms) io.to(room).emit('domain-event', { name: event.name, payload: event.payload, occurredAt: event.occurredAt });
+      io.to('role:admin').emit('admin-event', { name: event.name, payload: event.payload });
+    } catch (err) {
+      logger.error('Realtime emit failed', { event: event.name, message: err.message });
+    }
+  };
+  eventBus.on('*', handler);
+  stopListening = () => eventBus.off('*', handler);
+  return io;
+}
+
+async function closeRealtime() {
+  if (stopListening) { stopListening(); stopListening = null; }
+  for (const client of redisClients.splice(0)) {
+    try { await client.quit(); } catch (e) { /* ignore */ }
+  }
+  if (io) {
+    await new Promise((resolve) => io.close(resolve));
+    io = null;
+  }
+}
+
+module.exports = { initRealtime, closeRealtime, roomsFor };

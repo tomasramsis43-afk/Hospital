@@ -20,11 +20,13 @@ async function createPool(config) {
   }
 
   const connectionString = process.env.DATABASE_URL;
+  const sslDisabled = /[?&]sslmode=disable/.test(connectionString || '')
+    || process.env.DATABASE_SSL === 'false';
 
   const poolConfig = connectionString
     ? {
         connectionString,
-        ssl: { rejectUnauthorized: false }, // required for Neon
+        ssl: sslDisabled ? false : { rejectUnauthorized: false }, // required for Neon
         max: 10,
         idleTimeoutMillis: 30000
       }
@@ -77,11 +79,23 @@ function createMockPool() {
   };
 }
 
-async function withTransaction(fn) {
+// Transaction-local tenant context for Row Level Security.
+// set_config(..., true) is reset automatically on COMMIT/ROLLBACK.
+async function setTenant(client, user) {
+  if (!user) return;
+  await client.query(
+    `SELECT set_config('app.user_id', $1, true),
+            set_config('app.branch_id', $2, true),
+            set_config('app.roles', $3, true)`,
+    [String(user.id ?? ''), String(user.branchId || 1), (user.roles || []).join(',')]);
+}
+
+async function withTransaction(fn, user) {
   if (!pool) throw new Error('Database not initialized');
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+    if (user) await setTenant(client, user);
     const result = await fn(client);
     await client.query('COMMIT');
     return result;
@@ -91,6 +105,11 @@ async function withTransaction(fn) {
   } finally {
     client.release();
   }
+}
+
+// Read helper that is safe under RLS: same tenant context as a transaction.
+async function queryAs(user, text, params) {
+  return withTransaction((client) => client.query(text, params), user);
 }
 
 async function initDb(config = {}) {
@@ -121,5 +140,7 @@ module.exports = {
   initDb,
   getPool,
   withTransaction,
+  setTenant,
+  queryAs,
   isDatabaseMock
 };

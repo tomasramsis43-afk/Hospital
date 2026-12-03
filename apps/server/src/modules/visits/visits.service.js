@@ -191,7 +191,7 @@ async function openVisitDb(data, user) {
       visitId: created.id, visitNumber: created.visitNumber, patientId: pid, specialty: created.specialty, branchId
     });
     return created;
-  });
+  }, user);
   outbox.notify();
   logger.info('Visit opened', { visitNumber: v.visitNumber, patientId: pid, specialty: v.specialty });
   return { id: v.id, visitNumber: v.visitNumber, patientId: pid, specialty: v.specialty,
@@ -241,7 +241,7 @@ async function callNextDb(specialty, user) {
       });
     }
     return row;
-  });
+  }, user);
   if (!next) throw new AppError(ErrorCodes.NOT_FOUND, 'لا يوجد مرضى في الانتظار', 404);
   outbox.notify();
   const v = rowToVisit(next);

@@ -40,4 +40,18 @@ function requireRole(...roles) {
   };
 }
 
-module.exports = { requirePermission, requireRole };
+// Pass if the user holds at least one of the listed permissions.
+function requireAnyPermission(...permissions) {
+  return (req, res, next) => {
+    if (!req.user) return next(new AppError(ErrorCodes.UNAUTHORIZED, 'يجب تسجيل الدخول', 401));
+    try {
+      const ok = permissions.some((p) => {
+        try { checkPermission(req.user, p); return true; } catch (e) { return false; }
+      });
+      if (!ok) throw new AppError(ErrorCodes.INSUFFICIENT_PERMISSION, 'ليس لديك صلاحية لتنفيذ هذا الإجراء', 403);
+      next();
+    } catch (err) { next(err); }
+  };
+}
+
+module.exports = { requirePermission, requireAnyPermission, requireRole };

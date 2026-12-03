@@ -13,6 +13,7 @@
     "worker": "node apps/server/src/worker.js",
     "dev:web": "echo 'Open apps/web/screens/dashboard/index.html'",
     "db:migrate": "node scripts/init-schema.js",
+    "db:encrypt-fields": "node scripts/encrypt-fields.js",
     "test": "node --test apps/server/test/*.test.js",
     "db:init": "node scripts/init-schema.js"
   },
@@ -37,13 +38,16 @@
   },
   "homepage": "https://github.com/tomasramsis43-afk/Hospital#readme",
   "dependencies": {
+    "@socket.io/redis-adapter": "^8.3.0",
     "argon2": "^0.45.2",
     "bwip-js": "^4.11.4",
     "dotenv": "^18.0.10",
     "express": "^4.21.2",
     "express-rate-limit": "^8.7.5",
     "helmet": "^8.3.0",
+    "ioredis": "^6.1.1",
     "pg": "^8.23.1",
+    "socket.io": "^4.8.4",
     "zod": "^4.6.7"
   }
 }

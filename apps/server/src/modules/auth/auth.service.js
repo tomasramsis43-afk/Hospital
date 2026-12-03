@@ -9,8 +9,10 @@ const { logger } = require('../../core/logger/logger');
 const { isDatabaseMock, getPool, withTransaction } = require('../../core/db/pool');
 const audit = require('../../core/audit/audit');
 const { hashPassword, verifyPassword, needsRehash } = require('../../core/auth/password');
-const { signToken } = require('../../core/auth/token');
+const { signToken, verifyToken } = require('../../core/auth/token');
 const { config } = require('../../config');
+const totp = require('../../core/auth/totp');
+const { encrypt, decrypt } = require('../../core/crypto/fieldCrypto');
 
 // Temporary in-memory users for foundation stage
 const users = new Map();
@@ -54,17 +56,28 @@ async function authenticateMem(username, password) {
     username: user.username,
     fullName: user.fullName,
     roles: user.roles,
-    branchId: user.branchId
+    branchId: user.branchId,
+    twoFactorEnabled: false,
+    mfaRequired: false
   };
 }
 
 
 function mapUser(r) {
-  return { id: r.id, username: r.username, fullName: r.full_name, roles: r.roles || [], branchId: r.branch_id || 1, tokenVersion: r.token_version };
+  return {
+    id: r.id, username: r.username, fullName: r.full_name, roles: r.roles || [],
+    branchId: r.branch_id || 1, tokenVersion: r.token_version,
+    twoFactorEnabled: Boolean(r.totp_enabled), mfaRequired: Boolean(r.mfa_required)
+  };
 }
 
 const publicUser = ({ tokenVersion, ...user }) => user;
 const normalize = (username) => String(username || '').trim().toLowerCase();
+
+// Roles that must protect the account with a second factor.
+const MFA_ROLES = new Set(['super_admin', 'general_manager', 'financial_director', 'accountant',
+  'cashier', 'cashier_supervisor', 'data_protection_officer', 'it_admin']);
+const requiresMfa = (roles = []) => roles.some((r) => MFA_ROLES.has(r));
 
 const MAX_FAILED = 5;
 const LOCK_MINUTES = 15;
@@ -130,8 +143,158 @@ async function authenticate(username, password, requestId) {
 
 async function login(username, password, requestId) {
   const user = await authenticate(username, password, requestId);
-  const token = signToken({ sub: user.id, username: user.username, fullName: user.fullName, roles: user.roles, branchId: user.branchId, tv: user.tokenVersion });
+  if (user.twoFactorEnabled) {
+    // Password accepted. No access token is issued until the second factor arrives.
+    const challengeToken = signToken(
+      { sub: user.id, type: '2fa', tv: user.tokenVersion, username: user.username },
+      config.security.mfaChallengeExpiresIn);
+    return {
+      requires2fa: true,
+      challengeToken,
+      user: { username: user.username, fullName: user.fullName }
+    };
+  }
+  const token = signToken({ sub: user.id, username: user.username, fullName: user.fullName,
+    roles: user.roles, branchId: user.branchId, tv: user.tokenVersion, mfa: false });
   return { token, user: publicUser(user) };
+}
+
+async function verify2fa(challengeToken, code, requestId) {
+  let payload;
+  try {
+    payload = verifyToken(challengeToken);
+  } catch (e) {
+    throw new AppError(ErrorCodes.UNAUTHORIZED, 'انتهت جلسة التحقق، سجّل الدخول مرة أخرى', 401);
+  }
+  if (payload.type !== '2fa') {
+    throw new AppError(ErrorCodes.UNAUTHORIZED, 'رمز تحقق غير صالح', 401);
+  }
+  if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'التحقق بخطوتين يحتاج قاعدة بيانات', 503);
+
+  const pool = getPool();
+  const { rows } = await pool.query(
+    'SELECT *, locked_until > NOW() AS locked FROM users WHERE id = $1', [payload.sub]);
+  const row = rows[0];
+  const invalid = new AppError(ErrorCodes.UNAUTHORIZED, 'رمز التحقق غير صحيح', 401);
+  if (!row || !row.is_active || row.locked || !row.totp_enabled || row.totp_secret_enc == null) throw invalid;
+  if (payload.tv !== row.token_version) throw invalid;
+
+  const secret = decrypt(row.totp_secret_enc);
+  let ok = totp.verify(secret, code);
+  let remainingCodes = null;
+  if (!ok) {
+    const left = totp.consumeBackupCode(row.totp_backup_codes, code);
+    if (left) { ok = true; remainingCodes = left; }
+  }
+  if (!ok) {
+    await pool.query(
+      `UPDATE users SET
+         locked_until = CASE WHEN failed_attempts + 1 >= $2 THEN NOW() + make_interval(mins => $3) ELSE locked_until END,
+         failed_attempts = CASE WHEN failed_attempts + 1 >= $2 THEN 0 ELSE failed_attempts + 1 END
+       WHERE id = $1`, [row.id, MAX_FAILED, LOCK_MINUTES]);
+    await audit.record(pool, { user: { id: row.id, branchId: row.branch_id }, entity: 'user', entityId: row.id,
+      action: 'auth.2fa_failed', requestId });
+    throw invalid;
+  }
+
+  await pool.query(
+    `UPDATE users SET failed_attempts = 0, locked_until = NULL, last_login_at = NOW()
+       ${remainingCodes ? ', totp_backup_codes = $2::jsonb' : ''} WHERE id = $1`,
+    remainingCodes ? [row.id, JSON.stringify(remainingCodes)] : [row.id]);
+  const user = mapUser(row);
+  await audit.record(pool, { user: { id: row.id, branchId: row.branch_id }, entity: 'user', entityId: row.id,
+    action: 'auth.login_2fa', requestId });
+  const token = signToken({ sub: user.id, username: user.username, fullName: user.fullName,
+    roles: user.roles, branchId: user.branchId, tv: user.tokenVersion, mfa: true });
+  return { token, user: publicUser({ ...user, mfaRequired: row.mfa_required }), backupCodesRemaining: remainingCodes?.length };
+}
+
+async function setup2fa(user) {
+  if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'التحقق بخطوتين يحتاج قاعدة بيانات', 503);
+  const pool = getPool();
+  const { rows } = await pool.query('SELECT * FROM users WHERE id = $1', [user.id]);
+  const row = rows[0];
+  if (!row || !row.is_active) throw new AppError(ErrorCodes.NOT_FOUND, 'المستخدم غير موجود', 404);
+  if (row.totp_enabled) throw new AppError(ErrorCodes.CONFLICT, 'التحقق بخطوتين مفعّل بالفعل', 409);
+  const secret = totp.generateSecret();
+  await pool.query('UPDATE users SET totp_secret_enc = $2 WHERE id = $1', [user.id, encrypt(secret)]);
+  await audit.record(pool, { user, action: 'auth.2fa_setup_started', entity: 'user', entityId: user.id });
+  return {
+    secret,
+    otpauthUrl: totp.otpauthUrl({ secret, account: row.username }),
+    hint: 'امسح رمز QR بتطبيق المصادقة ثم أدخل الرمز لتأكيد التفعيل'
+  };
+}
+
+async function enable2fa(user, code) {
+  if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'التحقق بخطوتين يحتاج قاعدة بيانات', 503);
+  const pool = getPool();
+  const { rows } = await pool.query('SELECT * FROM users WHERE id = $1', [user.id]);
+  const row = rows[0];
+  if (!row || !row.is_active) throw new AppError(ErrorCodes.NOT_FOUND, 'المستخدم غير موجود', 404);
+  if (row.totp_enabled) throw new AppError(ErrorCodes.CONFLICT, 'التحقق بخطوتين مفعّل بالفعل', 409);
+  if (!row.totp_secret_enc) throw new AppError(ErrorCodes.CONFLICT, 'ابدأ إعداد التحقق بخطوتين أولاً', 409);
+  const secret = decrypt(row.totp_secret_enc);
+  if (!totp.verify(secret, code)) {
+    throw new AppError(ErrorCodes.UNAUTHORIZED, 'رمز التحقق غير صحيح', 401);
+  }
+  const backupCodes = totp.generateBackupCodes();
+  await pool.query(
+    `UPDATE users SET totp_enabled = true, totp_confirmed_at = NOW(),
+       totp_backup_codes = $2::jsonb, token_version = token_version + 1
+     WHERE id = $1`, [user.id, JSON.stringify(backupCodes.map(totp.hashCode))]);
+  await audit.record(pool, { user, action: 'auth.2fa_enabled', entity: 'user', entityId: user.id });
+  const updated = { ...user, tokenVersion: (user.tokenVersion || 0) + 1 };
+  const token = signToken({ sub: updated.id, username: updated.username, fullName: updated.fullName,
+    roles: updated.roles, branchId: updated.branchId, tv: updated.tokenVersion, mfa: true });
+  return { enabled: true, backupCodes, token };
+}
+
+async function disable2fa(user, { password, code }) {
+  if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'التحقق بخطوتين يحتاج قاعدة بيانات', 503);
+  const pool = getPool();
+  const { rows } = await pool.query('SELECT * FROM users WHERE id = $1', [user.id]);
+  const row = rows[0];
+  if (!row || !row.is_active) throw new AppError(ErrorCodes.NOT_FOUND, 'المستخدم غير موجود', 404);
+  if (!row.totp_enabled) throw new AppError(ErrorCodes.CONFLICT, 'التحقق بخطوتين غير مفعّل', 409);
+  const okPassword = await verifyPassword(String(password || ''), row.password_hash);
+  const secret = decrypt(row.totp_secret_enc);
+  const okCode = totp.verify(secret, code) || Boolean(totp.consumeBackupCode(row.totp_backup_codes, code));
+  if (!okPassword || !okCode) throw new AppError(ErrorCodes.UNAUTHORIZED, 'كلمة المرور أو الرمز غير صحيح', 401);
+  if (config.security.require2fa && requiresMfa(row.roles)) {
+    throw new AppError(ErrorCodes.FORBIDDEN, 'هذا الدور يتطلب التحقق بخطوتين ولا يمكن تعطيله', 403);
+  }
+  await pool.query(
+    `UPDATE users SET totp_enabled = false, totp_secret_enc = NULL, totp_confirmed_at = NULL,
+       totp_backup_codes = '[]'::jsonb, token_version = token_version + 1 WHERE id = $1`, [user.id]);
+  await audit.record(pool, { user, action: 'auth.2fa_disabled', entity: 'user', entityId: user.id });
+  return { enabled: false };
+}
+
+async function regenerateBackupCodes(user, code) {
+  if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'التحقق بخطوتين يحتاج قاعدة بيانات', 503);
+  const pool = getPool();
+  const { rows } = await pool.query('SELECT * FROM users WHERE id = $1', [user.id]);
+  const row = rows[0];
+  if (!row || !row.totp_enabled) throw new AppError(ErrorCodes.CONFLICT, 'التحقق بخطوتين غير مفعّل', 409);
+  if (!totp.verify(decrypt(row.totp_secret_enc), code)) {
+    throw new AppError(ErrorCodes.UNAUTHORIZED, 'رمز التحقق غير صحيح', 401);
+  }
+  const codes = totp.generateBackupCodes();
+  await pool.query('UPDATE users SET totp_backup_codes = $2::jsonb WHERE id = $1',
+    [user.id, JSON.stringify(codes.map(totp.hashCode))]);
+  await audit.record(pool, { user, action: 'auth.2fa_backup_codes', entity: 'user', entityId: user.id });
+  return { backupCodes: codes };
+}
+
+async function setMfaRequired(userId, required, actor) {
+  if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'التحقق بخطوتين يحتاج قاعدة بيانات', 503);
+  const { rows } = await getPool().query(
+    'UPDATE users SET mfa_required = $2 WHERE id = $1 RETURNING id, username, roles, mfa_required', [userId, Boolean(required)]);
+  if (!rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'المستخدم غير موجود', 404);
+  await audit.record(getPool(), { user: actor, action: 'auth.2fa_policy', entity: 'user', entityId: userId,
+    after: { mfaRequired: Boolean(required) } });
+  return { id: rows[0].id, username: rows[0].username, mfaRequired: rows[0].mfa_required };
 }
 
 async function ensureBootstrapAdmin() {
@@ -163,7 +326,15 @@ module.exports = {
   createUser,
   authenticate,
   login,
+  verify2fa,
+  setup2fa,
+  enable2fa,
+  disable2fa,
+  regenerateBackupCodes,
+  setMfaRequired,
   ensureBootstrapAdmin,
   checkPermission,
+  requiresMfa,
+  MFA_ROLES,
   Roles
 };

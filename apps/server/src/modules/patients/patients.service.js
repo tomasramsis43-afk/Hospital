@@ -16,6 +16,7 @@ const { isDatabaseMock, getPool, withTransaction } = require('../../core/db/pool
 const audit = require('../../core/audit/audit');
 const outbox = require('../../jobs/outbox-relay');
 const { normalizeArabic } = require('../../core/arabic/normalize');
+const { encrypt, decrypt, blindIndex } = require('../../core/crypto/fieldCrypto');
 
 // Temporary store for foundation stage
 const patients = new Map();
@@ -142,7 +143,8 @@ async function getPatientByIdMem(id) {
 function rowToPatient(r) {
   return {
     id: r.id, mrn: r.mrn, fullName: r.full_name, phone: r.phone,
-    nationalId: r.national_id, dateOfBirth: r.date_of_birth, gender: r.gender,
+    nationalId: r.national_id_enc ? decrypt(r.national_id_enc) : r.national_id,
+    dateOfBirth: r.date_of_birth, gender: r.gender,
     address: r.address, bloodType: r.blood_type, allergies: r.allergies || [],
     branchId: r.branch_id, isActive: r.is_active, createdAt: r.created_at, updatedAt: r.updated_at
   };
@@ -156,9 +158,12 @@ async function registerPatientDb(data, user) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'الاسم ورقم الهاتف مطلوبان', 400);
   }
   const pool = getPool();
+  const nationalIdBidx = nationalId ? blindIndex(nationalId) : null;
   if (nationalId) {
     const dup = await pool.query(
-      'SELECT id, mrn FROM patients WHERE national_id = $1 AND is_active = true LIMIT 1', [nationalId]);
+      `SELECT id, mrn FROM patients
+        WHERE (national_id_bidx = $1 OR national_id = $2) AND is_active = true LIMIT 1`,
+      [nationalIdBidx, nationalId]);
     if (dup.rows[0]) {
       throw new AppError(ErrorCodes.CONFLICT, 'يوجد مريض مسجل بنفس الرقم القومي', 409,
         { existingId: dup.rows[0].id, existingMRN: dup.rows[0].mrn });
@@ -168,8 +173,9 @@ async function registerPatientDb(data, user) {
     // Same phone is common inside one family, so only a similar name on that phone counts
     const similar = await pool.query(
       `SELECT id, mrn, full_name FROM patients
-       WHERE phone = $1 AND is_active = true AND similarity(search_name, $2) >= 0.45
-       ORDER BY similarity(search_name, $2) DESC LIMIT 5`, [phone, normalizeArabic(fullName)]);
+       WHERE phone = $1 AND is_active = true
+         AND (search_name = $2 OR similarity(search_name, $2) >= 0.45)
+       ORDER BY (search_name = $2) DESC, similarity(search_name, $2) DESC LIMIT 5`, [phone, normalizeArabic(fullName)]);
     if (similar.rows.length) {
       throw new AppError(ErrorCodes.CONFLICT, 'يوجد مريض بنفس الهاتف واسم مشابه، راجع الملف قبل التسجيل', 409,
         { possibleDuplicates: similar.rows.map((r) => ({ id: r.id, mrn: r.mrn, fullName: r.full_name })) });
@@ -177,9 +183,11 @@ async function registerPatientDb(data, user) {
   }
   const patient = await withTransaction(async (client) => {
     const res = await client.query(
-      `INSERT INTO patients (mrn, full_name, phone, national_id, date_of_birth, gender, address, blood_type, allergies, branch_id, created_by)
-       VALUES ('MRN' || lpad(nextval('mrn_seq')::text, 8, '0'), $1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
-      [fullName.trim(), phone, nationalId || null, dateOfBirth || null, gender || null, address || null,
+      `INSERT INTO patients (mrn, full_name, phone, national_id_enc, national_id_bidx,
+         date_of_birth, gender, address, blood_type, allergies, branch_id, created_by)
+       VALUES ('MRN' || lpad(nextval('mrn_seq')::text, 8, '0'), $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+      [fullName.trim(), phone, nationalId ? encrypt(nationalId) : null, nationalIdBidx,
+        dateOfBirth || null, gender || null, address || null,
         bloodType || null, Array.isArray(allergies) ? allergies : [], branchId, Number.isInteger(user?.id) ? user.id : null]
     );
     const created = rowToPatient(res.rows[0]);
@@ -188,7 +196,7 @@ async function registerPatientDb(data, user) {
       patientId: created.id, mrn: created.mrn, fullName: created.fullName, branchId
     });
     return created;
-  });
+  }, user);
   outbox.notify();
   logger.info('Patient registered', { mrn: patient.mrn, patientId: patient.id });
   return { id: patient.id, mrn: patient.mrn, fullName: patient.fullName, phone: patient.phone, allergies: patient.allergies };
@@ -213,7 +221,10 @@ async function findPatientsDb({ q, mrn, phone, limit = 20 }) {
     const perToken = tokens.map((t) => {
       params.push(`%${esc(t)}%`);
       const i = params.length;
-      return `(p.search_name LIKE $${i} OR p.phone LIKE $${i} OR lower(p.mrn) LIKE $${i} OR p.national_id LIKE $${i})`;
+      params.push(blindIndex(t));
+      const j = params.length;
+      return `(p.search_name LIKE $${i} OR p.phone LIKE $${i} OR lower(p.mrn) LIKE $${i}
+        OR p.national_id LIKE $${i} OR p.national_id_bidx = $${j})`;
     });
     if (perToken.length) where.push(perToken.join(' AND '));
     params.push(norm);
@@ -292,11 +303,15 @@ async function mergePatients({ sourceId, targetId, reason }, user) {
       const r = await client.query(`UPDATE ${table} SET patient_id = $1 WHERE patient_id = $2`, [targetId, sourceId]);
       moved[table] = r.rowCount;
     }
-    // Allergies are safety data: the kept file gets the union of both
+    // Allergies are safety data: the kept file gets the union of both.
+    // If the kept file has no national ID, take the source's encrypted value.
     await client.query(
       `UPDATE patients SET allergies = ARRAY(SELECT DISTINCT unnest(allergies || $2::text[])),
-         national_id = COALESCE(national_id, $3), updated_at = NOW() WHERE id = $1`,
-      [targetId, source.allergies || [], source.national_id]);
+         national_id_enc = COALESCE(national_id_enc, $3),
+         national_id_bidx = COALESCE(national_id_bidx, $4),
+         national_id = COALESCE(national_id, $5),
+         updated_at = NOW() WHERE id = $1`,
+      [targetId, source.allergies || [], source.national_id_enc, source.national_id_bidx, source.national_id]);
     await client.query(
       `UPDATE patients SET is_active = false, merged_into = $2, merged_at = NOW(), merged_by = $3, updated_at = NOW()
        WHERE id = $1`, [sourceId, targetId, Number.isInteger(user?.id) ? user.id : null]);
@@ -312,7 +327,7 @@ async function mergePatients({ sourceId, targetId, reason }, user) {
     await outbox.enqueue(client, DomainEvents.PATIENT_MERGED, {
       sourceId, targetId, sourceMrn: source.mrn, targetMrn: target.mrn });
     return { sourceId, targetId, sourceMrn: source.mrn, targetMrn: target.mrn, moved };
-  });
+  }, user);
   outbox.notify();
   logger.info('Patients merged', { sourceMrn: result.sourceMrn, targetMrn: result.targetMrn });
   return result;

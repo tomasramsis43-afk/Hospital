@@ -67,7 +67,7 @@ async function createInvoice({ visitId, items }, user) {
     await audit.record(client, { user, action: 'invoice.create', entity: 'invoice', entityId: invoiceId,
       after: { invoiceNumber: upd.rows[0].invoice_number, total: upd.rows[0].total, visitId } });
     return rowToInvoice(upd.rows[0]);
-  });
+  }, user);
   logger.info('Invoice created', { invoiceNumber: created.invoiceNumber, total: created.total });
   return created;
 }
@@ -149,7 +149,7 @@ async function pay(invoiceId, { amount, method }, user) {
       invoiceId, invoiceNumber: inv.invoice_number, receiptNumber: payment.receipt_number,
       amount, patientId: inv.patient_id, visitId: inv.visit_id, status: upd.rows[0].status });
     return { invoice: rowToInvoice(upd.rows[0]), payment: rowToPayment(payment) };
-  });
+  }, user);
   outbox.notify();
   logger.info('Payment confirmed', { invoice: result.invoice.invoiceNumber, receipt: result.payment.receiptNumber });
   return result;
@@ -171,7 +171,7 @@ async function voidInvoice(invoiceId, reason, user, ifMatch) {
     await outbox.enqueue(client, DomainEvents.INVOICE_VOIDED, {
       invoiceId, invoiceNumber: inv.invoice_number, reason });
     return rowToInvoice(rows[0]);
-  });
+  }, user);
   outbox.notify();
   return voided;
 }
@@ -201,7 +201,7 @@ async function refund(invoiceId, { amount, method, reason }, user, ifMatch) {
     await outbox.enqueue(client, DomainEvents.REFUND_ISSUED, {
       invoiceId, invoiceNumber: inv.invoice_number, receiptNumber: payment.receipt_number, amount, reason });
     return { invoice: rowToInvoice(upd.rows[0]), payment: rowToPayment(payment) };
-  });
+  }, user);
   outbox.notify();
   return result;
 }

@@ -12,9 +12,11 @@ const dir = path.join(__dirname, '../apps/server/src/db/migrations');
 setTimeout(() => { console.error('migrations timed out'); process.exit(1); }, 90000).unref();
 
 async function run() {
+  const url = process.env.DATABASE_URL;
+  const sslDisabled = /[?&]sslmode=disable/.test(url || '') || process.env.DATABASE_SSL === 'false';
   const client = new Client({
-    connectionString: process.env.DATABASE_URL,
-    ssl: { rejectUnauthorized: false },
+    connectionString: url,
+    ssl: sslDisabled ? false : { rejectUnauthorized: false },
     connectionTimeoutMillis: 20000
   });
   await client.connect();

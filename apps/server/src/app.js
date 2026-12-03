@@ -1,6 +1,7 @@
 /**
- * Express app - HTTP layer for the Hospital System
- * Auth (JWT) + RBAC + Patients + Visits/Queue, static screens, health checks
+ * Express app — HTTP layer for the Hospital System
+ * Auth (JWT + 2FA) + RBAC + Patients + Visits/Queue + Billing + static screens.
+ * All routes live in one router and are mounted at /api and /api/v1.
  */
 const path = require('path');
 const express = require('express');
@@ -11,7 +12,7 @@ const { isDatabaseMock, getPool } = require('./core/db/pool');
 const { requestIdMiddleware } = require('./middleware/requestId');
 const { errorHandler } = require('./middleware/errorHandler');
 const { authenticate } = require('./middleware/authenticate');
-const { requirePermission } = require('./middleware/rbac');
+const { requirePermission, requireAnyPermission } = require('./middleware/rbac');
 const { validate } = require('./middleware/validate');
 const auth = require('./modules/auth/auth.service');
 const patients = require('./modules/patients/patients.service');
@@ -43,6 +44,190 @@ function wrap(fn) {
   return (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 }
 
+const limitOf = (value, def, max) => Math.min(Math.max(parseInt(value, 10) || def, 1), max);
+
+function buildApiRouter() {
+  const r = express.Router();
+
+  // ---------- Auth ----------
+  const limited = (req, res, next) => next(new AppError(ErrorCodes.FORBIDDEN, 'محاولات كثيرة، حاول لاحقاً', 429));
+  const loginLimit = rateLimit({ windowMs: 15 * 60000, limit: 30, skipSuccessfulRequests: true, handler: limited, standardHeaders: true, legacyHeaders: false });
+  const mfaLimit = rateLimit({ windowMs: 15 * 60000, limit: 20, skipSuccessfulRequests: true, handler: limited, standardHeaders: true, legacyHeaders: false });
+
+  r.post('/auth/login', loginLimit, validate('login'), wrap(async (req, res) => {
+    res.json(await auth.login(req.body.username, req.body.password, req.requestId));
+  }));
+  r.post('/auth/2fa/verify', mfaLimit, validate('twoFactorVerify'), wrap(async (req, res) => {
+    res.json(await auth.verify2fa(req.body.challengeToken, req.body.code, req.requestId));
+  }));
+  r.get('/auth/me', authenticate, (req, res) => res.json({ user: req.user }));
+  r.post('/auth/2fa/setup', authenticate, wrap(async (req, res) => {
+    res.json(await auth.setup2fa(req.user));
+  }));
+  r.post('/auth/2fa/enable', authenticate, validate('twoFactorCode'), wrap(async (req, res) => {
+    res.json(await auth.enable2fa(req.user, req.body.code));
+  }));
+  r.post('/auth/2fa/disable', authenticate, validate('twoFactorDisable'), wrap(async (req, res) => {
+    res.json(await auth.disable2fa(req.user, req.body));
+  }));
+  r.post('/auth/2fa/backup-codes', authenticate, validate('twoFactorCode'), wrap(async (req, res) => {
+    res.json(await auth.regenerateBackupCodes(req.user, req.body.code));
+  }));
+
+  // ---------- Users / staff directory ----------
+  r.post('/users', authenticate, requirePermission('user:manage'), validate('user'), wrap(async (req, res) => {
+    res.status(201).json(await auth.createUser(req.body, req.user));
+  }));
+  r.put('/users/:id/mfa', authenticate, requirePermission('user:manage'), intParam, validate('mfaPolicy'), wrap(async (req, res) => {
+    res.json(await auth.setMfaRequired(req.params.id, req.body.required, req.user));
+  }));
+  r.get('/users/doctors', authenticate, wrap(async (req, res) => {
+    if (isDatabaseMock()) return res.json([]);
+    const { specialty } = req.query;
+    const params = [];
+    let clause = '';
+    if (specialty) { params.push(specialty); clause = 'AND $1 = ANY(COALESCE(specialties, ARRAY[]::text[]))'; }
+    const { rows } = await getPool().query(
+      `SELECT id, full_name, username, roles, specialties FROM users
+        WHERE is_active = true AND 'doctor' = ANY(roles) ${clause} ORDER BY full_name`, params);
+    res.json(rows.map((u) => ({ id: u.id, fullName: u.full_name, username: u.username,
+      specialties: u.specialties || [] })));
+  }));
+
+  // ---------- Patients ----------
+  r.post('/patients', authenticate, requirePermission('patient:create'), validate('patient'), wrap(async (req, res) => {
+    res.status(201).json(await patients.registerPatient(req.body, req.user));
+  }));
+  r.get('/patients', authenticate, requirePermission('patient:read'), wrap(async (req, res) => {
+    const { q, mrn, phone, limit } = req.query;
+    res.json(await patients.findPatients({ q, mrn, phone, limit }, req.user));
+  }));
+  r.get('/patients/:id/timeline', authenticate, requirePermission('patient:read'), intParam, wrap(async (req, res) => {
+    res.json(await patients.getTimeline(req.params.id, req.user));
+  }));
+  r.post('/patients/merge', authenticate, requirePermission('patient:merge'), validate('patientMerge'), wrap(async (req, res) => {
+    res.json(await patients.mergePatients(req.body, req.user));
+  }));
+  r.get('/patients/:id/card', authenticate, requirePermission('patient:read'), intParam, wrap(async (req, res) => {
+    res.json(await patients.getPatientCard(req.params.id, req.user));
+  }));
+  r.get('/patients/:id', authenticate, requirePermission('patient:read'), intParam, wrap(async (req, res) => {
+    res.json(await patients.getPatientById(req.params.id, req.user));
+  }));
+
+  // ---------- Visits & queue ----------
+  r.post('/visits', authenticate, requirePermission('visit:create'), validate('visit'), wrap(async (req, res) => {
+    res.status(201).json(await visits.openVisit(req.body, req.user));
+  }));
+  r.get('/visits/open', authenticate, requirePermission('visit:read'), wrap(async (req, res) => {
+    const { specialty, limit } = req.query;
+    res.json(await visits.listOpenVisits({ branchId: req.user.branchId, specialty, limit }, req.user));
+  }));
+  r.post('/visits/queue/call-next', authenticate, requirePermission('queue:manage'), validate('callNext'), wrap(async (req, res) => {
+    res.json(await visits.callNext(req.body.specialty, req.user));
+  }));
+  r.get('/visits/:id', authenticate, requirePermission('visit:read'), intParam, wrap(async (req, res) => {
+    res.json(await visits.getVisitById(req.params.id, req.user));
+  }));
+
+  // ---------- Appointments ----------
+  r.post('/appointments', authenticate, requirePermission('appointment:create'), validate('appointment'), wrap(async (req, res) => {
+    res.status(201).json(await appointments.book(req.body, req.user));
+  }));
+  r.get('/appointments', authenticate, requirePermission('appointment:read'), wrap(async (req, res) => {
+    const { date, doctorId, specialty, status, patientId, limit } = req.query;
+    if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      throw new AppError(ErrorCodes.VALIDATION_ERROR, 'بيانات غير صحيحة: التاريخ', 400, { fields: ['date'] });
+    }
+    res.json(await appointments.list({ date, doctorId: parseInt(doctorId, 10) || undefined, specialty, status,
+      patientId: parseInt(patientId, 10) || undefined, limit }, req.user));
+  }));
+  r.post('/appointments/:id/cancel', authenticate, requirePermission('appointment:manage'), intParam, validate('appointmentCancel'), wrap(async (req, res) => {
+    res.json(await appointments.cancel(req.params.id, req.body.reason, req.user));
+  }));
+  r.post('/appointments/:id/no-show', authenticate, requirePermission('appointment:manage'), intParam, wrap(async (req, res) => {
+    res.json(await appointments.markNoShow(req.params.id, req.user));
+  }));
+  r.post('/appointments/:id/check-in', authenticate, requirePermission('appointment:manage'), intParam, wrap(async (req, res) => {
+    res.json(await appointments.checkIn(req.params.id, req.user));
+  }));
+
+  // ---------- Invoices and payments: every write needs Idempotency-Key ----------
+  r.post('/invoices', authenticate, requirePermission('invoice:create'), idempotent, validate('invoice'), wrap(async (req, res) => {
+    res.status(201).json(await billing.createInvoice(req.body, req.user));
+  }));
+  r.get('/invoices', authenticate, requirePermission('invoice:read'), wrap(async (req, res) => {
+    const { visitId, patientId, status, limit } = req.query;
+    res.json(await billing.listInvoices({ visitId: parseInt(visitId, 10) || undefined,
+      patientId: parseInt(patientId, 10) || undefined, status, limit }, req.user));
+  }));
+  r.get('/invoices/:id', authenticate, requirePermission('invoice:read'), intParam, wrap(async (req, res) => {
+    res.json(await billing.getInvoice(req.params.id, req.user));
+  }));
+  r.post('/invoices/:id/pay', authenticate, requirePermission('invoice:pay'), intParam, idempotent, validate('payment'), wrap(async (req, res) => {
+    res.json(await billing.pay(req.params.id, req.body, req.user));
+  }));
+  r.post('/invoices/:id/void', authenticate, requirePermission('invoice:void'), intParam, idempotent, validate('voidInvoice'), wrap(async (req, res) => {
+    res.json(await billing.voidInvoice(req.params.id, req.body.reason, req.user, ifMatch(req)));
+  }));
+  r.post('/invoices/:id/refund', authenticate, requirePermission('invoice:refund'), intParam, idempotent, validate('refund'), wrap(async (req, res) => {
+    res.json(await billing.refund(req.params.id, req.body, req.user, ifMatch(req)));
+  }));
+
+  // ---------- Shifts ----------
+  r.post('/shifts/open', authenticate, requirePermission('shift:open'), idempotent, validate('shiftOpen'), wrap(async (req, res) => {
+    res.status(201).json(await cashier.openShift(req.body.openingBalance, req.user));
+  }));
+  r.get('/shifts/current', authenticate, requirePermission('shift:open'), wrap(async (req, res) => {
+    res.json({ shift: await cashier.getCurrentShift(req.user) });
+  }));
+  r.get('/shifts', authenticate, requirePermission('shift:close'), wrap(async (req, res) => {
+    res.json(await cashier.listOpenShifts(req.user));
+  }));
+  r.post('/shifts/:id/close', authenticate, requirePermission('shift:close'), intParam, idempotent, validate('shiftClose'), wrap(async (req, res) => {
+    res.json(await cashier.closeShift(req.params.id, req.body.closingBalance, req.user));
+  }));
+
+  // ---------- Services & settings ----------
+  r.get('/services', authenticate, wrap(async (req, res) => {
+    if (isDatabaseMock()) return res.json([]);
+    const { category } = req.query;
+    const params = [req.user.branchId || 1];
+    let clause = '';
+    if (category) { params.push(category); clause = 'AND category = $2'; }
+    const { rows } = await getPool().query(
+      `SELECT * FROM services WHERE branch_id = $1 AND is_active = true ${clause}
+       ORDER BY category, name_ar`, params);
+    res.json(rows.map((s) => ({ id: s.id, code: s.code, nameAr: s.name_ar, nameEn: s.name_en,
+      category: s.category, price: s.price, specialty: s.specialty })));
+  }));
+  r.get('/settings', authenticate, requireAnyPermission('settings:prices', 'user:manage'), wrap(async (req, res) => {
+    if (isDatabaseMock()) return res.json([]);
+    const { rows } = await getPool().query('SELECT key, value, description, version, updated_at FROM settings ORDER BY key');
+    res.json(rows);
+  }));
+  r.put('/settings/:key', authenticate, requirePermission('settings:prices'), wrap(async (req, res) => {
+    if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'الإعدادات تحتاج قاعدة بيانات', 503);
+    const { rows } = await getPool().query(
+      `UPDATE settings SET value = $2::jsonb, version = version + 1, updated_by = $3, updated_at = NOW()
+       WHERE key = $1 RETURNING key, value, version`, [req.params.key, JSON.stringify(req.body), req.user.id]);
+    if (!rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'الإعداد غير موجود', 404);
+    res.json(rows[0]);
+  }));
+
+  // ---------- Audit ----------
+  r.get('/audit', authenticate, requirePermission('audit:read'), wrap(async (req, res) => {
+    const limit = limitOf(req.query.limit, 50, 200);
+    const before = parseInt(req.query.before, 10) || null;
+    const { rows } = await getPool().query(
+      'SELECT * FROM audit_log WHERE ($1::bigint IS NULL OR id < $1) ORDER BY id DESC LIMIT $2', [before, limit]);
+    res.json(rows);
+  }));
+
+  r.use((req, res, next) => next(new AppError(ErrorCodes.NOT_FOUND, 'Route not found', 404)));
+  return r;
+}
+
 function createApp() {
   const app = express();
   app.disable('x-powered-by');
@@ -61,13 +246,12 @@ function createApp() {
     },
     frameguard: { action: 'deny' }
   }));
-  app.use('/api', (req, res, next) => {
+  app.use(['/api', '/api/v1'], (req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');
     next();
   });
   const limited = (req, res, next) => next(new AppError(ErrorCodes.FORBIDDEN, 'محاولات كثيرة، حاول لاحقاً', 429));
   app.use('/api', rateLimit({ windowMs: 60000, limit: 600, handler: limited, standardHeaders: true, legacyHeaders: false }));
-  const loginLimit = rateLimit({ windowMs: 15 * 60000, limit: 30, skipSuccessfulRequests: true, handler: limited, standardHeaders: true, legacyHeaders: false });
   app.use(express.json({ limit: '1mb' }));
 
   // Health
@@ -82,121 +266,19 @@ function createApp() {
     }
   });
 
-  // Auth
-  app.post('/api/auth/login', loginLimit, validate('login'), wrap(async (req, res) => {
-    res.json(await auth.login(req.body.username, req.body.password, req.requestId));
-  }));
-  app.get('/api/auth/me', authenticate, (req, res) => res.json({ user: req.user }));
+  const api = buildApiRouter();
+  app.use('/api', api);
+  app.use('/api/v1', api);
 
-  // Users (admin)
-  app.post('/api/users', authenticate, requirePermission('user:manage'), validate('user'), wrap(async (req, res) => {
-    res.status(201).json(await auth.createUser(req.body, req.user));
-  }));
-
-  // Patients
-  app.post('/api/patients', authenticate, requirePermission('patient:create'), validate('patient'), wrap(async (req, res) => {
-    res.status(201).json(await patients.registerPatient(req.body, req.user));
-  }));
-  app.get('/api/patients', authenticate, requirePermission('patient:read'), wrap(async (req, res) => {
-    const { q, mrn, phone, limit } = req.query;
-    res.json(await patients.findPatients({ q, mrn, phone, limit }, req.user));
-  }));
-  app.post('/api/patients/merge', authenticate, requirePermission('patient:merge'), validate('patientMerge'), wrap(async (req, res) => {
-    res.json(await patients.mergePatients(req.body, req.user));
-  }));
-  app.get('/api/patients/:id/card', authenticate, requirePermission('patient:read'), intParam, wrap(async (req, res) => {
-    res.json(await patients.getPatientCard(req.params.id, req.user));
-  }));
-  app.get('/api/patients/:id', authenticate, requirePermission('patient:read'), wrap(async (req, res) => {
-    res.json(await patients.getPatientById(req.params.id, req.user));
-  }));
-
-  // Visits & queue
-  app.post('/api/visits', authenticate, requirePermission('visit:create'), validate('visit'), wrap(async (req, res) => {
-    res.status(201).json(await visits.openVisit(req.body, req.user));
-  }));
-  app.get('/api/visits/open', authenticate, requirePermission('visit:read'), wrap(async (req, res) => {
-    const { specialty, limit } = req.query;
-    res.json(await visits.listOpenVisits({ branchId: req.user.branchId, specialty, limit }, req.user));
-  }));
-  app.post('/api/visits/queue/call-next', authenticate, requirePermission('queue:manage'), validate('callNext'), wrap(async (req, res) => {
-    res.json(await visits.callNext(req.body.specialty, req.user));
-  }));
-  app.get('/api/visits/:id', authenticate, requirePermission('visit:read'), wrap(async (req, res) => {
-    res.json(await visits.getVisitById(req.params.id, req.user));
-  }));
-
-  // Appointments
-  app.post('/api/appointments', authenticate, requirePermission('appointment:create'), validate('appointment'), wrap(async (req, res) => {
-    res.status(201).json(await appointments.book(req.body, req.user));
-  }));
-  app.get('/api/appointments', authenticate, requirePermission('appointment:read'), wrap(async (req, res) => {
-    const { date, doctorId, specialty, status, patientId, limit } = req.query;
-    if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-      throw new AppError(ErrorCodes.VALIDATION_ERROR, 'بيانات غير صحيحة: التاريخ', 400, { fields: ['date'] });
-    }
-    res.json(await appointments.list({ date, doctorId: parseInt(doctorId, 10) || undefined, specialty, status,
-      patientId: parseInt(patientId, 10) || undefined, limit }, req.user));
-  }));
-  app.post('/api/appointments/:id/cancel', authenticate, requirePermission('appointment:manage'), intParam, validate('appointmentCancel'), wrap(async (req, res) => {
-    res.json(await appointments.cancel(req.params.id, req.body.reason, req.user));
-  }));
-  app.post('/api/appointments/:id/no-show', authenticate, requirePermission('appointment:manage'), intParam, wrap(async (req, res) => {
-    res.json(await appointments.markNoShow(req.params.id, req.user));
-  }));
-  app.post('/api/appointments/:id/check-in', authenticate, requirePermission('appointment:manage'), intParam, wrap(async (req, res) => {
-    res.json(await appointments.checkIn(req.params.id, req.user));
-  }));
-
-  // Invoices and payments: every write needs Idempotency-Key
-  app.post('/api/invoices', authenticate, requirePermission('invoice:create'), idempotent, validate('invoice'), wrap(async (req, res) => {
-    res.status(201).json(await billing.createInvoice(req.body, req.user));
-  }));
-  app.get('/api/invoices', authenticate, requirePermission('invoice:read'), wrap(async (req, res) => {
-    const { visitId, patientId, status, limit } = req.query;
-    res.json(await billing.listInvoices({ visitId: parseInt(visitId, 10) || undefined,
-      patientId: parseInt(patientId, 10) || undefined, status, limit }, req.user));
-  }));
-  app.get('/api/invoices/:id', authenticate, requirePermission('invoice:read'), intParam, wrap(async (req, res) => {
-    res.json(await billing.getInvoice(req.params.id, req.user));
-  }));
-  app.post('/api/invoices/:id/pay', authenticate, requirePermission('invoice:pay'), intParam, idempotent, validate('payment'), wrap(async (req, res) => {
-    res.json(await billing.pay(req.params.id, req.body, req.user));
-  }));
-  app.post('/api/invoices/:id/void', authenticate, requirePermission('invoice:void'), intParam, idempotent, validate('voidInvoice'), wrap(async (req, res) => {
-    res.json(await billing.voidInvoice(req.params.id, req.body.reason, req.user, ifMatch(req)));
-  }));
-  app.post('/api/invoices/:id/refund', authenticate, requirePermission('invoice:refund'), intParam, idempotent, validate('refund'), wrap(async (req, res) => {
-    res.json(await billing.refund(req.params.id, req.body, req.user, ifMatch(req)));
-  }));
-
-  // Shifts
-  app.post('/api/shifts/open', authenticate, requirePermission('shift:open'), idempotent, validate('shiftOpen'), wrap(async (req, res) => {
-    res.status(201).json(await cashier.openShift(req.body.openingBalance, req.user));
-  }));
-  app.get('/api/shifts/current', authenticate, requirePermission('shift:open'), wrap(async (req, res) => {
-    res.json({ shift: await cashier.getCurrentShift(req.user) });
-  }));
-  app.post('/api/shifts/:id/close', authenticate, requirePermission('shift:close'), intParam, idempotent, validate('shiftClose'), wrap(async (req, res) => {
-    res.json(await cashier.closeShift(req.params.id, req.body.closingBalance, req.user));
-  }));
-
-  app.get('/api/audit', authenticate, requirePermission('audit:read'), wrap(async (req, res) => {
-    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 50, 1), 200);
-    const before = parseInt(req.query.before, 10) || null;
-    const { rows } = await getPool().query(
-      'SELECT * FROM audit_log WHERE ($1::bigint IS NULL OR id < $1) ORDER BY id DESC LIMIT $2', [before, limit]);
-    res.json(rows);
-  }));
+  // API contract
+  app.get('/openapi.yaml', (req, res) => res.type('text/yaml').sendFile(path.join(__dirname, '../../../docs/api/openapi.yaml')));
 
   // Web screens
   app.use(express.static(path.join(__dirname, '../../web')));
   app.get('/', (req, res) => res.redirect('/screens/login/'));
 
-  app.use('/api', (req, res, next) => next(new AppError(ErrorCodes.NOT_FOUND, 'Route not found', 404)));
   app.use(errorHandler);
-
   return app;
 }
 
-module.exports = { createApp };
+module.exports = { createApp, buildApiRouter };

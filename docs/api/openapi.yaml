@@ -1,0 +1,594 @@
+openapi: 3.0.3
+info:
+  title: Hospital System API
+  version: 1.1.0
+  description: |
+    Modular monolith for a multi-branch hospital. Arabic-first, English supported.
+    All timestamps are UTC ISO-8601. Money is a decimal string with two places.
+    Every money-moving write requires an `Idempotency-Key` header.
+    Optimistic writes accept `If-Match: "<version>"`.
+servers:
+  - url: /api/v1
+    description: Versioned API (identical to /api)
+  - url: /api
+security:
+  - bearerAuth: []
+tags:
+  - name: Auth
+  - name: Patients
+  - name: Visits
+  - name: Appointments
+  - name: Billing
+  - name: Cashier
+  - name: Reference
+  - name: Audit
+
+paths:
+  /auth/login:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Password login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: { type: string, maxLength: 50 }
+                password: { type: string, maxLength: 200 }
+      responses:
+        '200':
+          description: Access token, or a 2FA challenge when the account has 2FA enabled
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/LoginResult'
+                  - $ref: '#/components/schemas/TwoFactorChallenge'
+        '401': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+
+  /auth/2fa/verify:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Exchange a 2FA challenge and TOTP code for an access token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [challengeToken, code]
+              properties:
+                challengeToken: { type: string }
+                code: { type: string, description: 6-digit TOTP or a backup code }
+      responses:
+        '200':
+          description: Access token
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoginResult' }
+        '401': { $ref: '#/components/responses/Error' }
+
+  /auth/me:
+    get:
+      tags: [Auth]
+      summary: Current user, roles and branch
+      responses:
+        '200':
+          description: Current user
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/Error' }
+
+  /auth/2fa/setup:
+    post:
+      tags: [Auth]
+      summary: Start TOTP enrolment (returns secret + otpauth URI)
+      responses:
+        '200':
+          description: Enrolment data
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  secret: { type: string }
+                  otpauthUrl: { type: string }
+        '409': { $ref: '#/components/responses/Error' }
+
+  /auth/2fa/enable:
+    post:
+      tags: [Auth]
+      summary: Confirm enrolment and receive backup codes
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: { type: string }
+      responses:
+        '200':
+          description: Enabled, with one-time backup codes
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  enabled: { type: boolean }
+                  backupCodes:
+                    type: array
+                    items: { type: string }
+                  token: { type: string }
+        '401': { $ref: '#/components/responses/Error' }
+
+  /auth/2fa/disable:
+    post:
+      tags: [Auth]
+      summary: Disable 2FA (password + current code)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password, code]
+              properties:
+                password: { type: string }
+                code: { type: string }
+      responses:
+        '200': { description: Disabled }
+        '403': { $ref: '#/components/responses/Error' }
+
+  /patients:
+    get:
+      tags: [Patients]
+      summary: Search patients (Arabic-normalized, cursor-friendly)
+      parameters:
+        - { in: query, name: q, schema: { type: string } }
+        - { in: query, name: mrn, schema: { type: string } }
+        - { in: query, name: phone, schema: { type: string } }
+        - { in: query, name: limit, schema: { type: integer, maximum: 50 } }
+      responses:
+        '200':
+          description: Matching patients
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Patient' }
+    post:
+      tags: [Patients]
+      summary: Register a patient (national ID encrypted at rest)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PatientInput' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Patient' }
+        '409': { $ref: '#/components/responses/Error' }
+
+  /patients/merge:
+    post:
+      tags: [Patients]
+      summary: Merge a duplicate file into the retained file (never deletes)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sourceId, targetId, reason]
+              properties:
+                sourceId: { type: integer }
+                targetId: { type: integer }
+                reason: { type: string, maxLength: 500 }
+      responses:
+        '200': { description: Merged }
+        '409': { $ref: '#/components/responses/Error' }
+
+  /patients/{id}:
+    get:
+      tags: [Patients]
+      summary: Patient by id
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '200':
+          description: Patient
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Patient' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /visits:
+    post:
+      tags: [Visits]
+      summary: Open a visit and allocate a daily queue number
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [patientId]
+              properties:
+                patientId: { type: integer }
+                specialty: { type: string }
+                doctorId: { type: integer }
+                visitType: { type: string, enum: [clinic, emergency, followup] }
+      responses:
+        '201': { description: Visit opened }
+
+  /visits/open:
+    get:
+      tags: [Visits]
+      summary: Waiting list, ordered by queue number
+      parameters:
+        - { in: query, name: specialty, schema: { type: string } }
+      responses:
+        '200':
+          description: Open visits
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Visit' }
+
+  /visits/queue/call-next:
+    post:
+      tags: [Visits]
+      summary: Call the next patient in a specialty
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [specialty]
+              properties:
+                specialty: { type: string }
+      responses:
+        '200': { description: Called visit }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /appointments:
+    get:
+      tags: [Appointments]
+      summary: List appointments by day / doctor / specialty
+      parameters:
+        - { in: query, name: date, schema: { type: string, format: date } }
+        - { in: query, name: doctorId, schema: { type: integer } }
+        - { in: query, name: specialty, schema: { type: string } }
+        - { in: query, name: status, schema: { type: string } }
+      responses:
+        '200':
+          description: Appointments
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Appointment' }
+    post:
+      tags: [Appointments]
+      summary: Book a slot (database exclusion constraint prevents double booking)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [patientId, specialty, scheduledAt]
+              properties:
+                patientId: { type: integer }
+                specialty: { type: string }
+                doctorId: { type: integer }
+                scheduledAt: { type: string, format: date-time }
+                durationMin: { type: integer, minimum: 5, maximum: 240, default: 15 }
+      responses:
+        '201': { description: Booked }
+        '409': { $ref: '#/components/responses/Error' }
+
+  /appointments/{id}/check-in:
+    post:
+      tags: [Appointments]
+      summary: Check in and open a visit
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: Checked in }
+
+  /invoices:
+    get:
+      tags: [Billing]
+      summary: List invoices
+      parameters:
+        - { in: query, name: visitId, schema: { type: integer } }
+        - { in: query, name: patientId, schema: { type: integer } }
+        - { in: query, name: status, schema: { type: string, enum: [pending, partial, paid, voided] } }
+      responses:
+        '200':
+          description: Invoices
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Invoice' }
+    post:
+      tags: [Billing]
+      summary: Create an invoice
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [visitId, items]
+              properties:
+                visitId: { type: integer }
+                items:
+                  type: array
+                  items:
+                    type: object
+                    required: [description, amount]
+                    properties:
+                      description: { type: string }
+                      amount: { type: string, example: '150.00' }
+                      quantity: { type: integer, default: 1 }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Invoice' }
+        '409': { $ref: '#/components/responses/Error' }
+
+  /invoices/{id}:
+    get:
+      tags: [Billing]
+      summary: Invoice with items, payments and ledger
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: Invoice }
+
+  /invoices/{id}/pay:
+    post:
+      tags: [Billing]
+      summary: Record a payment against an open shift
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amount, method]
+              properties:
+                amount: { type: string, example: '100.00' }
+                method: { type: string, enum: [cash, card, transfer] }
+      responses:
+        '200': { description: Payment recorded }
+        '409': { $ref: '#/components/responses/Error' }
+
+  /invoices/{id}/refund:
+    post:
+      tags: [Billing]
+      summary: Refund a paid amount (new payment row, never an edit)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/IfMatch' }
+      responses:
+        '200': { description: Refund recorded }
+
+  /invoices/{id}/void:
+    post:
+      tags: [Billing]
+      summary: Void an unpaid invoice
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/IfMatch' }
+      responses:
+        '200': { description: Voided }
+
+  /shifts/open:
+    post:
+      tags: [Cashier]
+      summary: Open a cashier shift
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      responses:
+        '201': { description: Shift opened }
+
+  /shifts/current:
+    get:
+      tags: [Cashier]
+      summary: Current open shift for the signed-in cashier
+      responses:
+        '200': { description: Shift or null }
+
+  /shifts/{id}/close:
+    post:
+      tags: [Cashier]
+      summary: Close a shift and compute expected / variance
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      responses:
+        '200': { description: Closed shift }
+
+  /services:
+    get:
+      tags: [Reference]
+      summary: Active billable services for the user's branch
+      parameters:
+        - { in: query, name: category, schema: { type: string } }
+      responses:
+        '200': { description: Services }
+
+  /settings:
+    get:
+      tags: [Reference]
+      summary: System settings (discount limits, features, clinic config)
+      responses:
+        '200': { description: Settings }
+
+  /audit:
+    get:
+      tags: [Audit]
+      summary: Append-only audit log, newest first
+      parameters:
+        - { in: query, name: before, schema: { type: integer } }
+        - { in: query, name: limit, schema: { type: integer, maximum: 200 } }
+      responses:
+        '200': { description: Audit rows }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    IdempotencyKey:
+      in: header
+      name: Idempotency-Key
+      required: true
+      schema: { type: string, maxLength: 128 }
+    IfMatch:
+      in: header
+      name: If-Match
+      required: false
+      schema: { type: string, description: Version number, quoted or plain }
+
+  responses:
+    Error:
+      description: Unified error envelope
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code: { type: string }
+            message: { type: string }
+            details: { type: object, nullable: true }
+            requestId: { type: string, nullable: true }
+
+    User:
+      type: object
+      properties:
+        id: { type: integer }
+        username: { type: string }
+        fullName: { type: string }
+        roles:
+          type: array
+          items: { type: string }
+        branchId: { type: integer }
+        twoFactorEnabled: { type: boolean }
+
+    LoginResult:
+      type: object
+      properties:
+        token: { type: string }
+        user: { $ref: '#/components/schemas/User' }
+
+    TwoFactorChallenge:
+      type: object
+      properties:
+        requires2fa: { type: boolean, example: true }
+        challengeToken: { type: string }
+        user:
+          type: object
+          properties:
+            username: { type: string }
+            fullName: { type: string }
+
+    PatientInput:
+      type: object
+      required: [fullName, phone]
+      properties:
+        fullName: { type: string, maxLength: 200 }
+        phone: { type: string, example: '+201234567890' }
+        nationalId: { type: string, maxLength: 20, description: Encrypted at rest }
+        dateOfBirth: { type: string, format: date }
+        gender: { type: string, enum: [male, female] }
+        address: { type: string }
+        bloodType: { type: string, enum: ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'] }
+        allergies:
+          type: array
+          items: { type: string }
+        confirmNotDuplicate: { type: boolean, default: false }
+
+    Patient:
+      allOf:
+        - $ref: '#/components/schemas/PatientInput'
+        - type: object
+          properties:
+            id: { type: integer }
+            mrn: { type: string, example: MRN00001001 }
+            branchId: { type: integer }
+            isActive: { type: boolean }
+            createdAt: { type: string, format: date-time }
+
+    Visit:
+      type: object
+      properties:
+        id: { type: integer }
+        visitNumber: { type: string }
+        patientId: { type: integer }
+        patientName: { type: string }
+        specialty: { type: string }
+        queueNumber: { type: string }
+        status: { type: string }
+        openedAt: { type: string, format: date-time }
+
+    Appointment:
+      type: object
+      properties:
+        id: { type: integer }
+        patientId: { type: integer }
+        doctorId: { type: integer, nullable: true }
+        specialty: { type: string }
+        scheduledAt: { type: string, format: date-time }
+        durationMin: { type: integer }
+        status: { type: string, enum: [booked, checked_in, cancelled, no_show] }
+
+    Invoice:
+      type: object
+      properties:
+        id: { type: integer }
+        invoiceNumber: { type: string }
+        visitId: { type: integer }
+        patientId: { type: integer }
+        total: { type: string, example: '300.00' }
+        paidAmount: { type: string, example: '100.00' }
+        remaining: { type: string, example: '200.00' }
+        status: { type: string, enum: [pending, partial, paid, voided] }
+        version: { type: integer }

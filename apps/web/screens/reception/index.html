@@ -102,6 +102,37 @@
               <p class="message" id="message" role="status"></p>
             </section>
 
+            <section class="panel" id="bookingPanel">
+              <h2 data-i18n="booking.title">حجز موعد</h2>
+              <div class="field">
+                <label data-i18n="booking.patient">المريض</label>
+                <div id="bookingPatient" class="list-meta" data-i18n="booking.none">لم يتم اختيار مريض — ابحث عنه ثم اضغط «اختيار»</div>
+              </div>
+              <div class="field-row">
+                <div class="field">
+                  <label for="apptDate" data-i18n="booking.date">التاريخ</label>
+                  <input id="apptDate" type="date" />
+                </div>
+                <div class="field">
+                  <label for="apptTime" data-i18n="booking.time">الوقت</label>
+                  <input id="apptTime" type="time" value="09:00" />
+                </div>
+              </div>
+              <div class="field">
+                <label for="apptDoctor" data-i18n="booking.doctor">الطبيب (اختياري)</label>
+                <select id="apptDoctor"><option value="" data-i18n="booking.noDoctor">بدون طبيب محدد</option></select>
+              </div>
+              <button class="btn btn-primary" id="bookAppointment" data-i18n="booking.submit">حجز الموعد</button>
+            </section>
+
+            <section class="panel">
+              <h2 data-i18n="appointments.title">مواعيد اليوم</h2>
+              <div class="field">
+                <input id="apptListDate" type="date" />
+              </div>
+              <div id="apptList"></div>
+            </section>
+
             <section class="panel">
               <h2 data-i18n="search.title">بحث عن مريض</h2>
               <div class="field">
@@ -151,18 +182,99 @@
       }
     }
 
+    const canMerge = (session.user?.roles || []).some((r) => ['super_admin', 'reception_supervisor'].includes(r));
+    let selectedPatient = null;
+    let mergeSource = null;
+
+    function choosePatient(patient) {
+      selectedPatient = patient;
+      $('bookingPatient').textContent = `${patient.fullName} · ${patient.mrn}`;
+      $('bookingPatient').dir = 'auto';
+      notify(t('booking.selected', { name: patient.fullName }));
+    }
+
+    function actionGroup(...buttons) {
+      const group = element('div');
+      group.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap';
+      group.append(...buttons);
+      return group;
+    }
+
+    async function printCard(id) {
+      const card = await api(`/patients/${id}/card`);
+      const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => (
+        { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      const win = window.open('', '_blank');
+      if (!win) throw new Error(t('patient.popupBlocked'));
+      win.document.write(`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
+        <title>${esc(card.mrn)}</title>
+        <style>
+          body{font-family:'IBM Plex Sans Arabic',sans-serif;padding:24px;color:#1a1a1a;background:#fff}
+          .card{width:85mm;border:1px solid #c9a84c;border-radius:12px;padding:16px;text-align:center}
+          h1{font-size:16px;margin:0 0 4px} .mrn{font-size:20px;letter-spacing:2px;margin:8px 0}
+          svg{max-width:100%;height:auto;display:block;margin:4px auto}
+          .hint{font-size:10px;color:#777;margin-top:8px}
+        </style></head><body>
+        <div class="card"><h1>${esc(card.fullName)}</h1><div class="mrn">${esc(card.mrn)}</div>
+        ${card.barcodeSvg}<div>${card.qrSvg}</div><div class="hint">${esc(t('app.name'))}</div></div>
+        <script>window.onload=function(){window.print()}<\/script></body></html>`);
+      win.document.close();
+    }
+
+    function mergeWith(button, patient) {
+      if (!mergeSource) {
+        mergeSource = patient;
+        notify(t('patient.mergeTarget', { name: patient.fullName }));
+        return search($('searchQ').value.trim());
+      }
+      if (mergeSource.id === patient.id) {
+        mergeSource = null;
+        notify('');
+        return search($('searchQ').value.trim());
+      }
+      const source = mergeSource;
+      mergeSource = null;
+      const reason = window.prompt(t('patient.mergePrompt'), t('patient.mergeReason'));
+      if (!reason || !reason.trim()) return search(patient.mrn);
+      return run(button, async () => {
+        const result = await api('/patients/merge', { sourceId: source.id, targetId: patient.id, reason: reason.trim() });
+        notify(t('patient.merged', { source: result.sourceMrn, target: result.targetMrn }));
+        await search(patient.mrn);
+      });
+    }
+
     function patientRow(patient) {
       const row = element('div', 'list-item');
       const info = element('div');
       info.append(element('div', '', patient.fullName), element('div', 'list-meta', `${patient.mrn} · ${patient.phone || ''}`));
       (patient.allergies || []).forEach((a) => info.append(element('span', 'allergy-tag', a)));
+
+      const buttons = [];
+      const choose = element('button', 'btn', t('patient.choose'));
+      choose.addEventListener('click', () => choosePatient(patient));
+      buttons.push(choose);
+
+      const card = element('button', 'btn', t('patient.card'));
+      card.addEventListener('click', () => run(card, () => printCard(patient.id)));
+      buttons.push(card);
+
+      if (canMerge) {
+        const label = mergeSource?.id === patient.id ? t('patient.mergeCancel')
+          : mergeSource ? t('patient.mergeHere') : t('patient.merge');
+        const merge = element('button', 'btn', label);
+        merge.addEventListener('click', () => mergeWith(merge, patient));
+        buttons.push(merge);
+      }
+
       const open = element('button', 'btn', t('visit.open'));
       open.addEventListener('click', () => run(open, async () => {
         const visit = await api('/visits', { patientId: patient.id, specialty: $('specialty').value });
         notify(t('visit.opened', { number: visit.visitNumber }));
         await loadQueue();
       }));
-      row.append(info, open);
+      buttons.push(open);
+
+      row.append(info, actionGroup(...buttons));
       return row;
     }
 
@@ -197,6 +309,86 @@
       $('queue').replaceChildren(...(rows.length ? rows : [element('div', 'list-meta', t('queue.empty'))]));
     }
 
+    const todayStr = () => new Date().toLocaleDateString('en-CA');
+
+    async function loadDoctors() {
+      const select = $('apptDoctor');
+      const current = select.value;
+      const doctors = await api(`/users/doctors?specialty=${encodeURIComponent($('specialty').value)}`);
+      const options = [new Option(t('booking.noDoctor'), '')];
+      for (const doc of doctors) options.push(new Option(doc.fullName, doc.id));
+      select.replaceChildren(...options);
+      if (current) select.value = current;
+    }
+
+    function appointmentRow(appt) {
+      const row = element('div', 'list-item');
+      const info = element('div');
+      const time = new Date(appt.scheduledAt)
+        .toLocaleTimeString(i18n.lang === 'ar' ? 'ar-EG' : 'en-GB', { hour: '2-digit', minute: '2-digit' });
+      const status = i18n.has(`status.${appt.status}`) ? t(`status.${appt.status}`) : appt.status;
+      info.append(
+        element('div', '', `${time} · ${appt.patientName || appt.patientMrn || ''}`),
+        element('div', 'list-meta', [appt.specialty, appt.doctorName, status].filter(Boolean).join(' · ')));
+      row.append(info);
+
+      if (appt.status === 'booked') {
+        const buttons = [];
+        const checkIn = element('button', 'btn', t('appointments.checkIn'));
+        checkIn.addEventListener('click', () => run(checkIn, async () => {
+          await api(`/appointments/${appt.id}/check-in`, {});
+          notify(t('appointments.checkedIn', { name: appt.patientName || appt.patientMrn }));
+          await Promise.all([loadAppointments(), loadQueue()]);
+        }));
+        buttons.push(checkIn);
+
+        const cancel = element('button', 'btn', t('appointments.cancel'));
+        cancel.addEventListener('click', () => {
+          const reason = window.prompt(t('appointments.cancelPrompt'), '');
+          if (!reason || !reason.trim()) return;
+          run(cancel, async () => {
+            await api(`/appointments/${appt.id}/cancel`, { reason: reason.trim() });
+            notify(t('appointments.cancelled'));
+            await loadAppointments();
+          });
+        });
+        buttons.push(cancel);
+        row.append(actionGroup(...buttons));
+      }
+      return row;
+    }
+
+    async function loadAppointments() {
+      const date = $('apptListDate').value || todayStr();
+      const list = await api(`/appointments?date=${encodeURIComponent(date)}`);
+      $('apptList').replaceChildren(...(list.length
+        ? list.map(appointmentRow)
+        : [element('div', 'list-meta', t('appointments.empty'))]));
+    }
+
+    $('specialty').addEventListener('change', () => loadDoctors().catch((err) => notify(err.message, true)));
+    $('apptListDate').addEventListener('change', () => loadAppointments().catch((err) => notify(err.message, true)));
+
+    $('bookAppointment').addEventListener('click', (e) => run(e.currentTarget, async () => {
+      if (!selectedPatient) throw new Error(t('booking.pickPatient'));
+      const date = $('apptDate').value;
+      const time = $('apptTime').value;
+      if (!date || !time) throw new Error(t('booking.date'));
+      const doctorId = $('apptDoctor').value ? Number($('apptDoctor').value) : undefined;
+      await api('/appointments', {
+        patientId: selectedPatient.id,
+        specialty: $('specialty').value,
+        scheduledAt: new Date(`${date}T${time}`).toISOString(),
+        ...(doctorId ? { doctorId } : {})
+      });
+      notify(t('booking.booked', { time }));
+      selectedPatient = null;
+      $('bookingPatient').textContent = t('booking.none');
+      $('bookingPatient').removeAttribute('dir');
+      $('apptListDate').value = date;
+      await loadAppointments();
+    }));
+
     $('patientForm').addEventListener('submit', (e) => {
       e.preventDefault();
       const form = e.target;
@@ -226,8 +418,10 @@
     i18n.ready
       .then(() => {
         initTheme($('themeToggle'));
+        $('apptDate').value = todayStr();
+        $('apptListDate').value = todayStr();
         document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
-        return loadQueue();
+        return Promise.all([loadQueue(), loadDoctors(), loadAppointments()]);
       })
       .catch((err) => notify(err.message, true));
   </script>

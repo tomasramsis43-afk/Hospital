@@ -65,7 +65,11 @@ const schemas = {
   voidInvoice: z.object({ reason: text(500) }),
   refund: z.object({ amount: money, method, reason: text(500) }),
   shiftOpen: z.object({ openingBalance: moneyOrZero.default('0') }),
-  shiftClose: z.object({ closingBalance: moneyOrZero })
+  shiftClose: z.object({ closingBalance: moneyOrZero }),
+  twoFactorCode: z.object({ code: text(20) }),
+  twoFactorVerify: z.object({ challengeToken: text(2000), code: text(20) }),
+  twoFactorDisable: z.object({ password: z.string().min(1).max(200), code: text(20) }),
+  mfaPolicy: z.object({ required: z.boolean() })
 };
 
 const labels = {
