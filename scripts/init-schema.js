@@ -6,8 +6,12 @@ const { Pool } = require('pg');
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
-  ssl: { rejectUnauthorized: false }
+  ssl: { rejectUnauthorized: false },
+  connectionTimeoutMillis: 20000
 });
+
+// Safety net: never hang a build
+setTimeout(() => { console.error('init-schema timed out'); process.exit(1); }, 90000).unref();
 
 const schema = `
 CREATE TABLE IF NOT EXISTS branches (
@@ -200,6 +204,7 @@ async function run() {
     tables.rows.forEach(r => console.log(' -', r.table_name));
   } catch (err) {
     console.error('Error:', err.message);
+    process.exitCode = 1;
   } finally {
     client.release();
     await pool.end();
