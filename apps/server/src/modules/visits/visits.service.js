@@ -12,6 +12,7 @@ const { AppError, ErrorCodes } = require('../../core/errors/AppError');
 const { logger } = require('../../core/logger/logger');
 const { eventBus, DomainEvents } = require('../../core/events/EventBus');
 const { isDatabaseMock, getPool, withTransaction } = require('../../core/db/pool');
+const outbox = require('../../jobs/outbox-relay');
 
 const visits = new Map();
 let visitCounter = 5000;
@@ -162,15 +163,19 @@ async function openVisitDb(data, user) {
   const pat = await pool.query('SELECT id FROM patients WHERE id = $1 AND is_active = true', [pid]);
   if (!pat.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'المريض غير موجود', 404);
 
-  const res = await pool.query(
-    `INSERT INTO visits (visit_number, patient_id, specialty, doctor_id, visit_type, notes, branch_id, opened_by)
-     VALUES ('VIS' || lpad(nextval('visit_seq')::text, 8, '0'), $1,$2,$3,$4,$5,$6,$7) RETURNING *`,
-    [pid, specialty || 'عام', doctorId, visitType, notes, branchId, Number.isInteger(user?.id) ? user.id : null]
-  );
-  const v = rowToVisit(res.rows[0]);
-  await eventBus.publish(DomainEvents.VISIT_OPENED, {
-    visitId: v.id, visitNumber: v.visitNumber, patientId: pid, specialty: v.specialty, branchId
+  const v = await withTransaction(async (client) => {
+    const res = await client.query(
+      `INSERT INTO visits (visit_number, patient_id, specialty, doctor_id, visit_type, notes, branch_id, opened_by)
+       VALUES ('VIS' || lpad(nextval('visit_seq')::text, 8, '0'), $1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+      [pid, specialty || 'عام', doctorId, visitType, notes, branchId, Number.isInteger(user?.id) ? user.id : null]
+    );
+    const created = rowToVisit(res.rows[0]);
+    await outbox.enqueue(client, DomainEvents.VISIT_OPENED, {
+      visitId: created.id, visitNumber: created.visitNumber, patientId: pid, specialty: created.specialty, branchId
+    });
+    return created;
   });
+  outbox.notify();
   logger.info('Visit opened', { visitNumber: v.visitNumber, patientId: pid, specialty: v.specialty });
   return { id: v.id, visitNumber: v.visitNumber, patientId: pid, specialty: v.specialty,
     status: v.status, queueStatus: v.queueStatus, openedAt: v.openedAt };
@@ -211,13 +216,17 @@ async function callNextDb(specialty, user) {
          WHERE status = 'open' AND queue_status = 'waiting' AND specialty = $1 ${branchClause}
          ORDER BY opened_at ASC LIMIT 1 FOR UPDATE SKIP LOCKED
        ) RETURNING *`, params);
-    return res.rows[0];
+    const row = res.rows[0];
+    if (row) {
+      await outbox.enqueue(client, DomainEvents.QUEUE_CALLED, {
+        visitId: row.id, visitNumber: row.visit_number, specialty, patientId: row.patient_id
+      });
+    }
+    return row;
   });
   if (!next) throw new AppError(ErrorCodes.NOT_FOUND, 'لا يوجد مرضى في الانتظار', 404);
+  outbox.notify();
   const v = rowToVisit(next);
-  await eventBus.publish(DomainEvents.QUEUE_CALLED, {
-    visitId: v.id, visitNumber: v.visitNumber, specialty, patientId: v.patientId
-  });
   logger.info('Patient called', { visitNumber: v.visitNumber, specialty });
   return v;
 }

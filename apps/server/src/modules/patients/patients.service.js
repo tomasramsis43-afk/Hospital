@@ -12,7 +12,8 @@
 const { AppError, ErrorCodes } = require('../../core/errors/AppError');
 const { logger } = require('../../core/logger/logger');
 const { eventBus, DomainEvents } = require('../../core/events/EventBus');
-const { isDatabaseMock, getPool } = require('../../core/db/pool');
+const { isDatabaseMock, getPool, withTransaction } = require('../../core/db/pool');
+const outbox = require('../../jobs/outbox-relay');
 
 // Temporary store for foundation stage
 const patients = new Map();
@@ -158,16 +159,20 @@ async function registerPatientDb(data, user) {
     throw new AppError(ErrorCodes.CONFLICT, 'يوجد مريض مسجل بنفس رقم الهاتف. هل تريد الدمج؟', 409,
       { existingId: dup.rows[0].id, existingMRN: dup.rows[0].mrn });
   }
-  const res = await pool.query(
-    `INSERT INTO patients (mrn, full_name, phone, national_id, date_of_birth, gender, address, blood_type, allergies, branch_id, created_by)
-     VALUES ('MRN' || lpad(nextval('mrn_seq')::text, 8, '0'), $1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
-    [fullName.trim(), phone, nationalId || null, dateOfBirth || null, gender || null, address || null,
-      bloodType || null, Array.isArray(allergies) ? allergies : [], branchId, Number.isInteger(user?.id) ? user.id : null]
-  );
-  const patient = rowToPatient(res.rows[0]);
-  await eventBus.publish(DomainEvents.PATIENT_REGISTERED, {
-    patientId: patient.id, mrn: patient.mrn, fullName: patient.fullName, branchId
+  const patient = await withTransaction(async (client) => {
+    const res = await client.query(
+      `INSERT INTO patients (mrn, full_name, phone, national_id, date_of_birth, gender, address, blood_type, allergies, branch_id, created_by)
+       VALUES ('MRN' || lpad(nextval('mrn_seq')::text, 8, '0'), $1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+      [fullName.trim(), phone, nationalId || null, dateOfBirth || null, gender || null, address || null,
+        bloodType || null, Array.isArray(allergies) ? allergies : [], branchId, Number.isInteger(user?.id) ? user.id : null]
+    );
+    const created = rowToPatient(res.rows[0]);
+    await outbox.enqueue(client, DomainEvents.PATIENT_REGISTERED, {
+      patientId: created.id, mrn: created.mrn, fullName: created.fullName, branchId
+    });
+    return created;
   });
+  outbox.notify();
   logger.info('Patient registered', { mrn: patient.mrn, patientId: patient.id });
   return { id: patient.id, mrn: patient.mrn, fullName: patient.fullName, phone: patient.phone, allergies: patient.allergies };
 }

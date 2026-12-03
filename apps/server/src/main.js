@@ -10,6 +10,7 @@ const { eventBus, DomainEvents } = require('./core/events/EventBus');
 const { initDb, isDatabaseMock, getPool } = require('./core/db/pool');
 const { createApp } = require('./app');
 const { assertSecret } = require('./core/auth/token');
+const outbox = require('./jobs/outbox-relay');
 const { ensureBootstrapAdmin } = require('./modules/auth/auth.service');
 
 async function bootstrap() {
@@ -38,6 +39,8 @@ async function bootstrap() {
     logger.info('Domain event', { name: event.name, id: event.id });
   });
 
+  if (!isDatabaseMock() && process.env.RUN_WORKER !== 'false') outbox.startInProcess();
+
   logger.info('System ready');
   logger.info('Phases 0-10 foundation loaded + Neon connected');
 
@@ -48,7 +51,10 @@ async function bootstrap() {
 
   process.once('SIGTERM', () => {
     server.close(async () => {
-      if (!isDatabaseMock()) await getPool().end();
+      if (!isDatabaseMock()) {
+        await outbox.drain();
+        await getPool().end();
+      }
       process.exit(0);
     });
   });
