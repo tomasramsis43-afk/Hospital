@@ -87,6 +87,7 @@
           <div class="stack">
             <section class="panel">
               <h2 data-i18n="visit.title">الزيارة</h2>
+              <p class="list-meta" id="selectedPatientLabel" data-i18n="intake.noPatient">اختر مريضاً من نتائج البحث أولاً</p>
               <div class="field">
                 <label for="specialty" data-i18n="visit.specialty">التخصص</label>
                 <select id="specialty">
@@ -98,10 +99,36 @@
                   <option value="نساء وتوليد" data-i18n="specialty.نساء وتوليد">نساء وتوليد</option>
                 </select>
               </div>
+              <div class="field">
+                <label for="doctorSelect" data-i18n="intake.doctor">الطبيب المسؤول</label>
+                <select id="doctorSelect" required><option value="">اختر الطبيب</option></select>
+              </div>
+              <div class="field">
+                <label for="serviceSelect" data-i18n="intake.service">الخدمة المطلوبة</label>
+                <select id="serviceSelect" required><option value="">اختر الخدمة</option></select>
+              </div>
+              <div class="field">
+                <label for="discountSelect" data-i18n="intake.discount">الخصم المعتمد (اختياري)</label>
+                <select id="discountSelect"><option value="">بدون خصم</option></select>
+              </div>
+              <div class="field">
+                <label for="serviceQuantity" data-i18n="intake.quantity">الكمية</label>
+                <input id="serviceQuantity" type="number" min="1" max="1000" value="1" />
+              </div>
+              <button class="btn btn-primary" id="createIntake" data-i18n="intake.submit">إرسال طلب التحصيل للخزينة</button>
+              <p class="message" id="intakeMessage" role="status"></p>
               <button class="btn" id="callNext" data-i18n="queue.callNext">نداء التالي</button>
               <p class="message" id="message" role="status"></p>
             </section>
 
+            <section class="panel">
+              <h2 data-i18n="receipt.title">إيصالات المريض وطلبات الإلغاء</h2>
+              <div class="field">
+                <label for="cancelReason" data-i18n="receipt.reason">سبب طلب إلغاء الإيصال</label>
+                <input id="cancelReason" maxlength="500" />
+              </div>
+              <div id="patientReceipts"><p class="list-meta" data-i18n="receipt.empty">اختر مريضاً لعرض إيصالاته.</p></div>
+            </section>
             <section class="panel">
               <h2 data-i18n="search.title">بحث عن مريض</h2>
               <div class="field">
@@ -120,6 +147,7 @@
   <script>
     const $ = (id) => document.getElementById(id);
     const t = i18n.t;
+    let selectedPatient = null;
     i18n.initToggle($('langToggle'));
     $('userName').textContent = session.user?.fullName || '';
 
@@ -156,12 +184,12 @@
       const info = element('div');
       info.append(element('div', '', patient.fullName), element('div', 'list-meta', `${patient.mrn} · ${patient.phone || ''}`));
       (patient.allergies || []).forEach((a) => info.append(element('span', 'allergy-tag', a)));
-      const open = element('button', 'btn', t('visit.open'));
-      open.addEventListener('click', () => run(open, async () => {
-        const visit = await api('/visits', { patientId: patient.id, specialty: $('specialty').value });
-        notify(t('visit.opened', { number: visit.visitNumber }));
-        await loadQueue();
-      }));
+      const open = element('button', 'btn', t('intake.selectPatient', 'اختيار المريض'));
+      open.addEventListener('click', async () => {
+        selectedPatient = patient;
+        $('selectedPatientLabel').textContent = `${t('intake.selectedPatient', 'المريض المحدد')}: ${patient.fullName} · ${patient.mrn}`;
+        await loadPatientReceipts(patient.id);
+      });
       row.append(info, open);
       return row;
     }
@@ -211,6 +239,60 @@
       });
     });
 
+    async function loadIntakeOptions() {
+      const [doctors, services, discounts] = await Promise.all([
+        api('/doctors'), api('/services'), api('/discount-policies')
+      ]);
+      $('doctorSelect').replaceChildren(new Option(t('intake.chooseDoctor','اختر الطبيب'), ''));
+      doctors.forEach(d => $('doctorSelect').add(new Option(d.fullName, d.id)));
+      $('serviceSelect').replaceChildren(new Option(t('intake.chooseService','اختر الخدمة'), ''));
+      services.forEach(s => $('serviceSelect').add(new Option(`${s.nameAr} — ${s.price}`, s.id)));
+      $('discountSelect').replaceChildren(new Option(t('intake.noDiscount','بدون خصم'), ''));
+      discounts.forEach(d => $('discountSelect').add(new Option(d.nameAr, d.id)));
+    }
+
+    async function loadPatientReceipts(patientId) {
+      const host = $('patientReceipts');
+      host.replaceChildren(element('p','list-meta',t('receipt.loading','جارٍ تحميل الإيصالات…')));
+      try {
+        const invoices = await api(`/invoices?patientId=${patientId}&limit=100`);
+        const detailed = await Promise.all(invoices.map(inv => api(`/invoices/${inv.id}`)));
+        const payments = detailed.flatMap(inv => (inv.payments || [])
+          .filter(p => p.kind === 'payment')
+          .map(p => ({...p, invoiceNumber: inv.invoiceNumber})));
+        if (!payments.length) return host.replaceChildren(element('p','list-meta',t('receipt.empty','لا توجد إيصالات مسددة لهذا المريض.')));
+        host.replaceChildren(...payments.map(payment => {
+          const row = element('div','list-item');
+          const info = element('div');
+          info.append(element('strong','',payment.receiptNumber),element('div','list-meta',`${payment.invoiceNumber} · ${payment.amount}`));
+          const request = element('button','btn',t('receipt.request','طلب إلغاء'));
+          request.addEventListener('click',()=>run(request,async()=>{
+            const reason=$('cancelReason').value.trim();
+            if(!reason) throw new Error(t('receipt.reasonRequired','اكتب سبب طلب الإلغاء أولاً.'));
+            await api(`/receipts/${payment.id}/cancellation-request`,{reason},{idempotencyKey:crypto.randomUUID()});
+            notify(t('receipt.requested','تم إرسال طلب الإلغاء إلى الخزينة للمراجعة.'));
+            request.disabled=true;
+            request.textContent=t('receipt.sent','تم الإرسال');
+          }));
+          row.append(info,request); return row;
+        }));
+      } catch(err) { host.replaceChildren(element('p','message error',err.message)); }
+    }
+
+    $('createIntake').addEventListener('click', e => run(e.currentTarget, async () => {
+      if (!selectedPatient) throw new Error(t('intake.noPatient','اختر مريضاً من نتائج البحث أولاً.'));
+      const doctorId = Number($('doctorSelect').value);
+      const serviceId = Number($('serviceSelect').value);
+      if (!doctorId || !serviceId) throw new Error(t('intake.required','حدد الطبيب والخدمة المطلوبة.'));
+      const result = await api('/intake', {
+        patientId: selectedPatient.id, specialty: $('specialty').value, doctorId,
+        serviceId, quantity: Number($('serviceQuantity').value || 1),
+        discountPolicyId: $('discountSelect').value ? Number($('discountSelect').value) : undefined
+      }, {idempotencyKey:crypto.randomUUID()});
+      $('intakeMessage').textContent = `${t('intake.sent','تم إرسال طلب التحصيل للخزينة')}: ${result.invoice.invoiceNumber} · ${result.invoice.total}`;
+      await loadQueue();
+    }));
+
     $('callNext').addEventListener('click', (e) => run(e.target, async () => {
       let visit;
       try {
@@ -227,6 +309,7 @@
       .then(() => {
         initTheme($('themeToggle'));
         document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
+        await loadIntakeOptions();
         return loadQueue();
       })
       .catch((err) => notify(err.message, true));
