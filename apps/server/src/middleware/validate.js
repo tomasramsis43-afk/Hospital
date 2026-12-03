@@ -151,6 +151,26 @@ const schemas = {
     status: z.enum(['discharged', 'admitted', 'left']),
     disposition: optional(text(1000))
   }),
+  surgery: z.object({
+    patientId: id,
+    roomId: id,
+    surgeonId: id,
+    procedureName: text(200),
+    scheduledAt: z.iso.datetime({ offset: true }),
+    durationMin: z.coerce.number().int().min(10).max(1440),
+    anesthesiaType: z.enum(['general', 'regional', 'local', 'sedation']).default('general'),
+    team: z.array(z.object({ userId: id, role: z.enum(['assistant', 'anesthetist', 'nurse']) })).max(12).default([])
+  }),
+  surgeryChecklist: z.object({ stage: z.enum(['sign_in', 'time_out', 'sign_out']), items: z.array(text(30)).max(10) }),
+  surgeryTray: z.object({ trayId: id }),
+  surgeryCancel: z.object({ reason: text(500) }),
+  surgeryFees: z.object({ surgeon: moneyOrZero, assistant: moneyOrZero, anesthetist: moneyOrZero, nurse: moneyOrZero }),
+  tray: z.object({ code: text(40), name: text(150) }),
+  sterilization: z.object({
+    method: z.enum(['steam', 'plasma', 'eto']),
+    result: z.enum(['passed', 'failed']),
+    validDays: z.coerce.number().int().min(1).max(365)
+  }),
   twoFactorCode: z.object({ code: text(20) }),
   twoFactorVerify: z.object({ challengeToken: text(2000), code: text(20) }),
   twoFactorDisable: z.object({ password: z.string().min(1).max(200), code: text(20) }),
@@ -158,6 +178,7 @@ const schemas = {
 };
 
 const labels = {
+  roomId: 'غرفة العمليات', surgeonId: 'الجراح', procedureName: 'اسم العملية', team: 'الفريق', validDays: 'مدة صلاحية التعقيم', code: 'الكود',
   username: 'اسم المستخدم', password: 'كلمة المرور (12 حرفاً على الأقل)', fullName: 'الاسم الكامل',
   phone: 'رقم الهاتف', nationalId: 'الرقم القومي', dateOfBirth: 'تاريخ الميلاد', gender: 'النوع',
   bloodType: 'فصيلة الدم', amount: 'المبلغ', method: 'طريقة الدفع', items: 'بنود الفاتورة', visitId: 'الزيارة', openingBalance: 'رصيد الافتتاح', closingBalance: 'رصيد الإقفال', scheduledAt: 'موعد الحجز', durationMin: 'مدة الموعد', doctorId: 'الطبيب', reason: 'السبب', sourceId: 'الملف المراد دمجه', targetId: 'الملف المراد الإبقاء عليه', allergies: 'الحساسية', patientId: 'المريض', specialty: 'التخصص', discountPercent: 'نسبة الخصم', discountReason: 'سبب الخصم', approvalUsername: 'اسم المشرف المعتمد', approvalPassword: 'كلمة مرور المشرف', chiefComplaint: 'الشكوى الرئيسية', history: 'التاريخ المرضي', examination: 'الفحص الإكلينيكي', diagnosis: 'التشخيص', plan: 'الخطة العلاجية', orderType: 'نوع الطلب', priority: 'الأولوية', status: 'الحالة', note: 'ملاحظة', sampleType: 'نوع العينة', barcode: 'الباركود', name: 'اسم الفحص', value: 'النتيجة', unit: 'الوحدة', referenceRange: 'المعدل الطبيعي', flag: 'التنبيه', modality: 'نوع الأشعة', bodyPart: 'منطقة التصوير', findings: 'الوصف', impression: 'الانطباع التشخيصي', recommendation: 'التوصية', bedId: 'السرير', diagnosis: 'التشخيص', attendingDoctorId: 'الطبيب المعالج', vitals: 'العلامات الحيوية', complaint: 'الشكوى', triageLevel: 'درجة الفرز', disposition: 'مصير الحالة'

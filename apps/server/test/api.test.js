@@ -658,6 +658,59 @@ test('emergency: triage re-orders acuity, treatment and closure are audited', as
   assert.ok(history.body.some((t) => t.id === ticket.body.id));
 });
 
+// ---------------- Phase 7: operating rooms and CSSD ----------------
+
+test('surgery: overlaps, sterile trays, checklist gating and fees', async () => {
+  const admin = (await login('admin')).body.token;
+  const doctor = (await login('doctor')).body.token;
+  const nurse = (await login('nurse1')).body.token;
+  const reception = (await login('desk')).body.token;
+  const ids = Object.fromEntries((await getPool().query('SELECT username, id FROM users')).rows.map((u) => [u.username, u.id]));
+  await getPool().query("UPDATE users SET is_active = true WHERE username = 'doctor'");
+  await getPool().query("UPDATE settings SET value = '{\"surgeon\": \"500\", \"nurse\": \"50.50\"}' WHERE key = 'surgery_fees'");
+
+  const patient = await call('/api/patients', { fullName: 'مريض عملية', phone: '01055550001' }, admin);
+  assert.strictEqual(patient.status, 201, JSON.stringify(patient.body));
+  const room = (await call('/api/or/rooms', null, doctor)).body[0];
+  const at = new Date(Date.now() + 3600e3).toISOString();
+  const request = {
+    patientId: patient.body.id, roomId: room.id, surgeonId: ids.doctor, procedureName: 'استئصال الزائدة',
+    scheduledAt: at, durationMin: 60, team: [{ userId: ids.nurse1, role: 'nurse' }]
+  };
+  assert.strictEqual((await call('/api/surgeries', request, reception)).status, 403);
+  const created = await call('/api/surgeries', request, doctor);
+  assert.strictEqual(created.status, 201, JSON.stringify(created.body));
+  assert.deepStrictEqual(created.body.team.map((m) => [m.role, m.fee]), [['nurse', '50.50'], ['surgeon', '500.00']]);
+  assert.strictEqual((await call('/api/surgeries', request, doctor)).status, 409);
+  const base = `/api/surgeries/${created.body.id}`;
+
+  const tray = await call('/api/cssd/trays', { code: 'T-1', name: 'طقم عام' }, nurse);
+  assert.strictEqual(tray.status, 201);
+  assert.strictEqual((await call(`${base}/trays`, { trayId: tray.body.id }, nurse)).status, 409);
+  await call(`/api/cssd/trays/${tray.body.id}/cycles`, { method: 'steam', result: 'failed', validDays: 7 }, nurse);
+  assert.strictEqual((await call(`${base}/trays`, { trayId: tray.body.id }, nurse)).status, 409);
+  await call(`/api/cssd/trays/${tray.body.id}/cycles`, { method: 'steam', result: 'passed', validDays: 7 }, nurse);
+  assert.strictEqual((await call(`${base}/trays`, { trayId: tray.body.id }, nurse)).status, 200);
+
+  const sign = (stage, items) => call(`${base}/checklist`, { stage, items }, nurse);
+  assert.strictEqual((await call(`${base}/start`, {}, doctor)).status, 409);
+  assert.strictEqual((await sign('time_out', ['team', 'procedure', 'antibiotic', 'imaging'])).status, 409);
+  assert.strictEqual((await sign('sign_in', ['identity'])).status, 400);
+  assert.strictEqual((await sign('sign_in', ['identity', 'site', 'consent', 'anesthesia', 'allergies'])).status, 200);
+  assert.strictEqual((await sign('time_out', ['team', 'procedure', 'antibiotic', 'imaging'])).status, 200);
+  assert.strictEqual((await call(`${base}/start`, {}, nurse)).status, 403);
+  assert.strictEqual((await call(`${base}/start`, {}, doctor)).body.status, 'in_progress');
+  assert.strictEqual((await call(`${base}/complete`, {}, doctor)).status, 409);
+  assert.strictEqual((await sign('sign_out', ['counts', 'specimens', 'equipment'])).status, 200);
+  assert.strictEqual((await call(`${base}/complete`, {}, doctor)).body.status, 'completed');
+
+  // A used tray cannot go into the next case until it is sterilized again
+  const next = await call('/api/surgeries', { ...request, scheduledAt: new Date(Date.now() + 86400e3).toISOString() }, doctor);
+  assert.strictEqual((await call(`/api/surgeries/${next.body.id}/trays`, { trayId: tray.body.id }, nurse)).status, 409);
+  assert.strictEqual((await call('/api/cssd/trays', null, nurse)).body[0].status, 'used');
+  await assert.rejects(getPool().query('DELETE FROM sterilization_cycles'), /append-only/);
+});
+
 // ---------------- Phase 0: two-factor authentication ----------------
 
 test('2FA: enrolment, challenge-only login, TOTP and single-use backup codes', async () => {

@@ -81,6 +81,14 @@ const Permissions = {
   'er:triage': 'فرز حالات الطوارئ',
   'er:manage': 'إدارة علاج وإغلاق تذاكر الطوارئ',
 
+  // Operating rooms & CSSD
+  'surgery:read': 'عرض العمليات',
+  'surgery:schedule': 'جدولة وإلغاء العمليات',
+  'surgery:checklist': 'قائمة التحقق الجراحية',
+  'surgery:manage': 'بدء وإنهاء العمليات',
+  'cssd:read': 'عرض الأطقم المعقمة',
+  'cssd:sterilize': 'تسجيل دورات التعقيم',
+
   // Admin
   'user:manage': 'إدارة المستخدمين',
   'role:assign': 'منح أدوار',
@@ -95,6 +103,7 @@ const Permissions = {
  */
 const RolePermissions = {
   [Roles.GENERAL_MANAGER]: [
+    'surgery:read', 'cssd:read',
     'patient:read', 'visit:read', 'invoice:read', 'invoice:pay', 'discount:approve',
     'emr:read', 'user:manage', 'role:assign', 'settings:prices',
     'audit:read', 'report:financial', 'patient:export',
@@ -102,6 +111,7 @@ const RolePermissions = {
     'er:read', 'er:create', 'er:triage', 'er:manage'
   ],
   [Roles.MEDICAL_DIRECTOR]: [
+    'surgery:read', 'surgery:schedule', 'surgery:checklist', 'surgery:manage', 'cssd:read',
     'patient:read', 'visit:read', 'emr:read', 'emr:write', 'order:create',
     'bed:read', 'bed:manage', 'admission:create', 'admission:read', 'admission:discharge',
     'nursing:read', 'report:financial', 'audit:read',
@@ -132,11 +142,13 @@ const RolePermissions = {
     'er:create', 'er:read'
   ],
   [Roles.DOCTOR]: [
+    'surgery:read', 'surgery:schedule', 'surgery:checklist', 'surgery:manage', 'cssd:read',
     'patient:read', 'visit:read', 'emr:read', 'emr:write', 'order:create', 'appointment:read',
     'bed:read', 'admission:create', 'admission:read', 'admission:discharge', 'nursing:read',
     'er:read', 'er:create', 'er:triage', 'er:manage'
   ],
   [Roles.NURSE]: [
+    'surgery:read', 'surgery:checklist', 'cssd:read', 'cssd:sterilize',
     'patient:read', 'visit:read', 'emr:read',
     'bed:read', 'bed:manage', 'admission:read', 'nursing:read', 'nursing:write',
     'er:read', 'er:create', 'er:triage'

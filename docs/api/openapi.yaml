@@ -22,6 +22,8 @@ tags:
   - name: Cashier
   - name: Reference
   - name: Audit
+  - name: Surgery
+  - name: CSSD
 
 paths:
   /auth/login:
@@ -462,6 +464,119 @@ paths:
         - { in: query, name: limit, schema: { type: integer, maximum: 200 } }
       responses:
         '200': { description: Audit rows }
+
+  /or/rooms:
+    get:
+      tags: [Surgery]
+      summary: Operating rooms of the branch
+      responses:
+        '200': { description: OK }
+
+  /or/staff:
+    get:
+      tags: [Surgery]
+      summary: Doctors and nurses available for a surgical team
+      responses:
+        '200': { description: OK }
+
+  /or/fees:
+    get:
+      tags: [Surgery]
+      summary: Fee per team role
+      responses:
+        '200': { description: OK }
+    put:
+      tags: [Surgery]
+      summary: Change fees for new bookings (settings:prices)
+      responses:
+        '200': { description: OK }
+
+  /surgeries:
+    get:
+      tags: [Surgery]
+      summary: Upcoming and ongoing cases, or one day with ?date=YYYY-MM-DD
+      responses:
+        '200': { description: OK }
+    post:
+      tags: [Surgery]
+      summary: Schedule; 409 on room or surgeon overlap
+      responses:
+        '201': { description: OK }
+
+  /surgeries/{id}:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: integer } }
+    get:
+      tags: [Surgery]
+      summary: Case with team, fees, trays and checklist
+      responses:
+        '200': { description: OK }
+
+  /surgeries/{id}/checklist:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: integer } }
+    post:
+      tags: [Surgery]
+      summary: Sign sign_in, time_out or sign_out
+      responses:
+        '200': { description: OK }
+
+  /surgeries/{id}/trays:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: integer } }
+    post:
+      tags: [Surgery]
+      summary: Attach a sterile tray
+      responses:
+        '200': { description: OK }
+
+  /surgeries/{id}/start:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: integer } }
+    post:
+      tags: [Surgery]
+      summary: Start; needs sign_in, time_out and usable trays
+      responses:
+        '200': { description: OK }
+
+  /surgeries/{id}/complete:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: integer } }
+    post:
+      tags: [Surgery]
+      summary: Complete; needs sign_out
+      responses:
+        '200': { description: OK }
+
+  /surgeries/{id}/cancel:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: integer } }
+    post:
+      tags: [Surgery]
+      summary: Cancel a scheduled case with a reason
+      responses:
+        '200': { description: OK }
+
+  /cssd/trays:
+    get:
+      tags: [CSSD]
+      summary: Trays with current sterility status
+      responses:
+        '200': { description: OK }
+    post:
+      tags: [CSSD]
+      summary: Register a tray
+      responses:
+        '201': { description: OK }
+
+  /cssd/trays/{id}/cycles:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: integer } }
+    post:
+      tags: [CSSD]
+      summary: Record a sterilization cycle
+      responses:
+        '201': { description: OK }
 
 components:
   securitySchemes:

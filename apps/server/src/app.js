@@ -27,6 +27,8 @@ const lab = require('./modules/lab/lab.service');
 const radiology = require('./modules/radiology/radiology.service');
 const inpatient = require('./modules/inpatient/inpatient.service');
 const emergency = require('./modules/emergency/emergency.service');
+const surgery = require('./modules/surgery/surgery.service');
+const cssd = require('./modules/cssd/cssd.service');
 const { idempotent } = require('./middleware/idempotency');
 
 // Route ids must be plain positive integers
@@ -229,6 +231,54 @@ function buildApiRouter() {
   }));
   r.get('/admissions/:id/notes', authenticate, requirePermission('nursing:read'), intParam, wrap(async (req, res) => {
     res.json(await inpatient.getNursingNotes(req.params.id, req.user));
+  }));
+
+  // ---------- Operating rooms & CSSD ----------
+  r.get('/or/rooms', authenticate, requirePermission('surgery:read'), wrap(async (req, res) => {
+    res.json(await surgery.listRooms(req.user));
+  }));
+  r.get('/or/staff', authenticate, requirePermission('surgery:schedule'), wrap(async (req, res) => {
+    res.json(await surgery.listStaff(req.user));
+  }));
+  r.get('/or/fees', authenticate, requirePermission('settings:prices'), wrap(async (req, res) => {
+    res.json(await surgery.getFees());
+  }));
+  r.put('/or/fees', authenticate, requirePermission('settings:prices'), validate('surgeryFees'), wrap(async (req, res) => {
+    res.json(await surgery.setFees(req.body, req.user));
+  }));
+  r.get('/surgeries', authenticate, requirePermission('surgery:read'), wrap(async (req, res) => {
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(req.query.date || '') ? req.query.date : null;
+    res.json(await surgery.listSurgeries(req.user, { date }));
+  }));
+  r.post('/surgeries', authenticate, requirePermission('surgery:schedule'), validate('surgery'), wrap(async (req, res) => {
+    res.status(201).json(await surgery.schedule(req.body, req.user));
+  }));
+  r.get('/surgeries/:id', authenticate, requirePermission('surgery:read'), intParam, wrap(async (req, res) => {
+    res.json(await surgery.getSurgery(req.params.id, req.user));
+  }));
+  r.post('/surgeries/:id/checklist', authenticate, requirePermission('surgery:checklist'), intParam, validate('surgeryChecklist'), wrap(async (req, res) => {
+    res.json(await surgery.signStage(req.params.id, req.body, req.user));
+  }));
+  r.post('/surgeries/:id/trays', authenticate, requirePermission('surgery:checklist'), intParam, validate('surgeryTray'), wrap(async (req, res) => {
+    res.json(await surgery.attachTray(req.params.id, req.body.trayId, req.user));
+  }));
+  r.post('/surgeries/:id/start', authenticate, requirePermission('surgery:manage'), intParam, wrap(async (req, res) => {
+    res.json(await surgery.start(req.params.id, req.user));
+  }));
+  r.post('/surgeries/:id/complete', authenticate, requirePermission('surgery:manage'), intParam, wrap(async (req, res) => {
+    res.json(await surgery.complete(req.params.id, req.user));
+  }));
+  r.post('/surgeries/:id/cancel', authenticate, requirePermission('surgery:schedule'), intParam, validate('surgeryCancel'), wrap(async (req, res) => {
+    res.json(await surgery.cancel(req.params.id, req.body.reason, req.user));
+  }));
+  r.get('/cssd/trays', authenticate, requirePermission('cssd:read'), wrap(async (req, res) => {
+    res.json(await cssd.listTrays(req.user));
+  }));
+  r.post('/cssd/trays', authenticate, requirePermission('cssd:sterilize'), validate('tray'), wrap(async (req, res) => {
+    res.status(201).json(await cssd.createTray(req.body, req.user));
+  }));
+  r.post('/cssd/trays/:id/cycles', authenticate, requirePermission('cssd:sterilize'), intParam, validate('sterilization'), wrap(async (req, res) => {
+    res.status(201).json(await cssd.recordCycle(req.params.id, req.body, req.user));
   }));
 
   // ---------- Emergency ----------

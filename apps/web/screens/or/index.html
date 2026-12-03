@@ -3,94 +3,435 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>غرف العمليات | OR</title>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <title>العمليات | Operating rooms</title>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="../../assets/css/tokens.css" />
   <link rel="stylesheet" href="../../assets/css/dashboard.css" />
+  <link rel="stylesheet" href="../../assets/css/forms.css" />
   <style>
-    .or-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-5); margin-bottom: var(--space-6); }
-    .or-card {
-      background: var(--color-surface); border-radius: var(--card-radius);
-      border: 1px solid var(--color-border); padding: var(--space-5); box-shadow: var(--card-shadow);
-    }
-    .or-card.available { border-top: 4px solid #8FA99A; }
-    .or-card.occupied { border-top: 4px solid #C45C5C; }
-    .or-card.maintenance { border-top: 4px solid #7894B2; }
-    .or-name { font-weight: 700; font-size: 1.1rem; margin-bottom: 6px; }
-    .or-status { font-size: 0.85rem; color: var(--color-text-muted); }
-    .surgery-row {
-      display: flex; justify-content: space-between; align-items: center;
-      padding: 12px 0; border-bottom: 1px solid var(--color-border);
-    }
-    .panel {
-      background: var(--color-surface); border-radius: var(--card-radius);
-      border: 1px solid var(--color-border); padding: var(--space-5); box-shadow: var(--card-shadow);
-    }
+    [hidden] { display: none !important; }
+    #detail { scroll-margin-top: 90px; }
+    .case { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; gap: var(--space-4); align-items: center; width: 100%; text-align: start; background: none; border: 0; border-bottom: 1px solid var(--color-border); border-inline-start: 3px solid transparent; padding: var(--space-3); font: inherit; color: inherit; cursor: pointer; }
+    .case:hover, .case[aria-pressed="true"] { background: var(--color-bg); }
+    .case[aria-pressed="true"] { border-inline-start-color: var(--color-champagne-gold); }
+    .case:focus-visible { outline: 2px solid var(--color-champagne-gold); outline-offset: -2px; }
+    .time { font-variant-numeric: tabular-nums; font-weight: 600; }
+    .status { font-size: 0.75rem; font-weight: 600; padding: 2px var(--space-2); border-radius: var(--radius-xl); border: 1px solid var(--color-border); white-space: nowrap; }
+    .status.in_progress, .status.sterile { border-color: var(--color-soft-sage); background: rgba(143, 169, 154, 0.18); }
+    .status.cancelled, .status.expired, .status.not_sterile, .status.used { border-color: var(--color-danger); color: var(--color-danger); }
+    .stage { border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: var(--space-4); margin-bottom: var(--space-3); }
+    .stage legend { font-weight: 600; padding-inline: var(--space-2); }
+    .stage label, .check { display: flex; gap: var(--space-2); align-items: center; padding: 4px 0; }
+    h3 { font-size: 0.95rem; margin: var(--space-5) 0 var(--space-2); }
+    .team-row { display: grid; grid-template-columns: minmax(0, 1fr) 160px; gap: var(--space-3); }
+    .picker { border: 0; background: none; font: inherit; color: inherit; cursor: pointer; text-align: start; display: block; padding: var(--space-2) 0; }
+    @media (max-width: 600px) { .case { grid-template-columns: 1fr; gap: var(--space-1); } .case .status { justify-self: start; } .team-row { grid-template-columns: 1fr; } }
   </style>
 </head>
-<body>
+<body class="reception-page">
   <div class="app-layout">
     <main class="main-content">
       <header class="top-header">
-        <div>
-          <strong>غرف العمليات</strong>
-          <span style="color:var(--color-text-muted); margin-right:12px; font-size:0.9rem">الجدولة والحالة</span>
-        </div>
+        <h1 data-i18n="nav.or"></h1>
         <div class="header-actions">
-          <button class="icon-btn" id="themeToggle">🌙</button>
+          <span class="list-meta" id="userName"></span>
+          <button class="btn" id="langToggle" type="button"></button>
+          <button class="btn" id="themeToggle" type="button"></button>
         </div>
       </header>
-
       <div class="page-content">
-        <div class="or-grid">
-          <div class="or-card occupied">
-            <div class="or-name">غرفة عمليات 1</div>
-            <div class="or-status">مشغولة — عملية جارية</div>
-          </div>
-          <div class="or-card available">
-            <div class="or-name">غرفة عمليات 2</div>
-            <div class="or-status">متاحة</div>
-          </div>
-          <div class="or-card maintenance">
-            <div class="or-name">غرفة عمليات 3</div>
-            <div class="or-status">صيانة</div>
-          </div>
-        </div>
+        <p class="message" id="message" role="status"></p>
+        <div class="reception-layout">
+          <div class="stack">
+            <section class="panel">
+              <h2 data-i18n="or.schedule"></h2>
+              <div class="field"><label for="day" data-i18n="or.day"></label><input id="day" type="date" /></div>
+              <div id="cases"></div>
+            </section>
 
-        <div class="panel">
-          <div style="font-weight:600; margin-bottom:16px">جدول العمليات اليوم</div>
-          <div class="surgery-row">
-            <div>
-              <div style="font-weight:500">استئصال مرارة بالمنظار</div>
-              <div style="font-size:0.85rem; color:var(--color-text-muted)">أحمد محمد • غرفة 1 • 09:00</div>
-            </div>
-            <span style="font-size:0.8rem; color:#C45C5C; font-weight:600">جارية</span>
+            <section class="panel" id="detail" hidden>
+              <h2 id="detailTitle"></h2>
+              <p id="detailMeta" class="list-meta"></p>
+              <div id="detailAllergies"></div>
+              <h3 data-i18n="or.team"></h3>
+              <div id="detailTeam"></div>
+              <h3 data-i18n="or.trays"></h3>
+              <div id="detailTrays"></div>
+              <div class="field-row" id="attachRow">
+                <div class="field"><label for="attachTray" data-i18n="or.sterileTray"></label><select id="attachTray"></select></div>
+                <div class="actions"><button class="btn" id="attachBtn" type="button" data-i18n="or.attach"></button></div>
+              </div>
+              <h3 data-i18n="or.checklist"></h3>
+              <div id="stages"></div>
+              <div class="actions">
+                <button class="btn btn-primary" id="startBtn" type="button" data-i18n="or.start"></button>
+                <button class="btn btn-primary" id="completeBtn" type="button" data-i18n="or.complete"></button>
+              </div>
+              <div id="cancelBox">
+                <div class="field"><label for="cancelReason" data-i18n="or.cancelReason"></label><input id="cancelReason" maxlength="500" /></div>
+                <button class="btn" id="cancelBtn" type="button" data-i18n="or.cancel"></button>
+              </div>
+            </section>
+
+            <section class="panel" id="newPanel" hidden>
+              <h2 data-i18n="or.new"></h2>
+              <form id="newForm">
+                <div class="field"><label for="patientSearch" data-i18n="or.patientSearch"></label><input id="patientSearch" autocomplete="off" /></div>
+                <div id="patientResults"></div>
+                <div class="field"><label for="procedure" data-i18n="or.procedure"></label><input id="procedure" required maxlength="200" /></div>
+                <div class="field-row">
+                  <div class="field"><label for="room" data-i18n="or.room"></label><select id="room" required></select></div>
+                  <div class="field"><label for="surgeon" data-i18n="or.role.surgeon"></label><select id="surgeon" required></select></div>
+                </div>
+                <div class="field-row">
+                  <div class="field"><label for="startAt" data-i18n="or.startAt"></label><input id="startAt" type="datetime-local" required /></div>
+                  <div class="field"><label for="duration" data-i18n="or.duration"></label><input id="duration" type="number" min="10" max="1440" value="60" required /></div>
+                </div>
+                <div class="field"><label for="anesthesia" data-i18n="or.anesthesia"></label><select id="anesthesia"></select></div>
+                <div id="teamRows"></div>
+                <div class="actions">
+                  <button class="btn" id="addMember" type="button" data-i18n="or.addMember"></button>
+                  <button class="btn btn-primary" id="saveBtn" type="submit" data-i18n="or.save"></button>
+                </div>
+              </form>
+            </section>
           </div>
-          <div class="surgery-row">
-            <div>
-              <div style="font-weight:500">تثبيت كسر</div>
-              <div style="font-size:0.85rem; color:var(--color-text-muted)">خالد علي • غرفة 2 • 11:30</div>
-            </div>
-            <span style="font-size:0.8rem; color:var(--color-champagne-gold); font-weight:600">مجدولة</span>
-          </div>
-          <div class="surgery-row">
-            <div>
-              <div style="font-weight:500">عملية قيصرية</div>
-              <div style="font-size:0.85rem; color:var(--color-text-muted)">فاطمة حسن • غرفة 1 • 14:00</div>
-            </div>
-            <span style="font-size:0.8rem; color:var(--color-champagne-gold); font-weight:600">مجدولة</span>
+
+          <div class="stack">
+            <section class="panel">
+              <h2 data-i18n="or.cssd"></h2>
+              <div id="trays"></div>
+              <form id="cycleForm" hidden>
+                <h3 data-i18n="or.newCycle"></h3>
+                <div class="field"><label for="cycleTray" data-i18n="or.tray"></label><select id="cycleTray" required></select></div>
+                <div class="field-row">
+                  <div class="field"><label for="method" data-i18n="or.method"></label><select id="method"></select></div>
+                  <div class="field"><label for="result" data-i18n="or.result"></label><select id="result"></select></div>
+                </div>
+                <div class="field"><label for="validDays" data-i18n="or.validDays"></label><input id="validDays" type="number" min="1" max="365" required /></div>
+                <button class="btn btn-primary" id="cycleBtn" type="submit" data-i18n="or.recordCycle"></button>
+              </form>
+              <form id="trayForm" hidden>
+                <h3 data-i18n="or.newTray"></h3>
+                <div class="field-row">
+                  <div class="field"><label for="trayCode" data-i18n="or.trayCode"></label><input id="trayCode" required maxlength="40" /></div>
+                  <div class="field"><label for="trayName" data-i18n="or.trayName"></label><input id="trayName" required maxlength="150" /></div>
+                </div>
+                <button class="btn" id="trayBtn" type="submit" data-i18n="or.addTray"></button>
+              </form>
+            </section>
+
+            <section class="panel" id="feePanel" hidden>
+              <h2 data-i18n="or.fees"></h2>
+              <form id="feeForm">
+                <div id="feeFields"></div>
+                <button class="btn" id="feeBtn" type="submit" data-i18n="or.saveFees"></button>
+              </form>
+            </section>
           </div>
         </div>
       </div>
     </main>
   </div>
+
+  <script src="../../assets/js/i18n.js"></script>
+  <script src="../../assets/js/api.js"></script>
   <script>
-    document.getElementById('themeToggle').addEventListener('click', () => {
-      document.documentElement.setAttribute('data-theme',
-        document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+    const $ = (id) => document.getElementById(id);
+    const t = (key, vars) => i18n.t(key, vars);
+    const roles = session.user?.roles || [];
+    const hasRole = (...allowed) => roles.some((r) => r === 'super_admin' || allowed.includes(r));
+    const can = {
+      schedule: hasRole('doctor', 'medical_director'),
+      checklist: hasRole('doctor', 'medical_director', 'nurse'),
+      manage: hasRole('doctor', 'medical_director'),
+      sterilize: hasRole('nurse'),
+      fees: hasRole('financial_director', 'general_manager')
+    };
+    const CHECKLIST = {
+      sign_in: ['identity', 'site', 'consent', 'anesthesia', 'allergies'],
+      time_out: ['team', 'procedure', 'antibiotic', 'imaging'],
+      sign_out: ['counts', 'specimens', 'equipment']
+    };
+    const FEE_ROLES = ['surgeon', 'assistant', 'anesthetist', 'nurse'];
+    const locale = i18n.lang === 'ar' ? 'ar-EG' : 'en-GB';
+    const when = (value) => new Date(value).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Cairo' });
+    const clock = (value) => new Date(value).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Cairo' });
+    let current = null;
+    let patient = null;
+    let staff = [];
+    let trays = [];
+
+    function el(tag, className, text) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text != null) node.textContent = text;
+      return node;
+    }
+
+    const option = (value, text) => new Option(text, value);
+    const empty = (key) => el('p', 'list-meta', t(key));
+
+    function notify(text, isError = false) {
+      $('message').textContent = text || '';
+      $('message').classList.toggle('error', isError);
+    }
+
+    async function run(button, task) {
+      if (button) button.disabled = true;
+      notify('');
+      try { await task(); }
+      catch (err) { notify(err.message, true); $('message').scrollIntoView({ block: 'nearest' }); }
+      finally { if (button) button.disabled = false; }
+    }
+
+    async function loadCases() {
+      const day = $('day').value;
+      const list = await api(`/surgeries${day ? `?date=${day}` : ''}`);
+      $('cases').replaceChildren(...(list.length ? list.map((s) => {
+        const row = el('button', 'case');
+        row.type = 'button';
+        row.setAttribute('aria-pressed', String(current?.id === s.id));
+        const time = el('div', 'time', clock(s.scheduledAt));
+        time.append(el('div', 'list-meta', s.roomCode));
+        const info = el('div');
+        info.append(el('strong', '', s.procedureName), el('div', 'list-meta', `${s.patientName} · ${s.mrn} · ${s.surgeonName}`));
+        row.append(time, info, el('span', `status ${s.status}`, t(`or.status.${s.status}`)));
+        row.addEventListener('click', () => run(null, async () => {
+          await show(await api(`/surgeries/${s.id}`));
+          await loadCases();
+          $('detail').scrollIntoView({ block: 'start', behavior: 'smooth' });
+        }));
+        return row;
+      }) : [empty('or.noCases')]));
+    }
+
+    async function show(surgery) {
+      current = surgery;
+      $('detail').hidden = false;
+      $('detailTitle').textContent = `${surgery.procedureName} · ${t(`or.status.${surgery.status}`)}`;
+      $('detailMeta').textContent = `${surgery.patientName} · ${surgery.mrn} · ${surgery.roomCode} · ${when(surgery.scheduledAt)} · ${t(`or.anesthesia.${surgery.anesthesiaType}`)}`;
+      $('detailAllergies').replaceChildren(...surgery.allergies.map((a) => el('span', 'allergy-tag', `${t('or.allergy')}: ${a}`)));
+      $('detailTeam').replaceChildren(...surgery.team.map((m) => {
+        const row = el('div', 'list-item');
+        row.append(el('span', '', `${m.fullName} · ${t(`or.role.${m.role}`)}`), el('span', 'time', m.fee));
+        return row;
+      }));
+      $('detailTrays').replaceChildren(...(surgery.trays.length ? surgery.trays.map((tray) => {
+        const row = el('div', 'list-item');
+        row.append(el('span', '', `${tray.code} · ${tray.name}`), el('span', 'list-meta', t('or.expires', { date: when(tray.expiresAt) })));
+        return row;
+      }) : [empty('or.noTrays')]));
+
+      const scheduled = surgery.status === 'scheduled';
+      fillAttach();
+      $('attachRow').hidden = !(scheduled && can.checklist);
+
+      $('stages').replaceChildren(...Object.entries(CHECKLIST).map(([stage, items]) => stageBlock(surgery, stage, items)));
+      $('startBtn').hidden = !(can.manage && scheduled);
+      $('startBtn').disabled = !(surgery.checklist.sign_in && surgery.checklist.time_out);
+      $('completeBtn').hidden = !(can.manage && surgery.status === 'in_progress');
+      $('completeBtn').disabled = !surgery.checklist.sign_out;
+      $('cancelBox').hidden = !(can.schedule && scheduled);
+    }
+
+    function stageBlock(surgery, stage, items) {
+      const box = el('fieldset', 'stage');
+      box.append(el('legend', '', t(`or.stage.${stage}`)));
+      const signed = surgery.checklist[stage];
+      const open = can.checklist && !signed && (
+        stage === 'sign_out' ? surgery.status === 'in_progress'
+          : surgery.status === 'scheduled' && (stage === 'sign_in' || surgery.checklist.sign_in));
+      const inputs = items.map((item) => {
+        const label = el('label');
+        const input = el('input');
+        input.type = 'checkbox';
+        input.value = item;
+        input.checked = Boolean(signed);
+        input.disabled = !open;
+        label.append(input, el('span', '', t(`or.item.${item}`)));
+        box.append(label);
+        return input;
+      });
+      if (signed) box.append(el('p', 'list-meta', t('or.signedAt', { date: when(signed.at) })));
+      if (open) {
+        const button = el('button', 'btn', t('or.sign'));
+        button.type = 'button';
+        button.disabled = true;
+        box.addEventListener('change', () => { button.disabled = !inputs.every((i) => i.checked); });
+        button.addEventListener('click', () => run(button, () => act('checklist', { stage, items }, 'or.signed')));
+        box.append(button);
+      }
+      return box;
+    }
+
+    async function act(action, body, doneKey) {
+      const surgery = await api(`/surgeries/${current.id}/${action}`, body);
+      await show(surgery);
+      await Promise.all([loadCases(), loadTrays()]);
+      notify(t(doneKey));
+    }
+
+    function fillAttach() {
+      const sterile = trays.filter((tray) => tray.status === 'sterile');
+      $('attachTray').replaceChildren(...sterile.map((tray) => option(tray.id, `${tray.code} · ${tray.name}`)));
+      $('attachBtn').disabled = !sterile.length;
+    }
+
+    async function loadTrays() {
+      trays = await api('/cssd/trays');
+      $('trays').replaceChildren(...(trays.length ? trays.map((tray) => {
+        const row = el('div', 'list-item');
+        const info = el('div');
+        info.append(el('strong', '', `${tray.code} · ${tray.name}`));
+        if (tray.expiresAt) info.append(el('div', 'list-meta', t('or.expires', { date: when(tray.expiresAt) })));
+        row.append(info, el('span', `status ${tray.status}`, t(`or.tray.${tray.status}`)));
+        return row;
+      }) : [empty('or.noTrays')]));
+      $('cycleTray').replaceChildren(...trays.map((tray) => option(tray.id, `${tray.code} · ${tray.name}`)));
+      $('cycleForm').hidden = !(can.sterilize && trays.length);
+      fillAttach();
+    }
+
+    function addMember() {
+      const row = el('div', 'team-row');
+      const person = el('div', 'field');
+      const personSelect = el('select');
+      personSelect.setAttribute('aria-label', t('or.member'));
+      personSelect.replaceChildren(...staff.map((s) => option(s.id, s.fullName)));
+      person.append(personSelect);
+      const role = el('div', 'field');
+      const roleSelect = el('select');
+      roleSelect.setAttribute('aria-label', t('or.memberRole'));
+      roleSelect.replaceChildren(...FEE_ROLES.slice(1).map((r) => option(r, t(`or.role.${r}`))));
+      role.append(roleSelect);
+      row.append(person, role);
+      $('teamRows').append(row);
+    }
+
+    async function searchPatients() {
+      const q = $('patientSearch').value.trim();
+      patient = null;
+      if (q.length < 2) return $('patientResults').replaceChildren();
+      const results = await api(`/patients?q=${encodeURIComponent(q)}&limit=8`);
+      $('patientResults').replaceChildren(...(results.length ? results.map((p) => {
+        const button = el('button', 'picker', `${p.fullName} · ${p.mrn}`);
+        button.type = 'button';
+        button.addEventListener('click', () => {
+          patient = p;
+          $('patientSearch').value = `${p.fullName} · ${p.mrn}`;
+          $('patientResults').replaceChildren();
+        });
+        return button;
+      }) : [empty('or.noResults')]));
+    }
+
+    async function saveSurgery() {
+      if (!patient) throw new Error(t('or.pickPatient'));
+      const surgery = await api('/surgeries', {
+        patientId: patient.id,
+        roomId: Number($('room').value),
+        surgeonId: Number($('surgeon').value),
+        procedureName: $('procedure').value,
+        scheduledAt: new Date($('startAt').value).toISOString(),
+        durationMin: Number($('duration').value),
+        anesthesiaType: $('anesthesia').value,
+        team: [...$('teamRows').children].map((row) => {
+          const [person, role] = row.querySelectorAll('select');
+          return { userId: Number(person.value), role: role.value };
+        })
+      });
+      $('newForm').reset();
+      $('teamRows').replaceChildren();
+      patient = null;
+      $('day').value = new Date(surgery.scheduledAt).toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
+      await show(surgery);
+      await loadCases();
+      notify(t('or.scheduled'));
+    }
+
+    async function setupSchedule() {
+      const [rooms, people] = await Promise.all([api('/or/rooms'), api('/or/staff')]);
+      staff = people;
+      $('room').replaceChildren(...rooms.filter((r) => r.status === 'available').map((r) => option(r.id, r.code)));
+      $('surgeon').replaceChildren(...staff.filter((s) => s.roles.some((r) => r === 'doctor' || r === 'medical_director')).map((s) => option(s.id, s.fullName)));
+      $('anesthesia').replaceChildren(...['general', 'regional', 'local', 'sedation'].map((a) => option(a, t(`or.anesthesia.${a}`))));
+      $('newPanel').hidden = false;
+    }
+
+    async function setupFees() {
+      const fees = await api('/or/fees');
+      $('feeFields').replaceChildren(...FEE_ROLES.map((role) => {
+        const field = el('div', 'field');
+        const label = el('label', '', t(`or.role.${role}`));
+        label.htmlFor = `fee_${role}`;
+        const input = el('input');
+        input.id = `fee_${role}`;
+        input.inputMode = 'decimal';
+        input.required = true;
+        input.value = fees[role] ?? '0';
+        field.append(label, input);
+        return field;
+      }));
+      $('feePanel').hidden = false;
+    }
+
+    function onSubmit(form, button, task) {
+      $(form).addEventListener('submit', (event) => {
+        event.preventDefault();
+        run($(button), task);
+      });
+    }
+
+    onSubmit('newForm', 'saveBtn', saveSurgery);
+    onSubmit('cycleForm', 'cycleBtn', async () => {
+      await api(`/cssd/trays/${$('cycleTray').value}/cycles`, {
+        method: $('method').value, result: $('result').value, validDays: Number($('validDays').value)
+      });
+      await loadTrays();
+      notify(t('or.cycleSaved'));
+    });
+    onSubmit('trayForm', 'trayBtn', async () => {
+      await api('/cssd/trays', { code: $('trayCode').value, name: $('trayName').value });
+      $('trayForm').reset();
+      await loadTrays();
+      notify(t('or.traySaved'));
+    });
+    onSubmit('feeForm', 'feeBtn', async () => {
+      await api('/or/fees', Object.fromEntries(FEE_ROLES.map((r) => [r, $(`fee_${r}`).value.trim()])), { method: 'PUT' });
+      notify(t('or.feesSaved'));
+    });
+    $('day').addEventListener('change', () => run(null, loadCases));
+    $('addMember').addEventListener('click', addMember);
+    $('attachBtn').addEventListener('click', (e) => run(e.currentTarget, () => act('trays', { trayId: Number($('attachTray').value) }, 'or.attached')));
+    $('startBtn').addEventListener('click', (e) => run(e.currentTarget, () => act('start', {}, 'or.started')));
+    $('completeBtn').addEventListener('click', (e) => run(e.currentTarget, () => act('complete', {}, 'or.completed')));
+    $('cancelBtn').addEventListener('click', (e) => run(e.currentTarget, () => {
+      if (!$('cancelReason').value.trim()) throw new Error(t('or.cancelReasonRequired'));
+      return act('cancel', { reason: $('cancelReason').value }, 'or.cancelled');
+    }));
+    let searchTimer;
+    $('patientSearch').addEventListener('input', () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => run(null, searchPatients), 350);
+    });
+
+    $('userName').textContent = session.user?.fullName || '';
+
+    i18n.ready.then(() => {
+      initTheme($('themeToggle'));
+      i18n.initToggle($('langToggle'));
+      document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
+      $('method').replaceChildren(...['steam', 'plasma', 'eto'].map((m) => option(m, t(`or.method.${m}`))));
+      $('result').replaceChildren(...['passed', 'failed'].map((r) => option(r, t(`or.result.${r}`))));
+      $('trayForm').hidden = !can.sterilize;
+      return run(null, async () => {
+        await loadTrays();
+        await loadCases();
+        if (can.schedule) await setupSchedule();
+        if (can.fees) await setupFees();
+      });
     });
   </script>
-  <script src="../../assets/js/api.js"></script>
-  <script src="../../assets/js/nav.js"></script>
 </body>
 </html>
