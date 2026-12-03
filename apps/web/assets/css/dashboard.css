@@ -502,3 +502,37 @@ body {
     grid-template-columns: 1fr;
   }
 }
+
+/* ========== Section navigation ========== */
+.app-nav {
+  display: flex;
+  gap: var(--space-1);
+  overflow-x: auto;
+  padding: var(--space-2) var(--space-4);
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+}
+.app-nav a, .app-nav button {
+  flex-shrink: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+.app-nav a:hover, .app-nav a[aria-current="page"] {
+  background: var(--sidebar-active-bg);
+  color: var(--sidebar-active-text);
+}
+.app-nav a[aria-current="page"] { font-weight: 600; }
+.app-nav button { margin-inline-start: auto; }
+.main-content { min-width: 0; }
+.demo-notice {
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-danger);
+  font-weight: 600;
+}

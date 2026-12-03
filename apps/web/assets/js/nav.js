@@ -1,0 +1,43 @@
+(() => {
+  if (!session.token) return session.logout();
+
+  const screens = [
+    ['reception', 'الاستقبال', true],
+    ['dashboard', 'لوحة القيادة'],
+    ['cashier', 'الخزينة'],
+    ['doctor', 'العيادات'],
+    ['lab', 'المعمل'],
+    ['er', 'الطوارئ'],
+    ['ward', 'الداخلي'],
+    ['or', 'العمليات'],
+    ['inventory', 'المخازن']
+  ];
+  const current = location.pathname.split('/').filter((p) => p && p !== 'index.html').pop();
+  const nav = document.createElement('nav');
+  nav.className = 'app-nav';
+  nav.setAttribute('aria-label', 'الأقسام');
+
+  for (const [path, label] of screens) {
+    const link = document.createElement('a');
+    link.href = `../${path}/`;
+    link.textContent = label;
+    if (path === current) link.setAttribute('aria-current', 'page');
+    nav.append(link);
+  }
+
+  const logout = document.createElement('button');
+  logout.type = 'button';
+  logout.textContent = 'خروج';
+  logout.addEventListener('click', () => session.logout());
+  nav.append(logout);
+  document.querySelector('.main-content').prepend(nav);
+
+  if (!screens.find(([path]) => path === current)?.[2]) {
+    const notice = document.createElement('p');
+    notice.className = 'demo-notice';
+    notice.textContent = 'شاشة تجريبية: البيانات المعروضة غير حقيقية ولا يُحفظ أي إدخال.';
+    nav.after(notice);
+  }
+
+  document.documentElement.dataset.theme = localStorage.getItem('theme') || 'light';
+})();

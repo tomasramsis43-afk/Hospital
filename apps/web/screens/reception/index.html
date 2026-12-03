@@ -19,7 +19,6 @@
         </div>
         <div class="header-actions">
           <button class="btn" id="themeToggle"></button>
-          <button class="btn" id="logout">خروج</button>
         </div>
       </header>
 
@@ -116,13 +115,11 @@
   </div>
 
   <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/nav.js"></script>
   <script>
-    if (!session.token) session.logout();
-
     const $ = (id) => document.getElementById(id);
     initTheme($('themeToggle'));
     $('userName').textContent = session.user?.fullName || '';
-    $('logout').addEventListener('click', () => session.logout());
 
     function element(tag, className, text) {
       const node = document.createElement(tag);
