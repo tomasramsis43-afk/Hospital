@@ -75,7 +75,7 @@ test('management owns service prices and reception cannot submit client prices',
   ids.policy = policy.body.id;
 
   const patient = await call('/api/patients', {
-    fullName: 'مريض اختبار الخزينة', phone: `+9665${suffix.slice(0,8)}`
+    fullName: 'مريض اختبار الخزينة', phone: `+9665${crypto.randomInt(10000000, 99999999)}`
   }, tokens.admin);
   assert.equal(patient.status, 201);
   ids.patient = patient.body.id;
@@ -86,6 +86,7 @@ test('management owns service prices and reception cannot submit client prices',
   }, tokens.reception, key());
   assert.equal(intake.status, 201);
   ids.invoice = intake.body.invoice.id;
+  ids.visit = intake.body.visit.id;
   assert.equal(intake.body.invoice.subtotal, '250.00');
   assert.equal(intake.body.invoice.discountTotal, '25.00');
   assert.equal(intake.body.invoice.total, '225.00');
@@ -117,7 +118,7 @@ test('only Treasury collects; receipt cancellation requires reception request an
   assert.ok(paid.body.payment.receiptNumber);
 
   const queue = await call('/api/visits/open', undefined, tokens.reception);
-  assert.ok(queue.body.some(v => v.id === ids.invoice), 'paid visit is released to the queue');
+  assert.ok(queue.body.some(v => v.id === ids.visit), 'paid visit is released to the queue');
 
   const request = await call(`/api/receipts/${ids.payment}/cancellation-request`,
     { reason: 'طلب إلغاء تجريبي من الاستقبال' }, tokens.reception, key());
