@@ -19,6 +19,8 @@ const visits = require('./modules/visits/visits.service');
 const appointments = require('./modules/appointments/appointments.service');
 const billing = require('./modules/billing/billing.service');
 const cashier = require('./modules/cashier/cashier.service');
+const catalog = require('./modules/catalog/catalog.service');
+const receipts = require('./modules/receipts/receipts.service');
 const { idempotent } = require('./middleware/idempotency');
 
 // Route ids must be plain positive integers
@@ -148,6 +150,23 @@ function createApp() {
     res.json(await appointments.checkIn(req.params.id, req.user));
   }));
 
+  // Management-owned service catalogue and discount policies
+  app.get('/api/services', authenticate, requirePermission('service:read'), wrap(async (req, res) => {
+    res.json(await catalog.listServices({ department: req.query.department }, req.user));
+  }));
+  app.post('/api/services', authenticate, requirePermission('service:manage'), validate('service'), wrap(async (req, res) => {
+    res.status(201).json(await catalog.createService(req.body, req.user));
+  }));
+  app.patch('/api/services/:id', authenticate, requirePermission('service:manage'), intParam, validate('serviceUpdate'), wrap(async (req, res) => {
+    res.json(await catalog.updateService(req.params.id, req.body, req.user));
+  }));
+  app.get('/api/discount-policies', authenticate, requirePermission('discount:read'), wrap(async (req, res) => {
+    res.json(await catalog.listDiscountPolicies(req.user));
+  }));
+  app.post('/api/discount-policies', authenticate, requirePermission('discount:manage'), validate('discountPolicy'), wrap(async (req, res) => {
+    res.status(201).json(await catalog.createDiscountPolicy(req.body, req.user));
+  }));
+
   // Invoices and payments: every write needs Idempotency-Key
   app.post('/api/invoices', authenticate, requirePermission('invoice:create'), idempotent, validate('invoice'), wrap(async (req, res) => {
     res.status(201).json(await billing.createInvoice(req.body, req.user));
@@ -169,6 +188,22 @@ function createApp() {
   app.post('/api/invoices/:id/refund', authenticate, requirePermission('invoice:refund'), intParam, idempotent, validate('refund'), wrap(async (req, res) => {
     res.json(await billing.refund(req.params.id, req.body, req.user, ifMatch(req)));
   }));
+
+  // Receipt cancellation is a two-step workflow: reception requests, Treasury decides.
+  app.post('/api/receipts/:id/cancellation-request', authenticate,
+    requirePermission('receipt:cancel:request'), intParam, idempotent,
+    validate('receiptCancellationRequest'), wrap(async (req, res) => {
+      res.status(201).json(await receipts.requestCancellation(req.params.id, req.body.reason, req.user));
+    }));
+  app.get('/api/receipt-cancellation-requests', authenticate,
+    requirePermission('receipt:cancel:approve'), wrap(async (req, res) => {
+      res.json(await receipts.listCancellationRequests({ status: req.query.status || 'pending', limit: req.query.limit }, req.user));
+    }));
+  app.post('/api/receipt-cancellation-requests/:id/decision', authenticate,
+    requirePermission('receipt:cancel:approve'), intParam, idempotent,
+    validate('receiptCancellationDecision'), wrap(async (req, res) => {
+      res.json(await receipts.decideCancellation(req.params.id, req.body.decision, req.body.reason, req.user));
+    }));
 
   // Shifts
   app.post('/api/shifts/open', authenticate, requirePermission('shift:open'), idempotent, validate('shiftOpen'), wrap(async (req, res) => {
