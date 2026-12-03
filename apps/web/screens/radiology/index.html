@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>الأشعة | Radiology</title>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../assets/css/tokens.css" />
+  <link rel="stylesheet" href="../../assets/css/dashboard.css" />
+  <style>
+    .rad-grid { display: grid; grid-template-columns: 350px 1fr; gap: var(--space-5); align-items: start; }
+    .panel { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--card-radius); box-shadow: var(--card-shadow); padding: var(--space-5); margin-bottom: var(--space-4); }
+    .panel-title { font-size: 1rem; font-weight: 600; margin-bottom: var(--space-3); padding-bottom: var(--space-3); border-bottom: 1px solid var(--color-border); display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .order-row { padding: 10px 8px; border-bottom: 1px solid var(--color-border); cursor: pointer; border-radius: 8px; }
+    .order-row:hover, .order-row.active { background: var(--color-bg); }
+    .order-row .name { font-weight: 600; }
+    .order-row .meta { color: var(--color-text-muted); font-size: 0.8rem; }
+    .field { margin-bottom: 10px; }
+    .field label { display: block; font-size: 0.78rem; color: var(--color-text-muted); margin-bottom: 4px; }
+    .field input, .field select, .field textarea { width: 100%; padding: 8px 10px; border: 1px solid var(--color-border); border-radius: 8px; font: inherit; background: var(--color-bg); color: var(--color-text-primary); }
+    .field textarea { min-height: 76px; resize: vertical; }
+    .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .message { min-height: 22px; color: #2E7D4F; font-size: 0.9rem; }
+    .message.error { color: #b91c1c; }
+    .muted { color: var(--color-text-muted); font-size: 0.85rem; }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+    .report { border: 1px solid var(--color-border); border-radius: 10px; padding: 10px; margin-bottom: 10px; background: var(--color-bg); }
+    .report .head { display: flex; justify-content: space-between; gap: 8px; align-items: center; margin-bottom: 6px; }
+    .badge { font-size: 0.72rem; padding: 2px 9px; border-radius: 20px; font-weight: 600; }
+    .badge-draft { background: rgba(183,154,112,0.18); color: #8a734f; }
+    .badge-final { background: rgba(59,130,246,0.14); color: #1d4ed8; }
+    .badge-verified { background: rgba(143,169,154,0.22); color: #2E7D4F; }
+    .badge-paid { background: rgba(59,130,246,0.14); color: #1d4ed8; }
+    .badge-in_progress { background: rgba(245,158,11,0.16); color: #b45309; }
+    .mini { padding: 4px 10px; font-size: 0.78rem; border-radius: 8px; border: 1px solid var(--color-border); background: var(--color-surface); cursor: pointer; }
+    @media (max-width: 900px) { .rad-grid { grid-template-columns: 1fr; } .row2 { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="app-layout">
+    <main class="main-content">
+      <header class="top-header">
+        <div>
+          <strong style="font-size:1.15rem">الأشعة</strong>
+          <span style="color:var(--color-text-muted); margin-right:12px; font-size:0.9rem">التقارير والاعتماد</span>
+        </div>
+        <div class="header-actions">
+          <span class="muted" id="userName"></span>
+          <button class="btn" id="langToggle" type="button"></button>
+          <button class="btn" id="themeToggle" type="button"></button>
+        </div>
+      </header>
+      <div class="page-content">
+        <p class="message" id="message" role="status"></p>
+        <div class="rad-grid">
+          <section class="panel">
+            <div class="panel-title"><span>طلبات الأشعة</span><button class="mini" id="refresh" type="button">تحديث</button></div>
+            <div id="orderList"><div class="muted">جارٍ التحميل…</div></div>
+          </section>
+
+          <div>
+            <section class="panel" id="activePanel" hidden>
+              <div class="panel-title"><span id="activeTitle"></span></div>
+              <div class="row2">
+                <div class="field">
+                  <label for="modality">نوع الأشعة</label>
+                  <select id="modality">
+                    <option value="XRAY">أشعة سينية</option>
+                    <option value="CT">مقطعية</option>
+                    <option value="MRI">رنين مغناطيسي</option>
+                    <option value="US">سونار</option>
+                    <option value="MAMMO">ماموجرام</option>
+                  </select>
+                </div>
+                <div class="field"><label for="bodyPart">منطقة التصوير</label><input id="bodyPart" /></div>
+              </div>
+              <div class="field"><label for="findings">الوصف</label><textarea id="findings"></textarea></div>
+              <div class="field"><label for="impression">الانطباع التشخيصي</label><textarea id="impression"></textarea></div>
+              <div class="field"><label for="recommendation">التوصية</label><input id="recommendation" /></div>
+              <div class="actions">
+                <button class="btn" id="saveDraft" type="button">حفظ كمسودة</button>
+                <button class="btn btn-primary" id="saveFinal" type="button">اعتماد التقرير</button>
+              </div>
+            </section>
+
+            <section class="panel" id="reportsPanel" hidden>
+              <div class="panel-title"><span>تقارير المريض</span></div>
+              <div id="reportList"></div>
+            </section>
+
+            <section class="panel" id="emptyPanel">
+              <div class="muted">اختر طلب أشعة لكتابة التقرير.</div>
+            </section>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script src="../../assets/js/i18n.js"></script>
+  <script src="../../assets/js/api.js"></script>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const roles = session.user?.roles || [];
+    const canReport = roles.some((r) => ['super_admin', 'radiology_tech', 'general_manager'].includes(r));
+    let orders = [];
+    let selected = null;
+
+    function notify(text, isError = false) {
+      $('message').textContent = text || '';
+      $('message').classList.toggle('error', isError);
+    }
+
+    async function run(button, task) {
+      if (button) button.disabled = true;
+      notify('');
+      try { await task(); }
+      catch (err) { notify(err.message, true); }
+      finally { if (button) button.disabled = false; }
+    }
+
+    function el(tag, className, text) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text != null) node.textContent = text;
+      return node;
+    }
+
+    async function load() {
+      orders = await api('/orders/worklist/radiology?status=paid,in_progress');
+      render();
+    }
+
+    function render() {
+      const box = $('orderList');
+      box.replaceChildren(...(orders.length ? orders.map((o) => {
+        const row = el('div', 'order-row');
+        if (selected?.id === o.id) row.classList.add('active');
+        row.append(el('div', 'name', `${o.patientName || ''} · ${o.mrn || ''}`));
+        const names = (o.items || []).map((i) => i.name).filter(Boolean).join('، ');
+        row.append(el('div', 'meta', `${names || 'أشعة'} · ${o.visitNumber || ''}`));
+        row.append(el('span', `badge badge-${o.status}`, o.status === 'paid' ? 'مدفوع' : 'جارٍ'));
+        row.addEventListener('click', () => select(o));
+        return row;
+      }) : [el('div', 'muted', 'لا توجد طلبات أشعة')]));
+    }
+
+    async function select(order) {
+      selected = order;
+      $('activePanel').hidden = false;
+      $('reportsPanel').hidden = false;
+      $('emptyPanel').hidden = true;
+      $('activeTitle').textContent = `${order.patientName} · ${order.visitNumber}`;
+      $('modality').value = (order.items || []).map((i) => i.modality).find((m) => m) || 'XRAY';
+      $('bodyPart').value = (order.items || []).map((i) => i.name).filter(Boolean).join('، ');
+      $('findings').value = '';
+      $('impression').value = '';
+      $('recommendation').value = '';
+      render();
+      const reports = await api(`/patients/${order.patientId}/radiology-reports?limit=10`);
+      renderReports(reports);
+    }
+
+    function renderReports(reports) {
+      const box = $('reportList');
+      box.replaceChildren(...(reports.length ? reports.map((r) => {
+        const card = el('div', 'report');
+        const head = el('div', 'head');
+        head.append(el('strong', null, `${r.modality}${r.bodyPart ? ` · ${r.bodyPart}` : ''}`));
+        const right = el('span');
+        right.append(el('span', `badge badge-${r.status}`, r.status === 'verified' ? 'معتمد' : r.status === 'final' ? 'نهائي' : 'مسودة'));
+        if (r.status === 'final' && canReport) {
+          const verify = el('button', 'mini', 'اعتماد');
+          verify.type = 'button';
+          verify.style.marginRight = '6px';
+          verify.addEventListener('click', () => run(verify, async () => {
+            await api(`/radiology/reports/${r.id}/verify`, {});
+            notify('تم اعتماد التقرير');
+            await select(selected);
+          }));
+          right.append(verify);
+        }
+        head.append(right);
+        card.append(head);
+        if (r.impression) card.append(el('div', null, `الانطباع: ${r.impression}`));
+        if (r.findings) card.append(el('div', 'muted', r.findings));
+        card.append(el('div', 'muted', `${r.reportedByName || ''} · ${new Date(r.reportedAt).toLocaleString('ar-EG')}`));
+        return card;
+      }) : [el('div', 'muted', 'لا توجد تقارير سابقة')]));
+    }
+
+    async function saveReport(finalize) {
+      if (!selected) throw new Error('اختر طلباً أولاً');
+      if (finalize && !$('impression').value.trim()) throw new Error('أدخل الانطباع التشخيصي لاعتماد التقرير');
+      await api('/radiology/reports', {
+        orderId: selected.id,
+        modality: $('modality').value,
+        bodyPart: $('bodyPart').value.trim(),
+        findings: $('findings').value.trim(),
+        impression: $('impression').value.trim(),
+        recommendation: $('recommendation').value.trim(),
+        finalize
+      });
+      notify(finalize ? 'تم اعتماد التقرير وإكمال الطلب' : 'تم حفظ المسودة');
+      const patientId = selected.patientId;
+      await load();
+      const reports = await api(`/patients/${patientId}/radiology-reports?limit=10`);
+      renderReports(reports);
+    }
+
+    $('refresh').addEventListener('click', (e) => run(e.currentTarget, load));
+    $('saveDraft').addEventListener('click', (e) => run(e.currentTarget, () => saveReport(false)));
+    $('saveFinal').addEventListener('click', (e) => run(e.currentTarget, () => saveReport(true)));
+
+    if (!canReport) {
+      $('saveDraft').disabled = true;
+      $('saveFinal').disabled = true;
+    }
+    $('userName').textContent = session.user?.fullName || '';
+    if (!session.token) session.logout();
+
+    i18n.ready.then(() => {
+      initTheme($('themeToggle'));
+      i18n.initToggle($('langToggle'));
+      document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
+      return load();
+    }).catch((err) => notify(err.message, true));
+  </script>
+</body>
+</html>

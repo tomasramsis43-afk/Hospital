@@ -3,40 +3,39 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>المعمل | Lab</title>
+  <title>المعمل | Laboratory</title>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="../../assets/css/tokens.css" />
   <link rel="stylesheet" href="../../assets/css/dashboard.css" />
   <style>
-    .lab-layout { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-5); }
-    .panel {
-      background: var(--color-surface);
-      border-radius: var(--card-radius);
-      border: 1px solid var(--color-border);
-      box-shadow: var(--card-shadow);
-      padding: var(--space-5);
-    }
-    .panel-title { font-weight: 600; margin-bottom: 16px; padding-bottom: 10px; border-bottom: 1px solid var(--color-border); }
-    .sample-row {
-      display: flex; justify-content: space-between; align-items: center;
-      padding: 12px 0; border-bottom: 1px solid var(--color-border); cursor: pointer;
-    }
-    .sample-row:hover { background: var(--color-bg); }
-    .badge {
-      font-size: 0.75rem; padding: 2px 10px; border-radius: 20px; font-weight: 500;
-    }
-    .badge-received { background: rgba(120,148,178,0.15); color: #4a6a8a; }
-    .badge-critical { background: rgba(196,92,92,0.15); color: #9b3b3b; }
-    .form-group { margin-bottom: 12px; }
-    .form-group label { display: block; font-size: 0.8rem; color: var(--color-text-muted); margin-bottom: 4px; }
-    .form-group input, .form-group select {
-      width: 100%; padding: 8px 10px; border: 1px solid var(--color-border);
-      border-radius: 8px; font-family: inherit; background: var(--color-bg);
-    }
-    .btn-primary {
-      background: var(--color-midnight-navy); color: white; border: none;
-      padding: 10px 16px; border-radius: 8px; font-family: inherit; font-weight: 600; cursor: pointer;
-    }
+    .lab-grid { display: grid; grid-template-columns: 350px 1fr; gap: var(--space-5); align-items: start; }
+    .panel { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--card-radius); box-shadow: var(--card-shadow); padding: var(--space-5); margin-bottom: var(--space-4); }
+    .panel-title { font-size: 1rem; font-weight: 600; margin-bottom: var(--space-3); padding-bottom: var(--space-3); border-bottom: 1px solid var(--color-border); display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .order-row { padding: 10px 8px; border-bottom: 1px solid var(--color-border); cursor: pointer; border-radius: 8px; }
+    .order-row:hover, .order-row.active { background: var(--color-bg); }
+    .order-row .name { font-weight: 600; }
+    .order-row .meta { color: var(--color-text-muted); font-size: 0.8rem; }
+    .field { margin-bottom: 10px; }
+    .field label { display: block; font-size: 0.78rem; color: var(--color-text-muted); margin-bottom: 4px; }
+    .field input, .field select { width: 100%; padding: 8px 10px; border: 1px solid var(--color-border); border-radius: 8px; font: inherit; background: var(--color-bg); color: var(--color-text-primary); }
+    .message { min-height: 22px; color: #2E7D4F; font-size: 0.9rem; }
+    .message.error { color: #b91c1c; }
+    .muted { color: var(--color-text-muted); font-size: 0.85rem; }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+    .test-row { display: grid; grid-template-columns: 1.4fr 1fr 0.7fr 1fr 0.9fr 30px; gap: 6px; align-items: end; margin-bottom: 6px; }
+    .test-row input, .test-row select { padding: 7px 8px; border: 1px solid var(--color-border); border-radius: 8px; font: inherit; background: var(--color-bg); color: var(--color-text-primary); width: 100%; }
+    .test-row label { display: block; font-size: 0.7rem; color: var(--color-text-muted); margin-bottom: 2px; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+    th, td { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--color-border); }
+    .critical { color: #b91c1c; font-weight: 700; }
+    .badge { font-size: 0.72rem; padding: 2px 9px; border-radius: 20px; font-weight: 600; }
+    .badge-paid { background: rgba(59,130,246,0.14); color: #1d4ed8; }
+    .badge-in_progress { background: rgba(245,158,11,0.16); color: #b45309; }
+    .badge-completed { background: rgba(143,169,154,0.22); color: #2E7D4F; }
+    .badge-final { background: rgba(59,130,246,0.14); color: #1d4ed8; }
+    .badge-verified { background: rgba(143,169,154,0.22); color: #2E7D4F; }
+    .mini { padding: 4px 10px; font-size: 0.78rem; border-radius: 8px; border: 1px solid var(--color-border); background: var(--color-surface); cursor: pointer; }
+    @media (max-width: 900px) { .lab-grid { grid-template-columns: 1fr; } .test-row { grid-template-columns: 1fr 1fr; } }
   </style>
 </head>
 <body>
@@ -44,74 +43,296 @@
     <main class="main-content">
       <header class="top-header">
         <div>
-          <strong>المعمل</strong>
-          <span style="color:var(--color-text-muted); margin-right:12px; font-size:0.9rem">استلام العينات وإدخال النتائج</span>
+          <strong style="font-size:1.15rem">المعمل</strong>
+          <span style="color:var(--color-text-muted); margin-right:12px; font-size:0.9rem">العينات والنتائج</span>
         </div>
         <div class="header-actions">
-          <button class="icon-btn" id="themeToggle">🌙</button>
+          <span class="muted" id="userName"></span>
+          <button class="btn" id="langToggle" type="button"></button>
+          <button class="btn" id="themeToggle" type="button"></button>
         </div>
       </header>
-
       <div class="page-content">
-        <div class="lab-layout">
-          <div class="panel">
-            <div class="panel-title">العينات المستلمة</div>
-            <div class="sample-row">
-              <div>
-                <div style="font-weight:600">أحمد محمد علي</div>
-                <div style="font-size:0.8rem; color:var(--color-text-muted)">LAB38475621 • CBC + RBS</div>
-              </div>
-              <span class="badge badge-received">تم الاستلام</span>
-            </div>
-            <div class="sample-row">
-              <div>
-                <div style="font-weight:600">فاطمة حسن</div>
-                <div style="font-size:0.8rem; color:var(--color-text-muted)">LAB38475622 • كيمياء الدم</div>
-              </div>
-              <span class="badge badge-received">تم الاستلام</span>
-            </div>
+        <p class="message" id="message" role="status"></p>
+        <div class="lab-grid">
+          <div>
+            <section class="panel">
+              <div class="panel-title"><span>طلبات المعمل</span><button class="mini" id="refresh" type="button">تحديث</button></div>
+              <div id="orderList"><div class="muted">جارٍ التحميل…</div></div>
+            </section>
+            <section class="panel">
+              <div class="panel-title"><span>عينات بانتظار النتيجة</span></div>
+              <div id="sampleList"><div class="muted">—</div></div>
+            </section>
           </div>
 
-          <div class="panel">
-            <div class="panel-title">إدخال نتيجة</div>
-            <div class="form-group">
-              <label>المريض</label>
-              <input type="text" value="أحمد محمد علي — MRN00001001" readonly />
-            </div>
-            <div class="form-group">
-              <label>الفحص</label>
-              <input type="text" value="CBC" />
-            </div>
-            <div class="form-group">
-              <label>القيمة</label>
-              <input type="text" placeholder="مثال: 13.5" />
-            </div>
-            <div class="form-group">
-              <label>الوحدة</label>
-              <input type="text" placeholder="g/dL" />
-            </div>
-            <div class="form-group">
-              <label>العلم</label>
-              <select>
-                <option value="normal">طبيعي</option>
-                <option value="low">منخفض</option>
-                <option value="high">مرتفع</option>
-                <option value="critical">حرج</option>
-              </select>
-            </div>
-            <button class="btn-primary" style="margin-top:12px" onclick="alert('تم حفظ النتيجة (تجريبي)')">حفظ النتيجة</button>
+          <div>
+            <section class="panel" id="activePanel" hidden>
+              <div class="panel-title"><span id="activeTitle"></span><span class="badge" id="activeBadge"></span></div>
+              <div id="patientMeta" class="muted" style="margin-bottom:10px"></div>
+              <div id="sampleBox"></div>
+
+              <div class="panel-title" style="margin-top:10px">إدخال النتيجة</div>
+              <div class="test-row" style="font-size:0.72rem;color:var(--color-text-muted)">
+                <span>الفحص</span><span>النتيجة</span><span>الوحدة</span><span>المعدل الطبيعي</span><span>التنبيه</span><span></span>
+              </div>
+              <div id="testRows"></div>
+              <div class="actions">
+                <button class="btn" id="addTest" type="button">إضافة فحص</button>
+                <button class="btn btn-primary" id="saveResult" type="button">حفظ النتيجة</button>
+              </div>
+            </section>
+
+            <section class="panel" id="resultsPanel" hidden>
+              <div class="panel-title"><span>نتائج المريض</span></div>
+              <div id="resultList"></div>
+            </section>
+
+            <section class="panel" id="emptyPanel">
+              <div class="muted">اختر طلباً من القائمة لاستلام العينة وإدخال النتيجة.</div>
+            </section>
           </div>
         </div>
       </div>
     </main>
   </div>
-  <script>
-    document.getElementById('themeToggle').addEventListener('click', () => {
-      document.documentElement.setAttribute('data-theme',
-        document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
-    });
-  </script>
+
+  <script src="../../assets/js/i18n.js"></script>
   <script src="../../assets/js/api.js"></script>
-  <script src="../../assets/js/nav.js"></script>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const roles = session.user?.roles || [];
+    const canWork = roles.some((r) => ['super_admin', 'lab_tech', 'general_manager'].includes(r));
+    let orders = [];
+    let samples = [];
+    let selected = null;
+    let currentSample = null;
+
+    function notify(text, isError = false) {
+      $('message').textContent = text || '';
+      $('message').classList.toggle('error', isError);
+    }
+
+    async function run(button, task) {
+      if (button) button.disabled = true;
+      notify('');
+      try { await task(); }
+      catch (err) { notify(err.message, true); }
+      finally { if (button) button.disabled = false; }
+    }
+
+    function el(tag, className, text) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text != null) node.textContent = text;
+      return node;
+    }
+
+    async function load() {
+      [orders, samples] = await Promise.all([
+        api('/orders/worklist/lab?status=paid,in_progress'),
+        api('/lab/samples/pending')
+      ]);
+      renderOrders();
+      renderSamples();
+    }
+
+    function renderOrders() {
+      const box = $('orderList');
+      box.replaceChildren(...(orders.length ? orders.map((o) => {
+        const row = el('div', 'order-row');
+        if (selected?.id === o.id) row.classList.add('active');
+        row.append(el('div', 'name', `${o.patientName || ''} · ${o.mrn || ''}`));
+        const names = (o.items || []).map((i) => i.name).filter(Boolean).join('، ');
+        row.append(el('div', 'meta', `${names || 'تحليل'} · ${o.visitNumber || ''}`));
+        const badge = el('span', `badge badge-${o.status}`, o.status === 'paid' ? 'مدفوع' : 'جارٍ');
+        row.append(badge);
+        row.addEventListener('click', () => run(null, () => selectOrder(o)));
+        return row;
+      }) : [el('div', 'muted', 'لا توجد طلبات بانتظار المعمل')]));
+    }
+
+    function renderSamples() {
+      const box = $('sampleList');
+      box.replaceChildren(...(samples.length ? samples.map((s) => {
+        const row = el('div', 'order-row');
+        row.append(el('div', 'name', s.patientName || `مريض #${s.patientId}`));
+        row.append(el('div', 'meta', `${s.barcode} · ${s.sampleType}`));
+        return row;
+      }) : [el('div', 'muted', 'لا توجد عينات معلقة')]));
+    }
+
+    async function selectOrder(order) {
+      selected = order;
+      currentSample = samples.find((s) => s.orderId === order.id) || null;
+      $('activePanel').hidden = false;
+      $('resultsPanel').hidden = false;
+      $('emptyPanel').hidden = true;
+      $('activeTitle').textContent = `${order.patientName} · ${order.visitNumber}`;
+      const badge = $('activeBadge');
+      badge.className = `badge badge-${order.status}`;
+      badge.textContent = order.status === 'paid' ? 'مدفوع' : 'جارٍ';
+      $('patientMeta').textContent = (order.items || []).map((i) => i.name).filter(Boolean).join('، ');
+
+      const sampleBox = $('sampleBox');
+      sampleBox.replaceChildren();
+      if (currentSample) {
+        sampleBox.append(el('div', 'muted', `العينة: ${currentSample.barcode} · ${currentSample.sampleType} · ${new Date(currentSample.receivedAt).toLocaleString('ar-EG')}`));
+      } else {
+        const receive = el('button', 'btn', 'استلام العينة');
+        receive.type = 'button';
+        receive.disabled = !canWork;
+        receive.addEventListener('click', () => run(receive, async () => {
+          const sample = await api('/lab/samples', { orderId: order.id, sampleType: 'blood' });
+          notify(`تم استلام العينة ${sample.barcode}`);
+          await load();
+          await selectOrder({ ...order, status: 'in_progress' });
+        }));
+        sampleBox.append(receive, el('span', 'muted', '  لا يمكن إدخال نتيجة قبل استلام العينة.'));
+      }
+
+      buildTestRows(order);
+      if (currentSample) {
+        const results = await api(`/patients/${order.patientId}/lab-results?limit=10`);
+        renderResults(results);
+      } else {
+        $('resultList').replaceChildren(el('div', 'muted', '—'));
+      }
+      renderOrders();
+    }
+
+    function buildTestRows(order) {
+      const box = $('testRows');
+      box.replaceChildren();
+      const names = (order.items || []).map((i) => i.name).filter(Boolean);
+      for (const name of (names.length ? names : ['نتيجة'])) addTestRow(name);
+    }
+
+    function addTestRow(name = '') {
+      const row = el('div', 'test-row');
+      const nameWrap = el('div');
+      nameWrap.append(el('label', null, 'الفحص'));
+      const nameInput = el('input');
+      nameInput.value = name;
+      nameWrap.append(nameInput);
+      const valueWrap = el('div');
+      valueWrap.append(el('label', null, 'النتيجة'));
+      const value = el('input');
+      value.placeholder = 'مثال 12.5';
+      valueWrap.append(value);
+      const unitWrap = el('div');
+      unitWrap.append(el('label', null, 'الوحدة'));
+      const unit = el('input');
+      unitWrap.append(unit);
+      const rangeWrap = el('div');
+      rangeWrap.append(el('label', null, 'المعدل'));
+      const range = el('input');
+      rangeWrap.append(range);
+      const flagWrap = el('div');
+      flagWrap.append(el('label', null, 'التنبيه'));
+      const flag = el('select');
+      for (const [v, label] of [['normal', 'طبيعي'], ['low', 'منخفض'], ['high', 'مرتفع'], ['critical', 'حرج']]) {
+        flag.append(new Option(label, v));
+      }
+      flagWrap.append(flag);
+      const remove = el('button', 'mini', '×');
+      remove.type = 'button';
+      remove.addEventListener('click', () => row.remove());
+      row.append(nameWrap, valueWrap, unitWrap, rangeWrap, flagWrap, remove);
+      $('testRows').append(row);
+    }
+
+    function collectTests() {
+      return Array.from($('testRows').children).map((row) => {
+        const [name, value, unit, range, flag] = Array.from(row.querySelectorAll('input, select'));
+        return {
+          name: name.value.trim(), value: value.value.trim(), unit: unit.value.trim() || null,
+          referenceRange: range.value.trim() || null, flag: flag.value
+        };
+      }).filter((t) => t.name && t.value);
+    }
+
+    async function saveResult() {
+      if (!selected) throw new Error('اختر طلباً أولاً');
+      if (!currentSample) throw new Error('استلم العينة أولاً');
+      const tests = collectTests();
+      if (!tests.length) throw new Error('أدخل نتيجة واحدة على الأقل');
+      await api('/lab/results', { orderId: selected.id, tests });
+      notify('تم حفظ النتيجة وإكمال الطلب');
+      const patientId = selected.patientId;
+      selected = null;
+      await load();
+      const results = await api(`/patients/${patientId}/lab-results?limit=10`);
+      $('resultList').replaceChildren();
+      $('activePanel').hidden = true;
+      $('resultsPanel').hidden = false;
+      renderResults(results);
+    }
+
+    function renderResults(results) {
+      const box = $('resultList');
+      box.replaceChildren(...(results.length ? results.map((r) => {
+        const card = el('div');
+        card.style.marginBottom = '12px';
+        const head = el('div');
+        head.style.display = 'flex';
+        head.style.justifyContent = 'space-between';
+        head.style.alignItems = 'center';
+        head.style.gap = '8px';
+        head.append(el('span', 'muted', `${new Date(r.enteredAt).toLocaleString('ar-EG')} · نسخة ${r.version}${r.critical ? ' · ⚠ نتيجة حرجة' : ''}`));
+        const right = el('span');
+        right.append(el('span', `badge badge-${r.status}`, r.status === 'verified' ? 'معتمدة' : 'نهائية'));
+        if (r.status === 'final' && canWork) {
+          const verify = el('button', 'mini', 'اعتماد');
+          verify.type = 'button';
+          verify.style.marginRight = '6px';
+          verify.addEventListener('click', () => run(verify, async () => {
+            await api(`/lab/results/${r.id}/verify`, {});
+            notify('تم اعتماد النتيجة');
+            await selectOrder(selected);
+          }));
+          right.append(verify);
+        }
+        head.append(right);
+        card.append(head);
+        const table = el('table');
+        const thead = el('thead');
+        const hr = el('tr');
+        ['الفحص', 'النتيجة', 'الوحدة', 'المعدل'].forEach((h) => hr.append(el('th', null, h)));
+        thead.append(hr);
+        const tbody = el('tbody');
+        for (const t of r.tests) {
+          const tr = el('tr');
+          const flagClass = t.flag === 'critical' ? 'critical' : '';
+          tr.append(el('td', null, t.name));
+          tr.append(el('td', flagClass, `${t.value}${t.flag === 'high' ? ' ↑' : t.flag === 'low' ? ' ↓' : ''}`));
+          tr.append(el('td', null, t.unit || '—'));
+          tr.append(el('td', null, t.referenceRange || '—'));
+          tbody.append(tr);
+        }
+        table.append(thead, tbody);
+        card.append(table);
+        return card;
+      }) : [el('div', 'muted', 'لا توجد نتائج لهذا المريض')]));
+    }
+
+    $('refresh').addEventListener('click', (e) => run(e.currentTarget, load));
+    $('addTest').addEventListener('click', () => addTestRow());
+    $('saveResult').addEventListener('click', (e) => run(e.currentTarget, saveResult));
+
+    if (!canWork) {
+      $('saveResult').disabled = true;
+      $('addTest').disabled = true;
+    }
+    $('userName').textContent = session.user?.fullName || '';
+    if (!session.token) session.logout();
+
+    i18n.ready.then(() => {
+      initTheme($('themeToggle'));
+      i18n.initToggle($('langToggle'));
+      document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
+      return load();
+    }).catch((err) => notify(err.message, true));
+  </script>
 </body>
 </html>

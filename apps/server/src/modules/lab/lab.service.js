@@ -1,134 +1,217 @@
 /**
- * Lab Service
- * Phase 4 - Laboratory
- * Rules from plan:
- * - Receive sample after payment
- * - Results with LOINC-ready codes
- * - Event: lab.result_ready
- * - Linked to order + visit + patient
+ * Lab Service — Phase 4, persisted.
+ * Rules from the plan:
+ * - No sample before the order is paid
+ * - Results are LOINC-ready, critical flags are surfaced
+ * - Entering a final result completes the order
+ * - Results are never deleted; corrections create a new version
  */
-
 const { AppError, ErrorCodes } = require('../../core/errors/AppError');
 const { logger } = require('../../core/logger/logger');
-const { eventBus, DomainEvents } = require('../../core/events/EventBus');
+const { DomainEvents } = require('../../core/events/EventBus');
+const { isDatabaseMock, getPool, withTransaction } = require('../../core/db/pool');
+const audit = require('../../core/audit/audit');
+const outbox = require('../../jobs/outbox-relay');
 
-const samples = new Map();
-const results = new Map();
+const branchOf = (user) => user?.branchId || 1;
+const userId = (user) => (Number.isInteger(user?.id) ? user.id : null);
+
+function requireDb() {
+  if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'المعمل يحتاج قاعدة بيانات', 503);
+}
+
+const rowToSample = (r) => ({
+  id: r.id, orderId: r.order_id, patientId: r.patient_id, visitId: r.visit_id,
+  sampleType: r.sample_type, barcode: r.barcode, status: r.status,
+  receivedBy: r.received_by, receivedAt: r.received_at,
+  patientName: r.patient_name, mrn: r.mrn, visitNumber: r.visit_number,
+  orderStatus: r.order_status, priority: r.priority, items: r.items
+});
+
+const rowToResult = (r) => ({
+  id: r.id, orderId: r.order_id, sampleId: r.sample_id, patientId: r.patient_id,
+  visitId: r.visit_id, version: r.version, tests: r.tests || [], critical: r.critical,
+  status: r.status, enteredBy: r.entered_by, enteredByName: r.entered_by_name || null,
+  enteredAt: r.entered_at, verifiedBy: r.verified_by, verifiedAt: r.verified_at,
+  patientName: r.patient_name, mrn: r.mrn
+});
+
+async function loadOrder(client, orderId, user, forUpdate = false) {
+  const { rows } = await client.query(
+    `SELECT * FROM clinical_orders WHERE id = $1${forUpdate ? ' FOR UPDATE' : ''}`, [orderId]);
+  const order = rows[0];
+  if (!order || order.branch_id !== branchOf(user)) {
+    throw new AppError(ErrorCodes.NOT_FOUND, 'الطلب غير موجود', 404);
+  }
+  if (order.order_type !== 'lab') {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'هذا الطلب ليس طلب معمل', 400);
+  }
+  return order;
+}
 
 /**
- * Receive a sample for an order
+ * Receive a sample. Payment must have happened first.
  */
 async function receiveSample(data, user) {
-  const { orderId, patientId, visitId, sampleType = 'blood', barcode = null } = data;
+  requireDb();
+  const { orderId, sampleType = 'blood', barcode = null } = data;
+  if (!orderId) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'رقم الطلب مطلوب', 400);
 
-  if (!orderId || !patientId) {
-    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'رقم الطلب والمريض مطلوبان', 400);
-  }
-
-  const sample = {
-    id: `smp_${Date.now()}`,
-    orderId,
-    patientId,
-    visitId,
-    sampleType,
-    barcode: barcode || `LAB${Date.now().toString().slice(-8)}`,
-    status: 'received', // received | processing | completed | rejected
-    receivedAt: new Date().toISOString(),
-    receivedBy: user?.id,
-    branchId: user?.branchId || 1
-  };
-
-  samples.set(sample.id, sample);
-
-  await eventBus.publish(DomainEvents.LAB_SAMPLE_RECEIVED, {
-    sampleId: sample.id,
-    orderId,
-    patientId,
-    barcode: sample.barcode
-  });
-
+  const sample = await withTransaction(async (client) => {
+    const order = await loadOrder(client, orderId, user, true);
+    if (!['paid', 'in_progress'].includes(order.status)) {
+      throw new AppError(ErrorCodes.CONFLICT, 'لا يمكن استلام عينة قبل سداد الطلب', 409, {
+        orderStatus: order.status
+      });
+    }
+    const existing = await client.query(
+      "SELECT id FROM lab_samples WHERE order_id = $1 AND status <> 'rejected'", [orderId]);
+    if (existing.rows[0]) {
+      throw new AppError(ErrorCodes.CONFLICT, 'تم استلام عينة لهذا الطلب بالفعل', 409, {
+        sampleId: existing.rows[0].id
+      });
+    }
+    const code = barcode || `LAB${Date.now().toString().slice(-9)}${Math.floor(Math.random() * 90 + 10)}`;
+    const { rows } = await client.query(
+      `INSERT INTO lab_samples (order_id, patient_id, visit_id, sample_type, barcode, received_by, branch_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+      [order.id, order.patient_id, order.visit_id, sampleType, code, userId(user), order.branch_id]);
+    if (order.status === 'paid') {
+      await client.query("UPDATE clinical_orders SET status = 'in_progress' WHERE id = $1", [order.id]);
+    }
+    await audit.record(client, {
+      user, action: 'lab.sample.receive', entity: 'lab_sample', entityId: rows[0].id,
+      after: { orderId, barcode: code, sampleType }
+    });
+    await outbox.enqueue(client, DomainEvents.LAB_SAMPLE_RECEIVED, {
+      sampleId: rows[0].id, orderId, patientId: order.patient_id, barcode: code
+    });
+    return rowToSample(rows[0]);
+  }, user);
+  outbox.notify();
   logger.info('Lab sample received', { sampleId: sample.id, barcode: sample.barcode });
   return sample;
 }
 
 /**
- * Enter lab result
+ * Enter a final result. Requires a received sample, and completes the order.
  */
 async function enterResult(data, user) {
-  const {
-    orderId,
-    sampleId,
-    patientId,
-    visitId,
-    tests = [] // [{ code, name, value, unit, referenceRange, flag }]
-  } = data;
-
-  if (!orderId || !tests.length) {
-    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'بيانات النتيجة غير مكتملة', 400);
+  requireDb();
+  const { orderId, tests = [] } = data;
+  if (!orderId || !Array.isArray(tests) || tests.length === 0) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'بيانات النتيجة غير مكتملة', 400, {
+      fields: ['orderId', 'tests']
+    });
   }
+  const clean = tests.map((t) => ({
+    code: t.code || null,
+    name: t.name,
+    value: t.value,
+    unit: t.unit || null,
+    referenceRange: t.referenceRange || null,
+    flag: ['normal', 'low', 'high', 'critical'].includes(t.flag) ? t.flag : 'normal'
+  }));
+  const critical = clean.some((t) => t.flag === 'critical');
 
-  const result = {
-    id: `res_${Date.now()}`,
-    orderId,
-    sampleId,
-    patientId,
-    visitId,
-    tests: tests.map(t => ({
-      code: t.code || null,          // LOINC ready
-      name: t.name,
-      value: t.value,
-      unit: t.unit || null,
-      referenceRange: t.referenceRange || null,
-      flag: t.flag || 'normal'       // normal | low | high | critical
-    })),
-    status: 'final',
-    enteredBy: user?.id,
-    enteredAt: new Date().toISOString(),
-    verifiedBy: null,
-    verifiedAt: null
-  };
-
-  results.set(result.id, result);
-
-  await eventBus.publish(DomainEvents.LAB_RESULT_READY, {
-    resultId: result.id,
-    orderId,
-    patientId,
-    visitId,
-    hasCritical: result.tests.some(t => t.flag === 'critical')
-  });
-
-  logger.info('Lab result entered', {
-    resultId: result.id,
-    orderId,
-    testsCount: tests.length
-  });
-
+  const result = await withTransaction(async (client) => {
+    const order = await loadOrder(client, orderId, user, true);
+    if (!['in_progress', 'paid'].includes(order.status)) {
+      throw new AppError(ErrorCodes.CONFLICT, 'لا يمكن إدخال نتيجة لطلب غير جارٍ', 409, {
+        orderStatus: order.status
+      });
+    }
+    const sample = await client.query(
+      `SELECT id FROM lab_samples WHERE order_id = $1 AND status IN ('received','processing')`,
+      [orderId]);
+    if (!sample.rows[0]) {
+      throw new AppError(ErrorCodes.CONFLICT, 'استلم العينة أولاً قبل إدخال النتيجة', 409);
+    }
+    const version = await client.query(
+      'SELECT COALESCE(MAX(version), 0) + 1 AS next FROM lab_results WHERE order_id = $1', [orderId]);
+    const { rows } = await client.query(
+      `INSERT INTO lab_results (order_id, sample_id, patient_id, visit_id, version, tests, critical,
+         status, entered_by, branch_id)
+       VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,'final',$8,$9) RETURNING *`,
+      [orderId, sample.rows[0].id, order.patient_id, order.visit_id, version.rows[0].next,
+        JSON.stringify(clean), critical, userId(user), order.branch_id]);
+    await client.query("UPDATE clinical_orders SET status = 'completed' WHERE id = $1", [order.id]);
+    await client.query("UPDATE lab_samples SET status = 'completed' WHERE id = $1", [sample.rows[0].id]);
+    await audit.record(client, {
+      user, action: 'lab.result.enter', entity: 'lab_result', entityId: rows[0].id,
+      after: { orderId, version: version.rows[0].next, critical, tests: clean }
+    });
+    await outbox.enqueue(client, DomainEvents.LAB_RESULT_READY, {
+      resultId: rows[0].id, orderId, patientId: order.patient_id, visitId: order.visit_id, hasCritical: critical
+    });
+    return rowToResult({ ...rows[0], entered_by_name: user?.fullName || user?.username });
+  }, user);
+  outbox.notify();
+  logger.info('Lab result entered', { resultId: result.id, orderId, critical });
   return result;
 }
 
 /**
- * Get results for a patient
+ * Senior lab staff verify a final result.
  */
-async function getPatientResults(patientId, limit = 20) {
-  return Array.from(results.values())
-    .filter(r => r.patientId === patientId)
-    .sort((a, b) => new Date(b.enteredAt) - new Date(a.enteredAt))
-    .slice(0, limit);
+async function verifyResult(resultId, user) {
+  requireDb();
+  const { rows } = await getPool().query(
+    `UPDATE lab_results SET status = 'verified', verified_by = $2, verified_at = NOW()
+      WHERE id = $1 AND branch_id = $3 AND status = 'final' RETURNING *`,
+    [resultId, userId(user), branchOf(user)]);
+  if (!rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'النتيجة غير موجودة أو تم اعتمادها', 404);
+  await audit.record(getPool(), {
+    user, action: 'lab.result.verify', entity: 'lab_result', entityId: resultId,
+    before: { status: 'final' }, after: { status: 'verified' }
+  });
+  return rowToResult(rows[0]);
 }
 
-/**
- * Get pending samples
- */
-async function getPendingSamples(branchId) {
-  return Array.from(samples.values())
-    .filter(s => s.status === 'received' || s.status === 'processing')
-    .filter(s => !branchId || s.branchId === branchId);
+async function getPatientResults(patientId, limit = 20, user) {
+  requireDb();
+  const { rows } = await getPool().query(
+    `SELECT r.*, u.full_name AS entered_by_name
+       FROM lab_results r LEFT JOIN users u ON u.id = r.entered_by
+      WHERE r.patient_id = $1
+      ORDER BY r.entered_at DESC LIMIT $2`,
+    [patientId, Math.min(Number(limit) || 20, 100)]);
+  if (user) await audit.recordAccess(user, [patientId], 'lab.result.view');
+  return rows.map(rowToResult);
+}
+
+async function getPendingSamples(user) {
+  requireDb();
+  const { rows } = await getPool().query(
+    `SELECT s.*, p.full_name AS patient_name, p.mrn, v.visit_number, o.status AS order_status,
+            o.priority, o.items
+       FROM lab_samples s
+       JOIN patients p ON p.id = s.patient_id
+       JOIN visits v ON v.id = s.visit_id
+       JOIN clinical_orders o ON o.id = s.order_id
+      WHERE s.branch_id = $1 AND s.status IN ('received','processing')
+      ORDER BY s.received_at`, [branchOf(user)]);
+  return rows.map(rowToSample);
+}
+
+async function getResult(resultId, user) {
+  requireDb();
+  const { rows } = await getPool().query(
+    `SELECT r.*, u.full_name AS entered_by_name, p.full_name AS patient_name, p.mrn
+       FROM lab_results r
+       JOIN patients p ON p.id = r.patient_id
+       LEFT JOIN users u ON u.id = r.entered_by
+      WHERE r.id = $1 AND r.branch_id = $2`, [resultId, branchOf(user)]);
+  if (!rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'النتيجة غير موجودة', 404);
+  await audit.recordAccess(user, [rows[0].patient_id], 'lab.result.view');
+  return rowToResult(rows[0]);
 }
 
 module.exports = {
   receiveSample,
   enterResult,
+  verifyResult,
   getPatientResults,
-  getPendingSamples
+  getPendingSamples,
+  getResult
 };

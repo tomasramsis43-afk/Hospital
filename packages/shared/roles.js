@@ -114,6 +114,9 @@ const RolePermissions = {
   [Roles.LAB_TECH]: [
     'patient:read', 'order:create', 'lab:result'
   ],
+  [Roles.RADIOLOGY_TECH]: [
+    'patient:read', 'order:create', 'radiology:report'
+  ],
   [Roles.IT_ADMIN]: [
     'user:manage', 'role:assign', 'audit:read'
   ],

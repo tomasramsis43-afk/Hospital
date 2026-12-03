@@ -463,6 +463,82 @@ test('EMR: notes persist, allergies travel with the encounter, orders follow the
   assert.strictEqual(longitudinal.body.length, 1);
 });
 
+// ---------------- Phase 4: laboratory and radiology ----------------
+
+test('lab and radiology: payment first, sample, critical results, report verification', async () => {
+  await auth.createUser({ username: 'lab1', password, fullName: 'Lab Tech', roles: ['lab_tech'] });
+  await auth.createUser({ username: 'rad1', password, fullName: 'Radiology Tech', roles: ['radiology_tech'] });
+  const admin = (await login('admin')).body.token;
+  const doctor = (await login('doctor')).body.token;
+  const labTech = (await login('lab1')).body.token;
+  const radTech = (await login('rad1')).body.token;
+
+  const patient = await call('/api/patients', { fullName: 'مريض تحاليل', phone: '01066660000' }, admin);
+  const visit = await call('/api/visits', { patientId: patient.body.id }, admin);
+
+  const labOrder = await call('/api/emr/orders', {
+    visitId: visit.body.id, orderType: 'lab', items: [{ name: 'CBC' }]
+  }, doctor);
+  assert.strictEqual(labOrder.status, 201);
+
+  const early = await call('/api/lab/samples', { orderId: labOrder.body.id }, labTech);
+  assert.strictEqual(early.status, 409, 'no sample before payment');
+
+  await call(`/api/orders/${labOrder.body.id}/status`, { status: 'paid' }, doctor);
+  const sample = await call('/api/lab/samples', { orderId: labOrder.body.id, sampleType: 'blood' }, labTech);
+  assert.strictEqual(sample.status, 201);
+  assert.match(sample.body.barcode, /^LAB/);
+
+  const duplicate = await call('/api/lab/samples', { orderId: labOrder.body.id }, labTech);
+  assert.strictEqual(duplicate.status, 409);
+
+  const result = await call('/api/lab/results', {
+    orderId: labOrder.body.id,
+    tests: [
+      { code: '718-7', name: 'Hemoglobin', value: '7.2', unit: 'g/dL', referenceRange: '12-16', flag: 'critical' },
+      { code: '4544-3', name: 'Hematocrit', value: '22', unit: '%', referenceRange: '36-46', flag: 'low' }
+    ]
+  }, labTech);
+  assert.strictEqual(result.status, 201);
+  assert.strictEqual(result.body.critical, true);
+  assert.strictEqual(result.body.version, 1);
+  assert.strictEqual((await call(`/api/orders/${labOrder.body.id}`, null, doctor)).body.status, 'completed');
+
+  const verified = await call(`/api/lab/results/${result.body.id}/verify`, {}, labTech);
+  assert.strictEqual(verified.status, 200);
+  assert.strictEqual(verified.body.status, 'verified');
+
+  const patientResults = await call(`/api/patients/${patient.body.id}/lab-results`, null, doctor);
+  assert.strictEqual(patientResults.status, 200);
+  assert.strictEqual(patientResults.body.length, 1);
+  assert.strictEqual(patientResults.body[0].tests[0].code, '718-7');
+
+  const radOrder = await call('/api/emr/orders', {
+    visitId: visit.body.id, orderType: 'radiology', items: [{ name: 'Chest X-ray' }]
+  }, doctor);
+  const earlyReport = await call('/api/radiology/reports', {
+    orderId: radOrder.body.id, modality: 'XRAY', impression: 'سليم'
+  }, radTech);
+  assert.strictEqual(earlyReport.status, 409);
+
+  await call(`/api/orders/${radOrder.body.id}/status`, { status: 'paid' }, doctor);
+  const report = await call('/api/radiology/reports', {
+    orderId: radOrder.body.id, modality: 'XRAY', bodyPart: 'الصدر',
+    findings: 'لا توجد بؤر مرضية', impression: 'صورة طبيعية'
+  }, radTech);
+  assert.strictEqual(report.status, 201);
+  assert.strictEqual(report.body.status, 'final');
+  assert.strictEqual((await call(`/api/orders/${radOrder.body.id}`, null, doctor)).body.status, 'completed');
+
+  const verifiedReport = await call(`/api/radiology/reports/${report.body.id}/verify`, {}, radTech);
+  assert.strictEqual(verifiedReport.status, 200);
+  assert.strictEqual(verifiedReport.body.status, 'verified');
+
+  const doctorRead = await call(`/api/patients/${patient.body.id}/radiology-reports`, null, doctor);
+  assert.strictEqual(doctorRead.status, 200);
+  assert.strictEqual(doctorRead.body.length, 1);
+});
+
 // ---------------- Phase 0: two-factor authentication ----------------
 
 test('2FA: enrolment, challenge-only login, TOTP and single-use backup codes', async () => {

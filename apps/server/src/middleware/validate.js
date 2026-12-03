@@ -94,6 +94,31 @@ const schemas = {
     status: z.enum(['pending', 'paid', 'in_progress', 'completed', 'cancelled']),
     note: optional(text(1000))
   }),
+  labSample: z.object({
+    orderId: id,
+    sampleType: z.enum(['blood', 'urine', 'stool', 'sputum', 'swab', 'other']).default('blood'),
+    barcode: optional(text(40))
+  }),
+  labResult: z.object({
+    orderId: id,
+    tests: z.array(z.object({
+      code: optional(text(40)),
+      name: text(200),
+      value: text(200),
+      unit: optional(text(40)),
+      referenceRange: optional(text(80)),
+      flag: z.enum(['normal', 'low', 'high', 'critical']).default('normal')
+    })).min(1).max(100)
+  }),
+  radiologyReport: z.object({
+    orderId: id,
+    modality: z.enum(['XRAY', 'CT', 'MRI', 'US', 'MAMMO']),
+    bodyPart: optional(text(80)),
+    findings: optional(text(8000)),
+    impression: optional(text(4000)),
+    recommendation: optional(text(4000)),
+    finalize: z.boolean().default(true)
+  }),
   twoFactorCode: z.object({ code: text(20) }),
   twoFactorVerify: z.object({ challengeToken: text(2000), code: text(20) }),
   twoFactorDisable: z.object({ password: z.string().min(1).max(200), code: text(20) }),
@@ -103,7 +128,7 @@ const schemas = {
 const labels = {
   username: 'اسم المستخدم', password: 'كلمة المرور (12 حرفاً على الأقل)', fullName: 'الاسم الكامل',
   phone: 'رقم الهاتف', nationalId: 'الرقم القومي', dateOfBirth: 'تاريخ الميلاد', gender: 'النوع',
-  bloodType: 'فصيلة الدم', amount: 'المبلغ', method: 'طريقة الدفع', items: 'بنود الفاتورة', visitId: 'الزيارة', openingBalance: 'رصيد الافتتاح', closingBalance: 'رصيد الإقفال', scheduledAt: 'موعد الحجز', durationMin: 'مدة الموعد', doctorId: 'الطبيب', reason: 'السبب', sourceId: 'الملف المراد دمجه', targetId: 'الملف المراد الإبقاء عليه', allergies: 'الحساسية', patientId: 'المريض', specialty: 'التخصص', discountPercent: 'نسبة الخصم', discountReason: 'سبب الخصم', approvalUsername: 'اسم المشرف المعتمد', approvalPassword: 'كلمة مرور المشرف', chiefComplaint: 'الشكوى الرئيسية', history: 'التاريخ المرضي', examination: 'الفحص الإكلينيكي', diagnosis: 'التشخيص', plan: 'الخطة العلاجية', orderType: 'نوع الطلب', priority: 'الأولوية', status: 'الحالة', note: 'ملاحظة'
+  bloodType: 'فصيلة الدم', amount: 'المبلغ', method: 'طريقة الدفع', items: 'بنود الفاتورة', visitId: 'الزيارة', openingBalance: 'رصيد الافتتاح', closingBalance: 'رصيد الإقفال', scheduledAt: 'موعد الحجز', durationMin: 'مدة الموعد', doctorId: 'الطبيب', reason: 'السبب', sourceId: 'الملف المراد دمجه', targetId: 'الملف المراد الإبقاء عليه', allergies: 'الحساسية', patientId: 'المريض', specialty: 'التخصص', discountPercent: 'نسبة الخصم', discountReason: 'سبب الخصم', approvalUsername: 'اسم المشرف المعتمد', approvalPassword: 'كلمة مرور المشرف', chiefComplaint: 'الشكوى الرئيسية', history: 'التاريخ المرضي', examination: 'الفحص الإكلينيكي', diagnosis: 'التشخيص', plan: 'الخطة العلاجية', orderType: 'نوع الطلب', priority: 'الأولوية', status: 'الحالة', note: 'ملاحظة', sampleType: 'نوع العينة', barcode: 'الباركود', name: 'اسم الفحص', value: 'النتيجة', unit: 'الوحدة', referenceRange: 'المعدل الطبيعي', flag: 'التنبيه', modality: 'نوع الأشعة', bodyPart: 'منطقة التصوير', findings: 'الوصف', impression: 'الانطباع التشخيصي', recommendation: 'التوصية'
 };
 
 function validate(name) {

@@ -23,6 +23,8 @@ const cashier = require('./modules/cashier/cashier.service');
 const reports = require('./modules/reports/reports.service');
 const emr = require('./modules/emr/emr.service');
 const orders = require('./modules/emr/orders.service');
+const lab = require('./modules/lab/lab.service');
+const radiology = require('./modules/radiology/radiology.service');
 const { idempotent } = require('./middleware/idempotency');
 
 // Route ids must be plain positive integers
@@ -165,6 +167,40 @@ function buildApiRouter() {
   }));
   r.post('/orders/:id/status', authenticate, requireAnyPermission('order:create', 'lab:result', 'radiology:report'), intParam, validate('orderStatus'), wrap(async (req, res) => {
     res.json(await orders.updateOrderStatus(req.params.id, req.body.status, req.user, req.body.note));
+  }));
+
+  // ---------- Laboratory ----------
+  r.post('/lab/samples', authenticate, requirePermission('lab:result'), validate('labSample'), wrap(async (req, res) => {
+    res.status(201).json(await lab.receiveSample(req.body, req.user));
+  }));
+  r.get('/lab/samples/pending', authenticate, requirePermission('lab:result'), wrap(async (req, res) => {
+    res.json(await lab.getPendingSamples(req.user));
+  }));
+  r.post('/lab/results', authenticate, requirePermission('lab:result'), validate('labResult'), wrap(async (req, res) => {
+    res.status(201).json(await lab.enterResult(req.body, req.user));
+  }));
+  r.get('/lab/results/:id', authenticate, requireAnyPermission('lab:result', 'emr:read'), intParam, wrap(async (req, res) => {
+    res.json(await lab.getResult(req.params.id, req.user));
+  }));
+  r.post('/lab/results/:id/verify', authenticate, requirePermission('lab:result'), intParam, wrap(async (req, res) => {
+    res.json(await lab.verifyResult(req.params.id, req.user));
+  }));
+  r.get('/patients/:id/lab-results', authenticate, requireAnyPermission('lab:result', 'emr:read'), intParam, wrap(async (req, res) => {
+    res.json(await lab.getPatientResults(req.params.id, req.query.limit, req.user));
+  }));
+
+  // ---------- Radiology ----------
+  r.post('/radiology/reports', authenticate, requirePermission('radiology:report'), validate('radiologyReport'), wrap(async (req, res) => {
+    res.status(201).json(await radiology.createReport(req.body, req.user));
+  }));
+  r.get('/radiology/reports/:id', authenticate, requireAnyPermission('radiology:report', 'emr:read'), intParam, wrap(async (req, res) => {
+    res.json(await radiology.getReport(req.params.id, req.user));
+  }));
+  r.post('/radiology/reports/:id/verify', authenticate, requirePermission('radiology:report'), intParam, wrap(async (req, res) => {
+    res.json(await radiology.verifyReport(req.params.id, req.user));
+  }));
+  r.get('/patients/:id/radiology-reports', authenticate, requireAnyPermission('radiology:report', 'emr:read'), intParam, wrap(async (req, res) => {
+    res.json(await radiology.getPatientReports(req.params.id, req.query.limit, req.user));
   }));
 
   // ---------- Appointments ----------
