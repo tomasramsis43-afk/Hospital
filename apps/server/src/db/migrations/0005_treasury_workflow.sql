@@ -8,6 +8,7 @@ CREATE TABLE IF NOT EXISTS service_catalog (
   name_en VARCHAR(180),
   department VARCHAR(80) NOT NULL,
   price NUMERIC(14,2) NOT NULL CHECK (price > 0),
+  branch_id INT REFERENCES branches(id),
   is_active BOOLEAN NOT NULL DEFAULT true,
   created_by INT REFERENCES users(id),
   updated_by INT REFERENCES users(id),
