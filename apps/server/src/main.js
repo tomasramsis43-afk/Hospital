@@ -1,39 +1,32 @@
 /**
  * Hospital System - API Server Entry Point
- * Connected to Neon PostgreSQL
  */
-
 require('dotenv').config();
 const { config } = require('./config');
 const { logger } = require('./core/logger/logger');
 const { eventBus, DomainEvents } = require('./core/events/EventBus');
-const { initDb, isDatabaseMock, getPool } = require('./core/db/pool');
+const { initDb, closeDb } = require('./core/db/pool');
+const { createApp } = require('./app');
 
 async function bootstrap() {
-  logger.info('Hospital System starting', {
-    env: config.env,
-    port: config.port,
-    design: 'Luxury Minimal — Quiet Elegance'
-  });
-
-  await initDb(config.db);
-
-  if (isDatabaseMock()) {
-    logger.warn('Running with MOCK database');
-  } else {
-    const pool = getPool();
-    const res = await pool.query('SELECT COUNT(*) as tables FROM information_schema.tables WHERE table_schema = \'public\'');
-    logger.info('Connected to Neon PostgreSQL', {
-      tables: res.rows[0].tables
-    });
-  }
+  logger.info('Hospital System starting', { env: config.env, port: config.port });
+  await initDb();
 
   eventBus.subscribe(DomainEvents.INVOICE_PAID, (event) => {
     logger.info('Domain event', { name: event.name, id: event.id });
   });
 
-  logger.info('System ready');
-  logger.info('Phases 0-10 foundation loaded + Neon connected');
+  const server = createApp().listen(config.port, () => {
+    logger.info('API listening', { port: config.port });
+  });
+
+  const shutdown = (sig) => {
+    logger.info('Shutting down', { signal: sig });
+    server.close(async () => { await closeDb(); process.exit(0); });
+    setTimeout(() => process.exit(1), 10000).unref();
+  };
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
 }
 
 bootstrap().catch((err) => {

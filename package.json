@@ -9,10 +9,11 @@
   ],
   "scripts": {
     "dev": "node apps/server/src/main.js",
-    "worker": "node apps/server/src/worker.js",
-    "dev:web": "echo 'Open apps/web/screens/dashboard/index.html'",
-    "db:migrate": "echo 'Run migrations'",
-    "test": "echo 'Tests coming'"
+    "migrate": "node scripts/migrate.js",
+    "seed": "node scripts/seed-admin.js",
+    "db:test": "node scripts/test-db.js",
+    "test": "node --test \"apps/server/tests/**/*.test.js\"",
+    "dev:web": "echo Open apps/web/screens/dashboard/index.html"
   },
   "engines": {
     "node": ">=20"
@@ -35,7 +36,11 @@
   },
   "homepage": "https://github.com/tomasramsis43-afk/Hospital#readme",
   "dependencies": {
+    "argon2": "^0.45.2",
     "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "helmet": "^8.3.0",
+    "jsonwebtoken": "^9.0.3",
     "pg": "^8.23.1"
   }
 }

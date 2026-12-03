@@ -28,7 +28,7 @@ const config = {
   },
 
   security: {
-    jwtSecret: process.env.JWT_SECRET || 'change-me-in-production-very-long-secret',
+    jwtSecret: process.env.JWT_SECRET || 'dev-only-insecure-secret-change-me',
     jwtExpiresIn: '8h',
     bcryptRounds: 12,
     idempotencyHeader: 'Idempotency-Key'
@@ -44,5 +44,10 @@ const config = {
   supportedLocales: ['ar', 'en'],
   timezone: 'Africa/Cairo'
 };
+
+if (config.env === 'production' &&
+    (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32)) {
+  throw new Error('JWT_SECRET must be set (32+ chars) in production');
+}
 
 module.exports = { config };

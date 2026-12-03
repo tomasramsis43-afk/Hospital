@@ -1,83 +1,29 @@
 /**
- * Database Pool - Neon PostgreSQL Ready
- * Supports DATABASE_URL (recommended for Neon) or individual vars
+ * Database Pool (PostgreSQL / Neon)
+ * Fails fast: the server never silently falls back to a fake database.
  */
-
 const { logger } = require('../logger/logger');
+const { buildPoolConfig } = require('./poolConfig');
 
 let pool = null;
-let isMock = true;
 
-async function createPool(config) {
-  // Try to load real pg
-  let pg;
-  try {
-    pg = require('pg');
-  } catch (err) {
-    logger.warn('pg package not installed yet - using mock pool');
-    logger.warn('Run: npm install pg dotenv');
-    return createMockPool();
-  }
-
-  const connectionString = process.env.DATABASE_URL;
-
-  const poolConfig = connectionString
-    ? {
-        connectionString,
-        ssl: { rejectUnauthorized: false }, // required for Neon
-        max: 10,
-        idleTimeoutMillis: 30000
-      }
-    : {
-        host: config.host || process.env.DB_HOST || 'localhost',
-        port: config.port || parseInt(process.env.DB_PORT || '5432', 10),
-        database: config.database || process.env.DB_NAME || 'hospital',
-        user: config.user || process.env.DB_USER || 'hospital',
-        password: config.password || process.env.DB_PASSWORD || '',
-        ssl: (config.ssl || process.env.DB_SSL === 'true')
-          ? { rejectUnauthorized: false }
-          : false,
-        max: 10
-      };
-
-  const realPool = new pg.Pool(poolConfig);
-
-  // Test connection
-  try {
-    const client = await realPool.connect();
-    const res = await client.query('SELECT NOW() as now, current_database() as db');
-    client.release();
-    isMock = false;
-    logger.info('Connected to Neon PostgreSQL', {
-      database: res.rows[0].db,
-      time: res.rows[0].now
-    });
-  } catch (err) {
-    logger.error('Failed to connect to database', { message: err.message });
-    logger.warn('Falling back to mock pool');
-    return createMockPool();
-  }
-
-  return realPool;
+async function initDb() {
+  try { require('dotenv').config(); } catch (e) { /* optional */ }
+  const { Pool } = require('pg');
+  const p = new Pool(buildPoolConfig());
+  const res = await p.query('SELECT NOW() AS now, current_database() AS db');
+  logger.info('Connected to PostgreSQL', { database: res.rows[0].db });
+  pool = p;
+  return pool;
 }
 
-function createMockPool() {
-  isMock = true;
-  return {
-    query: async (text, params) => {
-      logger.debug('MOCK DB Query', { text: text.substring(0, 80) });
-      return { rows: [], rowCount: 0 };
-    },
-    connect: async () => ({
-      query: async () => ({ rows: [], rowCount: 0 }),
-      release: () => {}
-    })
-  };
+function getPool() {
+  if (!pool) throw new Error('Database not initialized. Call initDb first.');
+  return pool;
 }
 
 async function withTransaction(fn) {
-  if (!pool) throw new Error('Database not initialized');
-  const client = await pool.connect();
+  const client = await getPool().connect();
   try {
     await client.query('BEGIN');
     const result = await fn(client);
@@ -91,30 +37,11 @@ async function withTransaction(fn) {
   }
 }
 
-async function initDb(config = {}) {
-  // Load .env if available
-  try {
-    require('dotenv').config();
-  } catch (e) {
-    // dotenv not installed yet
-  }
-
-  pool = await createPool(config);
-  return pool;
+async function closeDb() {
+  if (pool) { await pool.end(); pool = null; }
 }
 
-function getPool() {
-  if (!pool) throw new Error('Database not initialized. Call initDb first.');
-  return pool;
-}
+// Kept for backward compatibility with older callers: there is no mock anymore.
+function isDatabaseMock() { return false; }
 
-function isDatabaseMock() {
-  return isMock;
-}
-
-module.exports = {
-  initDb,
-  getPool,
-  withTransaction,
-  isDatabaseMock
-};
+module.exports = { initDb, getPool, withTransaction, closeDb, isDatabaseMock };

@@ -1,7 +1,8 @@
 /**
  * Initialize core hospital schema on Neon
  */
-require('dotenv').config();
+require("dotenv").config();
+console.warn("DEPRECATED: use `npm run migrate` (scripts/migrate.js) instead.");
 const { Pool } = require('pg');
 
 const pool = new Pool({
