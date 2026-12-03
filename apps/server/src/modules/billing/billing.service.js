@@ -22,6 +22,8 @@ const branchOf = (user) => user?.branchId || 1;
 
 const rowToInvoice = (r) => ({
   id: r.id, invoiceNumber: r.invoice_number, visitId: r.visit_id, patientId: r.patient_id,
+  subtotal: r.subtotal ?? r.total, discountTotal: r.discount_total ?? '0.00',
+  discountPolicyId: r.discount_policy_id ?? null,
   total: r.total, paidAmount: r.paid_amount, remaining: r.remaining ?? undefined,
   status: r.status, version: r.version, branchId: r.branch_id, createdAt: r.created_at,
   voidedAt: r.voided_at, voidReason: r.void_reason
@@ -43,32 +45,95 @@ async function lockInvoice(client, id, user, ifMatch) {
   return inv;
 }
 
-async function createInvoice({ visitId, items }, user) {
+async function createInvoice({ visitId, items, discountPolicyId = null }, user) {
   requireDb();
+  if (!Array.isArray(items) || items.length === 0) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'يجب اختيار خدمة واحدة على الأقل', 400);
+  }
+  const serviceIds = items.map((item) => item.serviceId);
+  if (new Set(serviceIds).size !== serviceIds.length) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'لا تكرر الخدمة؛ عدّل الكمية في نفس السطر', 400);
+  }
+
   const created = await withTransaction(async (client) => {
-    const v = await client.query('SELECT id, patient_id, branch_id FROM visits WHERE id = $1', [visitId]);
+    const v = await client.query(
+      'SELECT id, patient_id, branch_id FROM visits WHERE id = $1 AND branch_id = $2',
+      [visitId, branchOf(user)]);
     const visit = v.rows[0];
-    if (!visit || visit.branch_id !== branchOf(user)) throw new AppError(ErrorCodes.NOT_FOUND, 'الزيارة غير موجودة', 404);
-    const { rows } = await client.query(
+    if (!visit) throw new AppError(ErrorCodes.NOT_FOUND, 'الزيارة غير موجودة', 404);
+
+    let policy = null;
+    if (discountPolicyId) {
+      const p = await client.query(
+        `SELECT * FROM discount_policies
+         WHERE id = $1 AND is_active = true
+           AND (starts_at IS NULL OR starts_at <= NOW())
+           AND (ends_at IS NULL OR ends_at > NOW())
+         FOR SHARE`, [discountPolicyId]);
+      policy = p.rows[0];
+      if (!policy) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'قاعدة الخصم غير متاحة حالياً', 400);
+    }
+
+    const { rows: [invoice] } = await client.query(
       `INSERT INTO invoices (invoice_number, visit_id, patient_id, branch_id, created_by)
        VALUES ('INV' || lpad(nextval('invoice_seq')::text, 8, '0'), $1,$2,$3,$4) RETURNING id`,
-      [visit.id, visit.patient_id, visit.branch_id, userId(user)]);
-    const invoiceId = rows[0].id;
-    await client.query(
-      `INSERT INTO invoice_items (invoice_id, description, amount, quantity)
-       SELECT $1, d, a::numeric, q FROM unnest($2::text[], $3::text[], $4::int[]) AS t(d, a, q)`,
-      [invoiceId, items.map((i) => i.description), items.map((i) => i.amount), items.map((i) => i.quantity)]);
-    const upd = await client.query(
-      `UPDATE invoices SET total = (SELECT COALESCE(SUM(amount * quantity), 0) FROM invoice_items WHERE invoice_id = $1)
-       WHERE id = $1 RETURNING *`, [invoiceId]);
-    if (!(Number(upd.rows[0].total) > 0)) {
-      throw new AppError(ErrorCodes.VALIDATION_ERROR, 'إجمالي الفاتورة يجب أن يكون أكبر من صفر', 400, { fields: ['items'] });
+      [visit.id, visit.patient_id, visit.branch_id || branchOf(user), userId(user)]);
+
+    const inserted = await client.query(
+      `INSERT INTO invoice_items (invoice_id, description, amount, quantity, service_id)
+       SELECT $1, s.name_ar, s.price, x.quantity, s.id
+       FROM unnest($2::int[], $3::int[]) AS x(service_id, quantity)
+       JOIN service_catalog s ON s.id = x.service_id
+         AND s.is_active = true AND (s.branch_id IS NULL OR s.branch_id = $4)
+       RETURNING id`,
+      [invoice.id, serviceIds, items.map((item) => item.quantity), branchOf(user)]);
+    if (inserted.rowCount !== items.length) {
+      throw new AppError(ErrorCodes.VALIDATION_ERROR, 'إحدى الخدمات غير موجودة أو غير مفعلة لهذا الفرع', 400,
+        { fields: ['items'] });
     }
-    await audit.record(client, { user, action: 'invoice.create', entity: 'invoice', entityId: invoiceId,
-      after: { invoiceNumber: upd.rows[0].invoice_number, total: upd.rows[0].total, visitId } });
-    return rowToInvoice(upd.rows[0]);
+
+    const { rows: [updated] } = await client.query(
+      `UPDATE invoices i SET
+         subtotal = totals.subtotal,
+         discount_total = CASE
+           WHEN dp.id IS NULL THEN 0
+           WHEN dp.discount_type = 'percent' THEN LEAST(
+             totals.subtotal,
+             ROUND(totals.subtotal * dp.discount_value / 100, 2),
+             COALESCE(dp.max_discount_amount, totals.subtotal))
+           ELSE LEAST(totals.subtotal, dp.discount_value,
+             COALESCE(dp.max_discount_amount, totals.subtotal))
+         END,
+         total = totals.subtotal - CASE
+           WHEN dp.id IS NULL THEN 0
+           WHEN dp.discount_type = 'percent' THEN LEAST(
+             totals.subtotal,
+             ROUND(totals.subtotal * dp.discount_value / 100, 2),
+             COALESCE(dp.max_discount_amount, totals.subtotal))
+           ELSE LEAST(totals.subtotal, dp.discount_value,
+             COALESCE(dp.max_discount_amount, totals.subtotal))
+         END,
+         discount_policy_id = dp.id,
+         discount_applied_by = CASE WHEN dp.id IS NULL THEN NULL ELSE $2 END
+       FROM (SELECT COALESCE(SUM(amount * quantity), 0)::numeric(14,2) AS subtotal
+             FROM invoice_items WHERE invoice_id = $1) totals
+       LEFT JOIN discount_policies dp ON dp.id = $3
+       WHERE i.id = $1
+       RETURNING i.*, i.total - i.paid_amount AS remaining`,
+      [invoice.id, userId(user), discountPolicyId]);
+    if (!(Number(updated.total) > 0)) {
+      throw new AppError(ErrorCodes.VALIDATION_ERROR, 'يجب أن يكون صافي الفاتورة أكبر من صفر', 400);
+    }
+
+    await audit.record(client, { user, action: 'invoice.request', entity: 'invoice', entityId: invoice.id,
+      after: { invoiceNumber: updated.invoice_number, subtotal: updated.subtotal,
+        discountTotal: updated.discount_total, discountPolicyId: updated.discount_policy_id,
+        total: updated.total, visitId, serviceIds } });
+    return rowToInvoice(updated);
   });
-  logger.info('Invoice created', { invoiceNumber: created.invoiceNumber, total: created.total });
+  logger.info('Treasury collection request created', {
+    invoiceNumber: created.invoiceNumber, total: created.total, branchId: created.branchId
+  });
   return created;
 }
 
