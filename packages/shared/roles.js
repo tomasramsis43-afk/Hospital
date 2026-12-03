@@ -10,8 +10,8 @@ const Roles = {
   MEDICAL_DIRECTOR: 'medical_director',
   FINANCIAL_DIRECTOR: 'financial_director',
   ACCOUNTANT: 'accountant',
-  CASHIER: 'cashier',
-  CASHIER_SUPERVISOR: 'cashier_supervisor',
+  TREASURY: 'treasury',
+  TREASURY_SUPERVISOR: 'treasury_supervisor',
   RECEPTION: 'reception',
   RECEPTION_SUPERVISOR: 'reception_supervisor',
   DOCTOR: 'doctor',
@@ -58,6 +58,12 @@ const Permissions = {
   'shift:close': 'قفل وردية',
   'discount:request': 'طلب خصم',
   'discount:approve': 'اعتماد خصم',
+  'service:read': 'عرض دليل الخدمات والأسعار',
+  'service:manage': 'إدارة الخدمات والأسعار',
+  'discount:read': 'عرض قواعد الخصم',
+  'discount:manage': 'إدارة قواعد الخصم',
+  'receipt:cancel:request': 'طلب إلغاء إيصال',
+  'receipt:cancel:approve': 'اعتماد أو رفض طلب إلغاء إيصال',
 
   // Clinical
   'emr:read': 'عرض الملف الطبي',
@@ -81,27 +87,30 @@ const Permissions = {
 const RolePermissions = {
   [Roles.GENERAL_MANAGER]: [
     'patient:read', 'visit:read', 'invoice:read', 'invoice:pay', 'discount:approve',
+    'service:read', 'service:manage', 'discount:read', 'discount:manage', 'receipt:cancel:approve',
     'emr:read', 'user:manage', 'role:assign', 'settings:prices',
     'audit:read', 'report:financial', 'patient:export'
   ],
   [Roles.FINANCIAL_DIRECTOR]: [
     'invoice:read', 'invoice:pay', 'invoice:void', 'invoice:refund', 'discount:approve',
-    'shift:close', 'report:financial', 'audit:read', 'settings:prices'
+    'shift:close', 'report:financial', 'audit:read', 'settings:prices',
+    'service:read', 'service:manage', 'discount:read', 'discount:manage', 'receipt:cancel:approve'
   ],
-  [Roles.CASHIER]: [
-    'patient:read', 'invoice:create', 'invoice:read', 'invoice:pay', 'shift:open',
-    'discount:request'
+  [Roles.TREASURY]: [
+    'patient:read', 'invoice:read', 'invoice:pay', 'shift:open'
   ],
-  [Roles.CASHIER_SUPERVISOR]: [
-    'patient:read', 'invoice:create', 'invoice:read', 'invoice:pay', 'invoice:void',
-    'shift:open', 'shift:close', 'discount:request', 'discount:approve'
+  [Roles.TREASURY_SUPERVISOR]: [
+    'patient:read', 'invoice:read', 'invoice:pay', 'shift:open', 'shift:close',
+    'receipt:cancel:approve'
   ],
   [Roles.RECEPTION]: [
-    'patient:create', 'patient:read', 'patient:update', 'visit:create',
+    'patient:create', 'patient:read', 'patient:update', 'visit:create', 'invoice:create', 'invoice:read',
+    'receipt:cancel:request', 'service:read', 'discount:read',
     'visit:read', 'queue:manage', 'appointment:create', 'appointment:read', 'appointment:manage'
   ],
   [Roles.RECEPTION_SUPERVISOR]: [
-    'patient:create', 'patient:read', 'patient:update', 'patient:merge',
+    'patient:create', 'patient:read', 'patient:update', 'patient:merge', 'invoice:create', 'invoice:read',
+    'receipt:cancel:request', 'service:read', 'discount:read',
     'visit:create', 'visit:read', 'queue:manage',
     'appointment:create', 'appointment:read', 'appointment:manage'
   ],
