@@ -1,68 +1,32 @@
 /**
- * Ledger Service
- * حسب الخطة:
- * - Append-only (لا حذف نهائي)
- * - مدين / دائن
- * - كل حركة مالية تترك أثر هنا
+ * Ledger Service - double entry, append-only (enforced by a trigger).
+ * Always called with the caller's transaction client so the entry commits
+ * together with the payment it describes, or not at all.
  */
+const { getPool } = require('../../core/db/pool');
 
-const { Money } = require('../../core/money/Money');
-const { logger } = require('../../core/logger/logger');
-const { AppError, ErrorCodes } = require('../../core/errors/AppError');
+const Accounts = { CASH: 'cash', BANK: 'bank', REVENUE: 'revenue' };
 
-const entries = []; // In-memory for foundation. Later: real table
+// Cash goes to the drawer; card and transfer settle in the bank
+const accountForMethod = (method) => (method === 'cash' ? Accounts.CASH : Accounts.BANK);
 
-/**
- * Create a double-entry style ledger record
- * @param {Object} data
- * @param {string} data.referenceType - invoice | payment | refund | shift
- * @param {string} data.referenceId
- * @param {string} data.debitAccount
- * @param {string} data.creditAccount
- * @param {string|number} data.amount
- * @param {string} data.description
- * @param {string} data.branchId
- * @param {string} data.createdBy
- */
-async function postEntry(data) {
-  const amount = Money.normalize(data.amount);
-  if (Money.isZero(amount)) {
-    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'المبلغ يجب أن يكون أكبر من صفر', 400);
-  }
-
-  const entry = {
-    id: `led_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-    referenceType: data.referenceType,
-    referenceId: data.referenceId,
-    debitAccount: data.debitAccount,
-    creditAccount: data.creditAccount,
-    amount,
-    description: data.description || '',
-    branchId: data.branchId,
-    createdBy: data.createdBy,
-    createdAt: new Date().toISOString()
-  };
-
-  entries.push(entry);
-  logger.info('Ledger entry posted', {
-    id: entry.id,
-    amount: entry.amount,
-    reference: `${entry.referenceType}:${entry.referenceId}`
-  });
-
-  return entry;
+async function postEntry(client, { referenceType, referenceId, debitAccount, creditAccount, amount, description, branchId, createdBy }) {
+  const { rows } = await client.query(
+    `INSERT INTO ledger_entries (reference_type, reference_id, debit_account, credit_account, amount, description, branch_id, created_by)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+    [referenceType, referenceId, debitAccount, creditAccount, amount, description || '', branchId, createdBy ?? null]);
+  return rows[0];
 }
 
-/**
- * Get entries for a reference (invoice, payment...)
- */
-async function getEntriesByReference(referenceType, referenceId) {
-  return entries.filter(
-    e => e.referenceType === referenceType && e.referenceId === referenceId
-  );
+async function getEntriesByReference(referenceType, referenceIds) {
+  const { rows } = await getPool().query(
+    'SELECT * FROM ledger_entries WHERE reference_type = $1 AND reference_id = ANY($2::int[]) ORDER BY id',
+    [referenceType, referenceIds]);
+  return rows.map((e) => ({
+    id: e.id, referenceType: e.reference_type, referenceId: e.reference_id,
+    debitAccount: e.debit_account, creditAccount: e.credit_account, amount: e.amount,
+    description: e.description, createdAt: e.created_at
+  }));
 }
 
-module.exports = {
-  postEntry,
-  getEntriesByReference
-};
+module.exports = { Accounts, accountForMethod, postEntry, getEntriesByReference };

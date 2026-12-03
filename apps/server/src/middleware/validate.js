@@ -6,6 +6,12 @@ const text = (max) => z.string().trim().min(1).max(max);
 const latinDigits = (v) => (typeof v === 'string'
   ? v.replace(/[٠-٩۰-۹]/g, (d) => String(d.charCodeAt(0) & 0xf)).replace(/[\s-]/g, '')
   : v);
+// Money is a decimal string with at most two places; numbers are stringified, never rounded
+const money = z.preprocess((v) => (typeof v === 'number' ? String(v) : v),
+  z.string().regex(/^\d{1,12}(\.\d{1,2})?$/).refine((v) => /[1-9]/.test(v)));
+const moneyOrZero = z.preprocess((v) => (typeof v === 'number' ? String(v) : v),
+  z.string().regex(/^\d{1,12}(\.\d{1,2})?$/));
+const method = z.enum(['cash', 'card', 'transfer']);
 const id = z.coerce.number().int().positive().max(2147483647);
 const roles = z.array(z.string().max(40)).max(10);
 
@@ -46,13 +52,26 @@ const schemas = {
     notes: optional(text(1000))
   }),
   appointmentCancel: z.object({ reason: text(300) }),
-  patientMerge: z.object({ sourceId: id, targetId: id, reason: text(500) })
+  patientMerge: z.object({ sourceId: id, targetId: id, reason: text(500) }),
+  invoice: z.object({
+    visitId: id,
+    items: z.array(z.object({
+      description: text(255),
+      amount: money,
+      quantity: z.coerce.number().int().min(1).max(1000).default(1)
+    })).min(1).max(100)
+  }),
+  payment: z.object({ amount: money, method }),
+  voidInvoice: z.object({ reason: text(500) }),
+  refund: z.object({ amount: money, method, reason: text(500) }),
+  shiftOpen: z.object({ openingBalance: moneyOrZero.default('0') }),
+  shiftClose: z.object({ closingBalance: moneyOrZero })
 };
 
 const labels = {
   username: 'اسم المستخدم', password: 'كلمة المرور (12 حرفاً على الأقل)', fullName: 'الاسم الكامل',
   phone: 'رقم الهاتف', nationalId: 'الرقم القومي', dateOfBirth: 'تاريخ الميلاد', gender: 'النوع',
-  bloodType: 'فصيلة الدم', scheduledAt: 'موعد الحجز', durationMin: 'مدة الموعد', doctorId: 'الطبيب', reason: 'السبب', sourceId: 'الملف المراد دمجه', targetId: 'الملف المراد الإبقاء عليه', allergies: 'الحساسية', patientId: 'المريض', specialty: 'التخصص'
+  bloodType: 'فصيلة الدم', amount: 'المبلغ', method: 'طريقة الدفع', items: 'بنود الفاتورة', visitId: 'الزيارة', openingBalance: 'رصيد الافتتاح', closingBalance: 'رصيد الإقفال', scheduledAt: 'موعد الحجز', durationMin: 'مدة الموعد', doctorId: 'الطبيب', reason: 'السبب', sourceId: 'الملف المراد دمجه', targetId: 'الملف المراد الإبقاء عليه', allergies: 'الحساسية', patientId: 'المريض', specialty: 'التخصص'
 };
 
 function validate(name) {

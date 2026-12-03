@@ -17,6 +17,9 @@ const auth = require('./modules/auth/auth.service');
 const patients = require('./modules/patients/patients.service');
 const visits = require('./modules/visits/visits.service');
 const appointments = require('./modules/appointments/appointments.service');
+const billing = require('./modules/billing/billing.service');
+const cashier = require('./modules/cashier/cashier.service');
+const { idempotent } = require('./middleware/idempotency');
 
 // Route ids must be plain positive integers
 function intParam(req, res, next) {
@@ -25,6 +28,15 @@ function intParam(req, res, next) {
   }
   req.params.id = Number(req.params.id);
   next();
+}
+
+// If-Match: "3" or 3 -> version number for optimistic locking (optional)
+function ifMatch(req) {
+  const raw = req.headers['if-match'];
+  if (raw == null) return undefined;
+  const n = Number(String(raw).replace(/"/g, ''));
+  if (!Number.isInteger(n)) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'If-Match غير صحيح', 400);
+  return n;
 }
 
 function wrap(fn) {
@@ -134,6 +146,39 @@ function createApp() {
   }));
   app.post('/api/appointments/:id/check-in', authenticate, requirePermission('appointment:manage'), intParam, wrap(async (req, res) => {
     res.json(await appointments.checkIn(req.params.id, req.user));
+  }));
+
+  // Invoices and payments: every write needs Idempotency-Key
+  app.post('/api/invoices', authenticate, requirePermission('invoice:create'), idempotent, validate('invoice'), wrap(async (req, res) => {
+    res.status(201).json(await billing.createInvoice(req.body, req.user));
+  }));
+  app.get('/api/invoices', authenticate, requirePermission('invoice:read'), wrap(async (req, res) => {
+    const { visitId, patientId, status, limit } = req.query;
+    res.json(await billing.listInvoices({ visitId: parseInt(visitId, 10) || undefined,
+      patientId: parseInt(patientId, 10) || undefined, status, limit }, req.user));
+  }));
+  app.get('/api/invoices/:id', authenticate, requirePermission('invoice:read'), intParam, wrap(async (req, res) => {
+    res.json(await billing.getInvoice(req.params.id, req.user));
+  }));
+  app.post('/api/invoices/:id/pay', authenticate, requirePermission('invoice:pay'), intParam, idempotent, validate('payment'), wrap(async (req, res) => {
+    res.json(await billing.pay(req.params.id, req.body, req.user));
+  }));
+  app.post('/api/invoices/:id/void', authenticate, requirePermission('invoice:void'), intParam, idempotent, validate('voidInvoice'), wrap(async (req, res) => {
+    res.json(await billing.voidInvoice(req.params.id, req.body.reason, req.user, ifMatch(req)));
+  }));
+  app.post('/api/invoices/:id/refund', authenticate, requirePermission('invoice:refund'), intParam, idempotent, validate('refund'), wrap(async (req, res) => {
+    res.json(await billing.refund(req.params.id, req.body, req.user, ifMatch(req)));
+  }));
+
+  // Shifts
+  app.post('/api/shifts/open', authenticate, requirePermission('shift:open'), idempotent, validate('shiftOpen'), wrap(async (req, res) => {
+    res.status(201).json(await cashier.openShift(req.body.openingBalance, req.user));
+  }));
+  app.get('/api/shifts/current', authenticate, requirePermission('shift:open'), wrap(async (req, res) => {
+    res.json({ shift: await cashier.getCurrentShift(req.user) });
+  }));
+  app.post('/api/shifts/:id/close', authenticate, requirePermission('shift:close'), intParam, idempotent, validate('shiftClose'), wrap(async (req, res) => {
+    res.json(await cashier.closeShift(req.params.id, req.body.closingBalance, req.user));
   }));
 
   app.get('/api/audit', authenticate, requirePermission('audit:read'), wrap(async (req, res) => {

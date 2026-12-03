@@ -1,53 +1,39 @@
 /**
- * Money handling - حسب الخطة
- * كل المبالغ NUMERIC(14,2)
- * ممنوع الأرقام العشرية العائمة
+ * Money handling. Amounts are decimal strings with two places, calculated in
+ * integer piasters (BigInt). No floating point anywhere. The database does the
+ * real arithmetic (NUMERIC(14,2)); this class only validates and formats.
  */
+const PATTERN = /^-?\d{1,12}(\.\d{1,2})?$/;
+
+function toCents(amount) {
+  const s = typeof amount === 'number' ? String(amount) : String(amount ?? '').trim();
+  if (s === '') return 0n;
+  if (!PATTERN.test(s)) throw new Error('Invalid money amount');
+  const neg = s.startsWith('-');
+  const [whole, frac = ''] = s.replace('-', '').split('.');
+  const cents = BigInt(whole) * 100n + BigInt(frac.padEnd(2, '0'));
+  return neg ? -cents : cents;
+}
+
+function fromCents(c) {
+  const neg = c < 0n;
+  const abs = neg ? -c : c;
+  const s = `${abs / 100n}.${String(abs % 100n).padStart(2, '0')}`;
+  return neg ? `-${s}` : s;
+}
 
 class Money {
-  /**
-   * @param {string|number} amount
-   * @returns {string} Always returns string with 2 decimal places
-   */
-  static normalize(amount) {
-    if (amount === null || amount === undefined || amount === '') {
-      return '0.00';
-    }
-    const num = typeof amount === 'string' ? parseFloat(amount) : amount;
-    if (isNaN(num)) {
-      throw new Error('Invalid money amount');
-    }
-    return num.toFixed(2);
-  }
-
-  static add(a, b) {
-    const x = parseFloat(this.normalize(a));
-    const y = parseFloat(this.normalize(b));
-    return (x + y).toFixed(2);
-  }
-
-  static subtract(a, b) {
-    const x = parseFloat(this.normalize(a));
-    const y = parseFloat(this.normalize(b));
-    return (x - y).toFixed(2);
-  }
-
+  static normalize(amount) { return fromCents(toCents(amount)); }
+  static add(a, b) { return fromCents(toCents(a) + toCents(b)); }
+  static subtract(a, b) { return fromCents(toCents(a) - toCents(b)); }
   static multiply(a, factor) {
-    const x = parseFloat(this.normalize(a));
-    return (x * factor).toFixed(2);
+    if (!Number.isInteger(factor)) throw new Error('Factor must be an integer');
+    return fromCents(toCents(a) * BigInt(factor));
   }
-
-  static isPositive(amount) {
-    return parseFloat(this.normalize(amount)) > 0;
-  }
-
-  static isZero(amount) {
-    return parseFloat(this.normalize(amount)) === 0;
-  }
-
-  static equals(a, b) {
-    return this.normalize(a) === this.normalize(b);
-  }
+  static isPositive(a) { return toCents(a) > 0n; }
+  static isZero(a) { return toCents(a) === 0n; }
+  static equals(a, b) { return toCents(a) === toCents(b); }
+  static compare(a, b) { const x = toCents(a); const y = toCents(b); return x < y ? -1 : x > y ? 1 : 0; }
 }
 
 module.exports = { Money };

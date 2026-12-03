@@ -50,6 +50,7 @@ const Permissions = {
 
   // Billing & Cashier
   'invoice:create': 'إنشاء فاتورة',
+  'invoice:read': 'عرض الفواتير',
   'invoice:pay': 'تأكيد السداد',
   'invoice:void': 'إلغاء إيصال',
   'invoice:refund': 'استرداد',
@@ -79,20 +80,20 @@ const Permissions = {
  */
 const RolePermissions = {
   [Roles.GENERAL_MANAGER]: [
-    'patient:read', 'visit:read', 'invoice:pay', 'discount:approve',
+    'patient:read', 'visit:read', 'invoice:read', 'invoice:pay', 'discount:approve',
     'emr:read', 'user:manage', 'role:assign', 'settings:prices',
     'audit:read', 'report:financial', 'patient:export'
   ],
   [Roles.FINANCIAL_DIRECTOR]: [
-    'invoice:pay', 'invoice:void', 'invoice:refund', 'discount:approve',
+    'invoice:read', 'invoice:pay', 'invoice:void', 'invoice:refund', 'discount:approve',
     'shift:close', 'report:financial', 'audit:read', 'settings:prices'
   ],
   [Roles.CASHIER]: [
-    'patient:read', 'invoice:create', 'invoice:pay', 'shift:open',
+    'patient:read', 'invoice:create', 'invoice:read', 'invoice:pay', 'shift:open',
     'discount:request'
   ],
   [Roles.CASHIER_SUPERVISOR]: [
-    'patient:read', 'invoice:create', 'invoice:pay', 'invoice:void',
+    'patient:read', 'invoice:create', 'invoice:read', 'invoice:pay', 'invoice:void',
     'shift:open', 'shift:close', 'discount:request', 'discount:approve'
   ],
   [Roles.RECEPTION]: [
@@ -117,7 +118,7 @@ const RolePermissions = {
     'user:manage', 'role:assign', 'audit:read'
   ],
   [Roles.INTERNAL_AUDITOR]: [
-    'audit:read', 'report:financial', 'patient:read', 'invoice:pay'
+    'audit:read', 'report:financial', 'patient:read', 'invoice:read', 'invoice:pay'
   ]
 };
 

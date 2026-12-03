@@ -1,181 +1,209 @@
 /**
- * Billing Service
- * Phase 2 - Invoices & Payments
- * Rules from plan:
- * - No hard delete
- * - Idempotency-Key required for payments
- * - NUMERIC amounts
- * - Outbox + Ledger in same transaction (later)
+ * Billing Service - invoices, payments, voids, refunds
+ * - All arithmetic is NUMERIC in PostgreSQL, never JavaScript floats
+ * - Payment + invoice update + ledger entry + audit + outbox event: one transaction
+ * - Nothing is deleted. Void and refund are new facts with reason, user and time
+ * - Invoice rows are locked while changing; `version` backs If-Match checks
  */
-
-const { Money } = require('../../core/money/Money');
 const { AppError, ErrorCodes } = require('../../core/errors/AppError');
 const { logger } = require('../../core/logger/logger');
-const { eventBus, DomainEvents } = require('../../core/events/EventBus');
-const ledgerService = require('../ledger/ledger.service');
+const { DomainEvents } = require('../../core/events/EventBus');
+const { isDatabaseMock, getPool, withTransaction } = require('../../core/db/pool');
+const audit = require('../../core/audit/audit');
+const outbox = require('../../jobs/outbox-relay');
+const ledger = require('../ledger/ledger.service');
 
-const invoices = new Map();
-let invoiceCounter = 10000;
-
-function generateInvoiceNumber() {
-  invoiceCounter += 1;
-  return `INV${String(invoiceCounter).padStart(8, '0')}`;
+function requireDb() {
+  if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'الفواتير تحتاج قاعدة بيانات', 503);
 }
 
-/**
- * Create a draft invoice linked to a visit
- */
-async function createInvoice(data, user) {
-  const {
-    visitId,
-    patientId,
-    items = [],
-    branchId = user?.branchId || 1
-  } = data;
+const userId = (user) => (Number.isInteger(user?.id) ? user.id : null);
+const branchOf = (user) => user?.branchId || 1;
 
-  if (!visitId || !patientId || items.length === 0) {
-    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'بيانات الفاتورة غير مكتملة', 400);
+const rowToInvoice = (r) => ({
+  id: r.id, invoiceNumber: r.invoice_number, visitId: r.visit_id, patientId: r.patient_id,
+  total: r.total, paidAmount: r.paid_amount, remaining: r.remaining ?? undefined,
+  status: r.status, version: r.version, branchId: r.branch_id, createdAt: r.created_at,
+  voidedAt: r.voided_at, voidReason: r.void_reason
+});
+
+const rowToPayment = (p) => ({
+  id: p.id, receiptNumber: p.receipt_number, invoiceId: p.invoice_id, shiftId: p.shift_id,
+  kind: p.kind, method: p.method, amount: p.amount, reason: p.reason, createdAt: p.created_at
+});
+
+async function lockInvoice(client, id, user, ifMatch) {
+  const { rows } = await client.query(
+    'SELECT *, total - paid_amount AS remaining FROM invoices WHERE id = $1 FOR UPDATE', [id]);
+  const inv = rows[0];
+  if (!inv || inv.branch_id !== branchOf(user)) throw new AppError(ErrorCodes.NOT_FOUND, 'الفاتورة غير موجودة', 404);
+  if (ifMatch != null && Number(ifMatch) !== inv.version) {
+    throw new AppError(ErrorCodes.OPTIMISTIC_LOCK, 'الفاتورة تغيرت منذ آخر عرض، أعد التحميل', 412, { version: inv.version });
   }
+  return inv;
+}
 
-  let total = '0.00';
-  const normalizedItems = items.map(item => {
-    const amount = Money.normalize(item.amount);
-    total = Money.add(total, amount);
-    return {
-      description: item.description,
-      amount,
-      quantity: item.quantity || 1
-    };
+async function createInvoice({ visitId, items }, user) {
+  requireDb();
+  const created = await withTransaction(async (client) => {
+    const v = await client.query('SELECT id, patient_id, branch_id FROM visits WHERE id = $1', [visitId]);
+    const visit = v.rows[0];
+    if (!visit || visit.branch_id !== branchOf(user)) throw new AppError(ErrorCodes.NOT_FOUND, 'الزيارة غير موجودة', 404);
+    const { rows } = await client.query(
+      `INSERT INTO invoices (invoice_number, visit_id, patient_id, branch_id, created_by)
+       VALUES ('INV' || lpad(nextval('invoice_seq')::text, 8, '0'), $1,$2,$3,$4) RETURNING id`,
+      [visit.id, visit.patient_id, visit.branch_id, userId(user)]);
+    const invoiceId = rows[0].id;
+    await client.query(
+      `INSERT INTO invoice_items (invoice_id, description, amount, quantity)
+       SELECT $1, d, a::numeric, q FROM unnest($2::text[], $3::text[], $4::int[]) AS t(d, a, q)`,
+      [invoiceId, items.map((i) => i.description), items.map((i) => i.amount), items.map((i) => i.quantity)]);
+    const upd = await client.query(
+      `UPDATE invoices SET total = (SELECT COALESCE(SUM(amount * quantity), 0) FROM invoice_items WHERE invoice_id = $1)
+       WHERE id = $1 RETURNING *`, [invoiceId]);
+    if (!(Number(upd.rows[0].total) > 0)) {
+      throw new AppError(ErrorCodes.VALIDATION_ERROR, 'إجمالي الفاتورة يجب أن يكون أكبر من صفر', 400, { fields: ['items'] });
+    }
+    await audit.record(client, { user, action: 'invoice.create', entity: 'invoice', entityId: invoiceId,
+      after: { invoiceNumber: upd.rows[0].invoice_number, total: upd.rows[0].total, visitId } });
+    return rowToInvoice(upd.rows[0]);
   });
+  logger.info('Invoice created', { invoiceNumber: created.invoiceNumber, total: created.total });
+  return created;
+}
 
-  const invoice = {
-    id: `inv_${Date.now()}`,
-    invoiceNumber: generateInvoiceNumber(),
-    visitId,
-    patientId,
-    items: normalizedItems,
-    total,
-    paidAmount: '0.00',
-    status: 'pending', // pending | partial | paid | voided
-    branchId,
-    createdAt: new Date().toISOString(),
-    createdBy: user?.id || null,
-    voidedAt: null,
-    voidReason: null
-  };
-
-  invoices.set(invoice.id, invoice);
-
-  logger.info('Invoice created', {
-    invoiceNumber: invoice.invoiceNumber,
-    total: invoice.total
-  });
-
+async function getInvoice(id, user) {
+  requireDb();
+  const pool = getPool();
+  const { rows } = await pool.query('SELECT *, total - paid_amount AS remaining FROM invoices WHERE id = $1', [id]);
+  const inv = rows[0];
+  if (!inv || inv.branch_id !== branchOf(user)) throw new AppError(ErrorCodes.NOT_FOUND, 'الفاتورة غير موجودة', 404);
+  const [items, payments] = await Promise.all([
+    pool.query('SELECT description, amount, quantity, amount * quantity AS line_total FROM invoice_items WHERE invoice_id = $1 ORDER BY id', [id]),
+    pool.query('SELECT * FROM payments WHERE invoice_id = $1 ORDER BY id', [id])
+  ]);
+  const entries = payments.rows.length ? await ledger.getEntriesByReference('payment', payments.rows.map((p) => p.id)) : [];
+  await audit.recordAccess(user, [inv.patient_id], 'invoice.view');
   return {
-    id: invoice.id,
-    invoiceNumber: invoice.invoiceNumber,
-    total: invoice.total,
-    status: invoice.status
+    ...rowToInvoice(inv),
+    items: items.rows.map((i) => ({ description: i.description, amount: i.amount, quantity: i.quantity, lineTotal: i.line_total })),
+    payments: payments.rows.map(rowToPayment),
+    ledger: entries
   };
 }
 
-/**
- * Confirm payment (critical financial operation)
- * Must be called with Idempotency-Key
- */
-async function confirmPayment(invoiceId, paymentData, user) {
-  const invoice = invoices.get(invoiceId);
-  if (!invoice) {
-    throw new AppError(ErrorCodes.NOT_FOUND, 'الفاتورة غير موجودة', 404);
-  }
-  if (invoice.status === 'voided') {
-    throw new AppError(ErrorCodes.CONFLICT, 'لا يمكن سداد فاتورة ملغاة', 409);
-  }
-  if (invoice.status === 'paid') {
-    throw new AppError(ErrorCodes.CONFLICT, 'الفاتورة مسددة بالفعل', 409);
-  }
-
-  const amount = Money.normalize(paymentData.amount);
-  if (Money.isZero(amount)) {
-    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'مبلغ السداد غير صحيح', 400);
-  }
-
-  // Update invoice
-  invoice.paidAmount = Money.add(invoice.paidAmount, amount);
-  if (Money.equals(invoice.paidAmount, invoice.total)) {
-    invoice.status = 'paid';
-  } else {
-    invoice.status = 'partial';
-  }
-  invoice.updatedAt = new Date().toISOString();
-
-  // Post to Ledger
-  await ledgerService.postEntry({
-    referenceType: 'payment',
-    referenceId: invoice.id,
-    debitAccount: 'cash',
-    creditAccount: 'revenue',
-    amount,
-    description: `سداد فاتورة ${invoice.invoiceNumber}`,
-    branchId: invoice.branchId,
-    createdBy: user?.id
-  });
-
-  // Domain event
-  await eventBus.publish(DomainEvents.INVOICE_PAID, {
-    invoiceId: invoice.id,
-    invoiceNumber: invoice.invoiceNumber,
-    amount,
-    patientId: invoice.patientId,
-    visitId: invoice.visitId,
-    status: invoice.status
-  });
-
-  logger.info('Payment confirmed', {
-    invoiceNumber: invoice.invoiceNumber,
-    amount,
-    status: invoice.status
-  });
-
-  return {
-    invoiceId: invoice.id,
-    invoiceNumber: invoice.invoiceNumber,
-    paidAmount: invoice.paidAmount,
-    total: invoice.total,
-    status: invoice.status
-  };
+async function listInvoices({ visitId, patientId, status, limit = 50 }, user) {
+  requireDb();
+  const where = ['branch_id = $1'];
+  const params = [branchOf(user)];
+  if (visitId) { params.push(visitId); where.push(`visit_id = $${params.length}`); }
+  if (patientId) { params.push(patientId); where.push(`patient_id = $${params.length}`); }
+  if (status) { params.push(status); where.push(`status = $${params.length}`); }
+  params.push(Math.min(Math.max(parseInt(limit, 10) || 50, 1), 200));
+  const { rows } = await getPool().query(
+    `SELECT *, total - paid_amount AS remaining FROM invoices WHERE ${where.join(' AND ')}
+     ORDER BY id DESC LIMIT $${params.length}`, params);
+  await audit.recordAccess(user, [...new Set(rows.map((r) => r.patient_id))], 'invoice.list');
+  return rows.map(rowToInvoice);
 }
 
-/**
- * Void an invoice (soft cancel)
- */
-async function voidInvoice(invoiceId, reason, user) {
-  const invoice = invoices.get(invoiceId);
-  if (!invoice) {
-    throw new AppError(ErrorCodes.NOT_FOUND, 'الفاتورة غير موجودة', 404);
-  }
-  if (invoice.status === 'voided') {
-    throw new AppError(ErrorCodes.CONFLICT, 'الفاتورة ملغاة بالفعل', 409);
-  }
-
-  invoice.status = 'voided';
-  invoice.voidedAt = new Date().toISOString();
-  invoice.voidReason = reason || 'بدون سبب';
-  invoice.voidedBy = user?.id;
-
-  await eventBus.publish(DomainEvents.INVOICE_VOIDED, {
-    invoiceId: invoice.id,
-    invoiceNumber: invoice.invoiceNumber,
-    reason: invoice.voidReason
+async function recordMovement(client, inv, { kind, method, amount, reason, shiftId }, user) {
+  const { rows } = await client.query(
+    `INSERT INTO payments (receipt_number, invoice_id, shift_id, kind, method, amount, reason, created_by, branch_id)
+     VALUES ('RCT' || lpad(nextval('receipt_seq')::text, 8, '0'), $1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+    [inv.id, shiftId, kind, method, amount, reason ?? null, userId(user), inv.branch_id]);
+  const payment = rows[0];
+  const account = ledger.accountForMethod(method);
+  await ledger.postEntry(client, {
+    referenceType: 'payment', referenceId: payment.id,
+    debitAccount: kind === 'payment' ? account : ledger.Accounts.REVENUE,
+    creditAccount: kind === 'payment' ? ledger.Accounts.REVENUE : account,
+    amount, branchId: inv.branch_id, createdBy: userId(user),
+    description: `${kind === 'payment' ? 'سداد' : 'استرداد'} فاتورة ${inv.invoice_number} - ${payment.receipt_number}`
   });
-
-  logger.info('Invoice voided', { invoiceNumber: invoice.invoiceNumber });
-
-  return invoice;
+  return payment;
 }
 
-module.exports = {
-  createInvoice,
-  confirmPayment,
-  voidInvoice
-};
+async function pay(invoiceId, { amount, method }, user) {
+  requireDb();
+  const result = await withTransaction(async (client) => {
+    const shift = await client.query("SELECT id FROM shifts WHERE user_id = $1 AND status = 'open'", [user.id]);
+    if (!shift.rows[0]) throw new AppError(ErrorCodes.FINANCIAL_LOCK, 'افتح وردية أولاً قبل استلام أي مبلغ', 409);
+    const inv = await lockInvoice(client, invoiceId, user);
+    if (inv.status === 'voided') throw new AppError(ErrorCodes.CONFLICT, 'لا يمكن سداد فاتورة ملغاة', 409);
+    if (inv.status === 'paid') throw new AppError(ErrorCodes.CONFLICT, 'الفاتورة مسددة بالفعل', 409);
+    const over = await client.query('SELECT $1::numeric > $2::numeric AS over', [amount, inv.remaining]);
+    if (over.rows[0].over) {
+      throw new AppError(ErrorCodes.CONFLICT, 'المبلغ أكبر من المتبقي على الفاتورة', 409, { remaining: inv.remaining });
+    }
+    const payment = await recordMovement(client, inv, { kind: 'payment', method, amount, shiftId: shift.rows[0].id }, user);
+    const upd = await client.query(
+      `UPDATE invoices SET paid_amount = paid_amount + $2::numeric,
+         status = CASE WHEN paid_amount + $2::numeric = total THEN 'paid' ELSE 'partial' END,
+         version = version + 1
+       WHERE id = $1 RETURNING *, total - paid_amount AS remaining`, [invoiceId, amount]);
+    await audit.record(client, { user, action: 'invoice.pay', entity: 'invoice', entityId: invoiceId,
+      before: { paidAmount: inv.paid_amount, status: inv.status },
+      after: { paidAmount: upd.rows[0].paid_amount, status: upd.rows[0].status, receipt: payment.receipt_number, amount, method } });
+    await outbox.enqueue(client, DomainEvents.INVOICE_PAID, {
+      invoiceId, invoiceNumber: inv.invoice_number, receiptNumber: payment.receipt_number,
+      amount, patientId: inv.patient_id, visitId: inv.visit_id, status: upd.rows[0].status });
+    return { invoice: rowToInvoice(upd.rows[0]), payment: rowToPayment(payment) };
+  });
+  outbox.notify();
+  logger.info('Payment confirmed', { invoice: result.invoice.invoiceNumber, receipt: result.payment.receiptNumber });
+  return result;
+}
+
+async function voidInvoice(invoiceId, reason, user, ifMatch) {
+  requireDb();
+  const voided = await withTransaction(async (client) => {
+    const inv = await lockInvoice(client, invoiceId, user, ifMatch);
+    if (inv.status === 'voided') throw new AppError(ErrorCodes.CONFLICT, 'الفاتورة ملغاة بالفعل', 409);
+    if (Number(inv.paid_amount) > 0) {
+      throw new AppError(ErrorCodes.CONFLICT, 'الفاتورة عليها مدفوعات، استرد المبالغ أولاً', 409, { paidAmount: inv.paid_amount });
+    }
+    const { rows } = await client.query(
+      `UPDATE invoices SET status = 'voided', voided_at = NOW(), void_reason = $2, voided_by = $3, version = version + 1
+       WHERE id = $1 RETURNING *, total - paid_amount AS remaining`, [invoiceId, reason, userId(user)]);
+    await audit.record(client, { user, action: 'invoice.void', entity: 'invoice', entityId: invoiceId,
+      before: { status: inv.status }, after: { status: 'voided', reason } });
+    await outbox.enqueue(client, DomainEvents.INVOICE_VOIDED, {
+      invoiceId, invoiceNumber: inv.invoice_number, reason });
+    return rowToInvoice(rows[0]);
+  });
+  outbox.notify();
+  return voided;
+}
+
+async function refund(invoiceId, { amount, method, reason }, user, ifMatch) {
+  requireDb();
+  const result = await withTransaction(async (client) => {
+    const inv = await lockInvoice(client, invoiceId, user, ifMatch);
+    if (inv.status === 'voided') throw new AppError(ErrorCodes.CONFLICT, 'الفاتورة ملغاة', 409);
+    const over = await client.query('SELECT $1::numeric > $2::numeric AS over', [amount, inv.paid_amount]);
+    if (over.rows[0].over) {
+      throw new AppError(ErrorCodes.CONFLICT, 'مبلغ الاسترداد أكبر من المدفوع', 409, { paidAmount: inv.paid_amount });
+    }
+    // Cash taken back out of a drawer counts against the refunder's open shift, if there is one
+    const shift = await client.query("SELECT id FROM shifts WHERE user_id = $1 AND status = 'open'", [user.id]);
+    const payment = await recordMovement(client, inv,
+      { kind: 'refund', method, amount, reason, shiftId: shift.rows[0]?.id ?? null }, user);
+    const upd = await client.query(
+      `UPDATE invoices SET paid_amount = paid_amount - $2::numeric,
+         status = CASE WHEN paid_amount - $2::numeric = 0 THEN 'pending'
+                       WHEN paid_amount - $2::numeric < total THEN 'partial' ELSE 'paid' END,
+         version = version + 1
+       WHERE id = $1 RETURNING *, total - paid_amount AS remaining`, [invoiceId, amount]);
+    await audit.record(client, { user, action: 'invoice.refund', entity: 'invoice', entityId: invoiceId,
+      before: { paidAmount: inv.paid_amount, status: inv.status },
+      after: { paidAmount: upd.rows[0].paid_amount, status: upd.rows[0].status, receipt: payment.receipt_number, amount, reason } });
+    await outbox.enqueue(client, DomainEvents.REFUND_ISSUED, {
+      invoiceId, invoiceNumber: inv.invoice_number, receiptNumber: payment.receipt_number, amount, reason });
+    return { invoice: rowToInvoice(upd.rows[0]), payment: rowToPayment(payment) };
+  });
+  outbox.notify();
+  return result;
+}
+
+module.exports = { createInvoice, getInvoice, listInvoices, pay, voidInvoice, refund };
