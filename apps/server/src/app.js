@@ -5,7 +5,6 @@
 const express = require('express');
 const helmet = require('helmet');
 const { requestIdMiddleware } = require('./middleware/requestId');
-const { idempotencyMiddleware } = require('./middleware/idempotency');
 const { errorHandler } = require('./middleware/errorHandler');
 const { AppError, ErrorCodes } = require('./core/errors/AppError');
 const { getPool } = require('./core/db/pool');
@@ -16,7 +15,6 @@ function createApp() {
   app.use(requestIdMiddleware);
   app.use(helmet());
   app.use(express.json({ limit: '1mb' }));
-  app.use(idempotencyMiddleware);
 
   app.get('/health', async (req, res) => {
     try { await getPool().query('SELECT 1'); res.json({ status: 'ok' }); }
