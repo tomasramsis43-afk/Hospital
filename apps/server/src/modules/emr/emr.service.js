@@ -1,139 +1,244 @@
 /**
- * EMR Service
- * Phase 3 - Electronic Medical Record foundation
- * Rules from plan:
- * - Templates per specialty
- * - ICD-10 ready
- * - Allergies always visible
- * - Orders linked to visit
- * - No hard delete of clinical notes
+ * EMR Service — Phase 3, persisted.
+ * Rules from the plan:
+ * - Templates per specialty, ICD-10-ready diagnosis codes
+ * - Allergies always visible on the encounter screen
+ * - Orders are linked to visit/patient and follow a status workflow
+ * - No hard delete of clinical notes: `is_active` only, every change audited
  */
-
 const { AppError, ErrorCodes } = require('../../core/errors/AppError');
 const { logger } = require('../../core/logger/logger');
-const { eventBus, DomainEvents } = require('../../core/events/EventBus');
+const { DomainEvents } = require('../../core/events/EventBus');
+const { isDatabaseMock, getPool, withTransaction } = require('../../core/db/pool');
+const audit = require('../../core/audit/audit');
+const outbox = require('../../jobs/outbox-relay');
 
-const notes = new Map();
-const orders = new Map();
+function requireDb() {
+  if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'ملف المريض الطبي يحتاج قاعدة بيانات', 503);
+}
+
+const branchOf = (user) => user?.branchId || 1;
+const userId = (user) => (Number.isInteger(user?.id) ? user.id : null);
+
+const rowToNote = (r) => ({
+  id: r.id,
+  visitId: r.visit_id,
+  patientId: r.patient_id,
+  chiefComplaint: r.chief_complaint,
+  history: r.history,
+  examination: r.examination,
+  diagnosis: r.diagnosis || [],
+  plan: r.plan,
+  specialty: r.specialty,
+  doctorId: r.doctor_id,
+  doctorName: r.doctor_name || null,
+  createdAt: r.created_at,
+  isActive: r.is_active
+});
+
+const rowToOrder = (r) => ({
+  id: r.id,
+  visitId: r.visit_id,
+  patientId: r.patient_id,
+  orderType: r.order_type,
+  items: r.items || [],
+  priority: r.priority,
+  status: r.status,
+  notes: r.notes,
+  orderedBy: r.ordered_by,
+  orderedByName: r.ordered_by_name || null,
+  orderedAt: r.ordered_at,
+  patientName: r.patient_name,
+  mrn: r.mrn,
+  visitNumber: r.visit_number
+});
+
+async function loadVisit(client, visitId, user, forUpdate = false) {
+  const { rows } = await client.query(
+    `SELECT id, patient_id, branch_id, status FROM visits WHERE id = $1${forUpdate ? ' FOR UPDATE' : ''}`,
+    [visitId]);
+  const visit = rows[0];
+  if (!visit || visit.branch_id !== branchOf(user)) {
+    throw new AppError(ErrorCodes.NOT_FOUND, 'الزيارة غير موجودة', 404);
+  }
+  return visit;
+}
 
 /**
- * Create a clinical note / encounter note
+ * Create a clinical note. Notes are appended; an existing note is never overwritten.
  */
 async function createNote(data, user) {
+  requireDb();
   const {
-    visitId,
-    patientId,
-    chiefComplaint = '',
-    history = '',
-    examination = '',
-    diagnosis = [],
-    plan = '',
-    specialty = 'عام'
+    visitId, chiefComplaint = '', history = '', examination = '',
+    diagnosis = [], plan = '', specialty = 'عام'
   } = data;
+  if (!visitId) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'الزيارة مطلوبة', 400);
 
-  if (!visitId || !patientId) {
-    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'الزيارة والمريض مطلوبان', 400);
-  }
-
-  const note = {
-    id: `note_${Date.now()}`,
-    visitId,
-    patientId,
-    chiefComplaint,
-    history,
-    examination,
-    diagnosis: Array.isArray(diagnosis) ? diagnosis : [],
-    plan,
-    specialty,
-    doctorId: user?.id,
-    doctorName: user?.fullName || user?.username,
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-    isActive: true
-  };
-
-  notes.set(note.id, note);
-
-  logger.info('EMR note created', {
-    noteId: note.id,
-    visitId,
-    specialty
-  });
-
+  const note = await withTransaction(async (client) => {
+    const visit = await loadVisit(client, visitId, user, true);
+    const { rows } = await client.query(
+      `INSERT INTO emr_notes (visit_id, patient_id, chief_complaint, history, examination,
+         diagnosis, plan, specialty, doctor_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+      [visit.id, visit.patient_id, chiefComplaint, history, examination,
+        diagnosis, plan, specialty, userId(user)]);
+    await audit.record(client, {
+      user, action: 'emr.note.create', entity: 'emr_note', entityId: rows[0].id,
+      after: { visitId: visit.id, patientId: visit.patient_id, specialty }
+    });
+    await outbox.enqueue(client, DomainEvents.EMR_NOTE_CREATED, {
+      noteId: rows[0].id, visitId: visit.id, patientId: visit.patient_id
+    });
+    return rowToNote({ ...rows[0], doctor_name: user?.fullName || user?.username });
+  }, user);
+  outbox.notify();
+  logger.info('EMR note created', { noteId: note.id, visitId, specialty });
   return note;
 }
 
 /**
- * Create a clinical order (Lab / Radiology / Procedure)
+ * Create a clinical order (lab / radiology / procedure).
  */
 async function createOrder(data, user) {
-  const {
-    visitId,
-    patientId,
-    orderType, // lab | radiology | procedure
-    items = [],
-    priority = 'normal', // normal | urgent | stat
-    notes: orderNotes = ''
-  } = data;
-
-  if (!visitId || !patientId || !orderType || items.length === 0) {
-    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'بيانات الطلب غير مكتملة', 400);
+  requireDb();
+  const { visitId, orderType, items = [], priority = 'normal', notes = '' } = data;
+  if (!visitId || !orderType || !Array.isArray(items) || items.length === 0) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'بيانات الطلب غير مكتملة', 400, {
+      fields: ['visitId', 'orderType', 'items']
+    });
+  }
+  if (!['lab', 'radiology', 'procedure'].includes(orderType)) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'نوع الطلب غير معروف', 400, { fields: ['orderType'] });
   }
 
-  const order = {
-    id: `ord_${Date.now()}`,
-    visitId,
-    patientId,
-    orderType,
-    items,
-    priority,
-    notes: orderNotes,
-    status: 'pending', // pending | paid | in_progress | completed | cancelled
-    orderedBy: user?.id,
-    orderedAt: new Date().toISOString(),
-    branchId: user?.branchId || 1
-  };
-
-  orders.set(order.id, order);
-
-  await eventBus.publish(DomainEvents.ORDER_CREATED, {
-    orderId: order.id,
-    visitId,
-    patientId,
-    orderType,
-    priority
-  });
-
-  logger.info('Clinical order created', {
-    orderId: order.id,
-    orderType,
-    priority
-  });
-
+  const order = await withTransaction(async (client) => {
+    const visit = await loadVisit(client, visitId, user, true);
+    const { rows } = await client.query(
+      `INSERT INTO clinical_orders (visit_id, patient_id, order_type, items, priority, notes, ordered_by, branch_id)
+       VALUES ($1,$2,$3,$4::jsonb,$5,$6,$7,$8) RETURNING *`,
+      [visit.id, visit.patient_id, orderType, JSON.stringify(items), priority, notes,
+        userId(user), visit.branch_id || branchOf(user)]);
+    await audit.record(client, {
+      user, action: 'order.create', entity: 'clinical_order', entityId: rows[0].id,
+      after: { visitId: visit.id, patientId: visit.patient_id, orderType, priority, items }
+    });
+    await outbox.enqueue(client, DomainEvents.ORDER_CREATED, {
+      orderId: rows[0].id, visitId: visit.id, patientId: visit.patient_id, orderType, priority
+    });
+    return rowToOrder({ ...rows[0], ordered_by_name: user?.fullName || user?.username });
+  }, user);
+  outbox.notify();
+  logger.info('Clinical order created', { orderId: order.id, orderType, priority });
   return order;
 }
 
 /**
- * Get notes for a patient (longitudinal)
+ * Longitudinal notes for one patient, newest first.
  */
-async function getPatientNotes(patientId, limit = 20) {
-  return Array.from(notes.values())
-    .filter(n => n.patientId === patientId && n.isActive)
-    .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
-    .slice(0, limit);
+async function getPatientNotes(patientId, limit = 20, user) {
+  requireDb();
+  const { rows } = await getPool().query(
+    `SELECT n.*, u.full_name AS doctor_name
+       FROM emr_notes n LEFT JOIN users u ON u.id = n.doctor_id
+      WHERE n.patient_id = $1 AND n.is_active = true
+      ORDER BY n.created_at DESC LIMIT $2`, [patientId, Math.min(Number(limit) || 20, 100)]);
+  if (user) await audit.recordAccess(user, [patientId], 'emr.view');
+  return rows.map(rowToNote);
 }
 
 /**
- * Get orders for a visit
+ * Notes written during one visit.
  */
-async function getVisitOrders(visitId) {
-  return Array.from(orders.values())
-    .filter(o => o.visitId === visitId);
+async function getVisitNotes(visitId, user) {
+  requireDb();
+  const { rows } = await getPool().query(
+    `SELECT n.*, u.full_name AS doctor_name
+       FROM emr_notes n LEFT JOIN users u ON u.id = n.doctor_id
+      WHERE n.visit_id = $1 AND n.is_active = true
+      ORDER BY n.created_at ASC`, [visitId]);
+  if (user && rows[0]) await audit.recordAccess(user, [rows[0].patient_id], 'emr.view');
+  return rows.map(rowToNote);
+}
+
+/**
+ * Orders for a visit.
+ */
+async function getVisitOrders(visitId, user) {
+  requireDb();
+  const { rows } = await getPool().query(
+    `SELECT o.*, u.full_name AS ordered_by_name
+       FROM clinical_orders o LEFT JOIN users u ON u.id = o.ordered_by
+      WHERE o.visit_id = $1
+      ORDER BY o.ordered_at ASC`, [visitId]);
+  if (user && rows[0]) await audit.recordAccess(user, [rows[0].patient_id], 'order.view');
+  return rows.map(rowToOrder);
+}
+
+/**
+ * Full encounter for the doctor screen: visit, patient (with allergies), notes and orders.
+ */
+async function getEncounter(visitId, user) {
+  requireDb();
+  const pool = getPool();
+  const { rows } = await pool.query(
+    `SELECT v.id, v.visit_number, v.patient_id, v.specialty, v.status, v.queue_status,
+            v.opened_at, v.branch_id,
+            p.mrn, p.full_name, p.phone, p.date_of_birth, p.gender, p.blood_type, p.allergies,
+            u.full_name AS doctor_name
+       FROM visits v
+       JOIN patients p ON p.id = v.patient_id
+       LEFT JOIN users u ON u.id = v.doctor_id
+      WHERE v.id = $1`, [visitId]);
+  const visit = rows[0];
+  if (!visit || visit.branch_id !== branchOf(user)) {
+    throw new AppError(ErrorCodes.NOT_FOUND, 'الزيارة غير موجودة', 404);
+  }
+  const [notes, orders] = await Promise.all([
+    getVisitNotes(visitId, user),
+    getVisitOrders(visitId, user)
+  ]);
+  return {
+    visit: {
+      id: visit.id, visitNumber: visit.visit_number, patientId: visit.patient_id,
+      specialty: visit.specialty, status: visit.status, queueStatus: visit.queue_status,
+      openedAt: visit.opened_at, doctorName: visit.doctor_name
+    },
+    patient: {
+      id: visit.patient_id, mrn: visit.mrn, fullName: visit.full_name, phone: visit.phone,
+      dateOfBirth: visit.date_of_birth, gender: visit.gender, bloodType: visit.blood_type,
+      allergies: visit.allergies || []
+    },
+    notes,
+    orders
+  };
+}
+
+/**
+ * Lab / radiology worklist: paid or in-progress orders for the branch.
+ */
+async function getWorklist(orderType, statuses, user) {
+  requireDb();
+  const allowed = (statuses && statuses.length ? statuses : ['paid', 'in_progress'])
+    .filter((s) => ['pending', 'paid', 'in_progress', 'completed', 'cancelled'].includes(s));
+  const { rows } = await getPool().query(
+    `SELECT o.*, u.full_name AS ordered_by_name, p.full_name AS patient_name, p.mrn, v.visit_number
+       FROM clinical_orders o
+       JOIN patients p ON p.id = o.patient_id
+       JOIN visits v ON v.id = o.visit_id
+       LEFT JOIN users u ON u.id = o.ordered_by
+      WHERE o.branch_id = $1 AND o.order_type = $2 AND o.status = ANY($3)
+      ORDER BY CASE o.priority WHEN 'stat' THEN 0 WHEN 'urgent' THEN 1 ELSE 2 END,
+               o.ordered_at`, [branchOf(user), orderType, allowed]);
+  return rows.map(rowToOrder);
 }
 
 module.exports = {
   createNote,
   createOrder,
   getPatientNotes,
-  getVisitOrders
+  getVisitNotes,
+  getVisitOrders,
+  getEncounter,
+  getWorklist
 };

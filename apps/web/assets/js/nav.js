@@ -5,14 +5,14 @@
   const screens = [
     ['reception', 'الاستقبال', true],
     ['dashboard', 'لوحة القيادة'],
-    ['cashier', 'الخزينة'],
-    ['doctor', 'العيادات'],
+    ['cashier', 'الخزينة', true],
+    ['doctor', 'العيادات', true],
     ['lab', 'المعمل'],
     ['er', 'الطوارئ'],
     ['ward', 'الداخلي'],
     ['or', 'العمليات'],
     ['inventory', 'المخازن'],
-    ['reports', 'التقارير']
+    ['reports', 'التقارير', true]
   ];
   const current = location.pathname.split('/').filter((p) => p && p !== 'index.html').pop();
   const nav = document.createElement('nav');

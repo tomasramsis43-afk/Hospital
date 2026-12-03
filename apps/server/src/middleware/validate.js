@@ -70,6 +70,30 @@ const schemas = {
   refund: z.object({ amount: money, method, reason: text(500) }),
   shiftOpen: z.object({ openingBalance: moneyOrZero.default('0') }),
   shiftClose: z.object({ closingBalance: moneyOrZero }),
+  clinicalNote: z.object({
+    visitId: id,
+    chiefComplaint: optional(text(2000)),
+    history: optional(text(8000)),
+    examination: optional(text(8000)),
+    diagnosis: z.array(text(200)).max(30).default([]),
+    plan: optional(text(8000)),
+    specialty: optional(text(50))
+  }),
+  clinicalOrder: z.object({
+    visitId: id,
+    orderType: z.enum(['lab', 'radiology', 'procedure']),
+    items: z.array(z.object({
+      code: optional(text(40)),
+      name: text(200),
+      price: optional(text(20))
+    })).min(1).max(50),
+    priority: z.enum(['normal', 'urgent', 'stat']).default('normal'),
+    notes: optional(text(2000))
+  }),
+  orderStatus: z.object({
+    status: z.enum(['pending', 'paid', 'in_progress', 'completed', 'cancelled']),
+    note: optional(text(1000))
+  }),
   twoFactorCode: z.object({ code: text(20) }),
   twoFactorVerify: z.object({ challengeToken: text(2000), code: text(20) }),
   twoFactorDisable: z.object({ password: z.string().min(1).max(200), code: text(20) }),
@@ -79,7 +103,7 @@ const schemas = {
 const labels = {
   username: 'اسم المستخدم', password: 'كلمة المرور (12 حرفاً على الأقل)', fullName: 'الاسم الكامل',
   phone: 'رقم الهاتف', nationalId: 'الرقم القومي', dateOfBirth: 'تاريخ الميلاد', gender: 'النوع',
-  bloodType: 'فصيلة الدم', amount: 'المبلغ', method: 'طريقة الدفع', items: 'بنود الفاتورة', visitId: 'الزيارة', openingBalance: 'رصيد الافتتاح', closingBalance: 'رصيد الإقفال', scheduledAt: 'موعد الحجز', durationMin: 'مدة الموعد', doctorId: 'الطبيب', reason: 'السبب', sourceId: 'الملف المراد دمجه', targetId: 'الملف المراد الإبقاء عليه', allergies: 'الحساسية', patientId: 'المريض', specialty: 'التخصص', discountPercent: 'نسبة الخصم', discountReason: 'سبب الخصم', approvalUsername: 'اسم المشرف المعتمد', approvalPassword: 'كلمة مرور المشرف'
+  bloodType: 'فصيلة الدم', amount: 'المبلغ', method: 'طريقة الدفع', items: 'بنود الفاتورة', visitId: 'الزيارة', openingBalance: 'رصيد الافتتاح', closingBalance: 'رصيد الإقفال', scheduledAt: 'موعد الحجز', durationMin: 'مدة الموعد', doctorId: 'الطبيب', reason: 'السبب', sourceId: 'الملف المراد دمجه', targetId: 'الملف المراد الإبقاء عليه', allergies: 'الحساسية', patientId: 'المريض', specialty: 'التخصص', discountPercent: 'نسبة الخصم', discountReason: 'سبب الخصم', approvalUsername: 'اسم المشرف المعتمد', approvalPassword: 'كلمة مرور المشرف', chiefComplaint: 'الشكوى الرئيسية', history: 'التاريخ المرضي', examination: 'الفحص الإكلينيكي', diagnosis: 'التشخيص', plan: 'الخطة العلاجية', orderType: 'نوع الطلب', priority: 'الأولوية', status: 'الحالة', note: 'ملاحظة'
 };
 
 function validate(name) {

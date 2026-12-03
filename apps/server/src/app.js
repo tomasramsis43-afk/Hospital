@@ -21,6 +21,8 @@ const appointments = require('./modules/appointments/appointments.service');
 const billing = require('./modules/billing/billing.service');
 const cashier = require('./modules/cashier/cashier.service');
 const reports = require('./modules/reports/reports.service');
+const emr = require('./modules/emr/emr.service');
+const orders = require('./modules/emr/orders.service');
 const { idempotent } = require('./middleware/idempotency');
 
 // Route ids must be plain positive integers
@@ -129,6 +131,40 @@ function buildApiRouter() {
   }));
   r.get('/visits/:id', authenticate, requirePermission('visit:read'), intParam, wrap(async (req, res) => {
     res.json(await visits.getVisitById(req.params.id, req.user));
+  }));
+
+  // ---------- EMR: clinical notes & orders ----------
+  r.post('/emr/notes', authenticate, requirePermission('emr:write'), validate('clinicalNote'), wrap(async (req, res) => {
+    res.status(201).json(await emr.createNote(req.body, req.user));
+  }));
+  r.get('/patients/:id/notes', authenticate, requirePermission('emr:read'), intParam, wrap(async (req, res) => {
+    res.json(await emr.getPatientNotes(req.params.id, req.query.limit, req.user));
+  }));
+  r.get('/visits/:id/encounter', authenticate, requireAnyPermission('emr:read', 'visit:read'), intParam, wrap(async (req, res) => {
+    res.json(await emr.getEncounter(req.params.id, req.user));
+  }));
+  r.get('/visits/:id/notes', authenticate, requirePermission('emr:read'), intParam, wrap(async (req, res) => {
+    res.json(await emr.getVisitNotes(req.params.id, req.user));
+  }));
+  r.post('/emr/orders', authenticate, requirePermission('order:create'), validate('clinicalOrder'), wrap(async (req, res) => {
+    res.status(201).json(await emr.createOrder(req.body, req.user));
+  }));
+  r.get('/visits/:id/orders', authenticate, requireAnyPermission('emr:read', 'lab:result', 'radiology:report'), intParam, wrap(async (req, res) => {
+    res.json(await emr.getVisitOrders(req.params.id, req.user));
+  }));
+  r.get('/orders/worklist/:type', authenticate, requireAnyPermission('lab:result', 'radiology:report', 'order:create'), wrap(async (req, res) => {
+    const type = String(req.params.type);
+    if (!['lab', 'radiology', 'procedure'].includes(type)) {
+      throw new AppError(ErrorCodes.VALIDATION_ERROR, 'نوع الطلب غير معروف', 400);
+    }
+    const statuses = String(req.query.status || '').split(',').map((s) => s.trim()).filter(Boolean);
+    res.json(await emr.getWorklist(type, statuses, req.user));
+  }));
+  r.get('/orders/:id', authenticate, requireAnyPermission('emr:read', 'lab:result', 'radiology:report'), intParam, wrap(async (req, res) => {
+    res.json(await orders.getOrder(req.params.id, req.user));
+  }));
+  r.post('/orders/:id/status', authenticate, requireAnyPermission('order:create', 'lab:result', 'radiology:report'), intParam, validate('orderStatus'), wrap(async (req, res) => {
+    res.json(await orders.updateOrderStatus(req.params.id, req.body.status, req.user, req.body.note));
   }));
 
   // ---------- Appointments ----------

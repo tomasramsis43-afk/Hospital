@@ -398,6 +398,71 @@ test('reports: financial permission enforced and daily revenue is DB-backed', as
   assert.ok(flow.body.newPatients >= 1);
 });
 
+// ---------------- Phase 3: EMR notes and orders ----------------
+
+test('EMR: notes persist, allergies travel with the encounter, orders follow the workflow', async () => {
+  const admin = (await login('admin')).body.token;
+  const doctor = (await login('doctor')).body.token;
+  const reception = (await login('desk')).body.token;
+
+  const patient = await call('/api/patients', {
+    fullName: 'مريض العيادة', phone: '01077770000', allergies: ['بنسلين']
+  }, admin);
+  assert.strictEqual(patient.status, 201);
+  const visit = await call('/api/visits', { patientId: patient.body.id, specialty: 'باطنة' }, admin);
+  assert.strictEqual(visit.status, 201);
+
+  // Reception cannot write clinical notes.
+  const forbidden = await call('/api/emr/notes', {
+    visitId: visit.body.id, chiefComplaint: 'لا يجب أن يُحفظ'
+  }, reception);
+  assert.strictEqual(forbidden.status, 403);
+
+  const note = await call('/api/emr/notes', {
+    visitId: visit.body.id,
+    chiefComplaint: 'حرارة وسعال',
+    history: 'منذ ثلاثة أيام',
+    examination: 'احتقان بالحلق',
+    diagnosis: ['J06.9'],
+    plan: 'مضاد حيوي ومتابعة',
+    specialty: 'باطنة'
+  }, doctor);
+  assert.strictEqual(note.status, 201);
+  assert.deepStrictEqual(note.body.diagnosis, ['J06.9']);
+  assert.strictEqual(note.body.doctorName, 'Doctor');
+
+  const encounter = await call(`/api/visits/${visit.body.id}/encounter`, null, doctor);
+  assert.strictEqual(encounter.status, 200);
+  assert.deepStrictEqual(encounter.body.patient.allergies, ['بنسلين']);
+  assert.strictEqual(encounter.body.notes.length, 1);
+  assert.strictEqual(encounter.body.notes[0].chiefComplaint, 'حرارة وسعال');
+
+  const order = await call('/api/emr/orders', {
+    visitId: visit.body.id,
+    orderType: 'lab',
+    items: [{ code: '58410-2', name: 'CBC' }],
+    priority: 'urgent'
+  }, doctor);
+  assert.strictEqual(order.status, 201);
+  assert.strictEqual(order.body.status, 'pending');
+
+  const worklist = await call('/api/orders/worklist/lab?status=pending', null, doctor);
+  assert.strictEqual(worklist.status, 200);
+  assert.ok(worklist.body.some((o) => o.id === order.body.id && o.patientName === 'مريض العيادة'));
+
+  for (const status of ['paid', 'in_progress', 'completed']) {
+    const moved = await call(`/api/orders/${order.body.id}/status`, { status }, doctor);
+    assert.strictEqual(moved.status, 200, `transition to ${status}`);
+    assert.strictEqual(moved.body.status, status);
+  }
+  const backwards = await call(`/api/orders/${order.body.id}/status`, { status: 'in_progress' }, doctor);
+  assert.strictEqual(backwards.status, 409);
+
+  const longitudinal = await call(`/api/patients/${patient.body.id}/notes`, null, doctor);
+  assert.strictEqual(longitudinal.status, 200);
+  assert.strictEqual(longitudinal.body.length, 1);
+});
+
 // ---------------- Phase 0: two-factor authentication ----------------
 
 test('2FA: enrolment, challenge-only login, TOTP and single-use backup codes', async () => {
