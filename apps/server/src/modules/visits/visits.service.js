@@ -217,7 +217,7 @@ async function listOpenVisitsDb({ branchId, specialty, limit = 50 }) {
   const res = await getPool().query(
     `SELECT v.*, p.full_name AS patient_name, p.mrn AS patient_mrn
      FROM visits v JOIN patients p ON p.id = v.patient_id
-     WHERE ${where.join(' AND ')} AND v.queue_status IN ('waiting','called','in_service') ORDER BY v.opened_at ASC LIMIT ${params.length}`, params);
+     WHERE ${where.join(' AND ')} AND v.queue_status IN ('waiting','called','in_service') ORDER BY v.opened_at ASC LIMIT $${params.length}`, params);
   return res.rows.map(rowToVisit);
 }
 
