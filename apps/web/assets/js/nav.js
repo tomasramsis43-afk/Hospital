@@ -16,6 +16,8 @@
     ['inventory', 'المخازن'],
     ['reports', 'التقارير', true]
   ];
+  const canManagePrices = (session.user?.roles || []).some((r) => ['super_admin','general_manager','financial_director'].includes(r));
+  if (canManagePrices) screens.splice(screens.length - 1, 0, ['services','إدارة الخدمات والأسعار',true]);
   const current = location.pathname.split('/').filter((p) => p && p !== 'index.html').pop();
   const nav = document.createElement('nav');
   nav.className = 'app-nav';

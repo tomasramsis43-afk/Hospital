@@ -19,6 +19,7 @@ const patients = require('./modules/patients/patients.service');
 const visits = require('./modules/visits/visits.service');
 const appointments = require('./modules/appointments/appointments.service');
 const billing = require('./modules/billing/billing.service');
+const serviceCatalog = require('./modules/services/services.service');
 const waitingReceipt = require('./modules/billing/waiting-receipt.service');
 const cashier = require('./modules/cashier/cashier.service');
 const reports = require('./modules/reports/reports.service');
@@ -385,16 +386,16 @@ function buildApiRouter() {
 
   // ---------- Services & settings ----------
   r.get('/services', authenticate, wrap(async (req, res) => {
-    if (isDatabaseMock()) return res.json([]);
-    const { category } = req.query;
-    const params = [req.user.branchId || 1];
-    let clause = '';
-    if (category) { params.push(category); clause = 'AND category = $2'; }
-    const { rows } = await getPool().query(
-      `SELECT * FROM services WHERE branch_id = $1 AND is_active = true ${clause}
-       ORDER BY category, name_ar`, params);
-    res.json(rows.map((s) => ({ id: s.id, code: s.code, nameAr: s.name_ar, nameEn: s.name_en,
-      category: s.category, price: s.price, specialty: s.specialty })));
+    res.json(await serviceCatalog.listServices(req.query.category, req.user));
+  }));
+  r.post('/services', authenticate, requirePermission('settings:prices'), validate('serviceCreate'), wrap(async (req, res) => {
+    res.status(201).json(await serviceCatalog.createService(req.body, req.user));
+  }));
+  r.put('/services/:id/price', authenticate, requirePermission('settings:prices'), intParam, validate('servicePrice'), wrap(async (req, res) => {
+    res.json(await serviceCatalog.changePrice(req.params.id, req.body, req.user));
+  }));
+  r.get('/services/:id/history', authenticate, requirePermission('settings:prices'), intParam, wrap(async (req, res) => {
+    res.json(await serviceCatalog.getPriceHistory(req.params.id, req.user));
   }));
   r.get('/settings', authenticate, requireAnyPermission('settings:prices', 'user:manage'), wrap(async (req, res) => {
     if (isDatabaseMock()) return res.json([]);

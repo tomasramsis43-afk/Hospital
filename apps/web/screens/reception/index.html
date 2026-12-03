@@ -102,7 +102,7 @@
               <div class="field-row">
                 <div class="field">
                   <label for="invAmount" data-i18n="invoice.amount">المبلغ</label>
-                  <input id="invAmount" inputmode="decimal" />
+                  <input id="invAmount" inputmode="decimal" readonly aria-label="السعر المحدد من قائمة الإدارة" />
                 </div>
                 <div class="field">
                   <label for="invQty" data-i18n="invoice.qty">الكمية</label>
@@ -446,17 +446,18 @@
       if (current) select.value = current;
     }
 
+    let invoiceServices = [];
     async function loadInvoiceServices() {
-      const services = await api('/services').catch(() => []);
-      $('invServices').replaceChildren(...services.map((s) => {
+      invoiceServices = await api('/services').catch(() => []);
+      $('invServices').replaceChildren(...invoiceServices.map((s) => {
         const option = document.createElement('option');
         option.value = s.nameAr;
         option.label = money(s.price);
         return option;
       }));
       $('invItem').addEventListener('change', () => {
-        const match = services.find((s) => s.nameAr === $('invItem').value);
-        if (match) $('invAmount').value = money(match.price);
+        const match = invoiceServices.find((s) => s.nameAr === $('invItem').value);
+        $('invAmount').value = match ? money(match.price) : '';
       });
     }
 
@@ -501,10 +502,10 @@
 
     $('invAddItem').addEventListener('click', () => {
       const description = $('invItem').value.trim();
-      const amount = $('invAmount').value.trim();
+      const service = invoiceServices.find((s) => s.nameAr === description);
       const quantity = Math.max(1, parseInt($('invQty').value, 10) || 1);
-      if (!description || !isMoney(amount)) return notify(t('invoice.badItem'), true);
-      invDraft.push({ description, amount, quantity });
+      if (!service) return notify('اختر خدمة مسجلة من قائمة الإدارة؛ لا يمكن إدخال سعر يدوي', true);
+      invDraft.push({ serviceId: service.id, description: service.nameAr, amount: money(service.price), quantity });
       $('invItem').value = '';
       $('invAmount').value = '';
       $('invQty').value = '1';
@@ -516,7 +517,7 @@
       if (!visitId) throw new Error(t('invoice.noVisit'));
       if (!invDraft.length) throw new Error(t('invoice.noItems'));
       const percent = Number($('invDiscount').value || 0);
-      const payload = { visitId, items: invDraft };
+      const payload = { visitId, items: invDraft.map(({ serviceId, quantity }) => ({ serviceId, quantity })) };
       if (percent > 0) {
         payload.discountPercent = percent;
         payload.discountReason = $('invDiscountReason').value.trim();
