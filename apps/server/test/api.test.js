@@ -214,10 +214,11 @@ test('check-in numbers the queue per specialty and cannot run twice', async () =
 const { Money } = require('../src/core/money/Money');
 
 async function callMoney(path, body, token, key, headers = {}) {
-  if (path === '/api/invoices' && Array.isArray(body?.items) && body.items.every((item) => !item.serviceId && item.description && (() => {
-    const parts=String(item.amount??'').split('.');
-    return parts.length<=2 && /^\d+$/.test(parts[0]) && (parts[1]===undefined || /^\d{1,2}$/.test(parts[1]));
-  })()) {
+  if (path === '/api/invoices' && Array.isArray(body?.items) && body.items.every((item) => {
+    if (item.serviceId || !item.description) return false;
+    const parts = String(item.amount ?? '').split('.');
+    return parts.length <= 2 && /^\\d+$/.test(parts[0]) && (parts[1] === undefined || /^\\d{1,2}$/.test(parts[1]));
+  })) {
     const converted=[];
     for(const item of body.items){
       const code='TEST-'+crypto.randomBytes(12).toString('hex');
