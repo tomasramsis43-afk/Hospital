@@ -56,11 +56,28 @@ const schemas = {
   invoice: z.object({
     visitId: id,
     items: z.array(z.object({
-      description: text(255),
-      amount: money,
+      serviceId: id,
       quantity: z.coerce.number().int().min(1).max(1000).default(1)
-    })).min(1).max(100)
+    })).min(1).max(100),
+    discountPolicyId: optional(id)
   }),
+  service: z.object({
+    code: z.string().trim().min(2).max(40).regex(/^[A-Za-z0-9_-]+$/),
+    nameAr: text(180), nameEn: optional(text(180)), department: text(80), price: money
+  }),
+  serviceUpdate: z.object({
+    nameAr: optional(text(180)), nameEn: optional(text(180)), department: optional(text(80)),
+    price: optional(money), isActive: z.boolean().optional()
+  }).refine((v) => Object.keys(v).length > 0),
+  discountPolicy: z.object({
+    code: z.string().trim().min(2).max(40).regex(/^[A-Za-z0-9_-]+$/),
+    nameAr: text(180), nameEn: optional(text(180)),
+    discountType: z.enum(['percent', 'fixed']), discountValue: money,
+    maxDiscountAmount: optional(money), startsAt: optional(z.iso.datetime({ offset: true })),
+    endsAt: optional(z.iso.datetime({ offset: true }))
+  }).refine((v) => v.discountType !== 'percent' || Number(v.discountValue) < 100),
+  receiptCancellationRequest: z.object({ reason: text(500) }),
+  receiptCancellationDecision: z.object({ decision: z.enum(['approve', 'reject']), reason: text(500) }),
   payment: z.object({ amount: money, method }),
   voidInvoice: z.object({ reason: text(500) }),
   refund: z.object({ amount: money, method, reason: text(500) }),
@@ -71,7 +88,7 @@ const schemas = {
 const labels = {
   username: 'اسم المستخدم', password: 'كلمة المرور (12 حرفاً على الأقل)', fullName: 'الاسم الكامل',
   phone: 'رقم الهاتف', nationalId: 'الرقم القومي', dateOfBirth: 'تاريخ الميلاد', gender: 'النوع',
-  bloodType: 'فصيلة الدم', amount: 'المبلغ', method: 'طريقة الدفع', items: 'بنود الفاتورة', visitId: 'الزيارة', openingBalance: 'رصيد الافتتاح', closingBalance: 'رصيد الإقفال', scheduledAt: 'موعد الحجز', durationMin: 'مدة الموعد', doctorId: 'الطبيب', reason: 'السبب', sourceId: 'الملف المراد دمجه', targetId: 'الملف المراد الإبقاء عليه', allergies: 'الحساسية', patientId: 'المريض', specialty: 'التخصص'
+  bloodType: 'فصيلة الدم', amount: 'المبلغ', method: 'طريقة الدفع', items: 'بنود الفاتورة', visitId: 'الزيارة', openingBalance: 'رصيد الافتتاح', closingBalance: 'رصيد الإقفال', scheduledAt: 'موعد الحجز', durationMin: 'مدة الموعد', doctorId: 'الطبيب', reason: 'السبب', sourceId: 'الملف المراد دمجه', targetId: 'الملف المراد الإبقاء عليه', allergies: 'الحساسية', patientId: 'المريض', specialty: 'التخصص', serviceId: 'الخدمة', discountPolicyId: 'قاعدة الخصم', discountValue: 'قيمة الخصم'
 };
 
 function validate(name) {
