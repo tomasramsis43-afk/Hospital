@@ -844,3 +844,46 @@ test('2FA: enrolment, challenge-only login, TOTP and single-use backup codes', a
   assert.strictEqual(reused.status, 401);
 });
 
+
+test('waiting receipt: printed by the treasury only after full collection, with the queue number; reprints are counted', async () => {
+  // the earlier 2FA test turned on a second factor for admin, so this test uses its own accounts
+  await auth.createUser({ username: 'adm_wr', password, fullName: 'Admin WR', roles: ['super_admin'] });
+  await auth.createUser({ username: 'rec_wr', password, fullName: 'Reception WR', roles: ['reception'] });
+  await auth.createUser({ username: 'tre_wr', password, fullName: 'Treasury WR', roles: ['cashier'] });
+  const admin = (await login('adm_wr')).body.token;
+  const rec = (await login('rec_wr')).body.token;
+  const tre = (await login('tre_wr')).body.token;
+  const p = await call('/api/patients', { fullName: 'مريض إيصال الانتظار', phone: '01044440001' }, admin);
+  assert.strictEqual(p.status, 201, JSON.stringify(p.body));
+  const visit = await call('/api/visits', { patientId: p.body.id, specialty: 'باطنة' }, admin);
+  assert.strictEqual(visit.status, 201, JSON.stringify(visit.body));
+  assert.strictEqual((await callMoney('/api/shifts/open', { openingBalance: '0' }, tre, newKey())).status, 201);
+
+  const inv = await callMoney('/api/invoices', { visitId: visit.body.id, items: [{ description: 'كشف', amount: '200' }] }, rec, newKey());
+  assert.strictEqual(inv.status, 201, JSON.stringify(inv.body));
+  const id = inv.body.id;
+  const receipt = () => call(`/api/invoices/${id}/waiting-receipt`, null, tre);
+  assert.strictEqual((await receipt()).status, 409, 'not approved or paid yet');
+  assert.strictEqual((await callMoney(`/api/invoices/${id}/approve`, {}, tre, newKey())).status, 200);
+  await callMoney(`/api/invoices/${id}/pay`, { amount: '50', method: 'cash' }, tre, newKey());
+  assert.strictEqual((await receipt()).status, 409, 'partly collected');
+  await callMoney(`/api/invoices/${id}/pay`, { amount: '150', method: 'card' }, tre, newKey());
+
+  assert.strictEqual((await call(`/api/invoices/${id}/waiting-receipt`, null, rec)).status, 403, 'reception does not print it');
+  const first = await receipt();
+  assert.strictEqual(first.status, 200);
+  assert.strictEqual(first.body.patient.fullName, 'مريض إيصال الانتظار');
+  assert.strictEqual(first.body.patient.mrn, p.body.mrn);
+  assert.strictEqual(first.body.visit.queueNumber, visit.body.queueNumber);
+  assert.ok(Number.isInteger(first.body.visit.queueNumber));
+  assert.strictEqual(first.body.total, '200.00');
+  assert.strictEqual(first.body.receipts.length, 2);
+  assert.strictEqual(first.body.copy, 1);
+  assert.strictEqual((await receipt()).body.copy, 2);
+
+  // printing changes nothing on the invoice
+  const after = await call(`/api/invoices/${id}`, null, tre);
+  assert.strictEqual(after.body.status, 'paid');
+  assert.strictEqual(after.body.paidAmount, '200.00');
+  assert.strictEqual((await call('/api/invoices/999999/waiting-receipt', null, tre)).status, 404);
+});

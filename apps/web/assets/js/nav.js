@@ -6,6 +6,7 @@
     ['reception', 'الاستقبال', true],
     ['dashboard', 'لوحة القيادة'],
     ['cashier', 'الخزينة', true],
+    ['waiting-receipt', 'إيصال الانتظار', true],
     ['doctor', 'العيادات', true],
     ['lab', 'المعمل', true],
     ['radiology', 'الأشعة', true],

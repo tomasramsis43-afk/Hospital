@@ -19,6 +19,7 @@ const patients = require('./modules/patients/patients.service');
 const visits = require('./modules/visits/visits.service');
 const appointments = require('./modules/appointments/appointments.service');
 const billing = require('./modules/billing/billing.service');
+const waitingReceipt = require('./modules/billing/waiting-receipt.service');
 const cashier = require('./modules/cashier/cashier.service');
 const reports = require('./modules/reports/reports.service');
 const emr = require('./modules/emr/emr.service');
@@ -353,6 +354,10 @@ function buildApiRouter() {
   }));
   r.post('/invoices/:id/return', authenticate, requirePermission('invoice:approve'), intParam, idempotent, validate('returnInvoice'), wrap(async (req, res) => {
     res.json(await billing.returnInvoice(req.params.id, req.body.reason, req.user, ifMatch(req)));
+  }));
+  // Treasury prints this for the patient once the invoice is collected in full
+  r.get('/invoices/:id/waiting-receipt', authenticate, requirePermission('invoice:pay'), intParam, wrap(async (req, res) => {
+    res.json(await waitingReceipt.getWaitingReceipt(req.params.id, req.user));
   }));
   r.post('/invoices/:id/pay', authenticate, requirePermission('invoice:pay'), intParam, idempotent, validate('payment'), wrap(async (req, res) => {
     res.json(await billing.pay(req.params.id, req.body, req.user));

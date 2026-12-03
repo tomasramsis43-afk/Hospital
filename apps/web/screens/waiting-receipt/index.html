@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>الخزنة | إيصال الانتظار</title>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../assets/css/tokens.css" />
+  <link rel="stylesheet" href="../../assets/css/dashboard.css" />
+  <style>
+    .panel { background: var(--color-surface); border-radius: var(--card-radius); padding: var(--space-5); box-shadow: var(--card-shadow); border: 1px solid var(--color-border); max-width: 720px; }
+    .panel-title { font-size: 1rem; font-weight: 600; margin-bottom: var(--space-4); padding-bottom: var(--space-3); border-bottom: 1px solid var(--color-border); }
+    .invoice-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 6px; border-bottom: 1px solid var(--color-border); flex-wrap: wrap; }
+    .invoice-row:last-child { border-bottom: 0; }
+    .muted { color: var(--color-text-muted); font-size: 0.82rem; }
+    .amount { font-weight: 700; white-space: nowrap; }
+    .message { min-height: 22px; font-size: 0.9rem; color: #2E7D4F; margin-bottom: var(--space-4); }
+    .message.error { color: #b91c1c; }
+    .btn { padding: 8px 16px; border-radius: 10px; border: 1px solid var(--color-border); background: transparent; color: var(--color-text-secondary); font: inherit; font-weight: 500; cursor: pointer; }
+    .btn:disabled { opacity: 0.5; cursor: wait; }
+
+    /* Only the receipt is printed, sized for an 80mm roll */
+    #receipt { display: none; }
+    @media print {
+      body > *:not(#receipt) { display: none !important; }
+      #receipt { display: block; width: 72mm; margin: 0 auto; font-size: 12px; color: #000; background: #fff; }
+      #receipt h1 { font-size: 16px; text-align: center; margin: 0 0 6px; }
+      #receipt .queue-label { text-align: center; }
+      #receipt .queue { font-size: 34px; font-weight: 700; text-align: center; margin: 4px 0 8px; }
+      #receipt .line { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; }
+      #receipt .sep { border-top: 1px dashed #000; margin: 6px 0; }
+      #receipt .foot { text-align: center; margin-top: 8px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-layout">
+    <main class="main-content">
+      <header class="top-header">
+        <div>
+          <strong style="font-size:1.15rem">إيصال الانتظار</strong>
+          <span style="color:var(--color-text-muted); margin-right:12px; font-size:0.9rem">يُطبع بعد تحصيل الفاتورة بالكامل ويُسلَّم للمريض</span>
+        </div>
+        <div class="header-actions">
+          <span class="muted" id="userName"></span>
+          <button class="btn" type="button" id="langToggle"></button>
+          <button class="btn" type="button" id="themeToggle"></button>
+        </div>
+      </header>
+
+      <div class="page-content">
+        <p class="message" id="message" role="status"></p>
+        <section class="panel">
+          <div class="panel-title">فواتير محصّلة حديثاً</div>
+          <div id="paid"></div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <section id="receipt" aria-hidden="true"></section>
+
+  <script src="../../assets/js/i18n.js"></script>
+  <script src="../../assets/js/api.js"></script>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const METHODS = { cash: 'نقدي', card: 'بطاقة', transfer: 'تحويل' };
+
+    function el(tag, className, text) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text != null && text !== '') { node.textContent = text; node.dir = 'auto'; }
+      return node;
+    }
+    function notify(text, isError = false) {
+      $('message').textContent = text;
+      $('message').classList.toggle('error', isError);
+    }
+    // Display only: amounts arrive as decimal strings from the server
+    const fmt = (v) => `${Number(v).toLocaleString('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ج.م`;
+    const when = (v) => new Date(v).toLocaleString('ar-EG', { timeZone: 'Africa/Cairo', dateStyle: 'short', timeStyle: 'short' });
+    const line = (label, value) => {
+      const row = el('div', 'line');
+      row.append(el('span', '', label), el('span', '', value));
+      return row;
+    };
+
+    async function printReceipt(invoiceId) {
+      const r = await api(`/invoices/${invoiceId}/waiting-receipt`);
+      const parts = [
+        el('h1', '', 'إيصال الانتظار'),
+        el('div', 'queue-label', 'رقم الدور'),
+        el('div', 'queue', r.visit.queueNumber != null ? String(r.visit.queueNumber) : '—'),
+        el('div', 'sep'),
+        line('المريض', r.patient.fullName),
+        line('رقم الملف', r.patient.mrn),
+        line('التخصص', r.visit.specialty || ''),
+        el('div', 'sep'),
+        line('رقم الفاتورة', r.invoiceNumber),
+        line('قبل الخصم', fmt(r.subtotal))
+      ];
+      if (Number(r.discount) > 0) parts.push(line(`خصم ${Number(r.discountPercent)}%`, `-${fmt(r.discount)}`));
+      parts.push(line('الإجمالي', fmt(r.total)), el('div', 'sep'));
+      for (const p of r.receipts) parts.push(line(`إيصال السداد ${p.receiptNumber}`, `${fmt(p.amount)} · ${METHODS[p.method] || p.method}`));
+      parts.push(el('div', 'sep'),
+        line('المحصّل', r.receipts[0]?.collectedBy || ''),
+        line('وقت الطباعة', when(r.printedAt)),
+        el('div', 'foot', `نسخة رقم ${r.copy} · يرجى الانتظار حتى يُنادى عليك`));
+      $('receipt').replaceChildren(...parts);
+      window.print();
+    }
+
+    async function load() {
+      const paid = await api('/invoices?status=paid&limit=30');
+      const rows = paid.map((inv) => {
+        const row = el('div', 'invoice-row');
+        const info = el('div');
+        info.append(el('div', '', `${inv.invoiceNumber} · ${inv.patientName || ''}`), el('div', 'muted', when(inv.createdAt)));
+        const print = el('button', 'btn', 'طباعة إيصال الانتظار');
+        print.addEventListener('click', async () => {
+          print.disabled = true;
+          notify('');
+          try { await printReceipt(inv.id); } catch (err) { notify(err.message, true); } finally { print.disabled = false; }
+        });
+        row.append(info, el('span', 'amount', fmt(inv.total)), print);
+        return row;
+      });
+      $('paid').replaceChildren(...(rows.length ? rows : [el('div', 'muted', 'لا توجد فواتير محصّلة')]));
+    }
+
+    $('userName').textContent = session.user?.fullName || '';
+    if (!session.token) session.logout();
+
+    i18n.ready.then(async () => {
+      initTheme($('themeToggle'));
+      i18n.initToggle($('langToggle'));
+      document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
+      await load();
+      // A link such as ../waiting-receipt/?invoice=12 prints that invoice straight away
+      const wanted = Number(new URLSearchParams(location.search).get('invoice'));
+      if (Number.isInteger(wanted) && wanted > 0) await printReceipt(wanted);
+    }).catch((err) => notify(err.message, true));
+  </script>
+</body>
+</html>
