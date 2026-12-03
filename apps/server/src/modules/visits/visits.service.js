@@ -180,10 +180,14 @@ async function openVisitDb(data, user) {
   const v = await withTransaction(async (client) => {
     const spec = specialty || 'عام';
     const queueNumber = await nextQueueNumber(client, branchId, spec);
+    const billingRequired = (user?.roles || []).some((role) => ['reception', 'reception_supervisor'].includes(role));
     const res = await client.query(
-      `INSERT INTO visits (visit_number, patient_id, specialty, doctor_id, visit_type, notes, branch_id, opened_by, queue_number)
-       VALUES ('VIS' || lpad(nextval('visit_seq')::text, 8, '0'), $1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
-      [pid, spec, doctorId, visitType, notes, branchId, Number.isInteger(user?.id) ? user.id : null, queueNumber]
+      `INSERT INTO visits
+        (visit_number, patient_id, specialty, doctor_id, visit_type, notes, branch_id, opened_by,
+         queue_number, queue_status, billing_required)
+       VALUES ('VIS' || lpad(nextval('visit_seq')::text, 8, '0'), $1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+      [pid, spec, doctorId, visitType, notes, branchId, Number.isInteger(user?.id) ? user.id : null,
+        queueNumber, billingRequired ? 'awaiting_payment' : 'waiting', billingRequired]
     );
     const created = rowToVisit(res.rows[0]);
     await audit.record(client, { user, action: 'visit.open', entity: 'visit', entityId: created.id, after: { patientId: pid, specialty: created.specialty } });
