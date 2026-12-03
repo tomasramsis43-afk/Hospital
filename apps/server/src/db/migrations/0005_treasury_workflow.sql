@@ -45,6 +45,8 @@ ALTER TABLE invoices
 ALTER TABLE invoice_items
   ADD COLUMN IF NOT EXISTS service_id INT REFERENCES service_catalog(id);
 
+ALTER TABLE visits ADD COLUMN IF NOT EXISTS billing_required BOOLEAN NOT NULL DEFAULT false;
+
 -- A cancellation request never mutates the issued payment/receipt. Approval creates
 -- an append-only refund movement and ledger reversal through the billing service.
 CREATE TABLE IF NOT EXISTS receipt_cancellation_requests (
