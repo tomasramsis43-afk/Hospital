@@ -16,6 +16,7 @@
   "nav.ward": "Inpatient",
   "nav.or": "Operating rooms",
   "nav.inventory": "Inventory",
+  "nav.reports": "Reports",
   "nav.logout": "Sign out",
   "reception.title": "Reception | Patient registration",
   "reception.heading": "Reception",

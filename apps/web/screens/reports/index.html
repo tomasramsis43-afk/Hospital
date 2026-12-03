@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>التقارير | Reports</title>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../assets/css/tokens.css" />
+  <link rel="stylesheet" href="../../assets/css/dashboard.css" />
+  <style>
+    .report-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: var(--space-4); }
+    .panel { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--card-radius); box-shadow: var(--card-shadow); padding: var(--space-5); margin-bottom: var(--space-4); }
+    .panel h2 { font-size: 1.05rem; margin-bottom: var(--space-3); }
+    .stat { background: var(--color-bg); border-radius: 12px; padding: var(--space-4); }
+    .stat .label { font-size: 0.8rem; color: var(--color-text-muted); }
+    .stat .value { font-size: 1.6rem; font-weight: 700; color: var(--color-midnight-navy); margin-top: 4px; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; margin-bottom: var(--space-4); }
+    .row .field { margin: 0; }
+    .row label { display: block; font-size: 0.78rem; color: var(--color-text-muted); margin-bottom: 4px; }
+    .row input { padding: 8px; border: 1px solid var(--color-border); border-radius: 8px; font: inherit; background: var(--color-bg); color: var(--color-text-primary); }
+    .message { color: #2E7D4F; min-height: 20px; }
+    .message.error { color: #b91c1c; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+    th, td { text-align: right; padding: 8px; border-bottom: 1px solid var(--color-border); }
+  </style>
+</head>
+<body>
+  <div class="app-layout">
+    <main class="main-content">
+      <header class="top-header">
+        <div><strong style="font-size:1.15rem">التقارير</strong></div>
+        <div class="header-actions">
+          <button class="btn" id="langToggle" type="button"></button>
+          <button class="btn" id="themeToggle" type="button"></button>
+        </div>
+      </header>
+      <div class="page-content">
+        <p class="message" id="message" role="status"></p>
+
+        <section class="panel">
+          <h2>الإيرادات اليومية</h2>
+          <div class="row">
+            <div class="field"><label for="revenueDate">اليوم (القاهرة)</label><input id="revenueDate" type="date" /></div>
+            <button class="btn btn-primary" id="loadRevenue" type="button">تحديث</button>
+          </div>
+          <div class="report-grid" id="revenueStats"></div>
+          <table style="margin-top:16px">
+            <thead><tr><th>طريقة الدفع</th><th>المحصّل</th></tr></thead>
+            <tbody id="methodRows"><tr><td colspan="2">—</td></tr></tbody>
+          </table>
+        </section>
+
+        <section class="panel">
+          <h2>تدفق المرضى</h2>
+          <div class="row">
+            <div class="field"><label for="fromDate">من</label><input id="fromDate" type="date" /></div>
+            <div class="field"><label for="toDate">إلى</label><input id="toDate" type="date" /></div>
+            <button class="btn" id="loadFlow" type="button">تحديث</button>
+          </div>
+          <div class="report-grid" id="flowStats"></div>
+        </section>
+
+        <section class="panel">
+          <h2>إشغال الأسرّة</h2>
+          <div class="report-grid" id="occupancyStats"></div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <script src="../../assets/js/i18n.js"></script>
+  <script src="../../assets/js/api.js"></script>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const money = (v) => Number(v || 0).toFixed(2);
+    const today = () => new Date().toLocaleDateString('en-CA');
+
+    function notify(text, isError = false) {
+      $('message').textContent = text || '';
+      $('message').classList.toggle('error', isError);
+    }
+
+    function stat(label, value) {
+      const box = document.createElement('div');
+      box.className = 'stat';
+      const l = document.createElement('div');
+      l.className = 'label';
+      l.textContent = label;
+      const v = document.createElement('div');
+      v.className = 'value';
+      v.textContent = value;
+      box.append(l, v);
+      return box;
+    }
+
+    async function loadRevenue() {
+      const data = await api(`/reports/daily-revenue?date=${encodeURIComponent($('revenueDate').value)}`);
+      $('revenueStats').replaceChildren(
+        stat('إجمالي قبل الخصم', `${money(data.gross)} ج.م`),
+        stat('الخصومات', `${money(data.discounts)} ج.م`),
+        stat('صافي الفواتير', `${money(data.net)} ج.م`),
+        stat('المحصّل', `${money(data.collected)} ج.م`),
+        stat('المسترد', `${money(data.refunds)} ج.م`),
+        stat('عدد الفواتير', data.invoicesCount),
+        stat('فرق الورديات', `${money(data.shiftVariance)} ج.م`)
+      );
+      const labels = { cash: 'نقدي', card: 'بطاقة', transfer: 'تحويل' };
+      $('methodRows').replaceChildren(...Object.entries(data.byMethod).map(([method, amount]) => {
+        const tr = document.createElement('tr');
+        const td1 = document.createElement('td');
+        td1.textContent = labels[method] || method;
+        const td2 = document.createElement('td');
+        td2.textContent = `${money(amount)} ج.م`;
+        tr.append(td1, td2);
+        return tr;
+      }));
+    }
+
+    async function loadFlow() {
+      const data = await api(`/reports/patient-flow?from=${encodeURIComponent($('fromDate').value)}&to=${encodeURIComponent($('toDate').value)}`);
+      $('flowStats').replaceChildren(
+        stat('مرضى جدد', data.newPatients),
+        stat('زيارات', data.visits),
+        stat('دخول المستشفى', data.admissions),
+        stat('خروج', data.discharges)
+      );
+    }
+
+    async function loadOccupancy() {
+      const data = await api('/reports/occupancy');
+      $('occupancyStats').replaceChildren(
+        stat('إجمالي الأسرّة', data.total),
+        stat('مشغولة', data.occupied),
+        stat('متاحة', data.available),
+        stat('نسبة الإشغال', data.occupancyRate)
+      );
+    }
+
+    function guard(task) {
+      return task().catch((err) => notify(err.message, true));
+    }
+
+    $('loadRevenue').addEventListener('click', () => guard(loadRevenue));
+    $('loadFlow').addEventListener('click', () => guard(loadFlow));
+    $('revenueDate').addEventListener('change', () => guard(loadRevenue));
+
+    $('revenueDate').value = today();
+    $('toDate').value = today();
+    $('fromDate').value = today();
+
+    i18n.ready.then(() => {
+      initTheme($('themeToggle'));
+      i18n.initToggle($('langToggle'));
+      document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
+      return Promise.all([loadRevenue(), loadFlow(), loadOccupancy()]);
+    }).catch((err) => notify(err.message, true));
+  </script>
+</body>
+</html>

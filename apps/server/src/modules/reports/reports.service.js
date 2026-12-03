@@ -95,7 +95,14 @@ async function patientFlowReport(fromDate, toDate, user) {
          WHERE branch_id = $1 AND discharged_at IS NOT NULL
            AND ${DAY('discharged_at')} BETWEEN $2::date AND $3::date) AS discharges`,
     [branchId, from, to]);
-  return { fromDate: from, toDate: to, ...rows[0] };
+  return {
+    fromDate: from,
+    toDate: to,
+    newPatients: rows[0].new_patients,
+    visits: rows[0].visits,
+    admissions: rows[0].admissions,
+    discharges: rows[0].discharges
+  };
 }
 
 async function occupancyReport(user) {

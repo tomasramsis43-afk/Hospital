@@ -11,7 +11,8 @@
     ['er', 'الطوارئ'],
     ['ward', 'الداخلي'],
     ['or', 'العمليات'],
-    ['inventory', 'المخازن']
+    ['inventory', 'المخازن'],
+    ['reports', 'التقارير']
   ];
   const current = location.pathname.split('/').filter((p) => p && p !== 'index.html').pop();
   const nav = document.createElement('nav');

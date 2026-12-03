@@ -382,6 +382,22 @@ test('discounts: staff limit, supervisor approval and exact NUMERIC totals', asy
   assert.strictEqual(noReason.status, 400);
 });
 
+// ---------------- Phase 2: reports ----------------
+
+test('reports: financial permission enforced and daily revenue is DB-backed', async () => {
+  const fin = (await login('fin1')).body.token;
+  const cash = (await login('cash1')).body.token;
+  assert.strictEqual((await call('/api/reports/daily-revenue', null, cash)).status, 403);
+  const report = await call('/api/reports/daily-revenue', null, fin);
+  assert.strictEqual(report.status, 200);
+  assert.match(report.body.date, /^\d{4}-\d{2}-\d{2}$/);
+  assert.ok(Number(report.body.collected) > 0, 'payments from earlier tests are counted');
+  assert.ok('cash' in report.body.byMethod);
+  const flow = await call('/api/reports/patient-flow', null, fin);
+  assert.strictEqual(flow.status, 200);
+  assert.ok(flow.body.newPatients >= 1);
+});
+
 // ---------------- Phase 0: two-factor authentication ----------------
 
 test('2FA: enrolment, challenge-only login, TOTP and single-use backup codes', async () => {
