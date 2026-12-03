@@ -21,6 +21,7 @@ const billing = require('./modules/billing/billing.service');
 const cashier = require('./modules/cashier/cashier.service');
 const catalog = require('./modules/catalog/catalog.service');
 const receipts = require('./modules/receipts/receipts.service');
+const intake = require('./modules/intake/intake.service');
 const { idempotent } = require('./middleware/idempotency');
 
 // Route ids must be plain positive integers
@@ -112,6 +113,19 @@ function createApp() {
   app.get('/api/patients/:id', authenticate, requirePermission('patient:read'), wrap(async (req, res) => {
     res.json(await patients.getPatientById(req.params.id, req.user));
   }));
+
+  // Reception intake: doctor/department + management-priced service + discount snapshot.
+  app.get('/api/doctors', authenticate, requirePermission('doctor:read'), wrap(async (req, res) => {
+    const { rows } = await getPool().query(
+      `SELECT id, full_name AS "fullName" FROM users
+       WHERE is_active=true AND branch_id=$1 AND roles @> ARRAY['doctor']::text[]
+       ORDER BY full_name`, [req.user.branchId || 1]);
+    res.json(rows);
+  }));
+  app.post('/api/intake', authenticate, requirePermission('visit:create'),
+    requirePermission('invoice:create'), idempotent, validate('intake'), wrap(async (req, res) => {
+      res.status(201).json(await intake.createIntake(req.body, req.user));
+    }));
 
   // Visits & queue
   app.post('/api/visits', authenticate, requirePermission('visit:create'), validate('visit'), wrap(async (req, res) => {
