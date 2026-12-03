@@ -253,7 +253,10 @@ test('invoice, payment, refund and shift close: money rules hold end to end', as
     nameAr: 'تحليل', department: 'معمل', price: '0.10' }, admin);
   const items = [{ serviceId: serviceA.body.id, quantity: 1 }, { serviceId: serviceB.body.id, quantity: 3 }];
   assert.strictEqual((await callMoney('/api/invoices', { visitId: visit.body.id, items }, admin, null)).status, 400, 'key required');
-  assert.strictEqual((await callMoney('/api/invoices', { visitId: visit.body.id, items: [{ serviceId: serviceA.body.id, amount: '1.005' }] }, admin, newKey())).status, 400);
+  const forgedPrice = await callMoney('/api/invoices', { visitId: visit.body.id,
+    items: [{ serviceId: serviceA.body.id, quantity: 1, amount: '0.01', description: 'سعر مزور' }] }, admin, newKey());
+  assert.strictEqual(forgedPrice.status, 201);
+  assert.strictEqual(forgedPrice.body.total, '150.50', 'client price and description cannot override catalogue snapshot');
   const inv = await callMoney('/api/invoices', { visitId: visit.body.id, items }, admin, newKey());
   assert.strictEqual(inv.status, 201);
   assert.strictEqual(inv.body.total, '150.80');
