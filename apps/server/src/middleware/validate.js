@@ -43,6 +43,11 @@ const schemas = {
     notes: optional(text(2000))
   }),
   callNext: z.object({ specialty: text(50) }),
+  intake: z.object({
+    patientId: id, specialty: text(50), doctorId: optional(id), serviceId: id,
+    quantity: z.coerce.number().int().min(1).max(1000).default(1),
+    discountPolicyId: optional(id)
+  }),
   appointment: z.object({
     patientId: id,
     specialty: text(50),
