@@ -45,8 +45,14 @@
         sessionStorage.clear();
         const result = await api('/auth/login', Object.fromEntries(new FormData(form)));
         session.save(result);
-        const reception = ['super_admin', 'reception', 'reception_supervisor'];
-        location.href = result.user.roles.some((r) => reception.includes(r)) ? '../reception/' : '../dashboard/';
+        const reception = ['reception', 'reception_supervisor'];
+        const treasury = ['treasury', 'treasury_supervisor'];
+        const roles = result.user.roles || [];
+        location.href = roles.some((r) => reception.includes(r))
+          ? '../reception/'
+          : roles.some((r) => treasury.includes(r))
+            ? '../treasury/'
+            : '../dashboard/';
       } catch (err) {
         message.textContent = err.message;
         button.disabled = false;

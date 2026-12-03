@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title data-i18n="treasury.title">الخزينة | التحصيل</title>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../assets/css/tokens.css" />
+  <link rel="stylesheet" href="../../assets/css/dashboard.css" />
+  <link rel="stylesheet" href="../../assets/css/forms.css" />
+  <link rel="stylesheet" href="../../assets/css/billing.css" />
+</head>
+<body>
+  <div class="app-layout">
+    <main class="main-content">
+      <header class="top-header">
+        <div>
+          <h1 data-i18n="treasury.heading">الخزينة</h1>
+          <span class="list-meta" data-i18n="treasury.subtitle">التحصيل وطباعة إيصال الانتظار ومراجعة طلبات الإلغاء</span>
+        </div>
+        <div class="header-actions">
+          <button class="btn" type="button" id="langToggle"></button>
+          <button class="btn" type="button" id="themeToggle"></button>
+        </div>
+      </header>
+
+      <div class="page-content">
+        <p class="message" id="message" role="status"></p>
+
+        <div class="billing-grid">
+          <div class="billing-stack">
+            <section class="panel">
+              <div class="panel-head">
+                <div>
+                  <h2 data-i18n="treasury.invoices">فواتير بانتظار التحصيل</h2>
+                  <span class="list-meta" data-i18n="treasury.invoicesHint">الخزينة لا تعدّل الفاتورة ولا تلغيها مباشرة.</span>
+                </div>
+                <span class="status-pill status-paid" id="shiftBadge" data-i18n="treasury.shiftClosed">مغلقة</span>
+              </div>
+              <div class="invoice-list" id="invoiceList"></div>
+            </section>
+
+            <section class="panel">
+              <div class="panel-head">
+                <div>
+                  <h2 data-i18n="treasury.cancellations">طلبات الإلغاء</h2>
+                  <span class="list-meta" data-i18n="treasury.cancellationsHint">الطلب يأتي من الاستقبال، والقرار من الخزينة فقط.</span>
+                </div>
+              </div>
+              <div class="invoice-list" id="voidRequestList"></div>
+            </section>
+          </div>
+
+          <div class="billing-stack">
+            <section class="panel">
+              <div class="panel-head">
+                <h2 data-i18n="treasury.shift">الوردية</h2>
+                <span class="list-meta" id="shiftOwner"></span>
+              </div>
+              <div id="shiftBody"></div>
+            </section>
+
+            <section class="panel">
+              <div class="panel-head">
+                <h2 data-i18n="invoice.details">تفاصيل الفاتورة</h2>
+              </div>
+              <div id="invoiceDetail" class="detail-empty">
+                <span data-i18n="treasury.selectInvoice">اختر فاتورة من القائمة لعرض تفاصيلها.</span>
+              </div>
+            </section>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <dialog class="confirm-dialog" id="reviewDialog" aria-labelledby="reviewDialogTitle">
+    <form class="dialog-card" id="reviewForm" novalidate>
+      <div class="dialog-head">
+        <div>
+          <h2 id="reviewDialogTitle" data-i18n="treasury.reviewTitle">مراجعة طلب الإلغاء</h2>
+          <p data-i18n="treasury.reviewHint">الموافقة تُلغي الفاتورة غير المسددة. الرفض يُبقيها قابلة للتحصيل.</p>
+        </div>
+        <button class="icon-close" type="button" data-close="reviewDialog" aria-label="إغلاق">×</button>
+      </div>
+      <p class="notice" id="reviewContext"></p>
+      <p class="notice danger" id="reviewPaidWarning" hidden data-i18n="treasury.paidNoApprove">لا يمكن الموافقة على إلغاء فاتورة عليها مدفوعات قبل استرداد المبلغ.</p>
+      <div class="field">
+        <label for="reviewReason" data-i18n="treasury.reviewReason">ملاحظة المراجعة (اختياري)</label>
+        <textarea id="reviewReason" rows="3" maxlength="500"></textarea>
+      </div>
+      <p class="form-error" id="reviewError" role="alert"></p>
+      <div class="dialog-actions">
+        <button class="btn" type="button" data-close="reviewDialog" data-i18n="common.cancel">إلغاء</button>
+        <button class="btn btn-danger" type="submit" id="confirmReview">تأكيد</button>
+      </div>
+    </form>
+  </dialog>
+
+  <section class="receipt-print" id="receiptPrint" aria-hidden="true">
+    <div class="receipt-paper">
+      <div class="receipt-brand">
+        <strong id="receiptBranch">المستشفى التخصصي</strong>
+        <span id="receiptSubtitle">إيصال انتظار</span>
+      </div>
+      <div class="receipt-title" id="receiptTitle">إيصال انتظار</div>
+      <div class="receipt-queue">
+        <span id="receiptQueueLabel">رقم الانتظار</span>
+        <strong id="receiptQueue">—</strong>
+      </div>
+      <div id="receiptRows"></div>
+      <div class="receipt-total">
+        <span data-i18n="receipt.total">الإجمالي</span>
+        <strong id="receiptTotal">0.00</strong>
+      </div>
+      <div id="receiptPaymentRows"></div>
+      <div class="receipt-foot">
+        <div id="receiptWaitingHint">يرجى الانتظار حتى يتم نداء رقمك</div>
+        <div id="receiptThanks">شكراً لتعاملكم معنا</div>
+        <div id="receiptPrintedAt"></div>
+      </div>
+    </div>
+  </section>
+
+  <script src="../../assets/js/i18n.js"></script>
+  <script src="../../assets/js/api.js"></script>
+  <script src="treasury.js"></script>
+</body>
+</html>

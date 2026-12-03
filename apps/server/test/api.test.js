@@ -234,67 +234,81 @@ test('Money never uses floating point', () => {
   assert.strictEqual(Money.compare('2.00', '10.00'), -1);
 });
 
-test('invoice, payment, refund and shift close: money rules hold end to end', async () => {
-  await auth.createUser({ username: 'cash1', password, fullName: 'Cashier', roles: ['cashier'] });
-  await auth.createUser({ username: 'sup1', password, fullName: 'Supervisor', roles: ['cashier_supervisor'] });
+test('invoice, payment, refund and shift close: reception issues and treasury collects', async () => {
+  await auth.createUser({ username: 'rec1', password, fullName: 'Reception', roles: ['reception'] });
+  await auth.createUser({ username: 'treas1', password, fullName: 'Treasury', roles: ['treasury'] });
+  await auth.createUser({ username: 'tsup1', password, fullName: 'Treasury Supervisor', roles: ['treasury_supervisor'] });
   await auth.createUser({ username: 'fin1', password, fullName: 'Finance', roles: ['financial_director'] });
   const admin = (await login('admin')).body.token;
-  const cash = (await login('cash1')).body.token;
-  const sup = (await login('sup1')).body.token;
+  const rec = (await login('rec1')).body.token;
+  const treas = (await login('treas1')).body.token;
+  const tsup = (await login('tsup1')).body.token;
   const fin = (await login('fin1')).body.token;
 
   const p = await call('/api/patients', { fullName: 'مريض الفاتورة', phone: '01077770000' }, admin);
   const visit = await call('/api/visits', { patientId: p.body.id }, admin);
 
-  // invoice: 150.50 + 3 x 0.10 = 150.80 exactly
+  // invoice: 150.50 + 3 x 0.10 = 150.80 exactly, issued by reception only
   const items = [{ description: 'كشف', amount: '150.50', quantity: 1 }, { description: 'تحليل', amount: 0.1, quantity: 3 }];
-  assert.strictEqual((await callMoney('/api/invoices', { visitId: visit.body.id, items }, cash, null)).status, 400, 'key required');
-  assert.strictEqual((await callMoney('/api/invoices', { visitId: visit.body.id, items: [{ description: 'x', amount: '1.005' }] }, cash, newKey())).status, 400);
-  const inv = await callMoney('/api/invoices', { visitId: visit.body.id, items }, cash, newKey());
+  assert.strictEqual((await callMoney('/api/invoices', { visitId: visit.body.id, items }, rec, null)).status, 400, 'key required');
+  assert.strictEqual((await callMoney('/api/invoices', { visitId: visit.body.id, items: [{ description: 'x', amount: '1.005' }] }, rec, newKey())).status, 400);
+  assert.strictEqual((await callMoney('/api/invoices', { visitId: visit.body.id, items }, treas, newKey())).status, 403, 'treasury cannot issue');
+  const inv = await callMoney('/api/invoices', { visitId: visit.body.id, items }, rec, newKey());
   assert.strictEqual(inv.status, 201);
+  assert.strictEqual(inv.body.subtotal, '150.80');
+  assert.strictEqual(inv.body.discountAmount, '0.00');
   assert.strictEqual(inv.body.total, '150.80');
   const id = inv.body.id;
 
-  // no shift, no money
-  assert.strictEqual((await callMoney(`/api/invoices/${id}/pay`, { amount: '100', method: 'cash' }, cash, newKey())).status, 409);
-  const shift = await callMoney('/api/shifts/open', { openingBalance: '100' }, cash, newKey());
+  // no shift, no money; reception cannot collect
+  assert.strictEqual((await callMoney(`/api/invoices/${id}/pay`, { amount: '100', method: 'cash' }, treas, newKey())).status, 409);
+  assert.strictEqual((await callMoney(`/api/invoices/${id}/pay`, { amount: '100', method: 'cash' }, rec, newKey())).status, 403);
+  const shift = await callMoney('/api/shifts/open', { openingBalance: '100' }, treas, newKey());
   assert.strictEqual(shift.status, 201);
-  assert.strictEqual((await callMoney('/api/shifts/open', { openingBalance: '0' }, cash, newKey())).status, 409);
+  assert.strictEqual((await callMoney('/api/shifts/open', { openingBalance: '0' }, treas, newKey())).status, 409);
 
   // idempotency: same key + same request replays, nothing is charged twice
   const key = newKey();
-  const first = await callMoney(`/api/invoices/${id}/pay`, { amount: '100', method: 'cash' }, cash, key);
+  const first = await callMoney(`/api/invoices/${id}/pay`, { amount: '100', method: 'cash' }, treas, key);
   assert.strictEqual(first.status, 200);
   assert.strictEqual(first.body.invoice.status, 'partial');
   assert.strictEqual(first.body.invoice.remaining, '50.80');
-  const again = await callMoney(`/api/invoices/${id}/pay`, { amount: '100', method: 'cash' }, cash, key);
+  const again = await callMoney(`/api/invoices/${id}/pay`, { amount: '100', method: 'cash' }, treas, key);
   assert.strictEqual(again.replay, 'true');
   assert.strictEqual(again.body.payment.receiptNumber, first.body.payment.receiptNumber);
-  assert.strictEqual((await callMoney(`/api/invoices/${id}/pay`, { amount: '5', method: 'cash' }, cash, key)).status, 422);
+  assert.strictEqual((await callMoney(`/api/invoices/${id}/pay`, { amount: '5', method: 'cash' }, treas, key)).status, 422);
   const { rows: [{ n }] } = await getPool().query('SELECT count(*)::int AS n FROM payments WHERE invoice_id = $1', [id]);
   assert.strictEqual(n, 1);
 
   // overpay is refused, and the failed key can be used again
   const k2 = newKey();
-  assert.strictEqual((await callMoney(`/api/invoices/${id}/pay`, { amount: '60', method: 'cash' }, cash, k2)).status, 409);
-  const fix = await callMoney(`/api/invoices/${id}/pay`, { amount: '50.80', method: 'cash' }, cash, k2);
+  assert.strictEqual((await callMoney(`/api/invoices/${id}/pay`, { amount: '60', method: 'cash' }, treas, k2)).status, 409);
+  const fix = await callMoney(`/api/invoices/${id}/pay`, { amount: '50.80', method: 'cash' }, treas, k2);
   assert.strictEqual(fix.status, 200);
   assert.strictEqual(fix.body.invoice.status, 'paid');
-  assert.strictEqual((await callMoney(`/api/invoices/${id}/pay`, { amount: '1', method: 'cash' }, cash, newKey())).status, 409);
+  assert.strictEqual((await callMoney(`/api/invoices/${id}/pay`, { amount: '1', method: 'cash' }, treas, newKey())).status, 409);
+
+  // waiting receipt carries the queue number and the last payment
+  const receipt = await call(`/api/invoices/${id}/waiting-receipt`, null, treas);
+  assert.strictEqual(receipt.status, 200);
+  assert.strictEqual(receipt.body.invoiceNumber, inv.body.invoiceNumber);
+  assert.strictEqual(receipt.body.patientName, 'مريض الفاتورة');
+  assert.strictEqual(receipt.body.visitNumber, visit.body.visitNumber);
+  assert.strictEqual(receipt.body.receiptNumber, fix.body.payment.receiptNumber);
+  assert.strictEqual(receipt.body.remaining, '0.00');
 
   // refunds: only finance, never above what was paid, new rows with a reason
   const refundBody = { amount: '20', method: 'cash', reason: 'خدمة لم تُقدم' };
-  assert.strictEqual((await callMoney(`/api/invoices/${id}/refund`, refundBody, cash, newKey())).status, 403);
+  assert.strictEqual((await callMoney(`/api/invoices/${id}/refund`, refundBody, treas, newKey())).status, 403);
   assert.strictEqual((await callMoney(`/api/invoices/${id}/refund`, { ...refundBody, amount: '999' }, fin, newKey())).status, 409);
   assert.strictEqual((await callMoney(`/api/invoices/${id}/refund`, refundBody, fin, newKey(), { 'If-Match': '1' })).status, 412);
   const refund = await callMoney(`/api/invoices/${id}/refund`, refundBody, fin, newKey());
   assert.strictEqual(refund.status, 200);
   assert.strictEqual(refund.body.invoice.paidAmount, '130.80');
   assert.strictEqual(refund.body.invoice.status, 'partial');
-  assert.strictEqual((await callMoney(`/api/invoices/${id}/void`, { reason: 'x' }, sup, newKey())).status, 409, 'paid invoice cannot be voided');
 
   // the books balance: ledger matches the payment rows, entry by entry
-  const detail = await call(`/api/invoices/${id}`, null, cash);
+  const detail = await call(`/api/invoices/${id}`, null, treas);
   assert.strictEqual(detail.body.payments.length, 3);
   assert.strictEqual(detail.body.ledger.length, 3);
   const { rows: [{ net }] } = await getPool().query(
@@ -304,39 +318,102 @@ test('invoice, payment, refund and shift close: money rules hold end to end', as
   await assert.rejects(getPool().query('DELETE FROM ledger_entries'), /append-only/);
 
   // shift close: nobody closes their own; the supervisor's count is compared with the system
-  assert.strictEqual((await callMoney(`/api/shifts/${shift.body.id}/close`, { closingBalance: '250.80' }, cash, newKey())).status, 403);
-  const close = await callMoney(`/api/shifts/${shift.body.id}/close`, { closingBalance: '250.00' }, sup, newKey());
+  assert.strictEqual((await callMoney(`/api/shifts/${shift.body.id}/close`, { closingBalance: '250.80' }, treas, newKey())).status, 403);
+  const close = await callMoney(`/api/shifts/${shift.body.id}/close`, { closingBalance: '250.00' }, tsup, newKey());
   assert.strictEqual(close.status, 200);
-  assert.strictEqual(close.body.expectedBalance, '250.80'); // 100 opening + 150.80 cash taken (finance refund is on finance's own drawer)
+  assert.strictEqual(close.body.expectedBalance, '250.80'); // 100 opening + 150.80 cash taken
   assert.strictEqual(close.body.variance, '-0.80');
-  assert.strictEqual((await callMoney(`/api/shifts/${shift.body.id}/close`, { closingBalance: '1' }, sup, newKey())).status, 409);
+  assert.strictEqual((await callMoney(`/api/shifts/${shift.body.id}/close`, { closingBalance: '1' }, tsup, newKey())).status, 409);
 });
 
-test('voiding: unpaid invoices only, stale versions refused, voided invoices take no money', async () => {
+test('reception discount is stored separately and cannot exceed the subtotal', async () => {
   const admin = (await login('admin')).body.token;
-  const cash = (await login('cash1')).body.token;
-  const sup = (await login('sup1')).body.token;
+  const rec = (await login('rec1')).body.token;
+  const p = await call('/api/patients', { fullName: 'مريض الخصم', phone: '01077770001' }, admin);
+  const visit = await call('/api/visits', { patientId: p.body.id }, admin);
+  const items = [{ description: 'كشف', amount: '200' }];
+
+  const ten = await callMoney('/api/invoices', {
+    visitId: visit.body.id, items,
+    discount: { type: 'percent', value: '10', reason: 'خصم إداري' }
+  }, rec, newKey());
+  assert.strictEqual(ten.status, 201);
+  assert.strictEqual(ten.body.subtotal, '200.00');
+  assert.strictEqual(ten.body.discountPercent, '10.00');
+  assert.strictEqual(ten.body.discountAmount, '20.00');
+  assert.strictEqual(ten.body.total, '180.00');
+
+  assert.strictEqual((await callMoney('/api/invoices', {
+    visitId: visit.body.id, items,
+    discount: { type: 'amount', value: '250', reason: 'أكثر من الإجمالي' }
+  }, rec, newKey())).status, 400);
+  assert.strictEqual((await callMoney('/api/invoices', {
+    visitId: visit.body.id, items,
+    discount: { type: 'percent', value: '101', reason: 'نسبة غير صحيحة' }
+  }, rec, newKey())).status, 400);
+});
+
+test('cancellation: reception requests, treasury approves or rejects, never voids directly', async () => {
+  const admin = (await login('admin')).body.token;
+  const rec = (await login('rec1')).body.token;
+  const treas = (await login('treas1')).body.token;
+  const tsup = (await login('tsup1')).body.token;
   const p = await call('/api/patients', { fullName: 'مريض الإلغاء', phone: '01088880000' }, admin);
   const visit = await call('/api/visits', { patientId: p.body.id }, admin);
-  const inv = await callMoney('/api/invoices', { visitId: visit.body.id, items: [{ description: 'كشف', amount: '200' }] }, cash, newKey());
-  assert.strictEqual((await callMoney(`/api/invoices/${inv.body.id}/void`, { reason: 'خطأ إدخال' }, cash, newKey())).status, 403);
-  assert.strictEqual((await callMoney(`/api/invoices/${inv.body.id}/void`, { reason: 'خطأ إدخال' }, sup, newKey(), { 'If-Match': '7' })).status, 412);
-  const voided = await callMoney(`/api/invoices/${inv.body.id}/void`, { reason: 'خطأ إدخال' }, sup, newKey(), { 'If-Match': '1' });
-  assert.strictEqual(voided.body.status, 'voided');
-  const shift = await callMoney('/api/shifts/open', { openingBalance: '0' }, cash, newKey());
+  const inv = await callMoney('/api/invoices', { visitId: visit.body.id, items: [{ description: 'كشف', amount: '200' }] }, rec, newKey());
+
+  // There is no direct void route, and treasury cannot create a request.
+  assert.strictEqual((await callMoney(`/api/invoices/${inv.body.id}/void`, { reason: 'x' }, tsup, newKey())).status, 404);
+  assert.strictEqual((await callMoney(`/api/invoices/${inv.body.id}/void-requests`, { reason: 'x' }, treas, newKey())).status, 403);
+
+  const requested = await callMoney(`/api/invoices/${inv.body.id}/void-requests`, { reason: 'خطأ إدخال' }, rec, newKey());
+  assert.strictEqual(requested.status, 201);
+  assert.strictEqual(requested.body.status, 'pending');
+  assert.strictEqual((await callMoney(`/api/invoices/${inv.body.id}/void-requests`, { reason: 'مرة أخرى' }, rec, newKey())).status, 409);
+
+  // A pending cancellation freezes collection.
+  const shift = await callMoney('/api/shifts/open', { openingBalance: '0' }, treas, newKey());
   assert.strictEqual(shift.status, 201);
-  assert.strictEqual((await callMoney(`/api/invoices/${inv.body.id}/pay`, { amount: '10', method: 'cash' }, cash, newKey())).status, 409);
+  assert.strictEqual((await callMoney(`/api/invoices/${inv.body.id}/pay`, { amount: '10', method: 'cash' }, treas, newKey())).status, 409);
+  assert.strictEqual((await callMoney(`/api/invoices/void-requests/${requested.body.id}/review`,
+    { decision: 'approve', reason: 'موافق' }, rec, newKey())).status, 403);
+
+  const approved = await callMoney(`/api/invoices/void-requests/${requested.body.id}/review`,
+    { decision: 'approve', reason: 'موافق' }, tsup, newKey());
+  assert.strictEqual(approved.status, 200);
+  assert.strictEqual(approved.body.request.status, 'approved');
+  assert.strictEqual(approved.body.invoice.status, 'voided');
+  assert.strictEqual((await callMoney(`/api/invoices/${inv.body.id}/pay`, { amount: '10', method: 'cash' }, treas, newKey())).status, 409);
+
+  // Rejection leaves the invoice payable.
+  const inv2 = await callMoney('/api/invoices', { visitId: visit.body.id, items: [{ description: 'كشف', amount: '50' }] }, rec, newKey());
+  const requested2 = await callMoney(`/api/invoices/${inv2.body.id}/void-requests`, { reason: 'سبب غير كافٍ' }, rec, newKey());
+  const rejected = await callMoney(`/api/invoices/void-requests/${requested2.body.id}/review`,
+    { decision: 'reject', reason: 'الفاتورة صحيحة' }, tsup, newKey());
+  assert.strictEqual(rejected.status, 200);
+  assert.strictEqual(rejected.body.request.status, 'rejected');
+  const afterReject = await call(`/api/invoices/${inv2.body.id}`, null, treas);
+  assert.strictEqual(afterReject.body.status, 'pending');
+  assert.strictEqual(afterReject.body.voidRequested, false);
+
+  // Paid invoices cannot be approved for cancellation until finance refunds them.
+  const inv3 = await callMoney('/api/invoices', { visitId: visit.body.id, items: [{ description: 'كشف', amount: '30' }] }, rec, newKey());
+  assert.strictEqual((await callMoney(`/api/invoices/${inv3.body.id}/pay`, { amount: '30', method: 'cash' }, treas, newKey())).status, 200);
+  const requested3 = await callMoney(`/api/invoices/${inv3.body.id}/void-requests`, { reason: 'طلب بعد السداد' }, rec, newKey());
+  assert.strictEqual((await callMoney(`/api/invoices/void-requests/${requested3.body.id}/review`,
+    { decision: 'approve', reason: 'موافق' }, tsup, newKey())).status, 409);
 });
 
 test('two identical payment requests at the same moment charge once', async () => {
   const admin = (await login('admin')).body.token;
-  const cash = (await login('cash1')).body.token;
+  const rec = (await login('rec1')).body.token;
+  const treas = (await login('treas1')).body.token;
   const p = await call('/api/patients', { fullName: 'مريض التزامن', phone: '01099990000' }, admin);
   const visit = await call('/api/visits', { patientId: p.body.id }, admin);
-  const inv = await callMoney('/api/invoices', { visitId: visit.body.id, items: [{ description: 'كشف', amount: '80' }] }, cash, newKey());
+  const inv = await callMoney('/api/invoices', { visitId: visit.body.id, items: [{ description: 'كشف', amount: '80' }] }, rec, newKey());
   const key = newKey();
   const results = await Promise.all([1, 2, 3].map(() =>
-    callMoney(`/api/invoices/${inv.body.id}/pay`, { amount: '80', method: 'card' }, cash, key)));
+    callMoney(`/api/invoices/${inv.body.id}/pay`, { amount: '80', method: 'card' }, treas, key)));
   assert.ok(results.some((r) => r.status === 200));
   assert.ok(results.every((r) => [200, 409].includes(r.status)));
   const { rows: [{ n }] } = await getPool().query('SELECT count(*)::int AS n FROM payments WHERE invoice_id = $1', [inv.body.id]);

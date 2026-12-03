@@ -22,13 +22,19 @@ function errorMessage(error) {
   return fields ? `${text}: ${fields.join(', ')}` : text;
 }
 
-async function api(path, body) {
-  const headers = {};
+async function api(path, body, options = {}) {
+  const method = options.method || (body === undefined ? 'GET' : 'POST');
+  const headers = { ...(options.headers || {}) };
   if (session.token) headers.Authorization = `Bearer ${session.token}`;
-  if (body) headers['Content-Type'] = 'application/json';
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (options.idempotencyKey) headers['Idempotency-Key'] = options.idempotencyKey;
   let res;
   try {
-    res = await fetch(`/api${path}`, { method: body ? 'POST' : 'GET', headers, body: body && JSON.stringify(body) });
+    res = await fetch(`/api${path}`, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body)
+    });
   } catch (e) {
     throw new Error(translate('error.network', 'تعذر الاتصال بالخادم'));
   }
@@ -41,6 +47,25 @@ async function api(path, body) {
     throw err;
   }
   return data;
+}
+
+function newIdempotencyKey() {
+  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+  return `${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
+function formatMoney(value) {
+  const number = Number(value || 0);
+  const text = number.toLocaleString(i18n?.lang === 'ar' ? 'ar-EG' : 'en-EG', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  });
+  return `${text} ${i18n?.lang === 'ar' ? 'ج.م' : 'EGP'}`;
+}
+
+function can(permission) {
+  const permissions = session.user?.permissions || [];
+  return permissions.includes('*') || permissions.includes(permission);
 }
 
 function initTheme(button) {

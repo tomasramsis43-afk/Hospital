@@ -36,7 +36,7 @@ const config = {
 
   features: {
     multiBranch: true,
-    offlineCashier: true,
+    offlineTreasury: true,
     fhir: true
   },
 

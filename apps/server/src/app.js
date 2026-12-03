@@ -18,7 +18,7 @@ const patients = require('./modules/patients/patients.service');
 const visits = require('./modules/visits/visits.service');
 const appointments = require('./modules/appointments/appointments.service');
 const billing = require('./modules/billing/billing.service');
-const cashier = require('./modules/cashier/cashier.service');
+const treasury = require('./modules/treasury/treasury.service');
 const { idempotent } = require('./middleware/idempotency');
 
 // Route ids must be plain positive integers
@@ -157,28 +157,42 @@ function createApp() {
     res.json(await billing.listInvoices({ visitId: parseInt(visitId, 10) || undefined,
       patientId: parseInt(patientId, 10) || undefined, status, limit }, req.user));
   }));
+  // Cancellation requests: created by Reception, decided by Treasury. No direct void route exists.
+  app.get('/api/invoices/void-requests', authenticate, requirePermission('invoice:read'), wrap(async (req, res) => {
+    const { status, limit } = req.query;
+    res.json(await billing.listVoidRequests({ status: status === undefined ? 'pending' : status, limit }, req.user));
+  }));
+  app.post('/api/invoices/void-requests/:id/review', authenticate, requirePermission('invoice:review_void'), intParam, idempotent, validate('voidReview'), wrap(async (req, res) => {
+    res.json(await billing.reviewVoidRequest(req.params.id, req.body, req.user));
+  }));
+  app.get('/api/invoices/:id/waiting-receipt', authenticate, requirePermission('receipt:print'), intParam, wrap(async (req, res) => {
+    res.json(await billing.getWaitingReceipt(req.params.id, req.user));
+  }));
   app.get('/api/invoices/:id', authenticate, requirePermission('invoice:read'), intParam, wrap(async (req, res) => {
     res.json(await billing.getInvoice(req.params.id, req.user));
   }));
   app.post('/api/invoices/:id/pay', authenticate, requirePermission('invoice:pay'), intParam, idempotent, validate('payment'), wrap(async (req, res) => {
     res.json(await billing.pay(req.params.id, req.body, req.user));
   }));
-  app.post('/api/invoices/:id/void', authenticate, requirePermission('invoice:void'), intParam, idempotent, validate('voidInvoice'), wrap(async (req, res) => {
-    res.json(await billing.voidInvoice(req.params.id, req.body.reason, req.user, ifMatch(req)));
+  app.post('/api/invoices/:id/void-requests', authenticate, requirePermission('invoice:request_void'), intParam, idempotent, validate('voidRequest'), wrap(async (req, res) => {
+    res.status(201).json(await billing.requestVoid(req.params.id, req.body.reason, req.user, ifMatch(req)));
   }));
   app.post('/api/invoices/:id/refund', authenticate, requirePermission('invoice:refund'), intParam, idempotent, validate('refund'), wrap(async (req, res) => {
     res.json(await billing.refund(req.params.id, req.body, req.user, ifMatch(req)));
   }));
 
-  // Shifts
+  // Shifts (Treasury)
   app.post('/api/shifts/open', authenticate, requirePermission('shift:open'), idempotent, validate('shiftOpen'), wrap(async (req, res) => {
-    res.status(201).json(await cashier.openShift(req.body.openingBalance, req.user));
+    res.status(201).json(await treasury.openShift(req.body.openingBalance, req.user));
+  }));
+  app.get('/api/shifts/open', authenticate, requirePermission('shift:close'), wrap(async (req, res) => {
+    res.json(await treasury.listOpenShifts(req.user));
   }));
   app.get('/api/shifts/current', authenticate, requirePermission('shift:open'), wrap(async (req, res) => {
-    res.json({ shift: await cashier.getCurrentShift(req.user) });
+    res.json({ shift: await treasury.getCurrentShift(req.user) });
   }));
   app.post('/api/shifts/:id/close', authenticate, requirePermission('shift:close'), intParam, idempotent, validate('shiftClose'), wrap(async (req, res) => {
-    res.json(await cashier.closeShift(req.params.id, req.body.closingBalance, req.user));
+    res.json(await treasury.closeShift(req.params.id, req.body.closingBalance, req.user));
   }));
 
   app.get('/api/audit', authenticate, requirePermission('audit:read'), wrap(async (req, res) => {

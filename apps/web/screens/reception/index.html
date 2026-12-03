@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="../../assets/css/tokens.css" />
   <link rel="stylesheet" href="../../assets/css/dashboard.css" />
   <link rel="stylesheet" href="../../assets/css/forms.css" />
+  <link rel="stylesheet" href="../../assets/css/billing.css" />
 </head>
 <body class="reception-page">
   <div class="app-layout">
@@ -79,8 +80,23 @@
             </form>
 
             <section class="panel">
-              <h2 data-i18n="queue.title">قائمة الانتظار</h2>
+              <div class="panel-head">
+                <div>
+                  <h2 data-i18n="queue.title">قائمة الانتظار</h2>
+                  <span class="list-meta" data-i18n="invoice.selectVisit">اختر زيارة من قائمة الانتظار لإصدار فاتورة.</span>
+                </div>
+              </div>
               <div id="queue"></div>
+            </section>
+
+            <section class="panel" id="invoiceSection">
+              <div class="panel-head">
+                <div>
+                  <h2 data-i18n="reception.invoiceTitle">فواتير الاستقبال</h2>
+                  <span class="list-meta" data-i18n="reception.invoiceHint">الاستقبال يُصدر الفاتورة ويطبق الخصم ويرسلها للخزينة للتحصيل.</span>
+                </div>
+              </div>
+              <div class="invoice-list" id="invoices"></div>
             </section>
           </div>
 
@@ -115,121 +131,92 @@
     </main>
   </div>
 
+  <dialog class="invoice-dialog" id="invoiceDialog" aria-labelledby="invoiceDialogTitle">
+    <form class="dialog-card" id="invoiceForm" novalidate>
+      <div class="dialog-head">
+        <div>
+          <h2 id="invoiceDialogTitle" data-i18n="invoice.newForVisit">إصدار فاتورة</h2>
+          <p id="invoiceContext"></p>
+        </div>
+        <button class="icon-close" type="button" data-close="invoiceDialog" aria-label="إغلاق">×</button>
+      </div>
+
+      <div class="subsection">
+        <div class="subsection-title">
+          <span data-i18n="invoice.items">بنود الفاتورة</span>
+          <button class="btn btn-sm" type="button" id="addLine">إضافة بند</button>
+        </div>
+        <div class="line-items" id="lineItems"></div>
+      </div>
+
+      <div class="subsection">
+        <div class="discount-grid">
+          <div class="field">
+            <label for="discountType" data-i18n="invoice.discountType">نوع الخصم</label>
+            <select id="discountType">
+              <option value="none" data-i18n="invoice.discountNone">بدون خصم</option>
+              <option value="percent" data-i18n="invoice.discountPercent">نسبة مئوية</option>
+              <option value="amount" data-i18n="invoice.discountAmount">مبلغ ثابت</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="discountValue" data-i18n="invoice.discountValue">قيمة الخصم</label>
+            <input id="discountValue" inputmode="decimal" autocomplete="off" disabled />
+          </div>
+        </div>
+        <div class="field">
+          <label for="discountReason" data-i18n="invoice.discountReason">سبب الخصم</label>
+          <input id="discountReason" maxlength="500" disabled />
+        </div>
+      </div>
+
+      <div class="dialog-summary">
+        <div class="total-line">
+          <span data-i18n="invoice.subtotal">الإجمالي قبل الخصم</span>
+          <strong id="invoiceSubtotal">0.00</strong>
+        </div>
+        <div class="total-line">
+          <span data-i18n="invoice.discount">الخصم</span>
+          <strong id="invoiceDiscount">0.00</strong>
+        </div>
+        <div class="total-line grand">
+          <span data-i18n="invoice.total">الإجمالي المستحق</span>
+          <strong id="invoiceTotal">0.00</strong>
+        </div>
+      </div>
+
+      <p class="form-error" id="invoiceError" role="alert"></p>
+      <div class="dialog-actions">
+        <button class="btn" type="button" data-close="invoiceDialog" data-i18n="common.cancel">إلغاء</button>
+        <button class="btn btn-primary" type="submit" id="issueInvoice" data-i18n="invoice.issue">إرسال الفاتورة للخزينة</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="confirm-dialog" id="cancelDialog" aria-labelledby="cancelDialogTitle">
+    <form class="dialog-card" id="cancelForm" novalidate>
+      <div class="dialog-head">
+        <div>
+          <h2 id="cancelDialogTitle" data-i18n="invoice.cancelTitle">طلب إلغاء الفاتورة</h2>
+          <p data-i18n="invoice.cancelHint">سيصل الطلب للخزينة، ولن تُلغى الفاتورة إلا بعد موافقة الخزينة.</p>
+        </div>
+        <button class="icon-close" type="button" data-close="cancelDialog" aria-label="إغلاق">×</button>
+      </div>
+      <p class="notice" id="cancelContext"></p>
+      <div class="field">
+        <label for="cancelReason" data-i18n="invoice.cancelReason">سبب الإلغاء</label>
+        <textarea id="cancelReason" rows="3" maxlength="500" required></textarea>
+      </div>
+      <p class="form-error" id="cancelError" role="alert"></p>
+      <div class="dialog-actions">
+        <button class="btn" type="button" data-close="cancelDialog" data-i18n="common.cancel">إلغاء</button>
+        <button class="btn btn-danger" type="submit" id="sendCancel" data-i18n="invoice.cancelRequest">طلب إلغاء</button>
+      </div>
+    </form>
+  </dialog>
+
   <script src="../../assets/js/i18n.js"></script>
   <script src="../../assets/js/api.js"></script>
-  <script>
-    const $ = (id) => document.getElementById(id);
-    const t = i18n.t;
-    i18n.initToggle($('langToggle'));
-    $('userName').textContent = session.user?.fullName || '';
-
-    function element(tag, className, text) {
-      const node = document.createElement(tag);
-      if (className) node.className = className;
-      if (text) {
-        node.textContent = text;
-        node.dir = 'auto';
-      }
-      return node;
-    }
-
-    function notify(text, isError = false) {
-      $('message').textContent = text;
-      $('message').classList.toggle('error', isError);
-    }
-
-    async function run(button, task) {
-      button.disabled = true;
-      notify('');
-      try {
-        await task();
-      } catch (err) {
-        notify(err.details?.existingMRN ? `${err.message} (${err.details.existingMRN})` : err.message, true);
-        if (err.details?.existingMRN) search(err.details.existingMRN);
-      } finally {
-        button.disabled = false;
-      }
-    }
-
-    function patientRow(patient) {
-      const row = element('div', 'list-item');
-      const info = element('div');
-      info.append(element('div', '', patient.fullName), element('div', 'list-meta', `${patient.mrn} · ${patient.phone || ''}`));
-      (patient.allergies || []).forEach((a) => info.append(element('span', 'allergy-tag', a)));
-      const open = element('button', 'btn', t('visit.open'));
-      open.addEventListener('click', () => run(open, async () => {
-        const visit = await api('/visits', { patientId: patient.id, specialty: $('specialty').value });
-        notify(t('visit.opened', { number: visit.visitNumber }));
-        await loadQueue();
-      }));
-      row.append(info, open);
-      return row;
-    }
-
-    let searchSeq = 0;
-    async function search(q) {
-      const seq = ++searchSeq;
-      if (!q) return $('searchResults').replaceChildren();
-      try {
-        const results = await api(`/patients?q=${encodeURIComponent(q)}`);
-        if (seq !== searchSeq) return;
-        $('searchResults').replaceChildren(...(results.length ? results.map(patientRow) : [element('div', 'list-meta', t('search.empty'))]));
-      } catch (err) {
-        notify(err.message, true);
-      }
-    }
-
-    let searchTimer;
-    $('searchQ').addEventListener('input', (e) => {
-      clearTimeout(searchTimer);
-      searchTimer = setTimeout(() => search(e.target.value.trim()), 300);
-    });
-
-    async function loadQueue() {
-      const visits = await api('/visits/open');
-      const rows = visits.map((v) => {
-        const row = element('div', 'list-item');
-        const info = element('div');
-        info.append(element('div', '', v.patientName), element('div', 'list-meta', `${v.visitNumber} · ${i18n.has(`specialty.${v.specialty}`) ? t(`specialty.${v.specialty}`) : v.specialty}`));
-        row.append(info, element('span', 'list-meta', t(v.queueStatus === 'called' ? 'queue.called' : 'queue.waiting')));
-        return row;
-      });
-      $('queue').replaceChildren(...(rows.length ? rows : [element('div', 'list-meta', t('queue.empty'))]));
-    }
-
-    $('patientForm').addEventListener('submit', (e) => {
-      e.preventDefault();
-      const form = e.target;
-      run(form.querySelector('[type="submit"]'), async () => {
-        const data = Object.fromEntries(new FormData(form));
-        data.allergies = data.allergies.split(/[,،]/).map((a) => a.trim()).filter(Boolean);
-        const patient = await api('/patients', data);
-        form.reset();
-        notify(t('patient.registered', { mrn: patient.mrn }));
-        $('searchQ').value = patient.mrn;
-        await search(patient.mrn);
-      });
-    });
-
-    $('callNext').addEventListener('click', (e) => run(e.target, async () => {
-      let visit;
-      try {
-        visit = await api('/visits/queue/call-next', { specialty: $('specialty').value });
-      } catch (err) {
-        if (err.status === 404) return notify(t('queue.empty'), true);
-        throw err;
-      }
-      notify(t('queue.calledVisit', { number: visit.visitNumber }));
-      await loadQueue();
-    }));
-
-    i18n.ready
-      .then(() => {
-        initTheme($('themeToggle'));
-        document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
-        return loadQueue();
-      })
-      .catch((err) => notify(err.message, true));
-  </script>
+  <script src="reception.js"></script>
 </body>
 </html>

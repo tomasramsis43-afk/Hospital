@@ -3,7 +3,7 @@
  * Phase 0.4 - Authentication & Authorization foundation
  */
 
-const { hasPermission, Roles } = require('../../../../../packages/shared/roles');
+const { hasPermission, permissionsFor, Roles } = require('../../../../../packages/shared/roles');
 const { AppError, ErrorCodes } = require('../../core/errors/AppError');
 const { logger } = require('../../core/logger/logger');
 const { isDatabaseMock, getPool, withTransaction } = require('../../core/db/pool');
@@ -54,13 +54,18 @@ async function authenticateMem(username, password) {
     username: user.username,
     fullName: user.fullName,
     roles: user.roles,
+    permissions: permissionsFor(user.roles),
     branchId: user.branchId
   };
 }
 
 
 function mapUser(r) {
-  return { id: r.id, username: r.username, fullName: r.full_name, roles: r.roles || [], branchId: r.branch_id || 1, tokenVersion: r.token_version };
+  const roles = r.roles || [];
+  return {
+    id: r.id, username: r.username, fullName: r.full_name, roles,
+    permissions: permissionsFor(roles), branchId: r.branch_id || 1, tokenVersion: r.token_version
+  };
 }
 
 const publicUser = ({ tokenVersion, ...user }) => user;

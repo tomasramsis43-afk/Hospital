@@ -1,6 +1,6 @@
 /**
- * Cashier / Shift Service
- * - One open shift per cashier (partial unique index)
+ * Treasury / Shift Service
+ * - One open shift per treasury user (partial unique index)
  * - Segregation of duties: nobody closes their own shift; a supervisor counts the drawer
  * - On close the system computes what the drawer should hold and records the variance
  */
@@ -56,6 +56,20 @@ async function getCurrentShift(user) {
   return { ...rowToShift(rows[0]), expectedBalance: expected };
 }
 
+async function listOpenShifts(user) {
+  requireDb();
+  const { rows } = await getPool().query(
+    `SELECT s.*, u.full_name AS user_name,
+       s.opening_balance + COALESCE((
+         SELECT SUM(CASE WHEN p.kind = 'payment' THEN p.amount WHEN p.kind = 'refund' THEN -p.amount END)
+         FROM payments p WHERE p.shift_id = s.id AND p.method = 'cash'
+       ), 0) AS expected
+     FROM shifts s JOIN users u ON u.id = s.user_id
+     WHERE s.status = 'open' AND s.branch_id = $1
+     ORDER BY s.opened_at`, [user.branchId || 1]);
+  return rows.map((r) => ({ ...rowToShift(r), userName: r.user_name, expectedBalance: r.expected }));
+}
+
 async function closeShift(shiftId, closingBalance, user) {
   requireDb();
   const shift = await withTransaction(async (client) => {
@@ -83,4 +97,4 @@ async function closeShift(shiftId, closingBalance, user) {
   return shift;
 }
 
-module.exports = { openShift, getCurrentShift, closeShift };
+module.exports = { openShift, getCurrentShift, listOpenShifts, closeShift };

@@ -59,10 +59,22 @@ const schemas = {
       description: text(255),
       amount: money,
       quantity: z.coerce.number().int().min(1).max(1000).default(1)
-    })).min(1).max(100)
+    })).min(1).max(100),
+    discount: z.object({
+      type: z.enum(['amount', 'percent']),
+      value: money,
+      reason: text(500)
+    }).refine((d) => d.type !== 'percent' || Number(d.value) <= 100, {
+      message: 'نسبة الخصم لا تتجاوز 100%',
+      path: ['value']
+    }).optional()
   }),
   payment: z.object({ amount: money, method }),
-  voidInvoice: z.object({ reason: text(500) }),
+  voidRequest: z.object({ reason: text(500) }),
+  voidReview: z.object({
+    decision: z.enum(['approve', 'reject']),
+    reason: optional(text(500))
+  }),
   refund: z.object({ amount: money, method, reason: text(500) }),
   shiftOpen: z.object({ openingBalance: moneyOrZero.default('0') }),
   shiftClose: z.object({ closingBalance: moneyOrZero })
@@ -71,7 +83,7 @@ const schemas = {
 const labels = {
   username: 'اسم المستخدم', password: 'كلمة المرور (12 حرفاً على الأقل)', fullName: 'الاسم الكامل',
   phone: 'رقم الهاتف', nationalId: 'الرقم القومي', dateOfBirth: 'تاريخ الميلاد', gender: 'النوع',
-  bloodType: 'فصيلة الدم', amount: 'المبلغ', method: 'طريقة الدفع', items: 'بنود الفاتورة', visitId: 'الزيارة', openingBalance: 'رصيد الافتتاح', closingBalance: 'رصيد الإقفال', scheduledAt: 'موعد الحجز', durationMin: 'مدة الموعد', doctorId: 'الطبيب', reason: 'السبب', sourceId: 'الملف المراد دمجه', targetId: 'الملف المراد الإبقاء عليه', allergies: 'الحساسية', patientId: 'المريض', specialty: 'التخصص'
+  bloodType: 'فصيلة الدم', amount: 'المبلغ', method: 'طريقة الدفع', items: 'بنود الفاتورة', visitId: 'الزيارة', openingBalance: 'رصيد الافتتاح', closingBalance: 'رصيد الإقفال', scheduledAt: 'موعد الحجز', durationMin: 'مدة الموعد', doctorId: 'الطبيب', reason: 'السبب', sourceId: 'الملف المراد دمجه', targetId: 'الملف المراد الإبقاء عليه', allergies: 'الحساسية', patientId: 'المريض', specialty: 'التخصص', discount: 'الخصم', type: 'نوع الخصم', value: 'قيمة الخصم', decision: 'القرار'
 };
 
 function validate(name) {
