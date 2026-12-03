@@ -8,6 +8,7 @@ const { config } = require('./config');
 const { logger } = require('./core/logger/logger');
 const { eventBus, DomainEvents } = require('./core/events/EventBus');
 const { initDb, isDatabaseMock, getPool } = require('./core/db/pool');
+const { createApp } = require('./app');
 
 async function bootstrap() {
   logger.info('Hospital System starting', {
@@ -34,6 +35,11 @@ async function bootstrap() {
 
   logger.info('System ready');
   logger.info('Phases 0-10 foundation loaded + Neon connected');
+
+  const app = createApp();
+  app.listen(config.port, '0.0.0.0', () => {
+    logger.info('HTTP server listening', { port: config.port });
+  });
 }
 
 bootstrap().catch((err) => {

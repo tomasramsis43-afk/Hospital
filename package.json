@@ -8,11 +8,13 @@
     "packages/*"
   ],
   "scripts": {
+    "start": "node apps/server/src/main.js",
     "dev": "node apps/server/src/main.js",
     "worker": "node apps/server/src/worker.js",
     "dev:web": "echo 'Open apps/web/screens/dashboard/index.html'",
     "db:migrate": "echo 'Run migrations'",
-    "test": "echo 'Tests coming'"
+    "test": "echo 'Tests coming'",
+    "db:init": "node scripts/init-schema.js"
   },
   "engines": {
     "node": ">=20"
@@ -36,6 +38,7 @@
   "homepage": "https://github.com/tomasramsis43-afk/Hospital#readme",
   "dependencies": {
     "dotenv": "^18.0.10",
+    "express": "^4.21.2",
     "pg": "^8.23.1"
   }
 }
