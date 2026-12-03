@@ -116,6 +116,7 @@ const RolePermissions = {
 };
 
 function hasPermission(userRoles = [], permission) {
+  if (userRoles.includes(Roles.SUPER_ADMIN)) return true;
   for (const role of userRoles) {
     const perms = RolePermissions[role] || [];
     if (perms.includes(permission)) return true;

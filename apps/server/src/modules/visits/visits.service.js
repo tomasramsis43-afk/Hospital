@@ -11,6 +11,7 @@
 const { AppError, ErrorCodes } = require('../../core/errors/AppError');
 const { logger } = require('../../core/logger/logger');
 const { eventBus, DomainEvents } = require('../../core/events/EventBus');
+const { isDatabaseMock, getPool, withTransaction } = require('../../core/db/pool');
 
 const visits = new Map();
 let visitCounter = 5000;
@@ -23,7 +24,7 @@ function generateVisitId() {
 /**
  * Open a new visit for a patient
  */
-async function openVisit(data, user) {
+async function openVisitMem(data, user) {
   const {
     patientId,
     specialty,
@@ -84,7 +85,7 @@ async function openVisit(data, user) {
 /**
  * Get visit by ID
  */
-async function getVisitById(id) {
+async function getVisitByIdMem(id) {
   const visit = visits.get(id);
   if (!visit) {
     throw new AppError(ErrorCodes.NOT_FOUND, 'الزيارة غير موجودة', 404);
@@ -95,7 +96,7 @@ async function getVisitById(id) {
 /**
  * List open visits (for queue display)
  */
-async function listOpenVisits({ branchId, specialty, limit = 50 }) {
+async function listOpenVisitsMem({ branchId, specialty, limit = 50 }) {
   let results = Array.from(visits.values())
     .filter(v => v.status === 'open');
 
@@ -110,7 +111,7 @@ async function listOpenVisits({ branchId, specialty, limit = 50 }) {
 /**
  * Call next patient in queue
  */
-async function callNext(specialty, user) {
+async function callNextMem(specialty, user) {
   const waiting = Array.from(visits.values())
     .filter(v => v.status === 'open' && v.queueStatus === 'waiting' && v.specialty === specialty)
     .sort((a, b) => new Date(a.openedAt) - new Date(b.openedAt));
@@ -134,6 +135,96 @@ async function callNext(specialty, user) {
 
   return next;
 }
+
+// ---------------- PostgreSQL implementation ----------------
+
+function rowToVisit(r) {
+  return {
+    id: r.id, visitNumber: r.visit_number, patientId: r.patient_id, specialty: r.specialty,
+    doctorId: r.doctor_id, visitType: r.visit_type, status: r.status, queueStatus: r.queue_status,
+    notes: r.notes, branchId: r.branch_id, openedAt: r.opened_at, openedBy: r.opened_by,
+    closedAt: r.closed_at, calledAt: r.called_at
+  };
+}
+
+async function openVisitDb(data, user) {
+  const { patientId, specialty, doctorId = null, visitType = 'clinic', notes = '',
+    branchId = user?.branchId || 1 } = data;
+  const pid = parseInt(patientId, 10);
+  if (!Number.isInteger(pid)) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'يجب تحديد المريض', 400);
+  }
+  if (!['clinic', 'emergency', 'followup'].includes(visitType)) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'نوع الزيارة غير صحيح', 400);
+  }
+  const pool = getPool();
+  const pat = await pool.query('SELECT id FROM patients WHERE id = $1 AND is_active = true', [pid]);
+  if (!pat.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'المريض غير موجود', 404);
+
+  const res = await pool.query(
+    `INSERT INTO visits (visit_number, patient_id, specialty, doctor_id, visit_type, notes, branch_id, opened_by)
+     VALUES ('VIS' || lpad(nextval('visit_seq')::text, 8, '0'), $1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+    [pid, specialty || 'عام', doctorId, visitType, notes, branchId, Number.isInteger(user?.id) ? user.id : null]
+  );
+  const v = rowToVisit(res.rows[0]);
+  await eventBus.publish(DomainEvents.VISIT_OPENED, {
+    visitId: v.id, visitNumber: v.visitNumber, patientId: pid, specialty: v.specialty, branchId
+  });
+  logger.info('Visit opened', { visitNumber: v.visitNumber, patientId: pid, specialty: v.specialty });
+  return { id: v.id, visitNumber: v.visitNumber, patientId: pid, specialty: v.specialty,
+    status: v.status, queueStatus: v.queueStatus, openedAt: v.openedAt };
+}
+
+async function getVisitByIdDb(id) {
+  const n = parseInt(id, 10);
+  if (!Number.isInteger(n) || String(n) !== String(id)) {
+    throw new AppError(ErrorCodes.NOT_FOUND, 'الزيارة غير موجودة', 404);
+  }
+  const res = await getPool().query('SELECT * FROM visits WHERE id = $1', [n]);
+  if (!res.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'الزيارة غير موجودة', 404);
+  return rowToVisit(res.rows[0]);
+}
+
+async function listOpenVisitsDb({ branchId, specialty, limit = 50 }) {
+  const where = ["status = 'open'"];
+  const params = [];
+  if (branchId) { params.push(branchId); where.push(`branch_id = $${params.length}`); }
+  if (specialty) { params.push(specialty); where.push(`specialty = $${params.length}`); }
+  params.push(Math.min(Math.max(parseInt(limit, 10) || 50, 1), 200));
+  const res = await getPool().query(
+    `SELECT * FROM visits WHERE ${where.join(' AND ')} ORDER BY opened_at ASC LIMIT $${params.length}`, params);
+  return res.rows.map(rowToVisit);
+}
+
+async function callNextDb(specialty, user) {
+  const next = await withTransaction(async (client) => {
+    const params = [specialty];
+    let branchClause = '';
+    if (user?.branchId) { params.push(user.branchId); branchClause = 'AND branch_id = $2'; }
+    const res = await client.query(
+      `UPDATE visits SET queue_status = 'called', called_at = NOW()
+       WHERE id = (
+         SELECT id FROM visits
+         WHERE status = 'open' AND queue_status = 'waiting' AND specialty = $1 ${branchClause}
+         ORDER BY opened_at ASC LIMIT 1 FOR UPDATE SKIP LOCKED
+       ) RETURNING *`, params);
+    return res.rows[0];
+  });
+  if (!next) throw new AppError(ErrorCodes.NOT_FOUND, 'لا يوجد مرضى في الانتظار', 404);
+  const v = rowToVisit(next);
+  await eventBus.publish(DomainEvents.QUEUE_CALLED, {
+    visitId: v.id, visitNumber: v.visitNumber, specialty, patientId: v.patientId
+  });
+  logger.info('Patient called', { visitNumber: v.visitNumber, specialty });
+  return v;
+}
+
+// ---------------- Public API ----------------
+
+const openVisit = (data, user) => isDatabaseMock() ? openVisitMem(data, user) : openVisitDb(data, user);
+const getVisitById = (id) => isDatabaseMock() ? getVisitByIdMem(id) : getVisitByIdDb(id);
+const listOpenVisits = (q) => isDatabaseMock() ? listOpenVisitsMem(q) : listOpenVisitsDb(q);
+const callNext = (specialty, user) => isDatabaseMock() ? callNextMem(specialty, user) : callNextDb(specialty, user);
 
 module.exports = {
   openVisit,

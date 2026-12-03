@@ -186,6 +186,11 @@ CREATE TABLE IF NOT EXISTS clinical_orders (
   branch_id INT
 );
 
+CREATE SEQUENCE IF NOT EXISTS mrn_seq START 1001;
+CREATE SEQUENCE IF NOT EXISTS visit_seq START 5001;
+ALTER TABLE visits ADD COLUMN IF NOT EXISTS called_at TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS idx_visits_queue ON visits(status, queue_status, specialty, opened_at);
+
 INSERT INTO branches (name, code) VALUES ('الفرع الرئيسي', 'MAIN')
 ON CONFLICT (code) DO NOTHING;
 `;

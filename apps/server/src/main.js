@@ -9,6 +9,7 @@ const { logger } = require('./core/logger/logger');
 const { eventBus, DomainEvents } = require('./core/events/EventBus');
 const { initDb, isDatabaseMock, getPool } = require('./core/db/pool');
 const { createApp } = require('./app');
+const { ensureBootstrapAdmin } = require('./modules/auth/auth.service');
 
 async function bootstrap() {
   logger.info('Hospital System starting', {
@@ -28,6 +29,8 @@ async function bootstrap() {
       tables: res.rows[0].tables
     });
   }
+
+  await ensureBootstrapAdmin();
 
   eventBus.subscribe(DomainEvents.INVOICE_PAID, (event) => {
     logger.info('Domain event', { name: event.name, id: event.id });
