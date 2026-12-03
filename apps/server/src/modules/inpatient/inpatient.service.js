@@ -24,6 +24,7 @@ function requireDb() {
 
 const rowToBed = (r) => ({
   id: r.id, code: r.code, ward: r.ward, status: r.status,
+  building: r.building_name, floor: r.floor_name, room: r.room_name, unitType: r.unit_type,
   currentAdmissionId: r.current_admission_id, branchId: r.branch_id,
   patientName: r.patient_name || null, patientId: r.patient_id || null, mrn: r.mrn || null
 });
@@ -52,7 +53,7 @@ async function getBeds(ward, user) {
        LEFT JOIN admissions a ON a.id = b.current_admission_id AND a.status = 'active'
        LEFT JOIN patients p ON p.id = a.patient_id
       WHERE b.branch_id = $1 AND ($2::text IS NULL OR b.ward = $2)
-      ORDER BY b.ward, b.code`, [branchOf(user), ward || null]);
+      ORDER BY b.building_name, b.floor_name, b.room_name, b.ward, b.code`, [branchOf(user), ward || null]);
   return rows.map(rowToBed);
 }
 

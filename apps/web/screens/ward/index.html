@@ -157,22 +157,34 @@
     function renderBeds() {
       const board = $('bedsBoard');
       board.replaceChildren();
-      const wards = [...new Set(beds.map((b) => b.ward))];
-      if (!wards.length) { board.append(el('div', 'muted', 'لا توجد أسرّة')); return; }
-      for (const ward of wards) {
-        board.append(el('div', 'ward-title', ward));
-        const grid = el('div', 'beds');
-        for (const bed of beds.filter((b) => b.ward === ward)) {
-          const card = el('div', `bed ${bed.status}`);
-          card.append(el('div', 'code', bed.code));
-          card.append(el('div', null, STATUS_AR[bed.status] || bed.status));
-          if (bed.patientName) card.append(el('div', 'who', bed.patientName));
-          card.title = bed.status === 'cleaning' ? 'اضغط لتحويل السرير إلى متاح بعد التنظيف'
-            : bed.status === 'available' ? 'اضغط لتسجيل صيانة' : '';
-          card.addEventListener('click', () => run(null, () => bedAction(bed)));
-          grid.append(card);
+      if (!beds.length) { board.append(el('div', 'muted', 'لا توجد أسرّة')); return; }
+      const buildings = [...new Set(beds.map((b) => b.building || 'المبنى الرئيسي'))];
+      for (const building of buildings) {
+        board.append(el('div', 'ward-title', building));
+        const inBuilding = beds.filter((b) => (b.building || 'المبنى الرئيسي') === building);
+        const floors = [...new Set(inBuilding.map((b) => b.floor || 'غير محدد'))];
+        for (const floor of floors) {
+          board.append(el('div', 'ward-title', `الدور: ${floor}`));
+          const inFloor = inBuilding.filter((b) => (b.floor || 'غير محدد') === floor);
+          const rooms = [...new Set(inFloor.map((b) => b.room || 'غير محددة'))];
+          for (const room of rooms) {
+            const inRoom = inFloor.filter((b) => (b.room || 'غير محددة') === room);
+            board.append(el('div', 'muted', `الغرفة: ${room}`));
+            const grid = el('div', 'beds');
+            for (const bed of inRoom) {
+              const card = el('div', `bed ${bed.status}`);
+              card.append(el('div', 'code', bed.code));
+              card.append(el('div', null, STATUS_AR[bed.status] || bed.status));
+              card.append(el('div', 'muted', `الوحدة: ${bed.unitType || 'inpatient'} · ${bed.ward || ''}`));
+              if (bed.patientName) card.append(el('div', 'who', bed.patientName));
+              card.title = bed.status === 'cleaning' ? 'اضغط لتحويل السرير إلى متاح بعد التنظيف'
+                : bed.status === 'available' ? 'اضغط لتسجيل صيانة' : '';
+              card.addEventListener('click', () => run(null, () => bedAction(bed)));
+              grid.append(card);
+            }
+            board.append(grid);
+          }
         }
-        board.append(grid);
       }
     }
 
@@ -213,7 +225,7 @@
       const currentValue = select.value;
       select.replaceChildren(new Option('— اختر سريراً —', ''));
       for (const bed of beds.filter((b) => ['available', 'reserved'].includes(b.status))) {
-        select.append(new Option(`${bed.code} · ${bed.ward}`, bed.id));
+        select.append(new Option(`${bed.code} · ${bed.building || 'المبنى الرئيسي'} / ${bed.floor || 'غير محدد'} / ${bed.room || 'غير محددة'}`, bed.id));
       }
       if (currentValue) select.value = currentValue;
     }

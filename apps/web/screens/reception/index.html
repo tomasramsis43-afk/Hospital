@@ -24,64 +24,28 @@
       </header>
 
       <div class="page-content">
+        <section class="panel" style="margin-bottom:16px">
+          <div class="field-row" style="align-items:end">
+            <div class="field" style="flex:1"><label for="searchQ">ابحث عن المريض أولاً بالاسم أو رقم الهاتف أو الرقم الطبي</label><input id="searchQ" type="search" autocomplete="off" placeholder="اكتب الاسم الأول أو جزءاً منه..." /></div>
+            <button class="btn btn-primary" type="button" id="toggleNewPatient" aria-expanded="false">＋ إضافة مريض جديد</button>
+          </div>
+          <div id="searchResults"></div>
+        </section>
+
         <div class="reception-layout">
           <div class="stack">
-            <form class="panel" id="patientForm">
-              <h2 data-i18n="patient.new">تسجيل مريض جديد</h2>
+            <form class="panel" id="patientForm" hidden>
+              <h2>تسجيل مريض جديد</h2>
               <div class="field-row">
-                <div class="field">
-                  <label for="fullName" data-i18n="patient.fullName">الاسم الكامل *</label>
-                  <input id="fullName" name="fullName" maxlength="200" required />
-                </div>
-                <div class="field">
-                  <label for="phone" data-i18n="patient.phone">رقم الهاتف *</label>
-                  <input id="phone" name="phone" type="tel" maxlength="20" required />
-                </div>
+                <div class="field"><label for="fullName">الاسم الكامل *</label><input id="fullName" name="fullName" maxlength="200" autocomplete="name" required /></div>
+                <div class="field"><label for="phone">رقم الهاتف *</label><input id="phone" name="phone" type="tel" maxlength="20" autocomplete="tel" required /></div>
               </div>
               <div class="field-row">
-                <div class="field">
-                  <label for="nationalId" data-i18n="patient.nationalId">الرقم القومي</label>
-                  <input id="nationalId" name="nationalId" inputmode="numeric" maxlength="20" />
-                </div>
-                <div class="field">
-                  <label for="dateOfBirth" data-i18n="patient.dateOfBirth">تاريخ الميلاد</label>
-                  <input id="dateOfBirth" name="dateOfBirth" type="date" />
-                </div>
+                <div class="field"><label for="nationalId">رقم الهوية (اختياري)</label><input id="nationalId" name="nationalId" inputmode="numeric" maxlength="20" /></div>
+                <div class="field"><label for="address">محل الإقامة</label><input id="address" name="address" maxlength="500" autocomplete="street-address" /></div>
               </div>
-              <div class="field-row">
-                <div class="field">
-                  <label for="gender" data-i18n="patient.gender">النوع</label>
-                  <select id="gender" name="gender">
-                    <option value="">—</option>
-                    <option value="male" data-i18n="patient.male">ذكر</option>
-                    <option value="female" data-i18n="patient.female">أنثى</option>
-                  </select>
-                </div>
-                <div class="field">
-                  <label for="bloodType" data-i18n="patient.bloodType">فصيلة الدم</label>
-                  <select id="bloodType" name="bloodType">
-                    <option value="">—</option>
-                    <option>A+</option><option>A-</option>
-                    <option>B+</option><option>B-</option>
-                    <option>AB+</option><option>AB-</option>
-                    <option>O+</option><option>O-</option>
-                  </select>
-                </div>
-              </div>
-              <div class="field">
-                <label for="allergies" data-i18n="patient.allergies">الحساسية (افصل بفاصلة)</label>
-                <input id="allergies" name="allergies" />
-              </div>
-              <div class="actions">
-                <button class="btn btn-primary" type="submit" data-i18n="patient.submit">تسجيل المريض</button>
-                <button class="btn" type="reset" data-i18n="patient.clear">مسح</button>
-              </div>
+              <div class="actions"><button class="btn btn-primary" type="submit">حفظ المريض</button><button class="btn" type="button" id="cancelPatientForm">إلغاء</button></div>
             </form>
-
-            <section class="panel">
-              <h2 data-i18n="queue.title">قائمة الانتظار</h2>
-              <div id="queue"></div>
-            </section>
           </div>
 
           <div class="stack">
@@ -98,7 +62,6 @@
                   <option value="نساء وتوليد" data-i18n="specialty.نساء وتوليد">نساء وتوليد</option>
                 </select>
               </div>
-              <button class="btn" id="callNext" data-i18n="queue.callNext">نداء التالي</button>
               <p class="message" id="message" role="status"></p>
             </section>
 
@@ -191,13 +154,6 @@
               <div id="apptList"></div>
             </section>
 
-            <section class="panel">
-              <h2 data-i18n="search.title">بحث عن مريض</h2>
-              <div class="field">
-                <input id="searchQ" type="search" data-i18n-placeholder="search.placeholder" />
-              </div>
-              <div id="searchResults"></div>
-            </section>
           </div>
         </div>
       </div>
@@ -328,7 +284,7 @@
       open.addEventListener('click', () => run(open, async () => {
         const visit = await api('/visits', { patientId: patient.id, specialty: $('specialty').value });
         notify(t('visit.opened', { number: visit.visitNumber }));
-        await Promise.all([loadQueue(), loadInvoiceVisits()]);
+        await loadInvoiceVisits();
       }));
       buttons.push(open);
 
@@ -354,18 +310,6 @@
       clearTimeout(searchTimer);
       searchTimer = setTimeout(() => search(e.target.value.trim()), 300);
     });
-
-    async function loadQueue() {
-      const visits = await api('/visits/open');
-      const rows = visits.map((v) => {
-        const row = element('div', 'list-item');
-        const info = element('div');
-        info.append(element('div', '', v.patientName), element('div', 'list-meta', `${v.visitNumber} · ${i18n.has(`specialty.${v.specialty}`) ? t(`specialty.${v.specialty}`) : v.specialty}`));
-        row.append(info, element('span', 'list-meta', t(v.queueStatus === 'called' ? 'queue.called' : 'queue.waiting')));
-        return row;
-      });
-      $('queue').replaceChildren(...(rows.length ? rows : [element('div', 'list-meta', t('queue.empty'))]));
-    }
 
     const todayStr = () => new Date().toLocaleDateString('en-CA');
 
@@ -396,7 +340,7 @@
         checkIn.addEventListener('click', () => run(checkIn, async () => {
           await api(`/appointments/${appt.id}/check-in`, {});
           notify(t('appointments.checkedIn', { name: appt.patientName || appt.patientMrn }));
-          await Promise.all([loadAppointments(), loadQueue()]);
+          await loadAppointments();
         }));
         buttons.push(checkIn);
 
@@ -447,31 +391,32 @@
       await loadAppointments();
     }));
 
+    $('toggleNewPatient').addEventListener('click', () => {
+      const form = $('patientForm');
+      form.hidden = !form.hidden;
+      $('toggleNewPatient').setAttribute('aria-expanded', String(!form.hidden));
+      if (!form.hidden) $('fullName').focus();
+    });
+    $('cancelPatientForm').addEventListener('click', () => {
+      $('patientForm').reset();
+      $('patientForm').hidden = true;
+      $('toggleNewPatient').setAttribute('aria-expanded', 'false');
+    });
+
     $('patientForm').addEventListener('submit', (e) => {
       e.preventDefault();
       const form = e.target;
       run(form.querySelector('[type="submit"]'), async () => {
         const data = Object.fromEntries(new FormData(form));
-        data.allergies = data.allergies.split(/[,،]/).map((a) => a.trim()).filter(Boolean);
         const patient = await api('/patients', data);
         form.reset();
+        form.hidden = true;
+        $('toggleNewPatient').setAttribute('aria-expanded', 'false');
         notify(t('patient.registered', { mrn: patient.mrn }));
         $('searchQ').value = patient.mrn;
         await search(patient.mrn);
       });
     });
-
-    $('callNext').addEventListener('click', (e) => run(e.target, async () => {
-      let visit;
-      try {
-        visit = await api('/visits/queue/call-next', { specialty: $('specialty').value });
-      } catch (err) {
-        if (err.status === 404) return notify(t('queue.empty'), true);
-        throw err;
-      }
-      notify(t('queue.calledVisit', { number: visit.visitNumber }));
-      await loadQueue();
-    }));
 
     // ---------- Invoices: reception sends, the treasury approves and collects ----------
     const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : `idem-${Date.now()}-${Math.random()}`);
@@ -604,7 +549,7 @@
         document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
         // The treasury answers in the background: keep statuses fresh
         setInterval(() => { if (!document.hidden) loadInvoices().catch(() => {}); }, 15000);
-        return Promise.all([loadQueue(), loadDoctors(), loadAppointments(),
+        return Promise.all([loadDoctors(), loadAppointments(),
           loadInvoiceVisits(), loadInvoiceServices(), loadInvoices()]);
       })
       .catch((err) => notify(err.message, true));
