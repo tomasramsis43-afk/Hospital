@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>الخزينة | Treasury</title>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../assets/css/tokens.css" />
+  <link rel="stylesheet" href="../../assets/css/dashboard.css" />
+  <style>
+    .treasury-grid{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(300px,.8fr);gap:var(--space-6)}
+    .panel{background:var(--color-surface);border:1px solid var(--color-border);border-radius:var(--card-radius);padding:var(--space-5);box-shadow:var(--card-shadow);min-width:0}
+    .panel h2{font-size:1rem;margin:0 0 var(--space-4);padding-bottom:var(--space-3);border-bottom:1px solid var(--color-border)}
+    .muted{color:var(--color-text-muted);font-size:.85rem}
+    .invoice-row,.request-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 8px;border-bottom:1px solid var(--color-border)}
+    .invoice-row:last-child,.request-row:last-child{border-bottom:0}
+    .invoice-row[aria-selected=true]{background:var(--sidebar-active-bg);border-radius:10px}
+    .invoice-main{min-width:0}.invoice-main strong{display:block}.invoice-main small{color:var(--color-text-muted)}
+    .amount{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+    .btn{font:inherit;border:1px solid var(--color-border);border-radius:10px;padding:9px 14px;background:var(--color-surface);color:var(--color-text-primary);cursor:pointer}
+    .btn-primary{background:var(--color-midnight-navy);color:white;border-color:var(--color-midnight-navy)}
+    .btn-danger{color:var(--color-danger)}.btn:disabled{opacity:.55;cursor:not-allowed}
+    .field{display:grid;gap:6px;margin:12px 0}.field input,.field select{font:inherit;padding:11px;border:1px solid var(--color-border);border-radius:10px;background:var(--color-surface);color:var(--color-text-primary);width:100%}
+    .summary{background:var(--color-bg);border-radius:12px;padding:14px;margin:12px 0}
+    .summary-line{display:flex;justify-content:space-between;gap:12px;padding:5px 0}
+    .notice{padding:10px 12px;border-radius:10px;background:var(--color-bg);margin:12px 0;min-height:20px}
+    .notice.error{color:var(--color-danger)}.notice.success{color:var(--color-success)}
+    .actions{display:flex;gap:8px;flex-wrap:wrap}.actions .btn{flex:1}
+    @media(max-width:900px){.treasury-grid{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+  <div class="app-layout">
+    <main class="main-content">
+      <header class="top-header">
+        <div><h1 id="pageTitle">الخزينة</h1><span class="muted" id="subtitle">تحصيل المستحقات ومراجعة طلبات إلغاء الإيصالات</span></div>
+        <div class="header-actions"><button class="btn" id="langToggle" type="button"></button><button class="btn" id="themeToggle" type="button"></button></div>
+      </header>
+      <div class="page-content">
+        <section class="panel" style="margin-bottom:var(--space-6)">
+          <div style="display:flex;justify-content:space-between;gap:16px;align-items:center;flex-wrap:wrap">
+            <div><strong id="shiftLabel">حالة الوردية</strong><div class="muted" id="shiftDetails">جارٍ التحميل…</div></div>
+            <div class="actions" style="min-width:min(100%,360px)">
+              <input id="openingBalance" type="number" min="0" step="0.01" value="0" aria-label="رصيد افتتاح الوردية" style="max-width:160px;padding:9px;border:1px solid var(--color-border);border-radius:10px;background:var(--color-surface);color:var(--color-text-primary)" />
+              <button class="btn btn-primary" id="openShift">فتح الوردية</button>
+            </div>
+          </div>
+        </section>
+
+        <div class="treasury-grid">
+          <section class="panel">
+            <h2 id="pendingTitle">طلبات التحصيل الواردة من الاستقبال</h2>
+            <div id="invoiceList" aria-live="polite"><p class="muted">جارٍ تحميل الطلبات…</p></div>
+          </section>
+
+          <section class="panel">
+            <h2 id="collectionTitle">تفاصيل التحصيل</h2>
+            <div id="selectedInvoice" class="muted">اختر طلب تحصيل من القائمة.</div>
+            <div id="paymentPanel" hidden>
+              <div class="summary" id="invoiceSummary"></div>
+              <div class="field"><label for="method" id="methodLabel">طريقة التحصيل</label>
+                <select id="method"><option value="cash">نقدي</option><option value="card">بطاقة</option><option value="transfer">تحويل</option></select>
+              </div>
+              <p class="muted" id="fixedAmountHint">سيتم تحصيل الرصيد المستحق بالكامل كما حدده الاستقبال. لا يمكن تعديل السعر أو الخصم من الخزينة.</p>
+              <button class="btn btn-primary" id="collectButton" style="width:100%">تأكيد التحصيل وإصدار الإيصال</button>
+            </div>
+            <div class="notice" id="message" role="status"></div>
+          </section>
+
+          <section class="panel" style="grid-column:1/-1">
+            <h2 id="cancellationsTitle">طلبات إلغاء الإيصالات من الاستقبال</h2>
+            <div id="cancellationList" aria-live="polite"><p class="muted">جارٍ تحميل الطلبات…</p></div>
+          </section>
+        </div>
+      </div>
+    </main>
+  </div>
+  <script src="../../assets/js/i18n.js"></script>
+  <script src="../../assets/js/api.js"></script>
+  <script>
+    (() => {
+      const $ = (id) => document.getElementById(id);
+      const t = (key, fallback) => i18n.has(key) ? i18n.t(key) : fallback;
+      let selected = null;
+      let shift = null;
+      const key = () => (crypto.randomUUID ? crypto.randomUUID() : `treasury-${Date.now()}-${Math.random()}`);
+      function message(text, type='') { $('message').textContent=text; $('message').className=`notice ${type}`; }
+      function node(tag, cls, value) { const el=document.createElement(tag); if(cls)el.className=cls; if(value!=null)el.textContent=value; return el; }
+      async function safe(button, work) {
+        button.disabled=true; message('');
+        try { await work(); } catch(e) { message(e.message || t('error.generic','تعذر تنفيذ الطلب'),'error'); }
+        finally { button.disabled=false; }
+      }
+      async function loadShift() {
+        const data=await api('/shifts/current');
+        shift=data.shift;
+        $('shiftDetails').textContent=shift
+          ? `مفتوحة منذ ${new Date(shift.openedAt).toLocaleString()} · الرصيد المتوقع ${shift.expectedBalance}`
+          : 'لا توجد وردية مفتوحة';
+        $('openShift').disabled=!!shift;
+        $('openingBalance').disabled=!!shift;
+      }
+      function invoiceCard(inv) {
+        const row=node('div','invoice-row');
+        row.tabIndex=0; row.setAttribute('role','button'); row.setAttribute('aria-selected',String(selected?.id===inv.id));
+        const info=node('div','invoice-main');
+        info.append(node('strong','',inv.invoiceNumber),node('small','',`المريض #${inv.patientId} · ${inv.status==='partial'?'سداد جزئي':'بانتظار التحصيل'}`));
+        const amount=node('div','amount',`${inv.remaining ?? (Number(inv.total)-Number(inv.paidAmount)).toFixed(2)}`);
+        row.append(info,amount);
+        const choose=()=>{selected=inv; renderInvoices(window.__invoices||[]); showSelected();};
+        row.addEventListener('click',choose); row.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();choose();}});
+        return row;
+      }
+      function renderInvoices(items) {
+        const pending=items.filter(x=>['pending','partial'].includes(x.status) && Number(x.remaining ?? (Number(x.total)-Number(x.paidAmount)))>0);
+        $('invoiceList').replaceChildren(...(pending.length?pending.map(invoiceCard):[node('p','muted','لا توجد طلبات تحصيل معلقة حالياً.')]));
+      }
+      function showSelected() {
+        if(!selected){$('selectedInvoice').hidden=false;$('paymentPanel').hidden=true;return;}
+        $('selectedInvoice').hidden=true;$('paymentPanel').hidden=false;
+        const subtotal=selected.subtotal ?? selected.total;
+        const discount=selected.discountTotal ?? '0.00';
+        const due=selected.remaining ?? (Number(selected.total)-Number(selected.paidAmount)).toFixed(2);
+        $('invoiceSummary').replaceChildren();
+        for(const [label,value] of [['رقم الفاتورة',selected.invoiceNumber],['الإجمالي قبل الخصم',subtotal],['خصم الاستقبال المعتمد',discount],['صافي الفاتورة',selected.total],['المدفوع',selected.paidAmount],['المتبقي للتحصيل',due]]) {
+          const line=node('div','summary-line'); line.append(node('span','muted',label),node('strong','amount',String(value))); $('invoiceSummary').append(line);
+        }
+      }
+      async function loadInvoices() {
+        const items=await api('/invoices?limit=200');
+        window.__invoices=items; renderInvoices(items);
+        if(selected) selected=items.find(x=>x.id===selected.id)||null;
+        showSelected();
+      }
+      async function loadCancellations() {
+        const items=await api('/receipt-cancellation-requests?status=pending');
+        const rows=items.map(item=>{
+          const row=node('div','request-row'); const info=node('div','invoice-main');
+          info.append(node('strong','',item.receiptNumber),node('small','',`المريض #${item.patientId} · مبلغ ${item.amount} · ${item.method}`),node('p','muted',item.requestReason));
+          const actions=node('div','actions');
+          const approve=node('button','btn btn-primary','موافقة ورد المبلغ'); const reject=node('button','btn btn-danger','رفض الطلب');
+          approve.addEventListener('click',()=>safe(approve,async()=>{await api(`/receipt-cancellation-requests/${item.id}/decision`,{decision:'approve',reason:'تمت مراجعة الطلب واعتماد الإلغاء'},{idempotencyKey:key()});message('تم اعتماد الإلغاء وإنشاء حركة رد مرتبطة بالإيصال الأصلي.','success');await loadCancellations();await loadInvoices();await loadShift();}));
+          reject.addEventListener('click',()=>safe(reject,async()=>{await api(`/receipt-cancellation-requests/${item.id}/decision`,{decision:'reject',reason:'تم رفض طلب الإلغاء بعد المراجعة'},{idempotencyKey:key()});message('تم رفض طلب الإلغاء مع الاحتفاظ بالإيصال الأصلي.','success');await loadCancellations();}));
+          actions.append(approve,reject);row.append(info,actions);return row;
+        });
+        $('cancellationList').replaceChildren(...(rows.length?rows:[node('p','muted','لا توجد طلبات إلغاء معلقة.')]));
+      }
+      $('openShift').addEventListener('click',e=>safe(e.currentTarget,async()=>{
+        const openingBalance=$('openingBalance').value||'0';
+        shift=await api('/shifts/open',{openingBalance},{idempotencyKey:key()});
+        await loadShift();message('تم فتح وردية الخزينة.','success');
+      }));
+      $('collectButton').addEventListener('click',e=>safe(e.currentTarget,async()=>{
+        if(!selected) return;
+        if(!shift) throw new Error('يجب فتح وردية الخزينة أولاً.');
+        const remaining=selected.remaining ?? (Number(selected.total)-Number(selected.paidAmount)).toFixed(2);
+        const result=await api(`/invoices/${selected.id}/pay`,{amount:String(remaining),method:$('method').value},{idempotencyKey:key(),ifMatch:selected.version});
+        message(`تم التحصيل وإصدار الإيصال ${result.payment.receiptNumber}.`,'success');
+        selected=null;await loadInvoices();await loadShift();
+      }));
+      i18n.initToggle($('langToggle'));
+      i18n.ready.then(async()=>{initTheme($('themeToggle'));document.body.append(Object.assign(document.createElement('script'),{src:'../../assets/js/nav.js'}));await Promise.all([loadShift(),loadInvoices(),loadCancellations()]);})
+        .catch(e=>message(e.message,'error'));
+    })();
+  </script>
+</body>
+</html>
