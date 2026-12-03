@@ -220,7 +220,7 @@ async function callMoney(path, body, token, key, headers = {}) {
   })) {
     const converted=[];
     for(const item of body.items){
-      const code='TEST-'+crypto.randomUUID();
+      const code='TEST-'+crypto.randomBytes(12).toString('hex');
       const {rows}=await getPool().query("INSERT INTO services(code,name_ar,category,price,branch_id) VALUES($1,$2,'other',$3,1) RETURNING id",[code,item.description,item.amount]);
       converted.push({serviceId:rows[0].id,quantity:item.quantity||1});
     }
