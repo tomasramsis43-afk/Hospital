@@ -672,6 +672,10 @@ function buildApiRouter() {
     res.json(await reports.kpis(req.user));
   }));
 
+  r.get('/reports/dashboard', authenticate, requireAnyPermission('report:financial', 'report:operational'), wrap(async (req, res) => {
+    res.json(await reports.dashboard(req.user));
+  }));
+
   r.use((req, res, next) => next(new AppError(ErrorCodes.NOT_FOUND, 'Route not found', 404)));
   return r;
 }

@@ -50,7 +50,7 @@
               </div>
             </div>
             <div class="metric-value" id="kpi-patients">08</div>
-            <span class="metric-trend up">↑ 15% عن الأسبوع الماضي</span>
+            <span class="metric-trend" id="kpi-trend-patients">—</span>
             <svg class="metric-spark" viewBox="0 0 100 34" aria-hidden="true"><path d="M2 26 L14 22 L26 24 L38 15 L50 18 L62 10 L74 13 L86 6 L98 9" /></svg>
           </div>
 
@@ -62,7 +62,7 @@
               </div>
             </div>
             <div class="metric-value" id="kpi-visits">248</div>
-            <span class="metric-trend up">↑ 10% عن الأسبوع الماضي</span>
+            <span class="metric-trend" id="kpi-trend-visits">—</span>
             <svg class="metric-spark" viewBox="0 0 100 34" aria-hidden="true"><path d="M2 24 L14 26 L26 18 L38 21 L50 12 L62 16 L74 8 L86 12 L98 5" /></svg>
           </div>
 
@@ -74,7 +74,7 @@
               </div>
             </div>
             <div class="metric-value" id="kpi-occupancy">342</div>
-            <span class="metric-trend down">↓ 12% عن الأسبوع الماضي</span>
+            <span class="metric-trend" id="kpi-trend-occupancy">—</span>
             <svg class="metric-spark" viewBox="0 0 100 34" aria-hidden="true"><path d="M2 10 L14 13 L26 9 L38 16 L50 14 L62 21 L74 18 L86 25 L98 23" /></svg>
           </div>
 
@@ -86,7 +86,7 @@
               </div>
             </div>
             <div class="metric-value" id="kpi-revenue">65k</div>
-            <span class="metric-trend up">↑ 8% عن الأسبوع الماضي</span>
+            <span class="metric-trend" id="kpi-trend-revenue">—</span>
             <svg class="metric-spark" viewBox="0 0 100 34" aria-hidden="true"><path d="M2 28 L14 20 L26 23 L38 14 L50 17 L62 8 L74 12 L86 4 L98 7" /></svg>
           </div>
         </div>
@@ -112,8 +112,8 @@
                   <stop offset="100%" stop-color="#e6c45e" stop-opacity="0" />
                 </linearGradient>
               </defs>
-              <path class="area" d="M0,95 C40,88 55,70 90,74 C130,79 145,50 180,54 C220,59 235,38 270,44 C310,51 330,25 370,30 C410,35 430,18 470,22 C510,26 530,12 560,14 L560,120 L0,120 Z" />
-              <path class="line" d="M0,95 C40,88 55,70 90,74 C130,79 145,50 180,54 C220,59 235,38 270,44 C310,51 330,25 370,30 C410,35 430,18 470,22 C510,26 530,12 560,14" />
+              <path class="area" id="heroArea" d="" />
+              <path class="line" id="heroLine" d="" />
             </svg>
             <div class="hero-stats">
               <div><span>المرضى اليوم</span><strong id="hero-patients">248</strong></div>
@@ -127,18 +127,10 @@
             <div class="chart-header">
               <h3 class="chart-title">تدفق المرضى</h3>
               <select class="chart-select">
-                <option>هذا الأسبوع</option>
-                <option>هذا الشهر</option>
+                <option>آخر 7 أيام</option>
               </select>
             </div>
-            <div class="chart-placeholder">
-              <div class="chart-bar" style="height: 45%"></div>
-              <div class="chart-bar" style="height: 70%"></div>
-              <div class="chart-bar" style="height: 55%"></div>
-              <div class="chart-bar" style="height: 85%"></div>
-              <div class="chart-bar" style="height: 60%"></div>
-              <div class="chart-bar" style="height: 75%"></div>
-              <div class="chart-bar" style="height: 40%"></div>
+            <div class="chart-placeholder" id="flowChart">
             </div>
           </div>
         </div>
@@ -148,78 +140,17 @@
           <div class="list-card">
             <div class="list-card-header">
               <h3 class="list-card-title">تنبيهات حرجة</h3>
-              <span class="badge">4</span>
+              <span class="badge" id="alertsBadge">0</span>
             </div>
-            <div class="list-item">
-              <div class="list-item-left">
-                <span class="status-dot"></span>
-                <div>
-                  <div class="list-item-title">نقص في مخزون الدم O-</div>
-                  <div class="list-item-sub">بنك الدم • منذ 12 دقيقة</div>
-                </div>
-              </div>
-            </div>
-            <div class="list-item">
-              <div class="list-item-left">
-                <span class="status-dot warning"></span>
-                <div>
-                  <div class="list-item-title">تأخير في نتائج معمل الطوارئ</div>
-                  <div class="list-item-sub">المعمل • منذ 28 دقيقة</div>
-                </div>
-              </div>
-            </div>
-            <div class="list-item">
-              <div class="list-item-left">
-                <span class="status-dot"></span>
-                <div>
-                  <div class="list-item-title">سرير عناية مركزة غير متاح</div>
-                  <div class="list-item-sub">العناية • منذ ساعة</div>
-                </div>
-              </div>
-            </div>
-            <div class="list-item">
-              <div class="list-item-left">
-                <span class="status-dot warning"></span>
-                <div>
-                  <div class="list-item-title">صيانة جهاز الأشعة المقطعية</div>
-                  <div class="list-item-sub">الأشعة • منذ ساعتين</div>
-                </div>
-              </div>
-            </div>
+            <div id="alertsList"></div>
           </div>
 
           <div class="list-card">
             <div class="list-card-header">
               <h3 class="list-card-title">موافقات معلقة</h3>
-              <span class="badge gold">3</span>
+              <span class="badge gold" id="approvalsBadge">0</span>
             </div>
-            <div class="list-item">
-              <div class="list-item-left">
-                <span class="status-dot warning"></span>
-                <div>
-                  <div class="list-item-title">خصم استثنائي على فاتورة</div>
-                  <div class="list-item-sub">الخزينة • بانتظار المدير المالي</div>
-                </div>
-              </div>
-            </div>
-            <div class="list-item">
-              <div class="list-item-left">
-                <span class="status-dot warning"></span>
-                <div>
-                  <div class="list-item-title">طلب صرف أدوية خارج البروتوكول</div>
-                  <div class="list-item-sub">الصيدلية • بانتظار المدير الطبي</div>
-                </div>
-              </div>
-            </div>
-            <div class="list-item">
-              <div class="list-item-left">
-                <span class="status-dot success"></span>
-                <div>
-                  <div class="list-item-title">تعديل جدول العمليات</div>
-                  <div class="list-item-sub">غرف العمليات • تمت المراجعة</div>
-                </div>
-              </div>
-            </div>
+            <div id="approvalsList"></div>
           </div>
         </div>
       </div>
@@ -262,6 +193,70 @@
       }
     }
 
+
+    // ---- Live widgets -------------------------------------------------
+    const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const agoText = (iso) => {
+      if (!iso) return '';
+      const mins = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+      if (mins < 1) return 'الآن';
+      if (mins < 60) return `منذ ${mins} دقيقة`;
+      const h = Math.round(mins / 60);
+      return h < 24 ? `منذ ${h} ساعة` : `منذ ${Math.round(h / 24)} يوم`;
+    };
+    const SOURCE = { 'blood-bank': 'بنك الدم', lab: 'المعمل', inventory: 'المخزون', equipment: 'الأجهزة', cashier: 'الخزينة' };
+
+    function setTrend(id, value) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      if (value === null || value === undefined) { el.textContent = 'لا توجد بيانات للمقارنة'; el.className = 'metric-trend'; return; }
+      el.className = `metric-trend ${value >= 0 ? 'up' : 'down'}`;
+      el.textContent = `${value >= 0 ? '↑' : '↓'} ${Math.abs(value)}% عن الأسبوع الماضي`;
+    }
+
+    function renderList(id, badgeId, items, emptyText) {
+      const box = document.getElementById(id);
+      document.getElementById(badgeId).textContent = items.length;
+      if (!items.length) { box.innerHTML = `<div class="list-item"><div class="list-item-sub">${emptyText}</div></div>`; return; }
+      box.innerHTML = items.map((a) => `
+        <div class="list-item"><div class="list-item-left">
+          <span class="status-dot ${a.level === 'critical' ? '' : 'warning'}"></span>
+          <div><div class="list-item-title">${esc(a.title)}</div>
+          <div class="list-item-sub">${esc(SOURCE[a.source] || '')}${a.note ? ' • ' + esc(a.note) : ''}${a.at ? ' • ' + agoText(a.at) : ''}</div></div>
+        </div></div>`).join('');
+    }
+
+    function sparkPath(values, w = 560, h = 120) {
+      const max = Math.max(...values, 1);
+      const step = w / (values.length - 1);
+      const pts = values.map((v, i) => [i * step, h - 10 - (v / max) * (h - 30)]);
+      return pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+    }
+
+    async function loadDashboard() {
+      try {
+        const d = await api('/reports/dashboard');
+        setTrend('kpi-trend-patients', d.trends.newPatients);
+        setTrend('kpi-trend-visits', d.trends.visits);
+        setTrend('kpi-trend-revenue', d.trends.revenue);
+
+        const flow = d.patientFlow || [];
+        const max = Math.max(...flow.map((f) => f.visits), 1);
+        const names = ['أحد', 'اثنين', 'ثلاثاء', 'أربعاء', 'خميس', 'جمعة', 'سبت'];
+        document.getElementById('flowChart').innerHTML = flow.map((f) =>
+          `<div class="chart-bar" style="height:${Math.max(4, Math.round((f.visits / max) * 100))}%" title="${esc(f.day)}: ${f.visits}"><span class="sr-only">${names[new Date(f.day + 'T12:00:00').getDay()]} ${f.visits}</span></div>`).join('');
+
+        const line = sparkPath(d.revenueByHour);
+        document.getElementById('heroLine').setAttribute('d', line);
+        document.getElementById('heroArea').setAttribute('d', `${line} L560,120 L0,120 Z`);
+
+        renderList('alertsList', 'alertsBadge', d.alerts, 'لا توجد تنبيهات حالياً');
+        renderList('approvalsList', 'approvalsBadge', d.approvals, 'لا توجد موافقات معلقة');
+      } catch (err) {
+        console.error('Dashboard load failed', err);
+      }
+    }
+
     // Initialize theme + load data
     (function init() {
       const html = document.documentElement;
@@ -269,6 +264,8 @@
       html.setAttribute('data-theme', saved);
       toggle.textContent = saved === 'dark' ? '☀️' : '🌙';
       loadKpis();
+      loadDashboard();
+      setInterval(() => { if (!document.hidden) { loadKpis(); loadDashboard(); } }, 60000);
     })();
   </script>
   <script src="../../assets/js/nav.js"></script>

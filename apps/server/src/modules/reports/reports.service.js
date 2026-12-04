@@ -4,6 +4,7 @@
  * Days are Cairo calendar days, storage stays UTC.
  */
 const { AppError, ErrorCodes } = require('../../core/errors/AppError');
+const { logger } = require('../../core/logger/logger');
 const { isDatabaseMock, getPool } = require('../../core/db/pool');
 
 const DAY = (col) => `(${col} AT TIME ZONE 'Africa/Cairo')::date`;
@@ -159,7 +160,7 @@ async function kpis(user) {
     pool.query(`SELECT COUNT(*)::int AS n FROM patients WHERE branch_id = $1 AND ${DAY('created_at')} = $2::date`, [branchId, today]),
     pool.query(`SELECT COUNT(*)::int AS n FROM visits WHERE branch_id = $1 AND ${DAY('opened_at')} = $2::date`, [branchId, today]),
     pool.query(`SELECT COUNT(*)::int AS n FROM admissions WHERE branch_id = $1 AND discharged_at IS NULL`, [branchId]),
-    pool.query(`SELECT COUNT(*)::int AS n FROM orders WHERE branch_id = $1 AND status IN ('pending','paid','in_progress')`, [branchId]),
+    pool.query(`SELECT COUNT(*)::int AS n FROM clinical_orders WHERE branch_id = $1 AND status IN ('pending','paid','in_progress')`, [branchId]),
     pool.query(`SELECT COALESCE(SUM(total),0) AS n FROM invoices WHERE branch_id = $1 AND status <> 'voided' AND ${DAY('created_at')} = $2::date`, [branchId, today]),
     pool.query(`SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE status = 'occupied')::int AS occupied, COUNT(*) FILTER (WHERE status = 'available')::int AS available FROM beds WHERE branch_id = $1`, [branchId])
   ]);
@@ -197,7 +198,101 @@ async function kpis(user) {
   };
 }
 
+const BLOOD_LOW_UNITS = 3;
+const safe = (promise, name) => promise.catch((e) => {
+  logger.warn({ message: 'dashboard widget failed', widget: name, error: e.message });
+  return { rows: [] };
+});
+
+/**
+ * Dashboard widgets: week-over-week trends, 7-day patient flow,
+ * today's revenue by hour, live alerts and pending approvals.
+ */
+async function dashboard(user) {
+  requireDb();
+  const branchId = branchOf(user);
+  const pool = getPool();
+  const week = (col, from, to) => `${DAY(col)} >= CURRENT_DATE - ${from} AND ${DAY(col)} < CURRENT_DATE - ${to}`;
+
+  const [flow, hourly, trendRows, lowBlood, criticalLabs, lowStock, equipment, cancels, discounts] = await Promise.all([
+    pool.query(
+      `SELECT to_char(d::date, 'YYYY-MM-DD') AS day, COALESCE(c.n, 0)::int AS visits
+         FROM generate_series(CURRENT_DATE - 6, CURRENT_DATE, '1 day') d
+         LEFT JOIN (SELECT ${DAY('opened_at')} AS day, COUNT(*) AS n FROM visits
+                     WHERE branch_id = $1 GROUP BY 1) c ON c.day = d::date
+        ORDER BY d`, [branchId]),
+    pool.query(
+      `SELECT EXTRACT(HOUR FROM created_at AT TIME ZONE 'Africa/Cairo')::int AS h, COALESCE(SUM(total), 0) AS amount
+         FROM invoices WHERE branch_id = $1 AND status <> 'voided' AND ${DAY('created_at')} = CURRENT_DATE
+        GROUP BY 1 ORDER BY 1`, [branchId]),
+    pool.query(
+      `SELECT
+         (SELECT COUNT(*) FROM patients WHERE branch_id = $1 AND ${week('created_at', 7, 0)})::int AS patients_now,
+         (SELECT COUNT(*) FROM patients WHERE branch_id = $1 AND ${week('created_at', 14, 7)})::int AS patients_prev,
+         (SELECT COUNT(*) FROM visits WHERE branch_id = $1 AND ${week('opened_at', 7, 0)})::int AS visits_now,
+         (SELECT COUNT(*) FROM visits WHERE branch_id = $1 AND ${week('opened_at', 14, 7)})::int AS visits_prev,
+         (SELECT COALESCE(SUM(total),0) FROM invoices WHERE branch_id = $1 AND status <> 'voided' AND ${week('created_at', 7, 0)}) AS revenue_now,
+         (SELECT COALESCE(SUM(total),0) FROM invoices WHERE branch_id = $1 AND status <> 'voided' AND ${week('created_at', 14, 7)}) AS revenue_prev`, [branchId]),
+    safe(pool.query(
+      `SELECT blood_type, COUNT(*)::int AS units FROM blood_units
+        WHERE branch_id = $1 AND status = 'available' AND expiry_date >= CURRENT_DATE
+        GROUP BY blood_type HAVING COUNT(*) <= ${BLOOD_LOW_UNITS}`, [branchId]), 'lowBlood'),
+    safe(pool.query(
+      `SELECT id, entered_at FROM lab_results
+        WHERE branch_id = $1 AND critical = true AND status IN ('draft','final')
+          AND entered_at > NOW() - INTERVAL '24 hours' ORDER BY entered_at DESC LIMIT 5`, [branchId]), 'criticalLabs'),
+    safe(pool.query(
+      `SELECT name FROM inventory_items WHERE branch_id = $1 AND is_active = true AND quantity <= min_stock
+        ORDER BY quantity ASC LIMIT 3`, [branchId]), 'lowStock'),
+    safe(pool.query(
+      `SELECT name, status, next_maintenance_date FROM equipment_assets
+        WHERE branch_id = $1 AND (status = 'maintenance' OR (status = 'active' AND next_maintenance_date < CURRENT_DATE))
+        ORDER BY next_maintenance_date NULLS LAST LIMIT 3`, [branchId]), 'equipment'),
+    safe(pool.query(
+      `SELECT r.id, r.requested_at, i.id AS invoice_id FROM invoice_cancel_requests r
+         JOIN invoices i ON i.id = r.invoice_id
+        WHERE r.branch_id = $1 AND r.status = 'pending' ORDER BY r.requested_at DESC LIMIT 5`, [branchId]), 'cancels'),
+    safe(pool.query(
+      `SELECT id, created_at FROM invoices
+        WHERE branch_id = $1 AND discount > 0 AND discount_requested_by IS NOT NULL
+          AND discount_approved_by IS NULL AND status <> 'voided' ORDER BY created_at DESC LIMIT 5`, [branchId]))
+  ]);
+
+  const t = trendRows.rows[0];
+  const pct = (now, prev) => {
+    const n = Number(now), p = Number(prev);
+    if (!p) return null;
+    return Math.round(((n - p) / p) * 100);
+  };
+  const revenueByHour = Array(24).fill(0);
+  for (const r of hourly.rows) revenueByHour[r.h] = Number(r.amount);
+
+  const alerts = [];
+  for (const b of lowBlood.rows) alerts.push({ level: 'critical', source: 'blood-bank', title: `نقص في مخزون الدم ${b.blood_type} (${b.units} وحدات)`, at: null });
+  for (const l of criticalLabs.rows) alerts.push({ level: 'critical', source: 'lab', title: 'نتيجة معمل حرجة بانتظار المراجعة', at: l.entered_at });
+  if (lowStock.rows.length) alerts.push({ level: 'warning', source: 'inventory', title: `مخزون منخفض: ${lowStock.rows.map((r) => r.name).join('، ')}`, at: null });
+  for (const e of equipment.rows) alerts.push({ level: 'warning', source: 'equipment', title: e.status === 'maintenance' ? `${e.name} تحت الصيانة` : `صيانة متأخرة: ${e.name}`, at: null });
+
+  const approvals = [
+    ...cancels.rows.map((r) => ({ level: 'warning', source: 'cashier', title: `طلب إلغاء فاتورة #${r.invoice_id}`, note: 'بانتظار المدير المالي', at: r.requested_at })),
+    ...discounts.rows.map((r) => ({ level: 'warning', source: 'cashier', title: `خصم استثنائي على فاتورة #${r.id}`, note: 'بانتظار الموافقة', at: r.created_at }))
+  ];
+
+  return {
+    trends: {
+      newPatients: pct(t.patients_now, t.patients_prev),
+      visits: pct(t.visits_now, t.visits_prev),
+      revenue: pct(t.revenue_now, t.revenue_prev)
+    },
+    patientFlow: flow.rows.map((r) => ({ day: r.day, visits: r.visits })),
+    revenueByHour,
+    alerts,
+    approvals
+  };
+}
+
 module.exports = {
+  dashboard,
   dailyRevenueReport,
   occupancyReport,
   patientFlowReport,

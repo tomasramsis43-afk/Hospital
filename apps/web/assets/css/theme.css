@@ -114,3 +114,6 @@ h1, h2, h3, .page-title, .panel-title, .metric-value, .top-header h1 {
 
 /* Badges & status */
 .badge { font-weight: var(--weight-semibold); border-radius: var(--radius-pill); }
+
+/* Visually hidden (screen readers) */
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
