@@ -50,3 +50,16 @@
 - Soft Sage `#7E9A86`
 
 ---
+
+
+## استكشاف فشل النشر على Render
+
+1. **Environment** يجب أن يحتوي على:
+   - `DATABASE_URL` — رابط Neon (يفضّل مع `?sslmode=require`)
+   - `JWT_SECRET` — 32 حرفاً على الأقل (وليس القيمة الافتراضية)
+   - `ADMIN_PASSWORD` — لكلمة مرور أول مدير
+   - `FIELD_ENCRYPTION_KEY` — مُستحسن للإنتاج
+2. **Build** = `npm install` فقط (بدون DB).
+3. **Start** = `node scripts/init-schema.js && npm start` (ترحيل ثم تشغيل).
+4. Free tier: أول طلب بعد الخمول قد يستغرق دقيقة؛ افحص `/health`.
+5. لو فشل الترحيل: اقرأ سطر `001x_....sql: ...` في الـ logs وأعد الـ deploy بعد الإصلاح.

@@ -23,6 +23,13 @@ async function bootstrap() {
   });
 
   assertSecret();
+  if (config.env === 'production' && !process.env.FIELD_ENCRYPTION_KEY) {
+    logger.warn('FIELD_ENCRYPTION_KEY is not set — national ID field encryption disabled');
+  }
+  if (config.env === 'production' && !process.env.DATABASE_URL) {
+    logger.error('DATABASE_URL is required in production');
+    process.exit(1);
+  }
   await initDb(config.db);
   await initCache();
 

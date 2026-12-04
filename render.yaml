@@ -6,9 +6,10 @@ services:
     region: frankfurt
     branch: main
     autoDeploy: true
-    buildCommand: npm install && npm run db:init
-    startCommand: npm start
-    # Liveness only: probing the database here would keep Neon compute awake
+    # Do NOT run migrations at build time — DATABASE_URL may be unavailable and fails the deploy.
+    buildCommand: npm install
+    # Migrate then start. PORT is injected by Render automatically.
+    startCommand: node scripts/init-schema.js && npm start
     healthCheckPath: /health
     envVars:
       - key: NODE_ENV

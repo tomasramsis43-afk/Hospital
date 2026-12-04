@@ -15,7 +15,8 @@
     "db:migrate": "node scripts/init-schema.js",
     "db:encrypt-fields": "node scripts/encrypt-fields.js",
     "test": "node --test apps/server/test/*.test.js",
-    "db:init": "node scripts/init-schema.js"
+    "db:init": "node scripts/init-schema.js",
+    "start:prod": "node scripts/init-schema.js && node apps/server/src/main.js"
   },
   "engines": {
     "node": ">=20"
