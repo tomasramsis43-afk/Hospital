@@ -5,6 +5,7 @@ services:
     plan: free
     region: frankfurt
     branch: main
+    autoDeploy: true
     buildCommand: npm install && npm run db:init
     startCommand: npm start
     # Liveness only: probing the database here would keep Neon compute awake
