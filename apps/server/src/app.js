@@ -21,6 +21,7 @@ const appointments = require('./modules/appointments/appointments.service');
 const billing = require('./modules/billing/billing.service');
 const serviceCatalog = require('./modules/services/services.service');
 const inventory = require('./modules/inventory/inventory.service');
+const contracts = require('./modules/contracts/contracts.service');
 const waitingReceipt = require('./modules/billing/waiting-receipt.service');
 const cashier = require('./modules/cashier/cashier.service');
 const reports = require('./modules/reports/reports.service');
@@ -425,6 +426,20 @@ function buildApiRouter() {
   r.get('/inventory/expiring', authenticate, requirePermission('inventory:read'), wrap(async (req, res) => {
     const withinDays = req.query.days ? parseInt(req.query.days, 10) : 90;
     res.json(await inventory.getExpiringItems(withinDays));
+  }));
+
+  // ---------- Contracts & Insurance (Phase 9) ----------
+  r.get('/contracts', authenticate, requirePermission('contracts:read'), wrap(async (req, res) => {
+    res.json(await contracts.listContracts(req.user));
+  }));
+  r.post('/contracts', authenticate, requirePermission('contracts:manage'), validate('contractCreate'), wrap(async (req, res) => {
+    res.status(201).json(await contracts.createContract(req.body, req.user));
+  }));
+  r.post('/contracts/link-patient', authenticate, requirePermission('contracts:manage'), validate('contractLinkPatient'), wrap(async (req, res) => {
+    res.json(await contracts.linkPatientToContract(req.body.patientId, req.body.contractId, req.body.membershipNumber, req.user));
+  }));
+  r.get('/patients/:id/contract', authenticate, requirePermission('contracts:read'), intParam, wrap(async (req, res) => {
+    res.json(await contracts.getPatientContract(req.params.id, req.user));
   }));
 
   // ---------- Audit ----------

@@ -206,6 +206,23 @@ const schemas = {
   inventoryList: z.object({
     category: optional(z.enum(['drug', 'supply', 'consumable', 'equipment', 'general'])),
     lowStockOnly: z.preprocess((v) => v === 'true' || v === true, z.boolean().default(false))
+  }),
+
+  // Contracts (Phase 9)
+  contractCreate: z.object({
+    companyName: text(200),
+    contractNumber: text(100).transform((v) => v.toUpperCase()),
+    startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    coveragePercent: z.coerce.number().int().min(0).max(100).default(80),
+    maxCoverageAmount: moneyOrZero.optional(),
+    requiresApprovalAbove: moneyOrZero.default('5000'),
+    active: z.preprocess((v) => v === 'true' || v === true, z.boolean().default(true))
+  }),
+  contractLinkPatient: z.object({
+    patientId: id,
+    contractId: id,
+    membershipNumber: optional(text(100))
   })
 };
 
