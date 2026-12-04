@@ -92,6 +92,20 @@ const Permissions = {
   'cssd:read': 'عرض الأطقم المعقمة',
   'cssd:sterilize': 'تسجيل دورات التعقيم',
 
+  // Inventory & Pharmacy (Phase 8)
+  'inventory:read': 'عرض المخازن والأصناف',
+  'inventory:manage': 'إدارة المخزون (إدخال وصرف)',
+  'stock:adjust': 'تعديل أرصدة المخزون',
+
+  // Contracts & Insurance (Phase 9)
+  'contracts:read': 'عرض العقود والتعاقدات',
+  'contracts:manage': 'إدارة العقود وربط المرضى',
+
+  // Quality & Accreditation (Phase 10)
+  'quality:read': 'عرض مؤشرات الجودة',
+  'quality:record': 'تسجيل مؤشرات الجودة',
+  'report:operational': 'التقارير التشغيلية',
+
   // Admin
   'user:manage': 'إدارة المستخدمين',
   'role:assign': 'منح أدوار',
@@ -163,6 +177,15 @@ const RolePermissions = {
   ],
   [Roles.RADIOLOGY_TECH]: [
     'patient:read', 'order:create', 'radiology:report'
+  ],
+  [Roles.PHARMACIST]: [
+    'patient:read', 'inventory:read', 'inventory:manage'
+  ],
+  [Roles.STOREKEEPER]: [
+    'patient:read', 'inventory:read', 'inventory:manage', 'stock:adjust'
+  ],
+  [Roles.QUALITY]: [
+    'patient:read', 'quality:read', 'quality:record', 'report:operational'
   ],
   [Roles.IT_ADMIN]: [
     'user:manage', 'role:assign', 'audit:read'
