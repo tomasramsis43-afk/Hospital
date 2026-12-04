@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>المحاسبة | Accounting</title>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../assets/css/tokens.css" />
+  <link rel="stylesheet" href="../../assets/css/dashboard.css" />
+  <link rel="stylesheet" href="../../assets/css/forms.css" />
+  <style>
+    .metrics{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin-bottom:12px}
+    .metric{background:var(--color-bg);border:1px solid var(--color-border);border-radius:10px;padding:10px;text-align:center}
+    .metric b{display:block;font-size:1.1rem}
+    .layout{display:grid;grid-template-columns:1fr 1fr;gap:var(--space-5);align-items:start}
+    table{width:100%;border-collapse:collapse;font-size:.85rem}
+    th,td{padding:8px 6px;border-bottom:1px solid var(--color-border);text-align:right}
+    #msg{min-height:1.3em}#msg.error{color:#b42318}#msg.ok{color:#027a48}
+    .line-row{display:grid;grid-template-columns:1.2fr .7fr .7fr auto;gap:6px;margin-bottom:6px;align-items:center}
+    @media(max-width:960px){.layout{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+  <div class="app-layout"><main class="main-content">
+    <header class="top-header">
+      <div><h1>المحاسبة</h1><span class="list-meta" id="userName"></span></div>
+      <div class="header-actions">
+        <button class="btn" type="button" id="langToggle"></button>
+        <button class="btn" type="button" id="themeToggle"></button>
+      </div>
+    </header>
+    <div class="page-content">
+      <p id="msg" role="status"></p>
+      <div class="metrics" id="metrics"></div>
+      <div class="layout">
+        <div class="stack">
+          <section class="panel">
+            <h2>قيد يومية</h2>
+            <div class="field"><label>الوصف</label><input id="jDesc" placeholder="مثلاً: مصروف تشغيل" /></div>
+            <div class="field"><label>التاريخ</label><input id="jDate" type="date" /></div>
+            <div id="jLines"></div>
+            <div class="actions">
+              <button class="btn" type="button" id="addLine">سطر إضافي</button>
+              <button class="btn btn-primary" type="button" id="postJournal">ترحيل القيد</button>
+            </div>
+            <p class="list-meta" id="jBalance">مدين 0 · دائن 0</p>
+          </section>
+          <section class="panel">
+            <h2>دليل الحسابات</h2>
+            <form id="accForm">
+              <div class="field-row">
+                <div class="field"><label>الكود *</label><input id="aCode" required /></div>
+                <div class="field"><label>الاسم *</label><input id="aName" required /></div>
+              </div>
+              <div class="field-row">
+                <div class="field"><label>النوع</label>
+                  <select id="aType">
+                    <option value="asset">أصل</option>
+                    <option value="liability">خصم</option>
+                    <option value="equity">ملكية</option>
+                    <option value="revenue">إيراد</option>
+                    <option value="expense">مصروف</option>
+                  </select>
+                </div>
+                <div class="field"><label>&nbsp;</label><button class="btn btn-primary" type="submit">حفظ الحساب</button></div>
+              </div>
+            </form>
+            <div style="max-height:220px;overflow:auto;margin-top:8px">
+              <table><thead><tr><th>كود</th><th>اسم</th><th>نوع</th></tr></thead><tbody id="accRows"></tbody></table>
+            </div>
+          </section>
+        </div>
+        <div class="stack">
+          <section class="panel">
+            <div class="panel-title">
+              <span>ميزان المراجعة / قائمة الدخل</span>
+            </div>
+            <div class="field-row">
+              <div class="field"><label>من</label><input id="from" type="date" /></div>
+              <div class="field"><label>إلى</label><input id="to" type="date" /></div>
+            </div>
+            <div class="actions">
+              <button class="btn" type="button" id="btnTB">ميزان مراجعة</button>
+              <button class="btn" type="button" id="btnPL">قائمة الدخل</button>
+            </div>
+            <pre id="reportBox" style="font-size:.82rem;white-space:pre-wrap;margin-top:10px"></pre>
+          </section>
+          <section class="panel">
+            <h2>كشف حساب</h2>
+            <div class="field-row">
+              <div class="field"><label>كود الحساب</label><input id="stCode" placeholder="1100" /></div>
+              <div class="field"><label>&nbsp;</label><button class="btn" type="button" id="btnStmt">عرض</button></div>
+            </div>
+            <div style="max-height:240px;overflow:auto">
+              <table><thead><tr><th>تاريخ</th><th>قيد</th><th>مدين</th><th>دائن</th><th>رصيد</th></tr></thead><tbody id="stmtRows"></tbody></table>
+            </div>
+          </section>
+          <section class="panel">
+            <div class="panel-title"><span>آخر القيود</span><button class="btn" type="button" id="refreshJ">تحديث</button></div>
+            <div style="max-height:200px;overflow:auto">
+              <table><thead><tr><th>رقم</th><th>تاريخ</th><th>وصف</th></tr></thead><tbody id="jRows"></tbody></table>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  </main></div>
+  <script src="../../assets/js/i18n.js"></script>
+  <script src="../../assets/js/api.js"></script>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let accounts = [];
+    function msg(t, err) {
+      const el = $('msg'); el.textContent = t || '';
+      el.classList.toggle('error', !!err); el.classList.toggle('ok', !!t && !err);
+    }
+    function money(v) { return Number(v || 0).toFixed(2); }
+
+    async function loadDash() {
+      const d = await api('/accounting/dashboard');
+      $('metrics').innerHTML = [
+        ['الصندوق', money(d.cashBalance)],
+        ['البنك', money(d.bankBalance)],
+        ['إيراد الشهر', money(d.monthRevenue)],
+        ['مصروف الشهر', money(d.monthExpense)],
+        ['صافي الشهر', money(d.monthNetIncome)],
+        ['قيود اليوم', d.journalsToday],
+        ['ميزان متوازن', d.trialBalanced ? 'نعم' : 'لا']
+      ].map(([k,v]) => `<div class="metric"><b>${v}</b>${k}</div>`).join('');
+    }
+
+    async function loadAccounts() {
+      accounts = await api('/accounting/accounts');
+      const tb = $('accRows');
+      tb.replaceChildren();
+      for (const a of accounts.filter((x) => x.isPostable)) {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `<td>${a.code}</td><td>${a.nameAr}</td><td>${a.type}</td>`;
+        tb.append(tr);
+      }
+      document.querySelectorAll('.acc-select').forEach((sel) => {
+        const v = sel.value;
+        sel.replaceChildren(...accounts.filter((x) => x.isPostable).map((a) => {
+          const o = document.createElement('option');
+          o.value = a.code; o.textContent = `${a.code} — ${a.nameAr}`;
+          return o;
+        }));
+        if (v) sel.value = v;
+      });
+    }
+
+    function addLine(debit = '', credit = '') {
+      const row = document.createElement('div');
+      row.className = 'line-row';
+      const sel = document.createElement('select');
+      sel.className = 'acc-select';
+      accounts.filter((x) => x.isPostable).forEach((a) => {
+        const o = document.createElement('option');
+        o.value = a.code; o.textContent = `${a.code} — ${a.nameAr}`;
+        sel.append(o);
+      });
+      const d = document.createElement('input'); d.placeholder = 'مدين'; d.value = debit; d.inputMode = 'decimal';
+      const c = document.createElement('input'); c.placeholder = 'دائن'; c.value = credit; c.inputMode = 'decimal';
+      const rm = document.createElement('button'); rm.type = 'button'; rm.className = 'btn'; rm.textContent = '×';
+      rm.onclick = () => { row.remove(); sumLines(); };
+      d.oninput = c.oninput = sumLines;
+      row.append(sel, d, c, rm);
+      $('jLines').append(row);
+      sumLines();
+    }
+    function sumLines() {
+      let d = 0, c = 0;
+      $('jLines').querySelectorAll('.line-row').forEach((row) => {
+        const inputs = row.querySelectorAll('input');
+        d += Number(inputs[0].value || 0);
+        c += Number(inputs[1].value || 0);
+      });
+      $('jBalance').textContent = `مدين ${money(d)} · دائن ${money(c)}${Math.abs(d - c) < 0.01 ? ' ✓' : ' (غير متوازن)'}`;
+    }
+
+    async function postJournal() {
+      const lines = [];
+      $('jLines').querySelectorAll('.line-row').forEach((row) => {
+        const sel = row.querySelector('select');
+        const inputs = row.querySelectorAll('input');
+        const debit = Number(inputs[0].value || 0);
+        const credit = Number(inputs[1].value || 0);
+        if (debit || credit) lines.push({ accountCode: sel.value, debit, credit });
+      });
+      const entry = await api('/accounting/journals', {
+        description: $('jDesc').value.trim(),
+        entryDate: $('jDate').value || undefined,
+        lines
+      });
+      msg('تم ترحيل القيد ' + entry.entryNumber);
+      $('jDesc').value = '';
+      $('jLines').replaceChildren();
+      addLine(); addLine();
+      await Promise.all([loadDash(), loadJournals()]);
+    }
+
+    async function loadJournals() {
+      const list = await api('/accounting/journals?limit=30');
+      const tb = $('jRows');
+      tb.replaceChildren();
+      for (const j of list) {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `<td>${j.entryNumber}</td><td>${String(j.entryDate).slice(0,10)}</td><td>${j.description || ''}</td>`;
+        tr.style.cursor = 'pointer';
+        tr.onclick = async () => {
+          const full = await api('/accounting/journals/' + j.id);
+          $('reportBox').textContent = full.lines.map((l) =>
+            `${l.accountCode} ${l.accountName}: مدين ${l.debit} / دائن ${l.credit}`).join('\n');
+        };
+        tb.append(tr);
+      }
+    }
+
+    $('btnTB').onclick = async () => {
+      try {
+        const q = new URLSearchParams();
+        if ($('from').value) q.set('from', $('from').value);
+        if ($('to').value) q.set('to', $('to').value);
+        const r = await api('/accounting/trial-balance?' + q.toString());
+        $('reportBox').textContent =
+          `ميزان المراجعة ${r.balanced ? '(متوازن)' : '(غير متوازن)'}\n` +
+          r.accounts.map((a) => `${a.code} ${a.nameAr}: مدين ${money(a.debit)} دائن ${money(a.credit)}`).join('\n') +
+          `\nالإجمالي مدين ${money(r.totalDebit)} · دائن ${money(r.totalCredit)}`;
+      } catch (e) { msg(e.message, true); }
+    };
+    $('btnPL').onclick = async () => {
+      try {
+        const q = new URLSearchParams();
+        if ($('from').value) q.set('from', $('from').value);
+        if ($('to').value) q.set('to', $('to').value);
+        const r = await api('/accounting/income-statement?' + q.toString());
+        $('reportBox').textContent =
+          `قائمة الدخل\nالإيرادات:\n` +
+          r.revenues.map((x) => `  ${x.code} ${x.nameAr}: ${money(x.amount)}`).join('\n') +
+          `\nإجمالي الإيراد ${money(r.totalRevenue)}\nالمصروفات:\n` +
+          r.expenses.map((x) => `  ${x.code} ${x.nameAr}: ${money(x.amount)}`).join('\n') +
+          `\nإجمالي المصروف ${money(r.totalExpense)}\nصافي النتيجة ${money(r.netIncome)}`;
+      } catch (e) { msg(e.message, true); }
+    };
+    $('btnStmt').onclick = async () => {
+      try {
+        const code = $('stCode').value.trim();
+        if (!code) return msg('أدخل كود الحساب', true);
+        const q = new URLSearchParams();
+        if ($('from').value) q.set('from', $('from').value);
+        if ($('to').value) q.set('to', $('to').value);
+        const r = await api(`/accounting/accounts/${encodeURIComponent(code)}/statement?` + q.toString());
+        const tb = $('stmtRows');
+        tb.replaceChildren();
+        for (const l of r.lines) {
+          const tr = document.createElement('tr');
+          tr.innerHTML = `<td>${String(l.entryDate).slice(0,10)}</td><td>${l.entryNumber}</td><td>${money(l.debit)}</td><td>${money(l.credit)}</td><td>${money(l.balance)}</td>`;
+          tb.append(tr);
+        }
+        if (!r.lines.length) tb.innerHTML = '<tr><td colspan="5">لا حركات</td></tr>';
+      } catch (e) { msg(e.message, true); }
+    };
+
+    $('addLine').onclick = () => addLine();
+    $('postJournal').onclick = () => postJournal().catch((e) => msg(e.message, true));
+    $('refreshJ').onclick = () => loadJournals().catch((e) => msg(e.message, true));
+    $('accForm').onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        await api('/accounting/accounts', { code: $('aCode').value.trim(), nameAr: $('aName').value.trim(), type: $('aType').value });
+        msg('تم حفظ الحساب'); e.target.reset(); await loadAccounts();
+      } catch (err) { msg(err.message, true); }
+    };
+
+    i18n.initToggle($('langToggle'));
+    i18n.ready.then(async () => {
+      initTheme($('themeToggle'));
+      if (session.user) $('userName').textContent = session.user.fullName || '';
+      document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
+      await loadAccounts();
+      addLine(); addLine();
+      await Promise.all([loadDash(), loadJournals()]);
+    }).catch((e) => msg(e.message, true));
+  </script>
+</body>
+</html>

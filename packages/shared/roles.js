@@ -113,7 +113,8 @@ const Permissions = {
   'role:assign': 'منح أدوار',
   'settings:prices': 'تعديل الأسعار والنسب',
   'audit:read': 'عرض سجل التدقيق',
-  'report:financial': 'التقارير المالية'
+  'report:financial': 'التقارير المالية',
+  'accounting:manage': 'إدارة القيود ودليل الحسابات',
 };
 
 /**
@@ -140,9 +141,14 @@ const RolePermissions = {
     'quality:read', 'quality:record', 'blood:read', 'blood:manage', 'report:operational'
   ],
   [Roles.FINANCIAL_DIRECTOR]: [
+    'accounting:manage',
     'invoice:read', 'invoice:cancel_decide', 'invoice:pay', 'invoice:void', 'invoice:refund', 'discount:approve',
     'shift:close', 'report:financial', 'audit:read', 'settings:prices',
     'contracts:read', 'contracts:manage', 'inventory:read'
+  ],
+  [Roles.ACCOUNTANT]: [
+    'accounting:manage', 'report:financial', 'invoice:read', 'invoice:pay',
+    'discount:approve', 'audit:read', 'contracts:read', 'patient:read'
   ],
   [Roles.CASHIER]: [
     'patient:read', 'invoice:read', 'invoice:approve', 'invoice:cancel_decide', 'invoice:pay', 'shift:open',

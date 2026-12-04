@@ -22,6 +22,7 @@ const billing = require('./modules/billing/billing.service');
 const serviceCatalog = require('./modules/services/services.service');
 const inventory = require('./modules/inventory/inventory.service');
 const pharmacy = require('./modules/pharmacy/pharmacy.service');
+const ledger = require('./modules/ledger/ledger.service');
 const contracts = require('./modules/contracts/contracts.service');
 const quality = require('./modules/quality/quality.service');
 const bloodBank = require('./modules/blood-bank/blood-bank.service');
@@ -439,7 +440,37 @@ function buildApiRouter() {
   }));
 
 
-  // ---------- Pharmacy ----------
+  
+  // ---------- Accounting ----------
+  r.get('/accounting/dashboard', authenticate, requireAnyPermission('report:financial', 'accounting:manage'), wrap(async (req, res) => {
+    res.json(await ledger.dashboard(req.user));
+  }));
+  r.get('/accounting/accounts', authenticate, requireAnyPermission('report:financial', 'accounting:manage'), wrap(async (req, res) => {
+    res.json(await ledger.listAccounts({ includeInactive: req.query.all === '1' }));
+  }));
+  r.post('/accounting/accounts', authenticate, requirePermission('accounting:manage'), wrap(async (req, res) => {
+    res.status(201).json(await ledger.upsertAccount(req.body, req.user));
+  }));
+  r.post('/accounting/journals', authenticate, requirePermission('accounting:manage'), wrap(async (req, res) => {
+    res.status(201).json(await ledger.postJournal(req.body, req.user));
+  }));
+  r.get('/accounting/journals', authenticate, requireAnyPermission('report:financial', 'accounting:manage'), wrap(async (req, res) => {
+    res.json(await ledger.listJournals({ from: req.query.from, to: req.query.to, limit: req.query.limit }, req.user));
+  }));
+  r.get('/accounting/journals/:id', authenticate, requireAnyPermission('report:financial', 'accounting:manage'), intParam, wrap(async (req, res) => {
+    res.json(await ledger.getJournal(req.params.id, req.user));
+  }));
+  r.get('/accounting/trial-balance', authenticate, requireAnyPermission('report:financial', 'accounting:manage'), wrap(async (req, res) => {
+    res.json(await ledger.trialBalance({ from: req.query.from, to: req.query.to }, req.user));
+  }));
+  r.get('/accounting/income-statement', authenticate, requireAnyPermission('report:financial', 'accounting:manage'), wrap(async (req, res) => {
+    res.json(await ledger.incomeStatement({ from: req.query.from, to: req.query.to }, req.user));
+  }));
+  r.get('/accounting/accounts/:code/statement', authenticate, requireAnyPermission('report:financial', 'accounting:manage'), wrap(async (req, res) => {
+    res.json(await ledger.accountStatement(req.params.code, { from: req.query.from, to: req.query.to }, req.user));
+  }));
+
+// ---------- Pharmacy ----------
   r.get('/pharmacy/dashboard', authenticate, requirePermission('inventory:read'), wrap(async (req, res) => {
     res.json(await pharmacy.dashboard(req.user));
   }));
