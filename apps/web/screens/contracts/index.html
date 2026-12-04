@@ -121,7 +121,22 @@ $('refresh').onclick=()=>loadAll().catch(e=>msg(e.message,true));
     
 $('priceForm')&&($('priceForm').onsubmit=async e=>{e.preventDefault();try{await api('/contracts/'+$('priceContractId').value+'/prices',{serviceId:Number($('priceServiceId').value),price:$('priceValue').value});msg('تم حفظ سعر الخدمة');$('priceForm').reset();}catch(err){msg(err.message,true);}});
 $('claimForm')&&($('claimForm').onsubmit=async e=>{e.preventDefault();try{const r=await api('/contracts/'+$('claimContractId').value+'/claims',{year:Number($('claimYear').value),month:Number($('claimMonth').value)});msg('مطالبة: فواتير '+r.totalInvoices+' | حصة الشركة '+r.totalCompanyShare);await loadClaims();}catch(err){msg(err.message,true);}});
-async function loadClaims(){try{const list=await api('/contracts/claims');const box=$('claimsList');if(!box)return;if(!list.length){box.textContent='لا مطالبات';return;}box.innerHTML='<table><thead><tr><th>شركة</th><th>فترة</th><th>فواتير</th><th>حصة الشركة</th><th>حالة</th></tr></thead><tbody>'+list.map(c=>'<tr><td>'+c.companyName+'</td><td>'+c.year+'-'+c.month+'</td><td>'+c.totalInvoices+'</td><td>'+c.totalCompanyShare+'</td><td>'+c.status+'</td></tr>').join('')+'</tbody></table>';}catch(e){}}
+async function loadClaims(){try{const list=await api('/contracts/claims');const box=$('claimsList');if(!box)return;if(!list.length){box.textContent='لا مطالبات';return;}box.innerHTML='';
+  const table=document.createElement('table');
+  table.innerHTML='<thead><tr><th>شركة</th><th>فترة</th><th>فواتير</th><th>حصة الشركة</th><th>حالة</th><th></th></tr></thead>';
+  const tb=document.createElement('tbody');
+  for(const c of list){
+    const tr=document.createElement('tr');
+    tr.innerHTML=`<td>${c.companyName}</td><td>${c.year}-${c.month}</td><td>${c.totalInvoices}</td><td>${c.totalCompanyShare}</td><td>${c.status}</td>`;
+    const td=document.createElement('td');
+    for(const st of ['submitted','paid','rejected']){
+      const b=document.createElement('button'); b.type='button'; b.className='btn'; b.textContent=st;
+      b.onclick=async()=>{try{await api('/contracts/claims/'+c.id+'/status',{status:st});msg('تم تحديث الحالة: '+st);await loadClaims();}catch(e){msg(e.message,true);}};
+      td.append(b);
+    }
+    tr.append(td); tb.append(tr);
+  }
+  table.append(tb); box.append(table);}catch(e){}}
 const _loadAll=loadAll;loadAll=async()=>{await _loadAll();await loadClaims();};
 
 i18n.initToggle($('langToggle'));

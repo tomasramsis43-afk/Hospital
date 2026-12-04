@@ -137,38 +137,44 @@
             <div id="suppliersList" class="list-meta" style="margin-top:8px"></div>
           </section>
           <section class="panel">
-            <h2>فاتورة شراء كاملة</h2>
-            <form id="purchaseForm">
-              <div class="field-row">
-                <div class="field"><label>معرّف المورد</label><input id="pSupplierId" inputmode="numeric" /></div>
-                <div class="field"><label>رقم فاتورة المورد</label><input id="pSupInv" /></div>
-              </div>
-              <div class="field-row">
-                <div class="field"><label>كود الصنف *</label><input id="pSku" required /></div>
-                <div class="field"><label>الكمية *</label><input id="pQty" required /></div>
-              </div>
-              <div class="field-row">
-                <div class="field"><label>تشغيلة *</label><input id="pLot" required /></div>
-                <div class="field"><label>الصلاحية</label><input id="pExp" type="date" /></div>
-              </div>
-              <div class="field-row">
-                <div class="field"><label>تكلفة الوحدة *</label><input id="pCost" required /></div>
-                <div class="field"><label>خصم الفاتورة</label><input id="pDisc" value="0" /></div>
-              </div>
-              <button class="btn btn-primary" type="submit">ترحيل فاتورة الشراء</button>
-            </form>
+            <h2>فاتورة شراء كاملة (متعددة البنود)</h2>
+            <div class="field-row">
+              <div class="field"><label>معرّف المورد</label><input id="pSupplierId" inputmode="numeric" /></div>
+              <div class="field"><label>رقم فاتورة المورد</label><input id="pSupInv" /></div>
+            </div>
+            <div class="field-row">
+              <div class="field"><label>كود الصنف</label><input id="pSku" /></div>
+              <div class="field"><label>الكمية</label><input id="pQty" /></div>
+            </div>
+            <div class="field-row">
+              <div class="field"><label>تشغيلة</label><input id="pLot" /></div>
+              <div class="field"><label>الصلاحية</label><input id="pExp" type="date" /></div>
+            </div>
+            <div class="field-row">
+              <div class="field"><label>تكلفة الوحدة</label><input id="pCost" /></div>
+              <div class="field"><label>خصم الفاتورة</label><input id="pDisc" value="0" /></div>
+            </div>
+            <div class="actions">
+              <button class="btn" type="button" id="pAddLine">إضافة بند للفاتورة</button>
+              <button class="btn btn-primary" type="button" id="pPost">ترحيل فاتورة الشراء</button>
+            </div>
+            <div id="purchaseCart" class="list-meta" style="margin-top:8px"></div>
+            <form id="purchaseForm" hidden></form>
             <div style="margin-top:10px;max-height:160px;overflow:auto"><table><thead><tr><th>رقم</th><th>مورد</th><th>ضريبة</th><th>الإجمالي</th></tr></thead><tbody id="purchaseRows"></tbody></table></div>
           </section>
           <section class="panel">
-            <h2>جرد دوري</h2>
-            <form id="countForm">
-              <div class="field-row">
-                <div class="field"><label>معرّف الصنف *</label><input id="cItemId" required inputmode="numeric" /></div>
-                <div class="field"><label>الكمية الفعلية *</label><input id="cQty" required /></div>
-              </div>
-              <div class="field"><label>ملاحظات</label><input id="cNotes" /></div>
-              <button class="btn btn-primary" type="submit">ترحيل الجرد (تسوية المخزون)</button>
-            </form>
+            <h2>جرد دوري (متعدد)</h2>
+            <div class="field-row">
+              <div class="field"><label>معرّف الصنف</label><input id="cItemId" inputmode="numeric" /></div>
+              <div class="field"><label>الكمية الفعلية</label><input id="cQty" /></div>
+            </div>
+            <div class="field"><label>ملاحظات</label><input id="cNotes" /></div>
+            <div class="actions">
+              <button class="btn" type="button" id="cAddLine">إضافة للصنف للجرد</button>
+              <button class="btn btn-primary" type="button" id="cPost">ترحيل الجرد</button>
+            </div>
+            <div id="countCart" class="list-meta" style="margin-top:8px"></div>
+            <form id="countForm" hidden></form>
           </section>
           <section class="panel">
             <h2>تقرير ضريبي</h2>
@@ -377,25 +383,57 @@
       for(const p of list){const tr=document.createElement('tr');tr.innerHTML=`<td>${p.purchaseNumber}</td><td>${p.supplierName||'—'}</td><td>${money(p.vatAmount)}</td><td>${money(p.total)}</td>`;tb.append(tr);}
       if(!list.length)tb.innerHTML='<tr><td colspan="4">لا فواتير شراء</td></tr>';
     }
-    $('purchaseForm')?.addEventListener('submit',async e=>{
-      e.preventDefault();
-      try{
-        await api('/pharmacy/purchases',{
-          supplierId:$('pSupplierId').value?Number($('pSupplierId').value):undefined,
-          supplierInvoiceNo:$('pSupInv').value.trim()||undefined,
-          discount:Number($('pDisc').value||0),
-          items:[{sku:$('pSku').value.trim(),quantity:$('pQty').value,lotNumber:$('pLot').value.trim(),expiryDate:$('pExp').value||undefined,unitCost:$('pCost').value}]
-        });
-        msg('تم ترحيل فاتورة الشراء'); e.target.reset(); $('pDisc').value='0';
-        await Promise.all([loadDash(),loadPurchases(),loadExp()]);
-      }catch(err){msg(err.message,true);}
+    let purchaseCart = [];
+    let countCart = [];
+    function renderPurchaseCart(){
+      $('purchaseCart').textContent = purchaseCart.length
+        ? purchaseCart.map((x,i)=>`${i+1}) ${x.sku} × ${x.quantity} @ ${x.unitCost} (lot ${x.lotNumber})`).join(' · ')
+        : 'لا بنود بعد';
+    }
+    function renderCountCart(){
+      $('countCart').textContent = countCart.length
+        ? countCart.map((x,i)=>`${i+1}) صنف #${x.itemId} = ${x.countedQty}`).join(' · ')
+        : 'لا أصناف جرد بعد';
+    }
+    $('pAddLine')?.addEventListener('click', () => {
+      if (!$('pSku').value || !$('pQty').value || !$('pLot').value || !$('pCost').value)
+        return msg('أكمل بيانات البند', true);
+      purchaseCart.push({
+        sku: $('pSku').value.trim(), quantity: $('pQty').value, lotNumber: $('pLot').value.trim(),
+        expiryDate: $('pExp').value || undefined, unitCost: $('pCost').value
+      });
+      $('pSku').value=''; $('pQty').value=''; $('pLot').value=''; $('pExp').value=''; $('pCost').value='';
+      renderPurchaseCart(); msg('أُضيف البند');
     });
-    $('countForm')?.addEventListener('submit',async e=>{
-      e.preventDefault();
-      try{
-        await api('/pharmacy/stock-counts',{notes:$('cNotes').value||undefined,post:true,items:[{itemId:Number($('cItemId').value),countedQty:Number($('cQty').value)}]});
-        msg('تم ترحيل الجرد'); e.target.reset(); await loadDash();
-      }catch(err){msg(err.message,true);}
+    $('pPost')?.addEventListener('click', async () => {
+      try {
+        if (!purchaseCart.length) return msg('أضف بنداً واحداً على الأقل', true);
+        await api('/pharmacy/purchases', {
+          supplierId: $('pSupplierId').value ? Number($('pSupplierId').value) : undefined,
+          supplierInvoiceNo: $('pSupInv').value.trim() || undefined,
+          discount: Number($('pDisc').value || 0),
+          items: purchaseCart
+        });
+        msg('تم ترحيل فاتورة الشراء');
+        purchaseCart = []; renderPurchaseCart();
+        $('pDisc').value = '0';
+        await Promise.all([loadDash(), loadPurchases(), loadExp()]);
+      } catch (err) { msg(err.message, true); }
+    });
+    $('cAddLine')?.addEventListener('click', () => {
+      if (!$('cItemId').value || $('cQty').value === '') return msg('أدخل الصنف والكمية', true);
+      countCart.push({ itemId: Number($('cItemId').value), countedQty: Number($('cQty').value) });
+      $('cItemId').value=''; $('cQty').value='';
+      renderCountCart(); msg('أُضيف للجرد');
+    });
+    $('cPost')?.addEventListener('click', async () => {
+      try {
+        if (!countCart.length) return msg('أضف أصناف الجرد', true);
+        await api('/pharmacy/stock-counts', { notes: $('cNotes').value || undefined, post: true, items: countCart });
+        msg('تم ترحيل الجرد');
+        countCart = []; renderCountCart(); $('cNotes').value = '';
+        await loadDash();
+      } catch (err) { msg(err.message, true); }
     });
     $('taxBtn')?.addEventListener('click',async()=>{
       try{

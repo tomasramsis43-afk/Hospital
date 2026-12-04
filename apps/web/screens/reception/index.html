@@ -69,6 +69,7 @@
               <h2 data-i18n="booking.title">حجز موعد</h2>
               <div class="field">
                 <label data-i18n="booking.patient">المريض</label>
+                <div id="patientContractBox" class="list-meta" style="margin-top:6px"></div>
                 <div id="bookingPatient" class="list-meta" data-i18n="booking.none">لم يتم اختيار مريض — ابحث عنه ثم اضغط «اختيار»</div>
               </div>
               <div class="field-row">
@@ -210,9 +211,26 @@
     let selectedPatient = null;
     let mergeSource = null;
 
-    function choosePatient(patient) {
+    async function choosePatient(patient) {
       selectedPatient = patient;
       $('bookingPatient').textContent = `${patient.fullName} · ${patient.mrn}`;
+      const box = $('patientContractBox');
+      if (box) {
+        box.textContent = 'جاري تحميل التعاقد...';
+        try {
+          const pc = await api(`/patients/${patient.id}/contract`);
+          if (pc && pc.contract) {
+            const c = pc.contract;
+            const hosp = c.hospitalSharePercent != null ? c.hospitalSharePercent : 0;
+            const pat = Math.max(0, 100 - Number(c.coveragePercent || 0) - Number(hosp));
+            box.textContent = `تعاقد: ${c.companyName} — شركة ${c.coveragePercent}% · مستشفى ${hosp}% · مريض ${pat}%`;
+          } else {
+            box.textContent = 'بدون تعاقد — المريض يتحمل 100%';
+          }
+        } catch (_) {
+          box.textContent = 'تعاقد: غير متاح';
+        }
+      }
       $('bookingPatient').dir = 'auto';
       notify(t('booking.selected', { name: patient.fullName }));
     }

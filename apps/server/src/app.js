@@ -567,6 +567,9 @@ function buildApiRouter() {
   r.get('/contracts/claims', authenticate, requirePermission('contracts:read'), wrap(async (req, res) => {
     res.json(await contracts.listClaims(req.user));
   }));
+  r.post('/contracts/claims/:id/status', authenticate, requirePermission('contracts:manage'), intParam, wrap(async (req, res) => {
+    res.json(await contracts.updateClaimStatus(req.params.id, req.body.status, req.user));
+  }));
 
   // Equipment
   r.get('/equipment', authenticate, requirePermission('inventory:read'), wrap(async (req, res) => {
