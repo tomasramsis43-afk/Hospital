@@ -1,15 +1,19 @@
 {
   "app.name": "Specialized Hospital",
+  "app.tagline": "Hospital Management",
   "login.title": "Sign in | Specialized Hospital",
+  "login.subtitle": "Sign in to continue to hospital operations",
   "login.username": "Username",
   "login.password": "Password",
   "login.submit": "Sign in",
+  "sidebar.summary": "Today at a glance",
   "theme.dark": "Dark mode",
   "theme.light": "Light mode",
   "nav.sections": "Departments",
   "nav.reception": "Reception",
   "nav.dashboard": "Dashboard",
   "nav.cashier": "Cashier",
+  "nav.waiting-receipt": "Waiting receipt",
   "nav.doctor": "Clinics",
   "nav.lab": "Laboratory",
   "nav.radiology": "Radiology",
@@ -17,6 +21,7 @@
   "nav.ward": "Inpatient",
   "nav.or": "Operating rooms",
   "nav.inventory": "Inventory",
+  "nav.services": "Services & pricing",
   "nav.reports": "Reports",
   "nav.logout": "Sign out",
   "reception.title": "Reception | Patient registration",
@@ -215,5 +220,6 @@
   "invoice.cancelReason": "Reason for the cancellation request",
   "invoice.cancelSent": "Cancellation request for invoice {number} sent to the treasury — it stays active until approved",
   "invoice.cancelPending": "Cancellation waiting for treasury approval",
-  "invoice.cancelRejected": "The treasury refused the cancellation: {note}"
+  "invoice.cancelRejected": "The treasury refused the cancellation: {note}",
+  "sidebar.ready": "All departments under control"
 }

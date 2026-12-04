@@ -1,7 +1,7 @@
 # نظام إدارة المستشفى التخصصي
 ## Specialized Hospital Management System
 
-**Design Identity:** Luxury Minimal — Quiet Elegance  
+**Design Identity:** Sage & Champagne — Quiet Elegance  
 **Architecture:** Modular Monolith  
 **Stack:** Node.js + Express + PostgreSQL + Redis + Socket.IO + Vanilla JS + Electron
 
@@ -42,11 +42,11 @@
 
 ## الألوان الرسمية
 
-- Midnight Navy `#17263C`
-- Deep Navy `#223650`
-- Warm Pearl `#F7F6F2`
+- Deep Forest `#2E4A3B`
+- Sage Green `#3E5C4C`
+- Soft Sage Cream `#EDF1E9`
 - Pure White `#FFFFFF`
-- Champagne Gold `#B79A70`
-- Soft Sage `#8FA99A`
+- Champagne Gold `#CDA62F`
+- Soft Sage `#7E9A86`
 
 ---

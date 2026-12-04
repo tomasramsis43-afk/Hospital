@@ -21,6 +21,7 @@
           <input type="text" placeholder="بحث عن مريض، موعد، سجل..." />
         </div>
         <div class="header-actions">
+          <a class="btn btn-primary btn-sm" href="../reports/">تقرير اليوم</a>
           <button class="icon-btn" title="الوضع الليلي" id="themeToggle">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>
           </button>
@@ -32,8 +33,9 @@
 
       <div class="page-content">
         <div class="page-header">
+          <span class="eyebrow">مركز العمليات</span>
           <h1 class="page-title">لوحة قيادة المستشفى</h1>
-          <p class="page-subtitle">نظرة تنفيذية على عمليات المستشفى</p>
+          <p class="page-subtitle">نظرة تنفيذية على عمليات المستشفى — صباح الخير، كل الأقسام تعمل الآن.</p>
         </div>
 
         <!-- Metrics -->
@@ -47,6 +49,7 @@
             </div>
             <div class="metric-value" id="kpi-patients">08</div>
             <span class="metric-trend up">↑ 15% عن الأسبوع الماضي</span>
+            <svg class="metric-spark" viewBox="0 0 100 34" aria-hidden="true"><path d="M2 26 L14 22 L26 24 L38 15 L50 18 L62 10 L74 13 L86 6 L98 9" /></svg>
           </div>
 
           <div class="metric-card">
@@ -58,6 +61,7 @@
             </div>
             <div class="metric-value" id="kpi-visits">248</div>
             <span class="metric-trend up">↑ 10% عن الأسبوع الماضي</span>
+            <svg class="metric-spark" viewBox="0 0 100 34" aria-hidden="true"><path d="M2 24 L14 26 L26 18 L38 21 L50 12 L62 16 L74 8 L86 12 L98 5" /></svg>
           </div>
 
           <div class="metric-card">
@@ -69,6 +73,7 @@
             </div>
             <div class="metric-value" id="kpi-occupancy">342</div>
             <span class="metric-trend down">↓ 12% عن الأسبوع الماضي</span>
+            <svg class="metric-spark" viewBox="0 0 100 34" aria-hidden="true"><path d="M2 10 L14 13 L26 9 L38 16 L50 14 L62 21 L74 18 L86 25 L98 23" /></svg>
           </div>
 
           <div class="metric-card">
@@ -80,27 +85,49 @@
             </div>
             <div class="metric-value" id="kpi-revenue">65k</div>
             <span class="metric-trend up">↑ 8% عن الأسبوع الماضي</span>
+            <svg class="metric-spark" viewBox="0 0 100 34" aria-hidden="true"><path d="M2 28 L14 20 L26 23 L38 14 L50 17 L62 8 L74 12 L86 4 L98 7" /></svg>
           </div>
         </div>
 
         <!-- Charts -->
         <div class="charts-grid">
-          <div class="chart-card">
-            <div class="chart-header">
-              <h3 class="chart-title">اتجاه الإيرادات</h3>
-              <select class="chart-select">
-                <option>شهري</option>
-                <option>أسبوعي</option>
-              </select>
+          <div class="chart-card hero-card">
+            <div class="hero-top">
+              <div>
+                <span class="hero-kicker">آخر 24 ساعة</span>
+                <h3 class="chart-title">اتجاه الإيرادات</h3>
+              </div>
+              <span class="hero-pill">↑ 8.2%</span>
             </div>
-            <div class="line-chart-area">
-              مخطط الإيرادات (سيتم ربطه لاحقاً)
+            <div class="hero-amount">
+              <span id="hero-revenue">65,240</span>
+              <small>ر.س — إجمالي اليوم</small>
+            </div>
+            <svg class="hero-spark" viewBox="0 0 560 120" preserveAspectRatio="none" aria-hidden="true">
+              <defs>
+                <linearGradient id="heroGradient" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#e6c45e" stop-opacity="0.45" />
+                  <stop offset="100%" stop-color="#e6c45e" stop-opacity="0" />
+                </linearGradient>
+              </defs>
+              <path class="area" d="M0,95 C40,88 55,70 90,74 C130,79 145,50 180,54 C220,59 235,38 270,44 C310,51 330,25 370,30 C410,35 430,18 470,22 C510,26 530,12 560,14 L560,120 L0,120 Z" />
+              <path class="line" d="M0,95 C40,88 55,70 90,74 C130,79 145,50 180,54 C220,59 235,38 270,44 C310,51 330,25 370,30 C410,35 430,18 470,22 C510,26 530,12 560,14" />
+            </svg>
+            <div class="hero-stats">
+              <div><span>المرضى اليوم</span><strong id="hero-patients">248</strong></div>
+              <div><span>إشغال الأسرّة</span><strong id="hero-occupancy">87%</strong></div>
+              <div><span>أسرّة متاحة</span><strong id="hero-beds">31</strong></div>
+              <div><span>طلبات معلقة</span><strong id="hero-orders">7</strong></div>
             </div>
           </div>
 
           <div class="chart-card">
             <div class="chart-header">
               <h3 class="chart-title">تدفق المرضى</h3>
+              <select class="chart-select">
+                <option>هذا الأسبوع</option>
+                <option>هذا الشهر</option>
+              </select>
             </div>
             <div class="chart-placeholder">
               <div class="chart-bar" style="height: 45%"></div>
@@ -162,7 +189,7 @@
           <div class="list-card">
             <div class="list-card-header">
               <h3 class="list-card-title">موافقات معلقة</h3>
-              <span class="badge" style="background:rgba(183,154,112,0.15);color:#B79A70">3</span>
+              <span class="badge gold">3</span>
             </div>
             <div class="list-item">
               <div class="list-item-left">
@@ -197,6 +224,8 @@
     </main>
   </div>
 
+  <script src="../../assets/js/i18n.js"></script>
+  <script src="../../assets/js/api.js"></script>
   <script>
     // Theme toggle
     const toggle = document.getElementById('themeToggle');
@@ -221,6 +250,11 @@
         set('kpi-pending-orders', data.pendingOrders);
         set('kpi-active-admissions', data.activeAdmissions);
         set('kpi-date', data.date);
+        set('hero-revenue', Number(data.todayRevenue || 0).toLocaleString('en-US'));
+        set('hero-patients', data.visitsToday);
+        set('hero-occupancy', `${data.occupancyRate}%`);
+        set('hero-beds', data.bedsAvailable);
+        set('hero-orders', data.pendingOrders);
       } catch (err) {
         console.error('KPI load failed', err);
       }
@@ -235,7 +269,6 @@
       loadKpis();
     })();
   </script>
-  <script src="../../assets/js/api.js"></script>
   <script src="../../assets/js/nav.js"></script>
 </body>
 </html>

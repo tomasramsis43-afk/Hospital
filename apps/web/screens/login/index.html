@@ -12,7 +12,15 @@
 <body>
   <main class="login-page">
     <form class="panel" id="loginForm">
-      <h1 data-i18n="app.name">المستشفى التخصصي</h1>
+      <div class="login-brand">
+        <span class="login-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+        </span>
+        <h1 data-i18n="app.name">المستشفى التخصصي</h1>
+        <p data-i18n="login.subtitle">سجّل الدخول لمتابعة عمليات المستشفى</p>
+      </div>
       <div class="field">
         <label for="username" data-i18n="login.username">اسم المستخدم</label>
         <input id="username" name="username" autocomplete="username" required />
@@ -23,8 +31,10 @@
       </div>
       <div class="actions">
         <button class="btn btn-primary" type="submit" data-i18n="login.submit">دخول</button>
-        <button class="btn" type="button" id="themeToggle"></button>
-        <button class="btn" type="button" id="langToggle"></button>
+        <div class="login-alt">
+          <button class="btn" type="button" id="themeToggle"></button>
+          <button class="btn" type="button" id="langToggle"></button>
+        </div>
       </div>
       <p class="message error" id="message" role="alert"></p>
     </form>

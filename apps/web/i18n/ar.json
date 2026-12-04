@@ -1,15 +1,19 @@
 {
   "app.name": "المستشفى التخصصي",
+  "app.tagline": "نظام إدارة المستشفيات",
   "login.title": "تسجيل الدخول | المستشفى التخصصي",
+  "login.subtitle": "سجّل الدخول لمتابعة عمليات المستشفى",
   "login.username": "اسم المستخدم",
   "login.password": "كلمة المرور",
   "login.submit": "دخول",
+  "sidebar.summary": "ملخص اليوم",
   "theme.dark": "الوضع الداكن",
   "theme.light": "الوضع الفاتح",
   "nav.sections": "الأقسام",
   "nav.reception": "الاستقبال",
   "nav.dashboard": "لوحة القيادة",
   "nav.cashier": "الخزينة",
+  "nav.waiting-receipt": "إيصال الانتظار",
   "nav.doctor": "العيادات",
   "nav.lab": "المعمل",
   "nav.radiology": "الأشعة",
@@ -17,6 +21,7 @@
   "nav.ward": "الداخلي",
   "nav.or": "العمليات",
   "nav.inventory": "المخازن",
+  "nav.services": "إدارة الخدمات والأسعار",
   "nav.reports": "التقارير",
   "nav.logout": "خروج",
   "reception.title": "الاستقبال | تسجيل المرضى",
@@ -208,5 +213,6 @@
   "invoice.cancelReason": "سبب طلب الإلغاء",
   "invoice.cancelSent": "تم إرسال طلب إلغاء الفاتورة {number} للخزنة — لن تُلغى إلا بعد اعتمادها",
   "invoice.cancelPending": "طلب الإلغاء بانتظار اعتماد الخزنة",
-  "invoice.cancelRejected": "رفضت الخزنة الإلغاء: {note}"
+  "invoice.cancelRejected": "رفضت الخزنة الإلغاء: {note}",
+  "sidebar.ready": "كل الأقسام تحت السيطرة"
 }
