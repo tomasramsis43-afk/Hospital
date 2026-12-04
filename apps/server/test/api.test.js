@@ -470,6 +470,7 @@ test('two identical payment requests at the same moment charge once', async () =
   assert.strictEqual(n, 1);
 });
 
+<<<<<<< Updated upstream
 // ---------------- Phase 2: discounts and approvals ----------------
 
 test('discounts: staff limit, supervisor approval and exact NUMERIC totals', async () => {
@@ -925,4 +926,104 @@ test('waiting receipt: printed by the treasury only after full collection, with 
   assert.strictEqual(after.body.status, 'paid');
   assert.strictEqual(after.body.paidAmount, '200.00');
   assert.strictEqual((await call('/api/invoices/999999/waiting-receipt', null, tre)).status, 404);
+=======
+test('ICD-10 search works by code and by Arabic text', async () => {
+  const doc = (await login('doctor')).body.token;
+  const byCode = await call('/api/icd10?q=I10', null, doc);
+  assert.strictEqual(byCode.status, 200);
+  assert.strictEqual(byCode.body[0].code, 'I10');
+  const byArabic = await call(`/api/icd10?q=${encodeURIComponent('ضغط')}`, null, doc);
+  assert.ok(byArabic.body.some((c) => c.code === 'I10'));
+  const reception = (await login('victim', password)).body.token;
+  assert.ok([401, 403].includes((await call('/api/icd10?q=I10', null, reception)).status));
+});
+
+test('clinic visit: draft, sign, immutability, addendum, orders, completion, record access', async () => {
+  const admin = (await login('admin')).body.token;
+  const doc = (await login('doctor')).body.token;
+  await auth.createUser({ username: 'doctor2', password, fullName: 'Doctor Two', roles: ['doctor'] });
+  const doc2 = (await login('doctor2')).body.token;
+  const { rows: [{ id: docId }] } = await getPool().query("SELECT id FROM users WHERE username = 'doctor'");
+
+  const p = await call('/api/patients', { fullName: 'مريض العيادة', phone: '01011112222' }, admin);
+  const visit = await call('/api/visits', { patientId: p.body.id, specialty: 'باطنة', doctorId: docId }, admin);
+  assert.strictEqual(visit.status, 201);
+  const vid = visit.body.id;
+
+  // another doctor cannot touch this visit
+  assert.strictEqual((await call(`/api/visits/${vid}/note`, { chiefComplaint: 'x' }, doc2)).status, 403);
+  // unknown ICD code is refused
+  assert.strictEqual((await call(`/api/visits/${vid}/note`, { chiefComplaint: 'x', icdCodes: ['Q99.99'] }, doc)).status, 400);
+
+  // a draft without a chief complaint cannot be signed
+  const draft = await call(`/api/visits/${vid}/note`, { icdCodes: ['I10'] }, doc);
+  assert.strictEqual(draft.status, 200);
+  assert.strictEqual(draft.body.status, 'draft');
+  assert.deepStrictEqual(draft.body.icdCodes, ['I10']);
+  assert.strictEqual((await call(`/api/emr/notes/${draft.body.id}/sign`, {}, doc)).status, 400);
+
+  // update: stale version refused, current version accepted
+  const stale = await call(`/api/visits/${vid}/note`, { chiefComplaint: 'صداع', icdCodes: ['I10'], version: 9 }, doc);
+  assert.strictEqual(stale.status, 412);
+  const updated = await call(`/api/visits/${vid}/note`, { chiefComplaint: 'صداع', examination: 'ضغط 160/100', icdCodes: ['I10'], plan: 'دواء ومتابعة', version: draft.body.version }, doc);
+  assert.strictEqual(updated.status, 200);
+  assert.strictEqual(updated.body.version, 2);
+
+  // only the author signs
+  assert.strictEqual((await call(`/api/emr/notes/${updated.body.id}/sign`, {}, doc2)).status, 403);
+  const signed = await call(`/api/emr/notes/${updated.body.id}/sign`, {}, doc);
+  assert.strictEqual(signed.status, 200);
+  assert.strictEqual(signed.body.status, 'signed');
+
+  // signed notes are immutable; corrections are addenda
+  assert.strictEqual((await call(`/api/visits/${vid}/note`, { chiefComplaint: 'تغيير' }, doc)).status, 409);
+  const addendum = await call(`/api/emr/notes/${updated.body.id}/addendum`, { text: 'تصحيح: الضغط 150/95' }, doc);
+  assert.strictEqual(addendum.status, 201);
+  assert.strictEqual(addendum.body.parentNoteId, updated.body.id);
+
+  // orders: validated, owned, cancellable only while pending
+  assert.strictEqual((await call(`/api/visits/${vid}/orders`, { orderType: 'lab', items: [] }, doc)).status, 400);
+  const order = await call(`/api/visits/${vid}/orders`, { orderType: 'lab', priority: 'urgent', items: [{ code: 'CBC', name: 'صورة دم كاملة' }] }, doc);
+  assert.strictEqual(order.status, 201);
+  assert.strictEqual(order.body.status, 'pending');
+  assert.strictEqual((await call(`/api/orders/${order.body.id}/cancel`, { reason: 'طلب بالخطأ' }, doc2)).status, 403);
+  assert.strictEqual((await call(`/api/orders/${order.body.id}/cancel`, { reason: 'طلب بالخطأ' }, doc)).body.status, 'cancelled');
+  assert.strictEqual((await call(`/api/orders/${order.body.id}/cancel`, { reason: 'تاني' }, doc)).status, 409);
+  const rad = await call(`/api/visits/${vid}/orders`, { orderType: 'radiology', items: [{ name: 'أشعة صدر' }] }, doc);
+  assert.strictEqual(rad.status, 201);
+  const orders = await call(`/api/visits/${vid}/orders`, null, doc);
+  assert.strictEqual(orders.body.length, 2);
+
+  // the order event reached the outbox in the same transaction
+  const { rows: [{ n }] } = await getPool().query("SELECT count(*)::int AS n FROM outbox WHERE event_name = 'order.created' AND (payload->>'visitId')::int = $1", [vid]);
+  assert.strictEqual(n, 2);
+
+  // closing the visit
+  assert.strictEqual((await call(`/api/visits/${vid}/complete`, {}, doc)).body.status, 'completed');
+  assert.strictEqual((await call(`/api/visits/${vid}/complete`, {}, doc)).status, 409);
+  assert.strictEqual((await call(`/api/visits/${vid}/orders`, { orderType: 'lab', items: [{ name: 'x' }] }, doc)).status, 409);
+
+  // the record shows the note, the addendum and the orders, and the read is logged
+  const record = await call(`/api/patients/${p.body.id}/emr`, null, doc);
+  assert.strictEqual(record.status, 200);
+  assert.strictEqual(record.body.notes.length, 2);
+  assert.strictEqual(record.body.orders.length, 2);
+  const { rows: [{ c }] } = await getPool().query("SELECT count(*)::int AS c FROM access_log WHERE patient_id = $1 AND context = 'emr.view'", [p.body.id]);
+  assert.ok(c >= 1);
+});
+
+test('a visit cannot be completed without a signed note, and non-clinical roles are refused', async () => {
+  const admin = (await login('admin')).body.token;
+  const doc = (await login('doctor')).body.token;
+  const reception = (await login('victim', password));
+  const p = await call('/api/patients', { fullName: 'مريض بدون ملاحظة', phone: '01022223333' }, admin);
+  const visit = await call('/api/visits', { patientId: p.body.id }, admin);
+  assert.strictEqual((await call(`/api/visits/${visit.body.id}/complete`, {}, doc)).status, 409);
+  const unsigned = await call(`/api/visits/${visit.body.id}/note`, { chiefComplaint: 'x' }, doc);
+  assert.strictEqual((await call(`/api/visits/${visit.body.id}/complete`, {}, doc)).status, 409);
+  assert.ok(unsigned.body.id);
+  if (reception.status === 200) {
+    assert.strictEqual((await call(`/api/visits/${visit.body.id}/note`, { chiefComplaint: 'x' }, reception.body.token)).status, 403);
+  }
+>>>>>>> Stashed changes
 });
