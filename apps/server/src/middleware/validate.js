@@ -222,7 +222,8 @@ const schemas = {
     contractNumber: text(100).transform((v) => v.toUpperCase()),
     startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-    coveragePercent: z.coerce.number().int().min(0).max(100).default(80),
+    coveragePercent: z.coerce.number().int().min(0).max(100).default(70),
+    hospitalSharePercent: z.coerce.number().int().min(0).max(100).default(0),
     maxCoverageAmount: moneyOrZero.optional(),
     requiresApprovalAbove: moneyOrZero.default('5000'),
     active: z.preprocess((v) => v === 'true' || v === true, z.boolean().default(true))

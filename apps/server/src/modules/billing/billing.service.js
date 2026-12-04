@@ -34,7 +34,9 @@ const rowToInvoice = (r) => ({
   returnedAt: r.returned_at, returnReason: r.return_reason,
   voidedAt: r.voided_at, voidReason: r.void_reason,
   contractId: r.contract_id || null, coveragePercent: r.coverage_percent ?? null,
+  hospitalSharePercent: r.hospital_share_percent ?? null,
   companyShare: r.company_share != null ? r.company_share : undefined,
+  hospitalShare: r.hospital_share != null ? r.hospital_share : undefined,
   patientShare: r.patient_share != null ? r.patient_share : undefined,
   patientName: r.patient_name, patientMrn: r.patient_mrn,
   cancelRequest: r.cancel_status ? { status: r.cancel_status, reason: r.cancel_reason,
@@ -159,14 +161,17 @@ async function createInvoice({ visitId, items, discountPercent = 0, discountReas
     if (contract) {
       const cov = contracts.calculateCoverage(contract, invRow.total);
       const covUpd = await client.query(
-        `UPDATE invoices SET company_share = $2, patient_share = $3, coverage_percent = $4
+        `UPDATE invoices SET company_share = $2, hospital_share = $3, patient_share = $4,
+            coverage_percent = $5, hospital_share_percent = $6
           WHERE id = $1 RETURNING *`,
-        [invoiceId, cov.companyShare, cov.patientShare, cov.coveragePercent]);
+        [invoiceId, cov.companyShare, cov.hospitalShare, cov.patientShare,
+         cov.coveragePercent, cov.hospitalSharePercent]);
       invRow = covUpd.rows[0];
       upd.rows[0] = invRow;
     } else {
       await client.query(
-        `UPDATE invoices SET company_share = 0, patient_share = total WHERE id = $1`, [invoiceId]);
+        `UPDATE invoices SET company_share = 0, hospital_share = 0, patient_share = total,
+            coverage_percent = NULL, hospital_share_percent = NULL WHERE id = $1`, [invoiceId]);
     }
     await audit.record(client, { user, action: 'invoice.send', entity: 'invoice', entityId: invoiceId,
       after: { invoiceNumber: upd.rows[0].invoice_number, subtotal: upd.rows[0].subtotal,

@@ -15,6 +15,8 @@ function requireDb() {
 const mapContract = (r) => ({
   id: r.id, companyName: r.company_name, contractNumber: r.contract_number,
   startDate: r.start_date, endDate: r.end_date, coveragePercent: r.coverage_percent,
+  hospitalSharePercent: r.hospital_share_percent != null ? Number(r.hospital_share_percent) : 0,
+  patientSharePercent: Math.max(0, 100 - Number(r.coverage_percent || 0) - Number(r.hospital_share_percent || 0)),
   maxCoverageAmount: r.max_coverage_amount != null ? Number(r.max_coverage_amount) : null,
   requiresApprovalAbove: Number(r.requires_approval_above),
   active: r.active, branchId: r.branch_id, createdBy: r.created_by, createdAt: r.created_at
@@ -24,19 +26,24 @@ async function createContract(data, user) {
   requireDb();
   const {
     companyName, contractNumber, startDate, endDate,
-    coveragePercent = 80, maxCoverageAmount = null,
+    coveragePercent = 80, hospitalSharePercent = 0, maxCoverageAmount = null,
     requiresApprovalAbove = 5000, active = true,
     branchId = branchOf(user)
   } = data;
   if (!companyName || !contractNumber) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'اسم الشركة ورقم العقد مطلوبان', 400);
   }
+  const companyPct = Number(coveragePercent) || 0;
+  const hospitalPct = Number(hospitalSharePercent) || 0;
+  if (companyPct < 0 || hospitalPct < 0 || companyPct + hospitalPct > 100) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'نسب التحمل غير صالحة (الشركة + المستشفى ≤ 100%)', 400);
+  }
   return withTransaction(async (client) => {
     const { rows } = await client.query(
       `INSERT INTO contracts (company_name,contract_number,start_date,end_date,coverage_percent,
-        max_coverage_amount,requires_approval_above,active,branch_id,created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
-      [companyName, contractNumber, startDate, endDate, coveragePercent,
+        hospital_share_percent,max_coverage_amount,requires_approval_above,active,branch_id,created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+      [companyName, contractNumber, startDate, endDate, companyPct, hospitalPct,
        maxCoverageAmount != null ? Money.normalize(maxCoverageAmount) : null,
        Money.normalize(requiresApprovalAbove), active, branchId, user?.id ?? null]);
     const contract = mapContract(rows[0]);
@@ -71,18 +78,32 @@ async function linkPatientToContract(patientId, contractId, membershipNumber = n
 
 function calculateCoverage(contract, totalAmount) {
   const total = parseFloat(Money.normalize(totalAmount));
-  const coverage = (contract.coveragePercent || 0) / 100;
-  let companyShare = total * coverage;
+  const companyPct = Number(contract.coveragePercent || 0);
+  const hospitalPct = Number(contract.hospitalSharePercent || 0);
+  const patientPct = Math.max(0, 100 - companyPct - hospitalPct);
+
+  let companyShare = total * (companyPct / 100);
   if (contract.maxCoverageAmount != null) {
     const max = parseFloat(contract.maxCoverageAmount);
     if (companyShare > max) companyShare = max;
   }
-  const patientShare = Math.max(0, total - companyShare);
+  // Hospital share on the same total base (after staff discount), then patient gets remainder
+  let hospitalShare = total * (hospitalPct / 100);
+  // If company was capped by maxCoverageAmount, keep hospital fixed; patient absorbs remainder
+  let patientShare = Math.max(0, total - companyShare - hospitalShare);
+  // Rounding fix: assign residual cents to patient
+  const sum = parseFloat(Money.normalize(companyShare)) + parseFloat(Money.normalize(hospitalShare)) + parseFloat(Money.normalize(patientShare));
+  if (Math.abs(sum - total) > 0.001) {
+    patientShare = Math.max(0, total - parseFloat(Money.normalize(companyShare)) - parseFloat(Money.normalize(hospitalShare)));
+  }
   return {
     total: Money.normalize(total),
     companyShare: Money.normalize(companyShare),
+    hospitalShare: Money.normalize(hospitalShare),
     patientShare: Money.normalize(patientShare),
-    coveragePercent: contract.coveragePercent || 0,
+    coveragePercent: companyPct,
+    hospitalSharePercent: hospitalPct,
+    patientSharePercent: patientPct,
     requiresApproval: companyShare >= parseFloat(contract.requiresApprovalAbove || 0)
   };
 }
@@ -92,7 +113,7 @@ async function getPatientContract(patientId, user) {
   const { rows } = await getPool().query(
     `SELECT pc.id, pc.membership_number, pc.linked_at,
             c.id AS contract_id, c.company_name, c.contract_number, c.start_date, c.end_date,
-            c.coverage_percent, c.max_coverage_amount, c.requires_approval_above, c.active
+            c.coverage_percent, c.hospital_share_percent, c.max_coverage_amount, c.requires_approval_above, c.active
        FROM patient_contracts pc
        JOIN contracts c ON c.id = pc.contract_id
       WHERE pc.patient_id = $1 AND c.branch_id = $2 AND c.active = true
@@ -106,6 +127,7 @@ async function getPatientContract(patientId, user) {
     contract: {
       id: r.contract_id, companyName: r.company_name, contractNumber: r.contract_number,
       startDate: r.start_date, endDate: r.end_date, coveragePercent: r.coverage_percent,
+      hospitalSharePercent: r.hospital_share_percent != null ? Number(r.hospital_share_percent) : 0,
       maxCoverageAmount: r.max_coverage_amount != null ? Number(r.max_coverage_amount) : null,
       requiresApprovalAbove: Number(r.requires_approval_above), active: r.active
     }

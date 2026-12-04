@@ -78,9 +78,10 @@
       </tr>`;
     }).join('') || `<tr><td colspan="4">لا بنود</td></tr>`;
 
-    const company = inv.companyShare != null && Number(inv.companyShare) > 0
-      ? `<tr><td>حصة جهة التعاقد</td><td>${money(inv.companyShare)} ج.م</td></tr>
-         <tr><td>حصة المريض</td><td>${money(inv.patientShare != null ? inv.patientShare : inv.total)} ج.م</td></tr>`
+    const company = (Number(inv.companyShare) > 0 || Number(inv.hospitalShare) > 0)
+      ? `<tr><td>تحمل الشركة</td><td>${money(inv.companyShare || 0)} ج.م</td></tr>
+         <tr><td>تحمل المستشفى</td><td>${money(inv.hospitalShare || 0)} ج.م</td></tr>
+         <tr><td>تحمل المريض</td><td>${money(inv.patientShare != null ? inv.patientShare : inv.total)} ج.م</td></tr>`
       : '';
 
     const body = `

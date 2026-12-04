@@ -371,8 +371,12 @@
       }
       details.append(kv('المطلوب', `${money(inv.total)} ج.م`, true), kv('المدفوع', `${money(inv.paidAmount)} ج.م`),
         kv('المتبقي', `${money(inv.remaining)} ج.م`, true));
-      if (Number(inv.companyShare) > 0) {
-        details.append(kv('حصة جهة التعاقد', `${money(inv.companyShare)} ج.م`), kv('حصة المريض', `${money(inv.patientShare)} ج.م`));
+      if (Number(inv.companyShare) > 0 || Number(inv.hospitalShare) > 0) {
+        details.append(
+          kv('تحمل الشركة', `${money(inv.companyShare)} ج.م`),
+          kv('تحمل المستشفى', `${money(inv.hospitalShare || 0)} ج.م`),
+          kv('تحمل المريض', `${money(inv.patientShare)} ج.م`)
+        );
       }
       lastPayment = (inv.payments && inv.payments.length) ? inv.payments[inv.payments.length - 1] : null;
       $('printReceiptBtn').hidden = !lastPayment;

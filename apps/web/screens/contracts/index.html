@@ -44,8 +44,10 @@
           <div class="field"><label>إلى *</label><input id="endDate" type="date" required /></div>
         </div>
         <div class="field-row">
-          <div class="field"><label>نسبة التغطية %</label><input id="coveragePercent" type="number" min="0" max="100" value="80" /></div>
-          <div class="field"><label>حد أقصى</label><input id="maxCoverageAmount" inputmode="decimal" /></div>
+          <div class="field"><label>تحمل الشركة %</label><input id="coveragePercent" type="number" min="0" max="100" value="70" /></div>
+          <div class="field"><label>تحمل المستشفى %</label><input id="hospitalSharePercent" type="number" min="0" max="100" value="10" /></div>
+          <div class="field"><label>تحمل المريض % (تلقائي)</label><input id="patientSharePercent" type="number" value="20" readonly /></div>
+          <div class="field"><label>حد أقصى لتحمل الشركة</label><input id="maxCoverageAmount" inputmode="decimal" /></div>
         </div>
         <div class="actions"><button class="btn btn-primary" type="submit">حفظ</button></div>
       </form>
@@ -102,9 +104,17 @@
 async function loadAll(){
   const list=await api('/contracts'); const tb=$('rows'); tb.replaceChildren();
   if(!list.length){const tr=document.createElement('tr');const td=document.createElement('td');td.colSpan=5;td.textContent='لا توجد عقود';td.style.textAlign='center';tr.append(td);tb.append(tr);return;}
-  for(const c of list){const tr=document.createElement('tr');[c.id,c.companyName,c.contractNumber,c.coveragePercent+'%',c.active?'نشط':'موقوف'].forEach(v=>{const td=document.createElement('td');td.textContent=v;tr.append(td);});tb.append(tr);}
+  for(const c of list){const tr=document.createElement('tr');[c.id,c.companyName,c.contractNumber,`ش${c.coveragePercent||0}/م${c.hospitalSharePercent||0}/ض${c.patientSharePercent!=null?c.patientSharePercent:''}`,c.active?'نشط':'موقوف'].forEach(v=>{const td=document.createElement('td');td.textContent=v;tr.append(td);});tb.append(tr);}
 }
-$('form').onsubmit=async e=>{e.preventDefault();try{await api('/contracts',{companyName:$('companyName').value.trim(),contractNumber:$('contractNumber').value.trim(),startDate:$('startDate').value,endDate:$('endDate').value,coveragePercent:Number($('coveragePercent').value||80),maxCoverageAmount:$('maxCoverageAmount').value||undefined});$('form').reset();msg('تم الحفظ');await loadAll();}catch(err){msg(err.message,true);}};
+function syncShares(){
+  const c=Number($('coveragePercent')?.value||0);
+  const h=Number($('hospitalSharePercent')?.value||0);
+  if($('patientSharePercent')) $('patientSharePercent').value=Math.max(0,100-c-h);
+}
+$('coveragePercent')?.addEventListener('input',syncShares);
+$('hospitalSharePercent')?.addEventListener('input',syncShares);
+syncShares();
+$('form').onsubmit=async e=>{e.preventDefault();try{await api('/contracts',{companyName:$('companyName').value.trim(),contractNumber:$('contractNumber').value.trim(),startDate:$('startDate').value,endDate:$('endDate').value,coveragePercent:Number($('coveragePercent').value||70),hospitalSharePercent:Number($('hospitalSharePercent')?.value||0),maxCoverageAmount:$('maxCoverageAmount').value||undefined});$('form').reset();msg('تم الحفظ');await loadAll();}catch(err){msg(err.message,true);}};
 $('linkForm').onsubmit=async e=>{e.preventDefault();try{await api('/contracts/link-patient',{patientId:Number($('patientId').value),contractId:Number($('linkContractId').value),membershipNumber:$('membershipNumber').value.trim()||undefined});msg('تم الربط');$('linkForm').reset();}catch(err){msg(err.message,true);}};
 $('refresh').onclick=()=>loadAll().catch(e=>msg(e.message,true));
 
