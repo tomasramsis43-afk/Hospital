@@ -578,6 +578,231 @@ paths:
       responses:
         '201': { description: OK }
 
+  /inventory/items:
+    get:
+      tags: [Inventory]
+      summary: 'List items with usable stock (filters - category, search, lowStock, includeInactive)'
+      responses:
+        '200': { description: OK }
+    post:
+      tags: [Inventory]
+      summary: 'Create an item or update its details by SKU'
+      responses:
+        '201': { description: OK }
+
+  /inventory/items/{id}:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: integer } }
+    get:
+      tags: [Inventory]
+      summary: 'Item with its batches'
+      responses:
+        '200': { description: OK }
+
+  /inventory/items/{id}/active:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: integer } }
+    put:
+      tags: [Inventory]
+      summary: 'Activate or deactivate an item'
+      responses:
+        '200': { description: OK }
+
+  /inventory/items/{id}/movements:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: integer } }
+    get:
+      tags: [Inventory]
+      summary: 'Append-only stock movements with running balance'
+      responses:
+        '200': { description: OK }
+
+  /inventory/receive:
+    post:
+      tags: [Inventory]
+      summary: 'Goods receipt into a batch (requires Idempotency-Key)'
+      responses:
+        '201': { description: OK }
+
+  /inventory/issue:
+    post:
+      tags: [Inventory]
+      summary: 'Issue stock, earliest expiry first (requires Idempotency-Key)'
+      responses:
+        '201': { description: OK }
+
+  /inventory/adjust:
+    post:
+      tags: [Inventory]
+      summary: 'Stock-count correction or discard of a batch, reason mandatory (inventory:adjust)'
+      responses:
+        '201': { description: OK }
+
+  /inventory/alerts:
+    get:
+      tags: [Inventory]
+      summary: 'Low stock, expiring and expired batches (query withinDays)'
+      responses:
+        '200': { description: OK }
+
+  /pharmacy/dispense:
+    post:
+      tags: [Pharmacy]
+      summary: 'Dispense a drug FEFO with allergy and interaction checks, major warnings need overrideReason (requires Idempotency-Key)'
+      responses:
+        '201': { description: OK }
+
+  /pharmacy/dispenses/{id}:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: integer } }
+    get:
+      tags: [Pharmacy]
+      summary: 'Dispense record'
+      responses:
+        '200': { description: OK }
+
+  /pharmacy/dispenses/{id}/fhir:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: integer } }
+    get:
+      tags: [Pharmacy]
+      summary: 'FHIR R4 MedicationDispense'
+      responses:
+        '200': { description: OK }
+
+  /patients/{id}/dispenses:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: integer } }
+    get:
+      tags: [Pharmacy]
+      summary: 'Dispense history of a patient'
+      responses:
+        '200': { description: OK }
+
+  /pharmacy/interactions:
+    get:
+      tags: [Pharmacy]
+      summary: 'Drug interaction table'
+      responses:
+        '200': { description: OK }
+    post:
+      tags: [Pharmacy]
+      summary: 'Create or update an interaction pair'
+      responses:
+        '201': { description: OK }
+
+  /pharmacy/interactions/{id}:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: integer } }
+    delete:
+      tags: [Pharmacy]
+      summary: 'Remove an interaction pair'
+      responses:
+        '200': { description: OK }
+
+  /equipment:
+    get:
+      tags: [Equipment]
+      summary: 'List equipment (query status, dueWithinDays)'
+      responses:
+        '200': { description: OK }
+    post:
+      tags: [Equipment]
+      summary: 'Register equipment'
+      responses:
+        '201': { description: OK }
+
+  /equipment/{id}:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: integer } }
+    get:
+      tags: [Equipment]
+      summary: 'Equipment with maintenance history'
+      responses:
+        '200': { description: OK }
+
+  /equipment/{id}/maintenance:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: integer } }
+    post:
+      tags: [Equipment]
+      summary: 'Log maintenance or calibration, moves the next due date'
+      responses:
+        '201': { description: OK }
+
+  /equipment/{id}/status:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: integer } }
+    put:
+      tags: [Equipment]
+      summary: 'Set active, maintenance or retired (retired is final)'
+      responses:
+        '200': { description: OK }
+
+  /blood-bank/summary:
+    get:
+      tags: [BloodBank]
+      summary: 'Usable units per blood type'
+      responses:
+        '200': { description: OK }
+
+  /blood-bank/units:
+    get:
+      tags: [BloodBank]
+      summary: 'List units (query status, bloodType, component)'
+      responses:
+        '200': { description: OK }
+    post:
+      tags: [BloodBank]
+      summary: 'Receive a blood unit'
+      responses:
+        '201': { description: OK }
+
+  /blood-bank/units/{id}:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: integer } }
+    get:
+      tags: [BloodBank]
+      summary: 'Unit with its event history'
+      responses:
+        '200': { description: OK }
+
+  /blood-bank/units/{id}/reserve:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: integer } }
+    post:
+      tags: [BloodBank]
+      summary: 'Reserve for a patient with ABO/Rh check'
+      responses:
+        '200': { description: OK }
+
+  /blood-bank/units/{id}/release:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: integer } }
+    post:
+      tags: [BloodBank]
+      summary: 'Release a reservation'
+      responses:
+        '200': { description: OK }
+
+  /blood-bank/units/{id}/issue:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: integer } }
+    post:
+      tags: [BloodBank]
+      summary: 'Issue to a patient, incompatible units are refused (requires Idempotency-Key)'
+      responses:
+        '200': { description: OK }
+
+  /blood-bank/units/{id}/discard:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: integer } }
+    post:
+      tags: [BloodBank]
+      summary: 'Discard a unit with a reason'
+      responses:
+        '200': { description: OK }
+
 components:
   securitySchemes:
     bearerAuth:

@@ -72,7 +72,9 @@ const DomainEvents = {
   SURGERY_SCHEDULED: 'surgery.scheduled',
   PHARMACY_DISPENSED: 'pharmacy.dispensed',
   STOCK_LOW: 'stock.low',
-  STOCK_EXPIRING: 'stock.expiring'
+  STOCK_EXPIRING: 'stock.expiring',
+  EQUIPMENT_STATUS_CHANGED: 'equipment.status_changed',
+  BLOOD_UNIT_ISSUED: 'blood.unit_issued'
 };
 
 module.exports = { eventBus, DomainEvents, EventBus };

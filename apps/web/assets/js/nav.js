@@ -13,7 +13,7 @@
     ['er', 'الطوارئ', true],
     ['ward', 'الداخلي', true],
     ['or', 'العمليات', true],
-    ['inventory', 'المخازن'],
+    ['inventory', 'المخازن', true],
     ['reports', 'التقارير', true]
   ];
   const current = location.pathname.split('/').filter((p) => p && p !== 'index.html').pop();

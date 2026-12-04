@@ -92,6 +92,19 @@ const Permissions = {
   'cssd:read': 'عرض الأطقم المعقمة',
   'cssd:sterilize': 'تسجيل دورات التعقيم',
 
+  // Inventory, pharmacy, equipment, blood bank
+  'inventory:read': 'عرض المخزون',
+  'inventory:manage': 'إدارة الأصناف واستلام وصرف المخزون',
+  'inventory:adjust': 'تسوية وإتلاف أرصدة المخزون',
+  'pharmacy:read': 'عرض سجل صرف الأدوية',
+  'pharmacy:dispense': 'صرف الأدوية',
+  'pharmacy:interactions': 'إدارة جدول التداخلات الدوائية',
+  'equipment:read': 'عرض الأجهزة والصيانة',
+  'equipment:manage': 'إدارة الأجهزة وتسجيل الصيانة',
+  'bloodbank:read': 'عرض بنك الدم',
+  'bloodbank:manage': 'استلام وحجز وإتلاف وحدات الدم',
+  'bloodbank:issue': 'صرف وحدات الدم',
+
   // Admin
   'user:manage': 'إدارة المستخدمين',
   'role:assign': 'منح أدوار',
@@ -111,14 +124,16 @@ const RolePermissions = {
     'emr:read', 'user:manage', 'role:assign', 'settings:prices',
     'audit:read', 'report:financial', 'patient:export',
     'bed:read', 'admission:read', 'admission:discharge',
-    'er:read', 'er:create', 'er:triage', 'er:manage'
+    'er:read', 'er:create', 'er:triage', 'er:manage',
+    'inventory:read', 'inventory:adjust', 'pharmacy:read', 'equipment:read', 'bloodbank:read'
   ],
   [Roles.MEDICAL_DIRECTOR]: [
     'surgery:read', 'surgery:schedule', 'surgery:checklist', 'surgery:manage', 'cssd:read',
     'patient:read', 'visit:read', 'emr:read', 'emr:write', 'order:create',
     'bed:read', 'bed:manage', 'admission:create', 'admission:read', 'admission:discharge',
     'nursing:read', 'report:financial', 'audit:read',
-    'er:read', 'er:create', 'er:triage', 'er:manage'
+    'er:read', 'er:create', 'er:triage', 'er:manage',
+    'inventory:read', 'inventory:adjust', 'pharmacy:read', 'pharmacy:interactions', 'equipment:read', 'equipment:manage', 'bloodbank:read'
   ],
   [Roles.FINANCIAL_DIRECTOR]: [
     'invoice:read', 'invoice:cancel_decide', 'invoice:pay', 'invoice:void', 'invoice:refund', 'discount:approve',
@@ -150,19 +165,28 @@ const RolePermissions = {
     'surgery:read', 'surgery:schedule', 'surgery:checklist', 'surgery:manage', 'cssd:read',
     'patient:read', 'visit:read', 'emr:read', 'emr:write', 'order:create', 'appointment:read',
     'bed:read', 'admission:create', 'admission:read', 'admission:discharge', 'nursing:read',
-    'er:read', 'er:create', 'er:triage', 'er:manage'
+    'er:read', 'er:create', 'er:triage', 'er:manage',
+    'inventory:read', 'pharmacy:read', 'bloodbank:read'
   ],
   [Roles.NURSE]: [
     'surgery:read', 'surgery:checklist', 'cssd:read', 'cssd:sterilize',
     'patient:read', 'visit:read', 'emr:read',
     'bed:read', 'bed:manage', 'admission:read', 'nursing:read', 'nursing:write',
-    'er:read', 'er:create', 'er:triage'
+    'er:read', 'er:create', 'er:triage',
+    'inventory:read', 'bloodbank:read'
   ],
   [Roles.LAB_TECH]: [
-    'patient:read', 'order:create', 'lab:result'
+    'patient:read', 'order:create', 'lab:result',
+    'bloodbank:read', 'bloodbank:manage', 'bloodbank:issue'
   ],
   [Roles.RADIOLOGY_TECH]: [
     'patient:read', 'order:create', 'radiology:report'
+  ],
+  [Roles.PHARMACIST]: [
+    'patient:read', 'inventory:read', 'pharmacy:read', 'pharmacy:dispense', 'pharmacy:interactions'
+  ],
+  [Roles.STOREKEEPER]: [
+    'inventory:read', 'inventory:manage', 'equipment:read', 'equipment:manage'
   ],
   [Roles.IT_ADMIN]: [
     'user:manage', 'role:assign', 'audit:read'

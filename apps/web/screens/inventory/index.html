@@ -4,108 +4,254 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>المخازن | Inventory</title>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="../../assets/css/tokens.css" />
   <link rel="stylesheet" href="../../assets/css/dashboard.css" />
+  <link rel="stylesheet" href="../../assets/css/forms.css" />
   <style>
-    .panel {
-      background: var(--color-surface); border-radius: var(--card-radius);
-      border: 1px solid var(--color-border); padding: var(--space-5); box-shadow: var(--card-shadow);
-      margin-bottom: var(--space-5);
-    }
+    [hidden] { display: none !important; }
+    .scroll { overflow-x: auto; }
     table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
-    th { text-align: right; padding: 10px 8px; border-bottom: 1px solid var(--color-border); color: var(--color-text-muted); font-weight: 500; }
-    td { padding: 10px 8px; border-bottom: 1px solid var(--color-border); }
-    .low { color: #C45C5C; font-weight: 600; }
-    .ok { color: #2E7D4F; }
+    th { text-align: start; padding: var(--space-2); border-bottom: 1px solid var(--color-border); color: var(--color-text-muted); font-weight: 500; white-space: nowrap; }
+    td { padding: var(--space-2); border-bottom: 1px solid var(--color-border); }
+    td.num { font-variant-numeric: tabular-nums; }
+    .low, .expired { color: var(--color-danger); font-weight: 600; }
+    .inactive { color: var(--color-text-muted); }
+    h3 { font-size: 0.95rem; margin: var(--space-5) 0 var(--space-2); }
   </style>
 </head>
-<body>
+<body class="reception-page">
   <div class="app-layout">
     <main class="main-content">
       <header class="top-header">
-        <div>
-          <strong>المخازن</strong>
-          <span style="color:var(--color-text-muted); margin-right:12px; font-size:0.9rem">المخزون والتنبيهات</span>
-        </div>
+        <h1 data-i18n="nav.inventory"></h1>
         <div class="header-actions">
-          <button class="icon-btn" id="themeToggle">🌙</button>
+          <span class="list-meta" id="userName"></span>
+          <button class="btn" id="langToggle" type="button"></button>
+          <button class="btn" id="themeToggle" type="button"></button>
         </div>
       </header>
-
       <div class="page-content">
-        <div class="panel">
-          <div style="font-weight:600; margin-bottom:16px">أصناف منخفضة المخزون</div>
-          <table>
-            <thead>
-              <tr>
-                <th>الكود</th>
-                <th>الصنف</th>
-                <th>الكمية</th>
-                <th>الحد الأدنى</th>
-                <th>الحالة</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td>DRG-001</td>
-                <td>أموكسيسيلين 500 مجم</td>
-                <td class="low">8</td>
-                <td>20</td>
-                <td class="low">منخفض</td>
-              </tr>
-              <tr>
-                <td>SUP-014</td>
-                <td>سرنجة 5 مل</td>
-                <td class="low">45</td>
-                <td>100</td>
-                <td class="low">منخفض</td>
-              </tr>
-              <tr>
-                <td>DRG-088</td>
-                <td>إنسولين</td>
-                <td class="ok">120</td>
-                <td>30</td>
-                <td class="ok">طبيعي</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+        <p class="message" id="message" role="status"></p>
+        <div class="reception-layout">
+          <div class="stack">
+            <section class="panel">
+              <h2 data-i18n="inv.alerts"></h2>
+              <h3 data-i18n="inv.low"></h3>
+              <div class="scroll" id="lowBox"></div>
+              <h3 data-i18n="inv.expiring"></h3>
+              <div class="scroll" id="expiringBox"></div>
+              <h3 data-i18n="inv.expired"></h3>
+              <div class="scroll" id="expiredBox"></div>
+            </section>
 
-        <div class="panel">
-          <div style="font-weight:600; margin-bottom:16px">تنبيهات قرب انتهاء الصلاحية</div>
-          <table>
-            <thead>
-              <tr>
-                <th>الصنف</th>
-                <th>تاريخ الانتهاء</th>
-                <th>الكمية</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td>محلول ملح 500 مل</td>
-                <td>15 يناير 2027</td>
-                <td>24</td>
-              </tr>
-              <tr>
-                <td>قفازات معقمة</td>
-                <td>02 فبراير 2027</td>
-                <td>8 علب</td>
-              </tr>
-            </tbody>
-          </table>
+            <section class="panel">
+              <h2 data-i18n="inv.items"></h2>
+              <div class="field"><label for="search" data-i18n="inv.search"></label><input id="search" autocomplete="off" maxlength="100" /></div>
+              <div class="scroll" id="itemsBox"></div>
+            </section>
+          </div>
+
+          <div class="stack">
+            <section class="panel" id="receivePanel" hidden>
+              <h2 data-i18n="inv.receive"></h2>
+              <form id="receiveForm">
+                <div class="field"><label for="receiveItem" data-i18n="inv.item"></label><select id="receiveItem" required></select></div>
+                <div class="field-row">
+                  <div class="field"><label for="batchNo" data-i18n="inv.batchNo"></label><input id="batchNo" required maxlength="60" /></div>
+                  <div class="field"><label for="expiryDate" data-i18n="inv.expiryDate"></label><input id="expiryDate" type="date" /></div>
+                </div>
+                <div class="field-row">
+                  <div class="field"><label for="quantity" data-i18n="inv.quantity"></label><input id="quantity" type="number" min="0.001" step="0.001" required /></div>
+                  <div class="field"><label for="unitCost" data-i18n="inv.unitCost"></label><input id="unitCost" type="number" min="0" step="0.01" /></div>
+                </div>
+                <button class="btn btn-primary" id="receiveBtn" type="submit" data-i18n="inv.receiveBtn"></button>
+              </form>
+            </section>
+
+            <section class="panel" id="itemPanel" hidden>
+              <h2 data-i18n="inv.newItem"></h2>
+              <form id="itemForm">
+                <div class="field-row">
+                  <div class="field"><label for="sku" data-i18n="inv.sku"></label><input id="sku" required maxlength="40" /></div>
+                  <div class="field"><label for="category" data-i18n="inv.category"></label><select id="category"></select></div>
+                </div>
+                <div class="field"><label for="itemName" data-i18n="inv.name"></label><input id="itemName" required maxlength="200" /></div>
+                <div class="field"><label for="genericName" data-i18n="inv.generic"></label><input id="genericName" maxlength="200" /></div>
+                <div class="field-row">
+                  <div class="field"><label for="unit" data-i18n="inv.unit"></label><input id="unit" value="piece" required maxlength="20" /></div>
+                  <div class="field"><label for="minStock" data-i18n="inv.minStock"></label><input id="minStock" type="number" min="0" step="0.001" value="0" /></div>
+                </div>
+                <button class="btn" id="itemBtn" type="submit" data-i18n="inv.saveItem"></button>
+              </form>
+            </section>
+          </div>
         </div>
       </div>
     </main>
   </div>
-  <script>
-    document.getElementById('themeToggle').addEventListener('click', () => {
-      document.documentElement.setAttribute('data-theme',
-        document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
-    });
-  </script>
+
+  <script src="../../assets/js/i18n.js"></script>
   <script src="../../assets/js/api.js"></script>
   <script src="../../assets/js/nav.js"></script>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const t = (key, vars) => i18n.t(key, vars);
+    const roles = session.user?.roles || [];
+    const hasRole = (...allowed) => roles.some((r) => r === 'super_admin' || allowed.includes(r));
+    const canManage = hasRole('storekeeper');
+    const locale = i18n.lang === 'ar' ? 'ar-EG' : 'en-GB';
+    const day = (value) => (value ? new Date(`${value}T00:00:00`).toLocaleDateString(locale, { dateStyle: 'medium' }) : '');
+    const key = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2));
+    let items = [];
+    let searchTimer = null;
+
+    function el(tag, className, text) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text != null) node.textContent = text;
+      return node;
+    }
+
+    function say(text, isError) {
+      const box = $('message');
+      box.textContent = text;
+      box.className = isError ? 'message error' : 'message';
+    }
+
+    // Tables are built with textContent only, so item names can never inject markup.
+    function table(box, columns, rows) {
+      box.replaceChildren();
+      if (!rows.length) { box.append(el('p', 'list-meta', t('inv.none'))); return; }
+      const tbl = el('table');
+      const head = el('tr');
+      for (const c of columns) head.append(el('th', '', t(c.label)));
+      const thead = el('thead');
+      thead.append(head);
+      tbl.append(thead);
+      const body = el('tbody');
+      for (const row of rows) {
+        const tr = el('tr');
+        for (const c of columns) {
+          const cell = c.cell(row);
+          const td = el('td', `${c.num ? 'num ' : ''}${cell.className || ''}`.trim(), cell.text);
+          tr.append(td);
+        }
+        body.append(tr);
+      }
+      tbl.append(body);
+      box.append(tbl);
+    }
+
+    const batchColumns = [
+      { label: 'inv.name', cell: (b) => ({ text: b.name }) },
+      { label: 'inv.batch', cell: (b) => ({ text: b.batchNo }) },
+      { label: 'inv.expiry', cell: (b) => ({ text: day(b.expiryDate), className: b.expired ? 'expired' : '' }) },
+      { label: 'inv.qty', num: true, cell: (b) => ({ text: b.quantity }) }
+    ];
+
+    const itemColumns = [
+      { label: 'inv.sku', cell: (i) => ({ text: i.sku }) },
+      { label: 'inv.name', cell: (i) => ({ text: i.name, className: i.active ? '' : 'inactive' }) },
+      { label: 'inv.usable', num: true, cell: (i) => ({ text: `${i.usable} ${i.unit}`, className: i.low ? 'low' : '' }) },
+      { label: 'inv.min', num: true, cell: (i) => ({ text: i.minStock }) },
+      { label: 'nav.inventory', cell: (i) => (!i.active
+        ? { text: t('inv.state.inactive'), className: 'inactive' }
+        : i.low ? { text: t('inv.state.low'), className: 'low' } : { text: t('inv.state.ok') }) }
+    ];
+
+    async function loadAlerts() {
+      const alerts = await api('/inventory/alerts');
+      table($('lowBox'), itemColumns, alerts.lowStock);
+      table($('expiringBox'), batchColumns, alerts.expiring);
+      table($('expiredBox'), batchColumns, alerts.expired);
+    }
+
+    async function loadItems() {
+      const search = $('search').value.trim();
+      items = await api(`/inventory/items${search ? `?search=${encodeURIComponent(search)}` : ''}`);
+      table($('itemsBox'), itemColumns, items);
+      const select = $('receiveItem');
+      const chosen = select.value;
+      select.replaceChildren(Object.assign(el('option', '', t('inv.pick')), { value: '' }));
+      for (const item of items.filter((i) => i.active)) {
+        const option = el('option', '', `${item.sku} — ${item.name}`);
+        option.value = item.id;
+        select.append(option);
+      }
+      select.value = chosen;
+    }
+
+    async function refresh() {
+      try { await Promise.all([loadAlerts(), loadItems()]); } catch (err) { say(err.message, true); }
+    }
+
+    $('search').addEventListener('input', () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => loadItems().catch((err) => say(err.message, true)), 300);
+    });
+
+    $('receiveForm').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const button = $('receiveBtn');
+      button.disabled = true;
+      try {
+        const cost = $('unitCost').value;
+        const result = await api('/inventory/receive', {
+          itemId: Number($('receiveItem').value),
+          batchNo: $('batchNo').value.trim(),
+          expiryDate: $('expiryDate').value || undefined,
+          quantity: $('quantity').value,
+          ...(cost !== '' && { unitCost: cost })
+        }, { idempotencyKey: key() });
+        say(t('inv.received', { balance: result.balance }));
+        event.target.reset();
+        await refresh();
+      } catch (err) {
+        say(err.message, true);
+      } finally {
+        button.disabled = false;
+      }
+    });
+
+    $('itemForm').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const button = $('itemBtn');
+      button.disabled = true;
+      try {
+        await api('/inventory/items', {
+          sku: $('sku').value.trim(),
+          name: $('itemName').value.trim(),
+          genericName: $('genericName').value.trim() || undefined,
+          category: $('category').value,
+          unit: $('unit').value.trim(),
+          minStock: $('minStock').value || '0'
+        });
+        say(t('inv.saved'));
+        event.target.reset();
+        $('unit').value = 'piece';
+        $('minStock').value = '0';
+        await refresh();
+      } catch (err) {
+        say(err.message, true);
+      } finally {
+        button.disabled = false;
+      }
+    });
+
+    $('userName').textContent = session.user?.fullName || '';
+    i18n.ready.then(() => {
+      initTheme($('themeToggle'));
+      i18n.initToggle($('langToggle'));
+      for (const c of ['supply', 'drug', 'consumable']) {
+        const option = el('option', '', t(`inv.cat.${c}`));
+        option.value = c;
+        $('category').append(option);
+      }
+      $('receivePanel').hidden = !canManage;
+      $('itemPanel').hidden = !canManage;
+      refresh();
+    });
+  </script>
 </body>
 </html>

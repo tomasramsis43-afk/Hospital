@@ -30,6 +30,10 @@ const inpatient = require('./modules/inpatient/inpatient.service');
 const emergency = require('./modules/emergency/emergency.service');
 const surgery = require('./modules/surgery/surgery.service');
 const cssd = require('./modules/cssd/cssd.service');
+const inventory = require('./modules/inventory/inventory.service');
+const pharmacy = require('./modules/pharmacy/pharmacy.service');
+const equipment = require('./modules/equipment/equipment.service');
+const bloodBank = require('./modules/blood-bank/blood-bank.service');
 const { idempotent } = require('./middleware/idempotency');
 
 // Route ids must be plain positive integers
@@ -280,6 +284,106 @@ function buildApiRouter() {
   }));
   r.post('/cssd/trays/:id/cycles', authenticate, requirePermission('cssd:sterilize'), intParam, validate('sterilization'), wrap(async (req, res) => {
     res.status(201).json(await cssd.recordCycle(req.params.id, req.body, req.user));
+  }));
+
+  // ---------- Inventory ----------
+  r.get('/inventory/items', authenticate, requirePermission('inventory:read'), wrap(async (req, res) => {
+    res.json(await inventory.listItems({
+      category: req.query.category, search: req.query.search,
+      lowStockOnly: req.query.lowStock === 'true', includeInactive: req.query.includeInactive === 'true'
+    }, req.user));
+  }));
+  r.post('/inventory/items', authenticate, requirePermission('inventory:manage'), validate('inventoryItem'), wrap(async (req, res) => {
+    res.status(201).json(await inventory.upsertItem(req.body, req.user));
+  }));
+  r.get('/inventory/items/:id', authenticate, requirePermission('inventory:read'), intParam, wrap(async (req, res) => {
+    res.json(await inventory.getItem(req.params.id, req.user));
+  }));
+  r.put('/inventory/items/:id/active', authenticate, requirePermission('inventory:manage'), intParam, validate('inventoryActive'), wrap(async (req, res) => {
+    res.json(await inventory.setItemActive(req.params.id, req.body.active, req.user));
+  }));
+  r.get('/inventory/items/:id/movements', authenticate, requirePermission('inventory:read'), intParam, wrap(async (req, res) => {
+    res.json(await inventory.getMovements(req.params.id, req.query.limit, req.user));
+  }));
+  r.post('/inventory/receive', authenticate, requirePermission('inventory:manage'), idempotent, validate('stockReceive'), wrap(async (req, res) => {
+    res.status(201).json(await inventory.receiveStock(req.body, req.user));
+  }));
+  r.post('/inventory/issue', authenticate, requirePermission('inventory:manage'), idempotent, validate('stockIssue'), wrap(async (req, res) => {
+    res.status(201).json(await inventory.issueStock(req.body, req.user));
+  }));
+  r.post('/inventory/adjust', authenticate, requirePermission('inventory:adjust'), idempotent, validate('stockAdjust'), wrap(async (req, res) => {
+    res.status(201).json(await inventory.adjustStock(req.body, req.user));
+  }));
+  r.get('/inventory/alerts', authenticate, requirePermission('inventory:read'), wrap(async (req, res) => {
+    res.json(await inventory.getAlerts({ withinDays: req.query.withinDays }, req.user));
+  }));
+
+  // ---------- Pharmacy ----------
+  r.post('/pharmacy/dispense', authenticate, requirePermission('pharmacy:dispense'), idempotent, validate('dispense'), wrap(async (req, res) => {
+    res.status(201).json(await pharmacy.dispense(req.body, req.user));
+  }));
+  r.get('/pharmacy/dispenses/:id', authenticate, requirePermission('pharmacy:read'), intParam, wrap(async (req, res) => {
+    res.json(await pharmacy.getDispense(req.params.id, req.user));
+  }));
+  r.get('/pharmacy/dispenses/:id/fhir', authenticate, requirePermission('pharmacy:read'), intParam, wrap(async (req, res) => {
+    res.type('application/fhir+json').json(await pharmacy.getFhirDispense(req.params.id, req.user));
+  }));
+  r.get('/patients/:id/dispenses', authenticate, requirePermission('pharmacy:read'), intParam, wrap(async (req, res) => {
+    res.json(await pharmacy.listPatientDispenses(req.params.id, req.query.limit, req.user));
+  }));
+  r.get('/pharmacy/interactions', authenticate, requirePermission('pharmacy:read'), wrap(async (req, res) => {
+    res.json(await pharmacy.listInteractions(req.user));
+  }));
+  r.post('/pharmacy/interactions', authenticate, requirePermission('pharmacy:interactions'), validate('interaction'), wrap(async (req, res) => {
+    res.status(201).json(await pharmacy.upsertInteraction(req.body, req.user));
+  }));
+  r.delete('/pharmacy/interactions/:id', authenticate, requirePermission('pharmacy:interactions'), intParam, wrap(async (req, res) => {
+    res.json(await pharmacy.removeInteraction(req.params.id, req.user));
+  }));
+
+  // ---------- Equipment maintenance ----------
+  r.get('/equipment', authenticate, requirePermission('equipment:read'), wrap(async (req, res) => {
+    res.json(await equipment.listEquipment({ status: req.query.status, dueWithinDays: req.query.dueWithinDays }, req.user));
+  }));
+  r.post('/equipment', authenticate, requirePermission('equipment:manage'), validate('equipment'), wrap(async (req, res) => {
+    res.status(201).json(await equipment.createEquipment(req.body, req.user));
+  }));
+  r.get('/equipment/:id', authenticate, requirePermission('equipment:read'), intParam, wrap(async (req, res) => {
+    res.json(await equipment.getEquipment(req.params.id, req.user));
+  }));
+  r.post('/equipment/:id/maintenance', authenticate, requirePermission('equipment:manage'), intParam, validate('maintenanceLog'), wrap(async (req, res) => {
+    res.status(201).json(await equipment.logMaintenance(req.params.id, req.body, req.user));
+  }));
+  r.put('/equipment/:id/status', authenticate, requirePermission('equipment:manage'), intParam, validate('equipmentStatus'), wrap(async (req, res) => {
+    res.json(await equipment.setStatus(req.params.id, req.body.status, req.body.reason, req.user));
+  }));
+
+  // ---------- Blood bank ----------
+  r.get('/blood-bank/summary', authenticate, requirePermission('bloodbank:read'), wrap(async (req, res) => {
+    res.json(await bloodBank.getStockSummary(req.user));
+  }));
+  r.get('/blood-bank/units', authenticate, requirePermission('bloodbank:read'), wrap(async (req, res) => {
+    res.json(await bloodBank.listUnits({
+      status: req.query.status, bloodType: req.query.bloodType, component: req.query.component
+    }, req.user));
+  }));
+  r.post('/blood-bank/units', authenticate, requirePermission('bloodbank:manage'), validate('bloodUnit'), wrap(async (req, res) => {
+    res.status(201).json(await bloodBank.addUnit(req.body, req.user));
+  }));
+  r.get('/blood-bank/units/:id', authenticate, requirePermission('bloodbank:read'), intParam, wrap(async (req, res) => {
+    res.json(await bloodBank.getUnit(req.params.id, req.user));
+  }));
+  r.post('/blood-bank/units/:id/reserve', authenticate, requirePermission('bloodbank:manage'), intParam, validate('bloodAssign'), wrap(async (req, res) => {
+    res.json(await bloodBank.reserveUnit(req.params.id, req.body, req.user));
+  }));
+  r.post('/blood-bank/units/:id/release', authenticate, requirePermission('bloodbank:manage'), intParam, wrap(async (req, res) => {
+    res.json(await bloodBank.releaseUnit(req.params.id, req.user));
+  }));
+  r.post('/blood-bank/units/:id/issue', authenticate, requirePermission('bloodbank:issue'), intParam, idempotent, validate('bloodAssign'), wrap(async (req, res) => {
+    res.json(await bloodBank.issueUnit(req.params.id, req.body, req.user));
+  }));
+  r.post('/blood-bank/units/:id/discard', authenticate, requirePermission('bloodbank:manage'), intParam, validate('bloodDiscard'), wrap(async (req, res) => {
+    res.json(await bloodBank.discardUnit(req.params.id, req.body.reason, req.user));
   }));
 
   // ---------- Emergency ----------

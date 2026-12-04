@@ -13,6 +13,11 @@ const moneyOrZero = z.preprocess((v) => (typeof v === 'number' ? String(v) : v),
   z.string().regex(/^\d{1,12}(\.\d{1,2})?$/));
 const method = z.enum(['cash', 'card', 'transfer']);
 const id = z.coerce.number().int().positive().max(2147483647);
+// Stock quantities: up to three decimals, stored as exact decimals (never rounded)
+const decimalString = (re) => z.preprocess((v) => (typeof v === 'number' ? String(v) : v), z.string().regex(re));
+const quantity = decimalString(/^\d{1,11}(\.\d{1,3})?$/).refine((v) => /[1-9]/.test(v));
+const quantityOrZero = decimalString(/^\d{1,11}(\.\d{1,3})?$/);
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((v) => !Number.isNaN(Date.parse(v)));
 const roles = z.array(z.string().max(40)).max(10);
 
 const schemas = {
@@ -175,6 +180,75 @@ const schemas = {
     result: z.enum(['passed', 'failed']),
     validDays: z.coerce.number().int().min(1).max(365)
   }),
+  // Phase 8: inventory, pharmacy, equipment, blood bank
+  inventoryItem: z.object({
+    sku: text(40),
+    name: text(200),
+    genericName: optional(text(200)),
+    category: z.enum(['drug', 'supply', 'consumable']).default('supply'),
+    unit: text(20).default('piece'),
+    minStock: quantityOrZero.default('0'),
+    unitCost: moneyOrZero.default('0')
+  }),
+  inventoryActive: z.object({ active: z.boolean() }),
+  stockReceive: z.object({
+    itemId: id,
+    batchNo: text(60),
+    expiryDate: optional(isoDate),
+    quantity,
+    unitCost: optional(moneyOrZero),
+    reason: optional(text(500))
+  }),
+  stockIssue: z.object({ itemId: id, quantity, reason: optional(text(500)) }),
+  stockAdjust: z.object({
+    batchId: id,
+    newQuantity: optional(quantityOrZero),
+    discard: z.boolean().default(false),
+    reason: text(500)
+  }).refine((v) => v.discard || v.newQuantity !== undefined, { message: 'newQuantity required', path: ['newQuantity'] }),
+  dispense: z.object({
+    patientId: id,
+    visitId: optional(id),
+    itemId: id,
+    quantity,
+    prescribedBy: optional(id),
+    overrideReason: optional(text(500))
+  }),
+  interaction: z.object({
+    genericA: text(200),
+    genericB: text(200),
+    severity: z.enum(['minor', 'moderate', 'major']),
+    note: optional(text(1000))
+  }),
+  equipment: z.object({
+    code: text(40),
+    name: text(200),
+    location: optional(text(100)),
+    model: optional(text(100)),
+    serialNo: optional(text(100)),
+    serviceIntervalDays: optional(z.coerce.number().int().min(1).max(3650))
+  }),
+  maintenanceLog: z.object({
+    kind: z.enum(['preventive', 'corrective', 'calibration']),
+    notes: optional(text(2000)),
+    cost: moneyOrZero.default('0'),
+    nextDueAt: optional(isoDate)
+  }),
+  equipmentStatus: z.object({
+    status: z.enum(['active', 'maintenance', 'retired']),
+    reason: text(500)
+  }),
+  bloodUnit: z.object({
+    unitCode: text(40),
+    bloodType: z.enum(['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']),
+    component: z.enum(['whole', 'prbc', 'plasma', 'platelets']).default('prbc'),
+    donorRef: optional(text(60)),
+    collectedAt: optional(z.string().datetime({ offset: true })),
+    expiryDate: isoDate,
+    volumeMl: z.coerce.number().int().min(1).max(2000).default(450)
+  }),
+  bloodAssign: z.object({ patientId: id, crossmatchConfirmed: z.boolean().default(false) }),
+  bloodDiscard: z.object({ reason: text(500) }),
   twoFactorCode: z.object({ code: text(20) }),
   twoFactorVerify: z.object({ challengeToken: text(2000), code: text(20) }),
   twoFactorDisable: z.object({ password: z.string().min(1).max(200), code: text(20) }),
