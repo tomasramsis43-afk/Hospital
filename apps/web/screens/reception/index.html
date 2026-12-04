@@ -4,10 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title data-i18n="reception.title">الاستقبال | تسجيل المرضى</title>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Readex+Pro:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="../../assets/css/tokens.css" />
   <link rel="stylesheet" href="../../assets/css/dashboard.css" />
   <link rel="stylesheet" href="../../assets/css/forms.css" />
+  <link rel="stylesheet" href="../../assets/css/theme.css" />
 </head>
 <body class="reception-page">
   <div class="app-layout">
@@ -251,12 +252,13 @@
       win.document.write(`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
         <title>${esc(card.mrn)}</title>
         <style>
-          body{font-family:'IBM Plex Sans Arabic',sans-serif;padding:24px;color:#1a1a1a;background:#fff}
+          body{font-family:'Readex Pro',sans-serif;padding:24px;color:#1a1a1a;background:#fff}
           .card{width:85mm;border:1px solid #c9a84c;border-radius:12px;padding:16px;text-align:center}
           h1{font-size:16px;margin:0 0 4px} .mrn{font-size:20px;letter-spacing:2px;margin:8px 0}
           svg{max-width:100%;height:auto;display:block;margin:4px auto}
           .hint{font-size:10px;color:#777;margin-top:8px}
-        </style></head><body>
+        </style>  <link rel="stylesheet" href="../../assets/css/theme.css" />
+</head><body>
         <div class="card"><h1>${esc(card.fullName)}</h1><div class="mrn">${esc(card.mrn)}</div>
         ${card.barcodeSvg}<div>${card.qrSvg}</div><div class="hint">${esc(t('app.name'))}</div></div>
         <script>window.onload=function(){window.print()}<\/script></body></html>`);

@@ -1,50 +1,50 @@
 /* =====================================================
    Hospital System — Design Tokens
-   Sage & Champagne — inspired by the dashboard reference
+   Apple-style white theme · Readex Pro
    ===================================================== */
 
 :root {
-  /* Brand Colors */
-  --color-midnight-navy: #2e4a3b;      /* deep forest (kept name for compatibility) */
-  --color-deep-navy: #3e5c4c;
-  --color-warm-pearl: #edf1e9;         /* soft sage cream page background */
+  /* Brand */
+  --color-midnight-navy: #17263c;
+  --color-deep-navy: #223650;
+  --color-warm-pearl: #f5f5f7;       /* page background */
   --color-pure-white: #ffffff;
-  --color-champagne-gold: #cda62f;
-  --color-soft-sage: #7e9a86;
-  --color-muted-blue: #8fa79e;
-  --color-graphite: #415246;
-  --color-soft-gray: #e4e9e0;
+  --color-champagne-gold: #b79a70;   /* decorative only */
+  --color-soft-sage: #8fa99a;
+  --color-muted-blue: #8a9bb0;
+  --color-graphite: #3a3a3c;
+  --color-soft-gray: #e8e8ed;
 
   /* Semantic */
   --color-bg: var(--color-warm-pearl);
-  --color-surface: var(--color-pure-white);
-  --color-surface-soft: #f6f8f2;
-  --color-surface-tint: #eef3ea;
-  --color-text-primary: #243529;
-  --color-text-secondary: #465849;
-  --color-text-muted: #7c8b80;
-  --color-border: #e3e8de;
-  --color-border-strong: #d5ddd0;
-  --color-accent: var(--color-champagne-gold);
-  --color-accent-soft: #f5edd2;
-  --color-success: #5e8068;
-  --color-warning: #c59b33;
-  --color-danger: #b4544b;
+  --color-surface: #ffffff;
+  --color-surface-soft: #fafafc;
+  --color-surface-tint: #f0f2f6;
+  --color-text-primary: #1d1d1f;
+  --color-text-secondary: #515154;
+  --color-text-muted: #6e6e73;
+  --color-border: #e8e8ed;
+  --color-border-strong: #d2d2d7;
+  --color-accent: var(--color-midnight-navy);
+  --color-accent-soft: #eef1f6;
+  --color-success: #2f7d4f;
+  --color-warning: #a8741a;
+  --color-danger: #c0392b;
 
-  /* Sidebar */
+  /* Sidebar (light glass) */
   --sidebar-width: 264px;
-  --sidebar-bg: #3e5c4c;
-  --sidebar-bg-deep: #34503f;
-  --sidebar-active-bg: #f4f1e4;
-  --sidebar-text: #c9d7cc;
-  --sidebar-muted: #9fb4a5;
-  --sidebar-active-text: #2c473a;
+  --sidebar-bg: rgba(255, 255, 255, 0.72);
+  --sidebar-bg-deep: rgba(255, 255, 255, 0.72);
+  --sidebar-active-bg: #ffffff;
+  --sidebar-text: #515154;
+  --sidebar-muted: #6e6e73;
+  --sidebar-active-text: #17263c;
 
   /* Cards */
-  --card-radius: 22px;
-  --card-radius-sm: 16px;
-  --card-shadow: 0 1px 2px rgba(46, 74, 58, 0.03), 0 12px 30px rgba(46, 74, 58, 0.06);
-  --card-shadow-hover: 0 18px 44px rgba(46, 74, 58, 0.12);
+  --card-radius: 24px;
+  --card-radius-sm: 18px;
+  --card-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.05);
+  --card-shadow-hover: 0 2px 4px rgba(0, 0, 0, 0.05), 0 16px 40px rgba(0, 0, 0, 0.10);
 
   /* Spacing */
   --space-1: 4px;
@@ -57,10 +57,14 @@
   --space-10: 40px;
 
   /* Typography */
-  --font-ar: "IBM Plex Sans Arabic", "Alexandria", "Segoe UI", Tahoma, sans-serif;
-  --font-en: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-ar: "Readex Pro", "Segoe UI", Tahoma, sans-serif;
+  --font-en: "Readex Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-family: var(--font-ar);
-  --font-display: "Inter", "IBM Plex Sans Arabic", sans-serif;
+  --font-display: "Readex Pro", sans-serif;
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
 
   /* Radius */
   --radius-sm: 10px;
@@ -75,28 +79,29 @@
 }
 
 :root[lang="en"] {
-  --font-family: "Inter", "IBM Plex Sans Arabic", -apple-system, "Segoe UI", sans-serif;
+  --font-family: "Readex Pro", -apple-system, "Segoe UI", sans-serif;
 }
 
 /* Dark Theme */
 [data-theme="dark"] {
-  --color-bg: #121b15;
-  --color-surface: #1b2a20;
-  --color-surface-soft: #223327;
-  --color-surface-tint: #1f3126;
-  --color-text-primary: #eef3ea;
-  --color-text-secondary: #c1cdc2;
-  --color-text-muted: #8fa294;
-  --color-border: #2a3c2f;
-  --color-border-strong: #354a3b;
-  --color-accent-soft: #3a3320;
-  --color-danger: #e08a8a;
-  --sidebar-bg: #16241b;
-  --sidebar-bg-deep: #111c15;
-  --sidebar-active-bg: #2a4432;
-  --sidebar-text: #a8b9ac;
-  --sidebar-muted: #7f9487;
-  --sidebar-active-text: #f4f1e3;
-  --card-shadow: 0 1px 3px rgba(0, 0, 0, 0.25), 0 12px 30px rgba(0, 0, 0, 0.2);
-  --card-shadow-hover: 0 18px 44px rgba(0, 0, 0, 0.35);
+  --color-bg: #000000;
+  --color-surface: #1c1c1e;
+  --color-surface-soft: #232326;
+  --color-surface-tint: #2c2c2e;
+  --color-text-primary: #f5f5f7;
+  --color-text-secondary: #c7c7cc;
+  --color-text-muted: #98989d;
+  --color-border: #2c2c2e;
+  --color-border-strong: #3a3a3c;
+  --color-accent: #e8d9bd;
+  --color-accent-soft: #2a2620;
+  --color-danger: #ff8a80;
+  --sidebar-bg: rgba(28, 28, 30, 0.72);
+  --sidebar-bg-deep: rgba(28, 28, 30, 0.72);
+  --sidebar-active-bg: #2c2c2e;
+  --sidebar-text: #c7c7cc;
+  --sidebar-muted: #98989d;
+  --sidebar-active-text: #ffffff;
+  --card-shadow: 0 1px 3px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.3);
+  --card-shadow-hover: 0 16px 40px rgba(0, 0, 0, 0.5);
 }
