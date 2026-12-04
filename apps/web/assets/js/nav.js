@@ -19,7 +19,7 @@
     ['er', 'الطوارئ', 'Emergency', true],
     ['ward', 'الداخلي', 'Inpatient', true],
     ['or', 'العمليات', 'Operating Rooms', true],
-    ['inventory', 'المخازن', 'Inventory'],
+    ['inventory', 'المخازن', 'Inventory', true],
     ['reports', 'التقارير', 'Reports', true]
   ];
 
