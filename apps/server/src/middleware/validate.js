@@ -180,7 +180,33 @@ const schemas = {
   twoFactorCode: z.object({ code: text(20) }),
   twoFactorVerify: z.object({ challengeToken: text(2000), code: text(20) }),
   twoFactorDisable: z.object({ password: z.string().min(1).max(200), code: text(20) }),
-  mfaPolicy: z.object({ required: z.boolean() })
+  mfaPolicy: z.object({ required: z.boolean() }),
+
+  // Inventory (Phase 8)
+  inventoryItemUpsert: z.object({
+    sku: text(80).transform((v) => v.toUpperCase()),
+    name: text(200),
+    category: z.enum(['drug', 'supply', 'consumable', 'equipment', 'general']).default('general'),
+    unit: text(30).default('piece'),
+    minStock: z.preprocess((v) => (typeof v === 'number' ? String(v) : v), z.string().regex(/^\d{1,14}(\.\d{1,3})?$/).default('10')),
+    quantity: z.preprocess((v) => (typeof v === 'number' ? String(v) : v), z.string().regex(/^\d{1,14}(\.\d{1,3})?$/).default('0')),
+    unitCost: moneyOrZero.default('0'),
+    expiryDate: optional(z.string().regex(/^\d{4}-\d{2}-\d{2}$/))
+  }),
+  stockMove: z.object({
+    sku: text(80),
+    quantity: z.preprocess((v) => (typeof v === 'number' ? String(v) : v), z.string().regex(/^\d{1,14}(\.\d{1,3})?$/)),
+    type: z.enum(['in', 'out', 'adjustment']).default('in'),
+    reason: optional(text(500)),
+    referenceId: optional(text(100)),
+    referenceType: optional(text(40)),
+    lotNumber: optional(text(100)),
+    unitCost: moneyOrZero.default('0')
+  }),
+  inventoryList: z.object({
+    category: optional(z.enum(['drug', 'supply', 'consumable', 'equipment', 'general'])),
+    lowStockOnly: z.preprocess((v) => v === 'true' || v === true, z.boolean().default(false))
+  })
 };
 
 const labels = {
