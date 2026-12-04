@@ -233,7 +233,65 @@ async function getWorklist(orderType, statuses, user) {
   return rows.map(rowToOrder);
 }
 
+
+async function addAttachment(data, user) {
+  requireDb();
+  const {
+    patientId, visitId = null, noteId = null,
+    fileName, contentType = 'application/octet-stream',
+    sizeBytes = 0, storageKey, description = null
+  } = data;
+  if (!patientId || !fileName || !storageKey) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'المريض واسم الملف ومفتاح التخزين مطلوبة', 400);
+  }
+  return withTransaction(async (client) => {
+    const { rows } = await client.query(
+      `INSERT INTO emr_attachments
+         (patient_id, visit_id, note_id, file_name, content_type, size_bytes, storage_key, description, uploaded_by, branch_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+      [patientId, visitId, noteId, fileName, contentType, Number(sizeBytes) || 0, storageKey, description, user?.id ?? null, user?.branchId || 1]);
+    const a = rows[0];
+    await audit.record(client, { user, action: 'emr.attachment_add', entity: 'emr_attachment', entityId: a.id,
+      after: { patientId, fileName } });
+    return {
+      id: a.id, patientId: a.patient_id, visitId: a.visit_id, noteId: a.note_id,
+      fileName: a.file_name, contentType: a.content_type, sizeBytes: a.size_bytes,
+      storageKey: a.storage_key, description: a.description, createdAt: a.created_at
+    };
+  }, user);
+}
+
+async function listAttachments(patientId, user) {
+  requireDb();
+  const { rows } = await getPool().query(
+    `SELECT * FROM emr_attachments WHERE patient_id = $1 AND branch_id = $2 ORDER BY created_at DESC LIMIT 100`,
+    [patientId, user?.branchId || 1]);
+  if (user) await audit.recordAccess(user, [patientId], 'emr.attachments');
+  return rows.map((a) => ({
+    id: a.id, patientId: a.patient_id, visitId: a.visit_id, noteId: a.note_id,
+    fileName: a.file_name, contentType: a.content_type, sizeBytes: a.size_bytes,
+    storageKey: a.storage_key, description: a.description, createdAt: a.created_at
+  }));
+}
+
+async function checkDrugInteractions(drugs = []) {
+  requireDb();
+  const names = [...new Set((drugs || []).map((d) => String(d).trim().toLowerCase()).filter(Boolean))];
+  if (names.length < 2) return [];
+  const { rows } = await getPool().query(
+    `SELECT drug_a, drug_b, severity, description FROM drug_interactions
+      WHERE active = true AND (
+        (LOWER(drug_a) = ANY($1::text[]) AND LOWER(drug_b) = ANY($1::text[]))
+      )`, [names]);
+  return rows.map((r) => ({
+    drugA: r.drug_a, drugB: r.drug_b, severity: r.severity, description: r.description
+  }));
+}
+
 module.exports = {
+  addAttachment,
+  listAttachments,
+  checkDrugInteractions,
   createNote,
   createOrder,
   getPatientNotes,

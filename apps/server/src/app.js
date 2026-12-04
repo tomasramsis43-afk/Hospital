@@ -527,6 +527,34 @@ function buildApiRouter() {
   r.get('/reports/occupancy', authenticate, requirePermission('report:financial'), wrap(async (req, res) => {
     res.json(await reports.occupancyReport(req.user));
   }));
+  
+  r.post('/emr/attachments', authenticate, requirePermission('emr:write'), wrap(async (req, res) => {
+    res.status(201).json(await emr.addAttachment(req.body, req.user));
+  }));
+  r.get('/patients/:id/attachments', authenticate, requirePermission('emr:read'), intParam, wrap(async (req, res) => {
+    res.json(await emr.listAttachments(Number(req.params.id), req.user));
+  }));
+  r.post('/emr/drug-interactions', authenticate, requireAnyPermission('emr:write', 'order:create'), wrap(async (req, res) => {
+    res.json(await emr.checkDrugInteractions(req.body.drugs || []));
+  }));
+
+
+  // Online booking requests (public create; staff list/decide)
+  r.post('/appointments/online', wrap(async (req, res) => {
+    res.status(201).json(await appointments.requestOnline(req.body));
+  }));
+  r.get('/appointments/online', authenticate, requirePermission('appointment:read'), wrap(async (req, res) => {
+    res.json(await appointments.listOnlineRequests(req.query.status, req.user));
+  }));
+  r.post('/appointments/online/:id/decide', authenticate, requirePermission('appointment:manage'), intParam, wrap(async (req, res) => {
+    res.json(await appointments.decideOnlineRequest(Number(req.params.id), req.body.decision, req.body.note, req.user));
+  }));
+
+
+  r.get('/reports/stock-alerts', authenticate, requireAnyPermission('report:operational', 'inventory:read'), wrap(async (req, res) => {
+    res.json(await reports.stockAlertsReport(req.user));
+  }));
+
   r.get('/reports/kpis', authenticate, requireAnyPermission('report:financial', 'report:operational'), wrap(async (req, res) => {
     res.json(await reports.kpis(req.user));
   }));

@@ -160,4 +160,60 @@ async function checkIn(id, user) {
   return result;
 }
 
-module.exports = { book, list, cancel, markNoShow, checkIn };
+
+async function requestOnline(data) {
+  requireDb();
+  const { fullName, phone, nationalId = null, specialty, preferredAt = null, notes = null, branchId = 1 } = data;
+  if (!fullName || !phone || !specialty) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'الاسم والهاتف والتخصص مطلوبة', 400);
+  }
+  const { rows } = await getPool().query(
+    `INSERT INTO online_appointment_requests
+       (full_name, phone, national_id, specialty, preferred_at, notes, branch_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+    [fullName, phone, nationalId, specialty, preferredAt, notes, branchId]);
+  const r = rows[0];
+  logger.info('Online appointment request', { id: r.id, specialty });
+  return {
+    id: r.id, fullName: r.full_name, phone: r.phone, specialty: r.specialty,
+    preferredAt: r.preferred_at, status: r.status, createdAt: r.created_at
+  };
+}
+
+async function listOnlineRequests(status, user) {
+  requireDb();
+  const params = [user?.branchId || 1];
+  let clause = '';
+  if (status) { params.push(status); clause = 'AND status = $2'; }
+  const { rows } = await getPool().query(
+    `SELECT * FROM online_appointment_requests WHERE branch_id = $1 ${clause} ORDER BY created_at DESC LIMIT 100`,
+    params);
+  return rows.map((r) => ({
+    id: r.id, fullName: r.full_name, phone: r.phone, nationalId: r.national_id,
+    specialty: r.specialty, preferredAt: r.preferred_at, notes: r.notes,
+    status: r.status, patientId: r.patient_id, appointmentId: r.appointment_id,
+    createdAt: r.created_at
+  }));
+}
+
+async function decideOnlineRequest(id, decision, decisionNote, user) {
+  requireDb();
+  if (!['accepted', 'rejected'].includes(decision)) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'قرار غير صالح', 400);
+  }
+  return withTransaction(async (client) => {
+    const { rows } = await client.query(
+      `UPDATE online_appointment_requests
+          SET status = $1, decided_by = $2, decided_at = NOW(), decision_note = $3
+        WHERE id = $4 AND branch_id = $5 AND status = 'pending'
+        RETURNING *`,
+      [decision, user?.id ?? null, decisionNote || null, id, user?.branchId || 1]);
+    if (!rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'الطلب غير موجود أو تمت معالجته', 404);
+    await audit.record(client, { user, action: 'appointment.online_decide', entity: 'online_appointment_request',
+      entityId: id, after: { decision } });
+    return { id: rows[0].id, status: rows[0].status };
+  }, user);
+}
+
+module.exports = { book, list, cancel, markNoShow, checkIn, requestOnline, listOnlineRequests, decideOnlineRequest };
+

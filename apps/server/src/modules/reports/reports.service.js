@@ -118,9 +118,29 @@ async function occupancyReport(user) {
   return { ...row, occupancyRate: `${rate}%` };
 }
 
-async function stockAlertsReport() {
-  // Inventory tables arrive with Phase 8; keep a stable shape for the dashboard.
-  return { lowStockItems: [], expiringItems: [], note: 'Phase 8 inventory tables not installed yet' };
+async function stockAlertsReport(user) {
+  requireDb();
+  const branchId = branchOf(user);
+  const pool = getPool();
+  try {
+    const [low, exp] = await Promise.all([
+      pool.query(
+        `SELECT sku, name, quantity, min_stock AS "minStock"
+           FROM inventory_items
+          WHERE branch_id = $1 AND is_active = true AND quantity <= min_stock
+          ORDER BY quantity ASC LIMIT 50`, [branchId]),
+      pool.query(
+        `SELECT i.sku, i.name, l.lot_number AS "lotNumber", l.expiry_date AS "expiryDate", l.quantity
+           FROM inventory_lots l
+           JOIN inventory_items i ON i.id = l.item_id
+          WHERE i.branch_id = $1 AND l.quantity > 0
+            AND l.expiry_date IS NOT NULL AND l.expiry_date <= CURRENT_DATE + INTERVAL '30 days'
+          ORDER BY l.expiry_date ASC LIMIT 50`, [branchId])
+    ]);
+    return { lowStockItems: low.rows, expiringItems: exp.rows };
+  } catch (e) {
+    return { lowStockItems: [], expiringItems: [], note: e.message };
+  }
 }
 
 async function kpis(user) {
@@ -145,6 +165,18 @@ async function kpis(user) {
   ]);
   const b = bedStats.rows[0];
   const occupancyRate = b.total ? ((b.occupied / b.total) * 100).toFixed(1) : '0.0';
+  const [
+    erOpen,
+    surgeriesToday,
+    unpaidInvoices,
+    lowStock
+  ] = await Promise.all([
+    pool.query(`SELECT COUNT(*)::int AS n FROM er_tickets WHERE branch_id = $1 AND status IN ('open','in_treatment','triaged')`, [branchId]).catch(() => ({ rows: [{ n: 0 }] })),
+    pool.query(`SELECT COUNT(*)::int AS n FROM surgeries WHERE branch_id = $1 AND ${DAY('scheduled_at')} = $2::date AND status NOT IN ('cancelled')`, [branchId, today]).catch(() => ({ rows: [{ n: 0 }] })),
+    pool.query(`SELECT COUNT(*)::int AS n, COALESCE(SUM(total - paid_amount),0) AS amount FROM invoices WHERE branch_id = $1 AND status IN ('sent','approved','partial','pending')`, [branchId]).catch(() => ({ rows: [{ n: 0, amount: 0 }] })),
+    pool.query(`SELECT COUNT(*)::int AS n FROM inventory_items WHERE branch_id = $1 AND is_active = true AND quantity <= min_stock`, [branchId]).catch(() => ({ rows: [{ n: 0 }] }))
+  ]);
+
   return {
     date: today,
     currency: 'EGP',
@@ -156,7 +188,12 @@ async function kpis(user) {
     bedsTotal: b.total,
     bedsOccupied: b.occupied,
     bedsAvailable: b.available,
-    occupancyRate
+    occupancyRate,
+    erOpen: erOpen.rows[0].n,
+    surgeriesToday: surgeriesToday.rows[0].n,
+    unpaidInvoices: unpaidInvoices.rows[0].n,
+    unpaidAmount: unpaidInvoices.rows[0].amount,
+    lowStockItems: lowStock.rows[0].n
   };
 }
 
