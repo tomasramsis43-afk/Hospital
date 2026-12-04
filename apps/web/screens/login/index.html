@@ -37,6 +37,11 @@
         </div>
       </div>
       <p class="message error" id="message" role="alert"></p>
+      <p class="list-meta" id="serverStatus" style="margin-top:12px;text-align:center"></p>
+      <p class="list-meta" style="margin-top:8px;text-align:center;font-size:0.8rem">
+        للتشغيل المحلي: docker compose up --build ثم افتح http://localhost:3000
+        <br>admin / Admin12345678 (أو ADMIN_PASSWORD)
+      </p>
     </form>
   </main>
   <script src="../../assets/js/i18n.js"></script>
@@ -44,6 +49,23 @@
   <script>
     i18n.initToggle(document.getElementById('langToggle'));
     i18n.ready.then(() => initTheme(document.getElementById('themeToggle')));
+    (async function healthCheck() {
+      const el = document.getElementById('serverStatus');
+      try {
+        const r = await fetch('/health');
+        const d = await r.json();
+        if (d.database === 'mock') {
+          el.style.color = '#b42318';
+          el.textContent = 'تحذير: الخادم يعمل بدون قاعدة بيانات — لن تُحفظ الفواتير والمرضى. اضبط DATABASE_URL.';
+        } else {
+          el.style.color = '#027a48';
+          el.textContent = 'الخادم متصل بقاعدة البيانات';
+        }
+      } catch (_) {
+        el.style.color = '#b42318';
+        el.textContent = 'لا يمكن الوصول للخادم. شغّل: npm start أو docker compose up';
+      }
+    })();
     const form = document.getElementById('loginForm');
     form.addEventListener('submit', async (e) => {
       e.preventDefault();

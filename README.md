@@ -63,3 +63,30 @@
 3. **Start** = `node scripts/init-schema.js && npm start` (ترحيل ثم تشغيل).
 4. Free tier: أول طلب بعد الخمول قد يستغرق دقيقة؛ افحص `/health`.
 5. لو فشل الترحيل: اقرأ سطر `001x_....sql: ...` في الـ logs وأعد الـ deploy بعد الإصلاح.
+
+
+## تشغيل سريع (شغّال فعلياً وليس عرض)
+
+```bash
+# 1) انسخ البيئة
+cp .env.example .env
+# عدّل DATABASE_URL إلى Neon أو استخدم Docker:
+
+# 2) Docker (موصى به محلياً)
+docker compose up --build
+# افتح http://localhost:3000/screens/login/
+# admin / Admin12345678
+# reception / Reception1234
+# cashier / Cashier123456
+# doctor / Doctor1234567
+
+# 3) بدون Docker (مع Postgres جاهز)
+npm install
+export DATABASE_URL="postgresql://..."
+export JWT_SECRET="your-32-char-minimum-secret-here!!"
+export ADMIN_PASSWORD="Admin12345678"
+npm run start:local
+```
+
+**مهم:** فتح ملفات HTML مباشرة من القرص (`file://`) لن يعمل. يجب تشغيل السيرفر.
+بدون `DATABASE_URL` كل الشاشات ستفشل في الحفظ (وضع عرض فقط).
