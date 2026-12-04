@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>الصيدلية | Pharmacy</title>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../assets/css/tokens.css" />
+  <link rel="stylesheet" href="../../assets/css/dashboard.css" />
+  <link rel="stylesheet" href="../../assets/css/forms.css" />
+  <style>
+    .layout{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.95fr);gap:var(--space-5);align-items:start}
+    .metrics{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;margin-bottom:12px}
+    .metric{background:var(--color-bg);border:1px solid var(--color-border);border-radius:10px;padding:10px;text-align:center}
+    .metric b{display:block;font-size:1.1rem}
+    .drug{display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--color-border);cursor:pointer}
+    .drug:hover{background:var(--color-bg)}
+    .cart-line{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--color-border)}
+    table{width:100%;border-collapse:collapse;font-size:.85rem}
+    th,td{padding:8px 6px;border-bottom:1px solid var(--color-border);text-align:right}
+    #msg{min-height:1.3em;margin-bottom:8px}
+    #msg.error{color:#b42318}#msg.ok{color:#027a48}
+    .warn{color:#b54708;font-size:.8rem}
+    @media(max-width:1000px){.layout{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+  <div class="app-layout"><main class="main-content">
+    <header class="top-header">
+      <div><h1>الصيدلية</h1><span class="list-meta" id="userName"></span></div>
+      <div class="header-actions">
+        <button class="btn" type="button" id="langToggle"></button>
+        <button class="btn" type="button" id="themeToggle"></button>
+      </div>
+    </header>
+    <div class="page-content">
+      <p id="msg" role="status"></p>
+      <div class="metrics" id="metrics"></div>
+      <div class="layout">
+        <div class="stack">
+          <section class="panel">
+            <div class="panel-title"><span>نقطة البيع</span><span class="list-meta">صرف FEFO حسب أقرب صلاحية</span></div>
+            <div class="field-row">
+              <div class="field" style="flex:2"><label>بحث دواء (اسم / باركود / كود)</label><input id="searchQ" placeholder="اكتب أو امسح الباركود..." autofocus /></div>
+              <div class="field"><label>&nbsp;</label><button class="btn" type="button" id="searchBtn">بحث</button></div>
+            </div>
+            <div id="searchResults" style="max-height:220px;overflow:auto"></div>
+            <h3 style="margin:14px 0 8px;font-size:.95rem">السلة</h3>
+            <div id="cart"></div>
+            <div class="field-row" style="margin-top:10px">
+              <div class="field"><label>اسم العميل</label><input id="customerName" /></div>
+              <div class="field"><label>معرّف مريض (اختياري)</label><input id="patientId" inputmode="numeric" /></div>
+            </div>
+            <div class="field-row">
+              <div class="field"><label>خصم</label><input id="discount" value="0" inputmode="decimal" /></div>
+              <div class="field"><label>طريقة الدفع</label>
+                <select id="payMethod"><option value="cash">نقدي</option><option value="card">بطاقة</option><option value="transfer">تحويل</option><option value="credit">آجل</option></select>
+              </div>
+            </div>
+            <div class="actions">
+              <strong id="cartTotal">0.00 ج.م</strong>
+              <button class="btn btn-primary" type="button" id="checkoutBtn">إتمام البيع وطباعة</button>
+              <button class="btn" type="button" id="clearCart">تفريغ</button>
+            </div>
+          </section>
+          <section class="panel">
+            <h2>تسجيل / تعديل دواء</h2>
+            <form id="drugForm">
+              <div class="field-row">
+                <div class="field"><label>الكود *</label><input id="sku" required /></div>
+                <div class="field"><label>الاسم *</label><input id="name" required /></div>
+              </div>
+              <div class="field-row">
+                <div class="field"><label>الاسم العلمي</label><input id="genericName" /></div>
+                <div class="field"><label>الشركة</label><input id="manufacturer" /></div>
+              </div>
+              <div class="field-row">
+                <div class="field"><label>باركود</label><input id="barcode" /></div>
+                <div class="field"><label>وحدة</label><input id="unit" value="علبة" /></div>
+              </div>
+              <div class="field-row">
+                <div class="field"><label>سعر التكلفة</label><input id="unitCost" value="0" /></div>
+                <div class="field"><label>سعر البيع</label><input id="sellPrice" value="0" /></div>
+              </div>
+              <div class="field-row">
+                <div class="field"><label>حد إعادة الطلب</label><input id="minStock" value="10" /></div>
+                <div class="field"><label><input type="checkbox" id="isControlled" /> دواء مراقب</label></div>
+              </div>
+              <button class="btn btn-primary" type="submit">حفظ الدواء</button>
+            </form>
+          </section>
+          <section class="panel">
+            <h2>توريد تشغيلة (صلاحية)</h2>
+            <form id="receiveForm">
+              <div class="field-row">
+                <div class="field"><label>كود الصنف *</label><input id="rSku" required /></div>
+                <div class="field"><label>الكمية *</label><input id="rQty" required inputmode="decimal" /></div>
+              </div>
+              <div class="field-row">
+                <div class="field"><label>رقم التشغيلة *</label><input id="rLot" required /></div>
+                <div class="field"><label>تاريخ الصلاحية</label><input id="rExp" type="date" /></div>
+              </div>
+              <div class="field-row">
+                <div class="field"><label>تكلفة الوحدة</label><input id="rCost" /></div>
+                <div class="field"><label>سعر البيع</label><input id="rSell" /></div>
+              </div>
+              <button class="btn btn-primary" type="submit">توريد للمخزون</button>
+            </form>
+          </section>
+        </div>
+        <div class="stack">
+          <section class="panel">
+            <div class="panel-title"><span>فواتير اليوم</span><button class="btn" type="button" id="refreshSales">تحديث</button></div>
+            <div style="max-height:280px;overflow:auto"><table><thead><tr><th>رقم</th><th>الإجمالي</th><th>حالة</th><th></th></tr></thead><tbody id="salesRows"></tbody></table></div>
+          </section>
+          <section class="panel">
+            <div class="panel-title"><span>قرب انتهاء الصلاحية (90 يوم)</span><button class="btn" type="button" id="refreshExp">تحديث</button></div>
+            <div style="max-height:280px;overflow:auto"><table><thead><tr><th>الصنف</th><th>تشغيلة</th><th>الصلاحية</th><th>كمية</th></tr></thead><tbody id="expRows"></tbody></table></div>
+          </section>
+        </div>
+      </div>
+    </div>
+  </main></div>
+  <script src="../../assets/js/i18n.js"></script>
+  <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/print.js"></script>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let cart = [];
+    function msg(t, err) {
+      const el = $('msg'); el.textContent = t || '';
+      el.classList.toggle('error', !!err); el.classList.toggle('ok', !!t && !err);
+    }
+    function money(v) { return Number(v || 0).toFixed(2); }
+
+    async function loadDash() {
+      const d = await api('/pharmacy/dashboard');
+      $('metrics').innerHTML = [
+        ['مبيعات اليوم', d.salesCount],
+        ['قيمة المبيعات', money(d.salesAmount)],
+        ['ربح تقديري', money(d.estimatedProfit)],
+        ['نواقص', d.lowStockCount],
+        ['قرب انتهاء', d.expiringLots90d],
+        ['قيمة المخزون (تكلفة)', money(d.stockCostValue)],
+        ['قيمة المخزون (بيع)', money(d.stockSellValue)]
+      ].map(([k,v]) => `<div class="metric"><b>${v}</b>${k}</div>`).join('');
+    }
+
+    async function search() {
+      const q = $('searchQ').value.trim();
+      if (!q) return;
+      const list = await api('/pharmacy/drugs?q=' + encodeURIComponent(q) + '&includeZero=1');
+      const box = $('searchResults');
+      box.replaceChildren();
+      if (!list.length) { box.textContent = 'لا نتائج'; return; }
+      for (const d of list) {
+        const row = document.createElement('div');
+        row.className = 'drug';
+        const exp = d.nearestExpiry ? `<span class="warn">صلاحية: ${String(d.nearestExpiry).slice(0,10)}</span>` : '';
+        row.innerHTML = `<div><strong>${d.name}</strong><div class="list-meta">${d.sku} · متاح ${d.quantity} · بيع ${money(d.sellPrice)}${d.isControlled ? ' · مراقب' : ''}<br>${exp}</div></div>`;
+        const btn = document.createElement('button');
+        btn.className = 'btn btn-primary'; btn.type = 'button'; btn.textContent = 'إضافة';
+        btn.onclick = () => { addToCart(d); msg('أُضيف: ' + d.name); };
+        row.append(btn);
+        box.append(row);
+      }
+    }
+
+    function addToCart(drug) {
+      const existing = cart.find((c) => c.itemId === drug.id);
+      if (existing) existing.quantity += 1;
+      else cart.push({ itemId: drug.id, sku: drug.sku, name: drug.name, quantity: 1, unitPrice: Number(drug.sellPrice || 0), max: Number(drug.quantity) });
+      renderCart();
+    }
+    function renderCart() {
+      const box = $('cart');
+      box.replaceChildren();
+      let total = 0;
+      cart.forEach((line, idx) => {
+        total += line.quantity * line.unitPrice;
+        const row = document.createElement('div');
+        row.className = 'cart-line';
+        row.innerHTML = `<div><strong>${line.name}</strong><div class="list-meta">${money(line.unitPrice)} × </div></div>`;
+        const qty = document.createElement('input');
+        qty.style.width = '64px'; qty.value = line.quantity; qty.inputMode = 'decimal';
+        qty.onchange = () => { line.quantity = Math.max(0.001, Number(qty.value) || 1); renderCart(); };
+        const rm = document.createElement('button');
+        rm.className = 'btn'; rm.type = 'button'; rm.textContent = 'حذف';
+        rm.onclick = () => { cart.splice(idx, 1); renderCart(); };
+        row.append(qty, rm);
+        box.append(row);
+      });
+      if (!cart.length) box.textContent = 'السلة فارغة';
+      const disc = Number($('discount').value || 0);
+      $('cartTotal').textContent = money(Math.max(0, total - disc)) + ' ج.م';
+    }
+
+    async function checkout() {
+      if (!cart.length) return msg('السلة فارغة', true);
+      const payload = {
+        items: cart.map((c) => ({ itemId: c.itemId, quantity: c.quantity, unitPrice: c.unitPrice })),
+        discount: Number($('discount').value || 0),
+        paymentMethod: $('payMethod').value,
+        customerName: $('customerName').value.trim() || undefined,
+        patientId: $('patientId').value ? Number($('patientId').value) : undefined
+      };
+      const sale = await api('/pharmacy/sales', payload);
+      msg('تم البيع: ' + sale.invoiceNumber);
+      try { HospitalPrint.printPharmacyInvoice(sale); } catch (_) {}
+      cart = [];
+      renderCart();
+      $('customerName').value = '';
+      $('patientId').value = '';
+      $('discount').value = '0';
+      await Promise.all([loadDash(), loadSales()]);
+    }
+
+    async function loadSales() {
+      const list = await api('/pharmacy/sales?limit=30');
+      const tb = $('salesRows');
+      tb.replaceChildren();
+      for (const s of list) {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `<td>${s.invoiceNumber}</td><td>${money(s.total)}</td><td>${s.status}</td>`;
+        const td = document.createElement('td');
+        const print = document.createElement('button');
+        print.className = 'btn'; print.type = 'button'; print.textContent = 'طباعة';
+        print.onclick = async () => {
+          const full = await api('/pharmacy/sales/' + s.id);
+          HospitalPrint.printPharmacyInvoice(full);
+        };
+        const voidBtn = document.createElement('button');
+        voidBtn.className = 'btn'; voidBtn.type = 'button'; voidBtn.textContent = 'إلغاء';
+        voidBtn.onclick = async () => {
+          if (s.status !== 'completed') return;
+          if (!confirm('إلغاء الفاتورة وإرجاع المخزون؟')) return;
+          const reason = prompt('سبب الإلغاء') || 'إلغاء';
+          await api('/pharmacy/sales/' + s.id + '/void', { reason });
+          msg('تم الإلغاء');
+          await Promise.all([loadDash(), loadSales(), loadExp()]);
+        };
+        td.append(print, voidBtn);
+        tr.append(td);
+        tb.append(tr);
+      }
+      if (!list.length) tb.innerHTML = '<tr><td colspan="4">لا فواتير</td></tr>';
+    }
+
+    async function loadExp() {
+      const list = await api('/pharmacy/expiring?days=90');
+      const tb = $('expRows');
+      tb.replaceChildren();
+      for (const r of list) {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `<td>${r.name}</td><td>${r.lotNumber}</td><td>${String(r.expiryDate).slice(0,10)}</td><td>${r.quantity}</td>`;
+        tb.append(tr);
+      }
+      if (!list.length) tb.innerHTML = '<tr><td colspan="4">لا أصناف قريبة الانتهاء</td></tr>';
+    }
+
+    $('searchBtn').onclick = () => search().catch((e) => msg(e.message, true));
+    $('searchQ').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); search().catch((err) => msg(err.message, true)); }
+    });
+    $('checkoutBtn').onclick = () => checkout().catch((e) => msg(e.message, true));
+    $('clearCart').onclick = () => { cart = []; renderCart(); };
+    $('discount').oninput = () => renderCart();
+    $('drugForm').onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        await api('/pharmacy/drugs', {
+          sku: $('sku').value.trim(), name: $('name').value.trim(),
+          genericName: $('genericName').value.trim() || undefined,
+          manufacturer: $('manufacturer').value.trim() || undefined,
+          barcode: $('barcode').value.trim() || undefined,
+          unit: $('unit').value || 'علبة',
+          unitCost: $('unitCost').value, sellPrice: $('sellPrice').value,
+          minStock: $('minStock').value, isControlled: $('isControlled').checked
+        });
+        msg('تم حفظ الدواء');
+        e.target.reset(); $('unit').value = 'علبة'; $('minStock').value = '10';
+      } catch (err) { msg(err.message, true); }
+    };
+    $('receiveForm').onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        await api('/pharmacy/receive', {
+          sku: $('rSku').value.trim(), quantity: $('rQty').value,
+          lotNumber: $('rLot').value.trim(), expiryDate: $('rExp').value || undefined,
+          unitCost: $('rCost').value || undefined, sellPrice: $('rSell').value || undefined
+        });
+        msg('تم التوريد');
+        e.target.reset();
+        await Promise.all([loadDash(), loadExp()]);
+      } catch (err) { msg(err.message, true); }
+    };
+    $('refreshSales').onclick = () => loadSales().catch((e) => msg(e.message, true));
+    $('refreshExp').onclick = () => loadExp().catch((e) => msg(e.message, true));
+
+    i18n.initToggle($('langToggle'));
+    i18n.ready.then(() => {
+      initTheme($('themeToggle'));
+      if (session.user) $('userName').textContent = session.user.fullName || '';
+      document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
+      renderCart();
+      return Promise.all([loadDash(), loadSales(), loadExp()]);
+    }).catch((e) => msg(e.message, true));
+  </script>
+</body>
+</html>

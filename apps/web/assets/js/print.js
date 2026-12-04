@@ -176,6 +176,39 @@
     return openPrintWindow(p.mrn || 'ملف مريض', body);
   }
 
-  global.HospitalPrint = { printInvoice, printPaymentReceipt, printPatientFile, openPrintWindow, money, esc };
+  
+  function printPharmacyInvoice(sale) {
+    const items = sale.items || [];
+    const rows = items.map((it) => `<tr>
+      <td>${esc(it.name)}</td><td>${esc(it.lotNumber || '')}</td><td>${esc(it.expiryDate || '')}</td>
+      <td>${esc(it.quantity)}</td><td>${money(it.unitPrice)}</td><td>${money(it.lineTotal)}</td>
+    </tr>`).join('') || '<tr><td colspan="6">—</td></tr>';
+    const body = `
+      <div class="head">
+        <div><div class="brand">صيدلية المستشفى</div><div class="sub">فاتورة بيع أدوية</div></div>
+        <div class="meta">
+          <div><strong>${esc(sale.invoiceNumber || '')}</strong></div>
+          <div>${esc((sale.createdAt || '').toString().slice(0,19).replace('T',' '))}</div>
+        </div>
+      </div>
+      <table>
+        <tr><th>العميل</th><td>${esc(sale.customerName || (sale.patientId ? 'مريض #' + sale.patientId : 'نقدي'))}</td>
+        <th>الدفع</th><td>${esc(sale.paymentMethod || 'cash')}</td></tr>
+      </table>
+      <table>
+        <thead><tr><th>الصنف</th><th>تشغيلة</th><th>صلاحية</th><th>كمية</th><th>سعر</th><th>الإجمالي</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+      <table class="totals">
+        <tr><td>المجموع</td><td>${money(sale.subtotal)} ج.م</td></tr>
+        <tr><td>خصم</td><td>${money(sale.discount)} ج.م</td></tr>
+        <tr><td>الإجمالي</td><td>${money(sale.total)} ج.م</td></tr>
+        <tr><td>المدفوع</td><td>${money(sale.paidAmount)} ج.م</td></tr>
+      </table>
+      <div class="foot">نظام إدارة صيدلية المستشفى — يُرجى مراجعة تاريخ الصلاحية قبل الاستخدام</div>`;
+    return openPrintWindow(sale.invoiceNumber || 'صيدلية', body);
+  }
+  global.HospitalPrint = { printInvoice, printPaymentReceipt, printPatientFile, printPharmacyInvoice, openPrintWindow, money, esc };
+
 
 })(typeof window !== 'undefined' ? window : globalThis);

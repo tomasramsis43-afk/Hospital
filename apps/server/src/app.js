@@ -21,6 +21,7 @@ const appointments = require('./modules/appointments/appointments.service');
 const billing = require('./modules/billing/billing.service');
 const serviceCatalog = require('./modules/services/services.service');
 const inventory = require('./modules/inventory/inventory.service');
+const pharmacy = require('./modules/pharmacy/pharmacy.service');
 const contracts = require('./modules/contracts/contracts.service');
 const quality = require('./modules/quality/quality.service');
 const bloodBank = require('./modules/blood-bank/blood-bank.service');
@@ -435,6 +436,39 @@ function buildApiRouter() {
        WHERE key = $1 RETURNING key, value, version`, [req.params.key, JSON.stringify(req.body), req.user.id]);
     if (!rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'الإعداد غير موجود', 404);
     res.json(rows[0]);
+  }));
+
+
+  // ---------- Pharmacy ----------
+  r.get('/pharmacy/dashboard', authenticate, requirePermission('inventory:read'), wrap(async (req, res) => {
+    res.json(await pharmacy.dashboard(req.user));
+  }));
+  r.get('/pharmacy/drugs', authenticate, requirePermission('inventory:read'), wrap(async (req, res) => {
+    res.json(await pharmacy.searchDrugs({ q: req.query.q, barcode: req.query.barcode, includeZero: req.query.includeZero === '1' }, req.user));
+  }));
+  r.post('/pharmacy/drugs', authenticate, requirePermission('inventory:manage'), wrap(async (req, res) => {
+    res.status(201).json(await pharmacy.upsertDrug(req.body, req.user));
+  }));
+  r.post('/pharmacy/receive', authenticate, requirePermission('inventory:manage'), wrap(async (req, res) => {
+    res.status(201).json(await pharmacy.receiveStock(req.body, req.user));
+  }));
+  r.post('/pharmacy/sales', authenticate, requirePermission('inventory:manage'), wrap(async (req, res) => {
+    res.status(201).json(await pharmacy.createSale(req.body, req.user));
+  }));
+  r.get('/pharmacy/sales', authenticate, requirePermission('inventory:read'), wrap(async (req, res) => {
+    res.json(await pharmacy.listSales({ from: req.query.from, to: req.query.to, limit: req.query.limit }, req.user));
+  }));
+  r.get('/pharmacy/sales/:id', authenticate, requirePermission('inventory:read'), intParam, wrap(async (req, res) => {
+    res.json(await pharmacy.getSale(req.params.id, req.user));
+  }));
+  r.post('/pharmacy/sales/:id/void', authenticate, requirePermission('inventory:manage'), intParam, wrap(async (req, res) => {
+    res.json(await pharmacy.voidSale(req.params.id, req.body?.reason, req.user));
+  }));
+  r.get('/pharmacy/expiring', authenticate, requirePermission('inventory:read'), wrap(async (req, res) => {
+    res.json(await pharmacy.expiringReport(req.query.days, req.user));
+  }));
+  r.get('/pharmacy/drugs/:id/lots', authenticate, requirePermission('inventory:read'), intParam, wrap(async (req, res) => {
+    res.json(await pharmacy.listLots(req.params.id, req.user));
   }));
 
   // ---------- Inventory & Stock (Phase 8) ----------
