@@ -444,7 +444,7 @@ function buildApiRouter() {
     res.json(await pharmacy.dashboard(req.user));
   }));
   r.get('/pharmacy/drugs', authenticate, requirePermission('inventory:read'), wrap(async (req, res) => {
-    res.json(await pharmacy.searchDrugs({ q: req.query.q, barcode: req.query.barcode, includeZero: req.query.includeZero === '1' }, req.user));
+    res.json(await pharmacy.searchDrugs({ q: req.query.q, barcode: req.query.barcode, includeZero: req.query.includeZero === '1', scheduleClass: req.query.scheduleClass }, req.user));
   }));
   r.post('/pharmacy/drugs', authenticate, requirePermission('inventory:manage'), wrap(async (req, res) => {
     res.status(201).json(await pharmacy.upsertDrug(req.body, req.user));
@@ -469,6 +469,30 @@ function buildApiRouter() {
   }));
   r.get('/pharmacy/drugs/:id/lots', authenticate, requirePermission('inventory:read'), intParam, wrap(async (req, res) => {
     res.json(await pharmacy.listLots(req.params.id, req.user));
+  }));
+  r.get('/pharmacy/scheduled', authenticate, requirePermission('inventory:read'), wrap(async (req, res) => {
+    res.json(await pharmacy.listScheduledDrugs(req.user));
+  }));
+  r.get('/pharmacy/suppliers', authenticate, requirePermission('inventory:read'), wrap(async (req, res) => {
+    res.json(await pharmacy.listSuppliers(req.user));
+  }));
+  r.post('/pharmacy/suppliers', authenticate, requirePermission('inventory:manage'), wrap(async (req, res) => {
+    res.status(201).json(await pharmacy.upsertSupplier(req.body, req.user));
+  }));
+  r.post('/pharmacy/purchases', authenticate, requirePermission('inventory:manage'), wrap(async (req, res) => {
+    res.status(201).json(await pharmacy.createPurchase(req.body, req.user));
+  }));
+  r.get('/pharmacy/purchases', authenticate, requirePermission('inventory:read'), wrap(async (req, res) => {
+    res.json(await pharmacy.listPurchases({ limit: req.query.limit }, req.user));
+  }));
+  r.post('/pharmacy/stock-counts', authenticate, requirePermission('inventory:manage'), wrap(async (req, res) => {
+    res.status(201).json(await pharmacy.createStockCount(req.body, req.user));
+  }));
+  r.get('/pharmacy/stock-counts', authenticate, requirePermission('inventory:read'), wrap(async (req, res) => {
+    res.json(await pharmacy.listStockCounts(req.user));
+  }));
+  r.get('/pharmacy/tax-report', authenticate, requirePermission('inventory:read'), wrap(async (req, res) => {
+    res.json(await pharmacy.taxReport({ from: req.query.from, to: req.query.to }, req.user));
   }));
 
   // ---------- Inventory & Stock (Phase 8) ----------

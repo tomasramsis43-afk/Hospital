@@ -20,11 +20,14 @@ function mapItem(r) {
     quantity: Number(r.quantity), minStock: Number(r.min_stock),
     reorderLevel: r.reorder_level != null ? Number(r.reorder_level) : Number(r.min_stock),
     unitCost: Number(r.unit_cost), sellPrice: Number(r.sell_price || 0),
-    isControlled: !!r.is_controlled, isActive: r.is_active, branchId: r.branch_id
+    isControlled: !!r.is_controlled,
+    scheduleClass: r.schedule_class || (r.is_controlled ? 'table1' : 'none'),
+    vatRate: r.vat_rate != null ? Number(r.vat_rate) : 14,
+    isActive: r.is_active, branchId: r.branch_id
   };
 }
 
-async function searchDrugs({ q, barcode, includeZero = false } = {}, user) {
+async function searchDrugs({ q, barcode, includeZero = false, scheduleClass = null } = {}, user) {
   requireDb();
   const params = [branchOf(user)];
   const where = [`i.branch_id = $1`, `i.is_active = true`, `i.category = 'drug'`];
@@ -34,6 +37,10 @@ async function searchDrugs({ q, barcode, includeZero = false } = {}, user) {
   } else if (q) {
     params.push(`%${String(q).trim()}%`);
     where.push(`(i.name ILIKE $${params.length} OR i.sku ILIKE $${params.length} OR COALESCE(i.generic_name,'') ILIKE $${params.length} OR COALESCE(i.barcode,'') ILIKE $${params.length})`);
+  }
+  if (scheduleClass && scheduleClass !== 'all') {
+    params.push(scheduleClass);
+    where.push(`i.schedule_class = $${params.length}`);
   }
   if (!includeZero) where.push('i.quantity > 0');
   const { rows } = await getPool().query(
@@ -50,23 +57,28 @@ async function upsertDrug(data, user) {
   const {
     sku, name, genericName = null, manufacturer = null, barcode = null,
     unit = 'علبة', minStock = 10, reorderLevel = null,
-    unitCost = 0, sellPrice = 0, isControlled = false, branchId = branchOf(user)
+    unitCost = 0, sellPrice = 0, isControlled = false,
+    scheduleClass = 'none', vatRate = 14, branchId = branchOf(user)
   } = data;
   if (!sku || !name) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'الكود والاسم مطلوبان', 400);
+  const allowed = ['none', 'table1', 'table2', 'table3', 'narcotic'];
+  const sched = allowed.includes(scheduleClass) ? scheduleClass : 'none';
+  const controlled = !!isControlled || sched !== 'none';
   return withTransaction(async (client) => {
     const { rows } = await client.query(
       `INSERT INTO inventory_items
-         (sku, name, category, unit, min_stock, quantity, unit_cost, sell_price, barcode, generic_name, manufacturer, is_controlled, reorder_level, branch_id, created_by, updated_by)
-       VALUES ($1,$2,'drug',$3,$4,0,$5,$6,$7,$8,$9,$10,$11,$12,$13,$13)
+         (sku, name, category, unit, min_stock, quantity, unit_cost, sell_price, barcode, generic_name, manufacturer, is_controlled, schedule_class, vat_rate, reorder_level, branch_id, created_by, updated_by)
+       VALUES ($1,$2,'drug',$3,$4,0,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$15)
        ON CONFLICT (branch_id, sku) DO UPDATE SET
          name = EXCLUDED.name, unit = EXCLUDED.unit, min_stock = EXCLUDED.min_stock,
          unit_cost = EXCLUDED.unit_cost, sell_price = EXCLUDED.sell_price, barcode = EXCLUDED.barcode,
          generic_name = EXCLUDED.generic_name, manufacturer = EXCLUDED.manufacturer,
-         is_controlled = EXCLUDED.is_controlled, reorder_level = EXCLUDED.reorder_level,
+         is_controlled = EXCLUDED.is_controlled, schedule_class = EXCLUDED.schedule_class,
+         vat_rate = EXCLUDED.vat_rate, reorder_level = EXCLUDED.reorder_level,
          updated_by = EXCLUDED.updated_by, updated_at = NOW(), is_active = true
        RETURNING *`,
       [sku, name, unit, minStock, Money.normalize(unitCost), Money.normalize(sellPrice),
-       barcode, genericName, manufacturer, !!isControlled,
+       barcode, genericName, manufacturer, controlled, sched, Number(vatRate) || 14,
        reorderLevel != null ? reorderLevel : minStock, branchId, user?.id ?? null]);
     await audit.record(client, { user, action: 'pharmacy.upsert_drug', entity: 'inventory_item', entityId: rows[0].id, after: { sku, name } });
     return mapItem(rows[0]);
@@ -363,7 +375,230 @@ async function expiringReport(days = 90, user) {
   }));
 }
 
+
+
+// ---------- Suppliers ----------
+async function upsertSupplier(data, user) {
+  requireDb();
+  const { code, name, taxId = null, phone = null, address = null, active = true } = data;
+  if (!code || !name) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'كود واسم المورد مطلوبان', 400);
+  const { rows } = await getPool().query(
+    `INSERT INTO pharmacy_suppliers (code, name, tax_id, phone, address, active, branch_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7)
+     ON CONFLICT (branch_id, code) DO UPDATE SET
+       name = EXCLUDED.name, tax_id = EXCLUDED.tax_id, phone = EXCLUDED.phone,
+       address = EXCLUDED.address, active = EXCLUDED.active
+     RETURNING *`,
+    [code, name, taxId, phone, address, !!active, branchOf(user)]);
+  const r = rows[0];
+  return { id: r.id, code: r.code, name: r.name, taxId: r.tax_id, phone: r.phone, address: r.address, active: r.active };
+}
+
+async function listSuppliers(user) {
+  requireDb();
+  const { rows } = await getPool().query(
+    `SELECT * FROM pharmacy_suppliers WHERE branch_id = $1 ORDER BY name`, [branchOf(user)]);
+  return rows.map((r) => ({
+    id: r.id, code: r.code, name: r.name, taxId: r.tax_id, phone: r.phone, address: r.address, active: r.active
+  }));
+}
+
+/** Full purchase invoice → posts stock with lots */
+async function createPurchase(data, user) {
+  requireDb();
+  const {
+    supplierId = null, supplierInvoiceNo = null, items = [],
+    discount = 0, notes = null
+  } = data;
+  if (!items.length) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'أضف بنود شراء', 400);
+
+  return withTransaction(async (client) => {
+    let subtotal = 0;
+    let vatAmount = 0;
+    const prepared = [];
+    for (const line of items) {
+      const qty = Number(line.quantity);
+      const cost = Money.normalize(line.unitCost);
+      if (!line.sku && !line.itemId) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'صنف غير محدد', 400);
+      if (!(qty > 0) || !line.lotNumber) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'كمية وتشغيلة مطلوبة', 400);
+      const { rows } = await client.query(
+        line.itemId
+          ? `SELECT * FROM inventory_items WHERE id = $1 AND branch_id = $2 FOR UPDATE`
+          : `SELECT * FROM inventory_items WHERE sku = $1 AND branch_id = $2 FOR UPDATE`,
+        [line.itemId || line.sku, branchOf(user)]);
+      if (!rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'الصنف غير موجود', 404);
+      const item = rows[0];
+      const vatRate = line.vatRate != null ? Number(line.vatRate) : Number(item.vat_rate || 14);
+      const lineSub = Money.normalize(Number(cost) * qty);
+      const lineVat = Money.normalize(Number(lineSub) * vatRate / 100);
+      subtotal = Money.normalize(Number(subtotal) + Number(lineSub));
+      vatAmount = Money.normalize(Number(vatAmount) + Number(lineVat));
+      prepared.push({ item, qty, cost, lotNumber: line.lotNumber, expiryDate: line.expiryDate || null, vatRate, lineSub, lineVat });
+    }
+    const disc = Money.normalize(discount || 0);
+    const total = Money.normalize(Math.max(0, Number(subtotal) - Number(disc) + Number(vatAmount)));
+
+    const { rows: pur } = await client.query(
+      `INSERT INTO pharmacy_purchases
+         (purchase_number, supplier_id, supplier_invoice_no, subtotal, discount, vat_amount, total, status, notes, branch_id, created_by)
+       VALUES ('PO' || lpad(nextval('pharmacy_purchase_seq')::text, 8, '0'), $1,$2,$3,$4,$5,$6,'posted',$7,$8,$9)
+       RETURNING *`,
+      [supplierId, supplierInvoiceNo, subtotal, disc, vatAmount, total, notes, branchOf(user), user?.id ?? null]);
+    const purchase = pur[0];
+
+    for (const ln of prepared) {
+      await client.query(
+        `INSERT INTO pharmacy_purchase_items
+           (purchase_id, item_id, lot_number, expiry_date, quantity, unit_cost, vat_rate, line_subtotal, line_vat, line_total)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+        [purchase.id, ln.item.id, ln.lotNumber, ln.expiryDate, ln.qty, ln.cost, ln.vatRate, ln.lineSub, ln.lineVat,
+         Money.normalize(Number(ln.lineSub) + Number(ln.lineVat))]);
+
+      const { rows: lots } = await client.query(
+        `SELECT * FROM inventory_lots WHERE item_id = $1 AND lot_number = $2 FOR UPDATE`, [ln.item.id, ln.lotNumber]);
+      let lotId;
+      if (lots[0]) {
+        await client.query(
+          `UPDATE inventory_lots SET quantity = quantity + $1, received_quantity = received_quantity + $1, unit_cost = $2,
+             expiry_date = COALESCE($3::date, expiry_date) WHERE id = $4`,
+          [ln.qty, ln.cost, ln.expiryDate, lots[0].id]);
+        lotId = lots[0].id;
+      } else {
+        const { rows: ins } = await client.query(
+          `INSERT INTO inventory_lots (item_id, lot_number, expiry_date, received_quantity, quantity, unit_cost, created_by)
+           VALUES ($1,$2,$3,$4,$4,$5,$6) RETURNING id`,
+          [ln.item.id, ln.lotNumber, ln.expiryDate, ln.qty, ln.cost, user?.id ?? null]);
+        lotId = ins[0].id;
+      }
+      const { rows: upd } = await client.query(
+        `UPDATE inventory_items SET quantity = quantity + $1, unit_cost = $2, updated_at = NOW() WHERE id = $3 RETURNING quantity`,
+        [ln.qty, ln.cost, ln.item.id]);
+      await client.query(
+        `INSERT INTO inventory_movements (item_id, lot_id, movement_type, quantity, balance_after, reason, reference_type, reference_id, branch_id, created_by)
+         VALUES ($1,$2,'in',$3,$4,$5,'pharmacy_purchase',$6,$7,$8)`,
+        [ln.item.id, lotId, ln.qty, upd[0].quantity, 'فاتورة شراء ' + purchase.purchase_number,
+         String(purchase.id), branchOf(user), user?.id ?? null]);
+    }
+    await audit.record(client, { user, action: 'pharmacy.purchase', entity: 'pharmacy_purchase', entityId: purchase.id,
+      after: { purchaseNumber: purchase.purchase_number, total } });
+    return {
+      id: purchase.id, purchaseNumber: purchase.purchase_number, subtotal: Number(subtotal),
+      discount: Number(disc), vatAmount: Number(vatAmount), total: Number(total), status: 'posted'
+    };
+  }, user);
+}
+
+async function listPurchases({ limit = 50 } = {}, user) {
+  requireDb();
+  const { rows } = await getPool().query(
+    `SELECT p.*, s.name AS supplier_name FROM pharmacy_purchases p
+       LEFT JOIN pharmacy_suppliers s ON s.id = p.supplier_id
+      WHERE p.branch_id = $1 ORDER BY p.created_at DESC LIMIT $2`,
+    [branchOf(user), Math.min(Number(limit) || 50, 200)]);
+  return rows.map((p) => ({
+    id: p.id, purchaseNumber: p.purchase_number, supplierName: p.supplier_name,
+    supplierInvoiceNo: p.supplier_invoice_no, subtotal: Number(p.subtotal),
+    discount: Number(p.discount), vatAmount: Number(p.vat_amount), total: Number(p.total),
+    status: p.status, createdAt: p.created_at
+  }));
+}
+
+/** Periodic stock count */
+async function createStockCount(data, user) {
+  requireDb();
+  const { items = [], notes = null, post = true } = data;
+  if (!items.length) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'أضف أصناف الجرد', 400);
+  return withTransaction(async (client) => {
+    const { rows: hdr } = await client.query(
+      `INSERT INTO pharmacy_stock_counts (count_number, status, notes, branch_id, created_by)
+       VALUES ('SC' || lpad(nextval('pharmacy_count_seq')::text, 8, '0'), $1, $2, $3, $4) RETURNING *`,
+      [post ? 'posted' : 'draft', notes, branchOf(user), user?.id ?? null]);
+    const count = hdr[0];
+    for (const line of items) {
+      const { rows } = await client.query(
+        `SELECT * FROM inventory_items WHERE id = $1 AND branch_id = $2 FOR UPDATE`,
+        [line.itemId, branchOf(user)]);
+      if (!rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'صنف غير موجود في الجرد', 404);
+      const systemQty = Number(rows[0].quantity);
+      const countedQty = Number(line.countedQty);
+      const variance = Money.normalize(countedQty - systemQty);
+      await client.query(
+        `INSERT INTO pharmacy_stock_count_items (count_id, item_id, system_qty, counted_qty, variance)
+         VALUES ($1,$2,$3,$4,$5)`,
+        [count.id, line.itemId, systemQty, countedQty, variance]);
+      if (post && Number(variance) !== 0) {
+        const absVar = Math.abs(Number(variance));
+        const type = Number(variance) > 0 ? 'in' : 'out';
+        const { rows: upd } = await client.query(
+          `UPDATE inventory_items SET quantity = $1, updated_at = NOW() WHERE id = $2 RETURNING quantity`,
+          [countedQty, line.itemId]);
+        await client.query(
+          `INSERT INTO inventory_movements (item_id, movement_type, quantity, balance_after, reason, reference_type, reference_id, branch_id, created_by)
+           VALUES ($1,$2,$3,$4,$5,'pharmacy_count',$6,$7,$8)`,
+          [line.itemId, type, absVar, upd[0].quantity, 'تسوية جرد ' + count.count_number,
+           String(count.id), branchOf(user), user?.id ?? null]);
+      }
+    }
+    await audit.record(client, { user, action: 'pharmacy.stock_count', entity: 'pharmacy_stock_count', entityId: count.id });
+    return { id: count.id, countNumber: count.count_number, status: count.status };
+  }, user);
+}
+
+async function listStockCounts(user) {
+  requireDb();
+  const { rows } = await getPool().query(
+    `SELECT * FROM pharmacy_stock_counts WHERE branch_id = $1 ORDER BY created_at DESC LIMIT 50`, [branchOf(user)]);
+  return rows.map((c) => ({
+    id: c.id, countNumber: c.count_number, status: c.status, notes: c.notes, createdAt: c.created_at
+  }));
+}
+
+/** Tax report: sales VAT-ish summary + purchases VAT */
+async function taxReport({ from, to } = {}, user) {
+  requireDb();
+  const branchId = branchOf(user);
+  const fromD = from || new Date().toISOString().slice(0, 7) + '-01';
+  const toD = to || new Date().toLocaleDateString('en-CA');
+  const pool = getPool();
+  const [sales, purchases] = await Promise.all([
+    pool.query(
+      `SELECT COUNT(*)::int AS n, COALESCE(SUM(subtotal),0) AS subtotal, COALESCE(SUM(discount),0) AS discount,
+              COALESCE(SUM(total),0) AS total, COALESCE(SUM(vat_amount),0) AS vat
+         FROM pharmacy_sales
+        WHERE branch_id = $1 AND status = 'completed' AND tax_report_included
+          AND created_at::date BETWEEN $2::date AND $3::date`, [branchId, fromD, toD]),
+    pool.query(
+      `SELECT COUNT(*)::int AS n, COALESCE(SUM(subtotal),0) AS subtotal, COALESCE(SUM(discount),0) AS discount,
+              COALESCE(SUM(vat_amount),0) AS vat, COALESCE(SUM(total),0) AS total
+         FROM pharmacy_purchases
+        WHERE branch_id = $1 AND status = 'posted'
+          AND created_at::date BETWEEN $2::date AND $3::date`, [branchId, fromD, toD])
+  ]);
+  // Approximate output VAT from sales: if vat_amount stored use it, else estimate 14% of (total) for non-zero
+  const s = sales.rows[0];
+  const p = purchases.rows[0];
+  const salesVat = Number(s.vat) > 0 ? Number(s.vat) : Money.normalize(Number(s.total) * 14 / 114);
+  return {
+    from: fromD, to: toD,
+    sales: { count: s.n, subtotal: Number(s.subtotal), discount: Number(s.discount), total: Number(s.total), vat: Number(salesVat) },
+    purchases: { count: p.n, subtotal: Number(p.subtotal), discount: Number(p.discount), total: Number(p.total), vat: Number(p.vat) },
+    netVatPayable: Money.normalize(Number(salesVat) - Number(p.vat))
+  };
+}
+
+async function listScheduledDrugs(user) {
+  requireDb();
+  const { rows } = await getPool().query(
+    `SELECT * FROM inventory_items
+      WHERE branch_id = $1 AND is_active AND category = 'drug' AND schedule_class <> 'none'
+      ORDER BY schedule_class, name`, [branchOf(user)]);
+  return rows.map(mapItem);
+}
+
 module.exports = {
   searchDrugs, upsertDrug, receiveStock, createSale, getSale, listSales, voidSale,
-  dashboard, listLots, expiringReport
+  dashboard, listLots, expiringReport,
+  upsertSupplier, listSuppliers, createPurchase, listPurchases,
+  createStockCount, listStockCounts, taxReport, listScheduledDrugs
 };
+

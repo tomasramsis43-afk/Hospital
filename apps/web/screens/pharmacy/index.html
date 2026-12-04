@@ -84,6 +84,18 @@
               </div>
               <div class="field-row">
                 <div class="field"><label>حد إعادة الطلب</label><input id="minStock" value="10" /></div>
+                <div class="field"><label>جدول الصنف</label>
+                  <select id="scheduleClass">
+                    <option value="none">عادي</option>
+                    <option value="table1">جدول 1</option>
+                    <option value="table2">جدول 2</option>
+                    <option value="table3">جدول 3</option>
+                    <option value="narcotic">مخدرات</option>
+                  </select>
+                </div>
+              </div>
+              <div class="field-row">
+                <div class="field"><label>ضريبة %</label><input id="vatRate" value="14" /></div>
                 <div class="field"><label><input type="checkbox" id="isControlled" /> دواء مراقب</label></div>
               </div>
               <button class="btn btn-primary" type="submit">حفظ الدواء</button>
@@ -108,6 +120,70 @@
             </form>
           </section>
         </div>
+
+          <section class="panel">
+            <h2>الموردين</h2>
+            <form id="supplierForm">
+              <div class="field-row">
+                <div class="field"><label>الكود *</label><input id="sCode" required /></div>
+                <div class="field"><label>الاسم *</label><input id="sName" required /></div>
+              </div>
+              <div class="field-row">
+                <div class="field"><label>البطاقة الضريبية</label><input id="sTax" /></div>
+                <div class="field"><label>الهاتف</label><input id="sPhone" /></div>
+              </div>
+              <button class="btn btn-primary" type="submit">حفظ المورد</button>
+            </form>
+            <div id="suppliersList" class="list-meta" style="margin-top:8px"></div>
+          </section>
+          <section class="panel">
+            <h2>فاتورة شراء كاملة</h2>
+            <form id="purchaseForm">
+              <div class="field-row">
+                <div class="field"><label>معرّف المورد</label><input id="pSupplierId" inputmode="numeric" /></div>
+                <div class="field"><label>رقم فاتورة المورد</label><input id="pSupInv" /></div>
+              </div>
+              <div class="field-row">
+                <div class="field"><label>كود الصنف *</label><input id="pSku" required /></div>
+                <div class="field"><label>الكمية *</label><input id="pQty" required /></div>
+              </div>
+              <div class="field-row">
+                <div class="field"><label>تشغيلة *</label><input id="pLot" required /></div>
+                <div class="field"><label>الصلاحية</label><input id="pExp" type="date" /></div>
+              </div>
+              <div class="field-row">
+                <div class="field"><label>تكلفة الوحدة *</label><input id="pCost" required /></div>
+                <div class="field"><label>خصم الفاتورة</label><input id="pDisc" value="0" /></div>
+              </div>
+              <button class="btn btn-primary" type="submit">ترحيل فاتورة الشراء</button>
+            </form>
+            <div style="margin-top:10px;max-height:160px;overflow:auto"><table><thead><tr><th>رقم</th><th>مورد</th><th>ضريبة</th><th>الإجمالي</th></tr></thead><tbody id="purchaseRows"></tbody></table></div>
+          </section>
+          <section class="panel">
+            <h2>جرد دوري</h2>
+            <form id="countForm">
+              <div class="field-row">
+                <div class="field"><label>معرّف الصنف *</label><input id="cItemId" required inputmode="numeric" /></div>
+                <div class="field"><label>الكمية الفعلية *</label><input id="cQty" required /></div>
+              </div>
+              <div class="field"><label>ملاحظات</label><input id="cNotes" /></div>
+              <button class="btn btn-primary" type="submit">ترحيل الجرد (تسوية المخزون)</button>
+            </form>
+          </section>
+          <section class="panel">
+            <h2>تقرير ضريبي</h2>
+            <div class="field-row">
+              <div class="field"><label>من</label><input id="taxFrom" type="date" /></div>
+              <div class="field"><label>إلى</label><input id="taxTo" type="date" /></div>
+            </div>
+            <button class="btn" type="button" id="taxBtn">عرض التقرير</button>
+            <pre id="taxBox" style="margin-top:10px;font-size:.85rem;white-space:pre-wrap"></pre>
+          </section>
+          <section class="panel">
+            <div class="panel-title"><span>أصناف الجداول</span><button class="btn" type="button" id="schedBtn">تحديث</button></div>
+            <div id="schedBox" class="list-meta"></div>
+          </section>
+
         <div class="stack">
           <section class="panel">
             <div class="panel-title"><span>فواتير اليوم</span><button class="btn" type="button" id="refreshSales">تحديث</button></div>
@@ -265,6 +341,7 @@
     $('checkoutBtn').onclick = () => checkout().catch((e) => msg(e.message, true));
     $('clearCart').onclick = () => { cart = []; renderCart(); };
     $('discount').oninput = () => renderCart();
+
     $('drugForm').onsubmit = async (e) => {
       e.preventDefault();
       try {
@@ -275,12 +352,69 @@
           barcode: $('barcode').value.trim() || undefined,
           unit: $('unit').value || 'علبة',
           unitCost: $('unitCost').value, sellPrice: $('sellPrice').value,
-          minStock: $('minStock').value, isControlled: $('isControlled').checked
+          minStock: $('minStock').value, isControlled: $('isControlled').checked,
+          scheduleClass: $('scheduleClass')?.value || 'none',
+          vatRate: $('vatRate')?.value || 14
         });
         msg('تم حفظ الدواء');
-        e.target.reset(); $('unit').value = 'علبة'; $('minStock').value = '10';
+        e.target.reset(); $('unit').value = 'علبة'; $('minStock').value = '10'; if($('vatRate'))$('vatRate').value='14';
       } catch (err) { msg(err.message, true); }
     };
+    async function loadSuppliers(){
+      const list=await api('/pharmacy/suppliers');
+      $('suppliersList').textContent=list.map(s=>`#${s.id} ${s.code} — ${s.name}`).join(' · ')||'لا موردين';
+    }
+    $('supplierForm')?.addEventListener('submit',async e=>{
+      e.preventDefault();
+      try{
+        await api('/pharmacy/suppliers',{code:$('sCode').value.trim(),name:$('sName').value.trim(),taxId:$('sTax').value.trim()||undefined,phone:$('sPhone').value.trim()||undefined});
+        msg('تم حفظ المورد'); e.target.reset(); await loadSuppliers();
+      }catch(err){msg(err.message,true);}
+    });
+    async function loadPurchases(){
+      const list=await api('/pharmacy/purchases?limit=20');
+      const tb=$('purchaseRows'); if(!tb)return; tb.replaceChildren();
+      for(const p of list){const tr=document.createElement('tr');tr.innerHTML=`<td>${p.purchaseNumber}</td><td>${p.supplierName||'—'}</td><td>${money(p.vatAmount)}</td><td>${money(p.total)}</td>`;tb.append(tr);}
+      if(!list.length)tb.innerHTML='<tr><td colspan="4">لا فواتير شراء</td></tr>';
+    }
+    $('purchaseForm')?.addEventListener('submit',async e=>{
+      e.preventDefault();
+      try{
+        await api('/pharmacy/purchases',{
+          supplierId:$('pSupplierId').value?Number($('pSupplierId').value):undefined,
+          supplierInvoiceNo:$('pSupInv').value.trim()||undefined,
+          discount:Number($('pDisc').value||0),
+          items:[{sku:$('pSku').value.trim(),quantity:$('pQty').value,lotNumber:$('pLot').value.trim(),expiryDate:$('pExp').value||undefined,unitCost:$('pCost').value}]
+        });
+        msg('تم ترحيل فاتورة الشراء'); e.target.reset(); $('pDisc').value='0';
+        await Promise.all([loadDash(),loadPurchases(),loadExp()]);
+      }catch(err){msg(err.message,true);}
+    });
+    $('countForm')?.addEventListener('submit',async e=>{
+      e.preventDefault();
+      try{
+        await api('/pharmacy/stock-counts',{notes:$('cNotes').value||undefined,post:true,items:[{itemId:Number($('cItemId').value),countedQty:Number($('cQty').value)}]});
+        msg('تم ترحيل الجرد'); e.target.reset(); await loadDash();
+      }catch(err){msg(err.message,true);}
+    });
+    $('taxBtn')?.addEventListener('click',async()=>{
+      try{
+        const q=new URLSearchParams();
+        if($('taxFrom').value)q.set('from',$('taxFrom').value);
+        if($('taxTo').value)q.set('to',$('taxTo').value);
+        const r=await api('/pharmacy/tax-report?'+q.toString());
+        $('taxBox').textContent=`الفترة ${r.from} → ${r.to}
+مبيعات: ${r.sales.count} فاتورة | إجمالي ${r.sales.total} | خصم ${r.sales.discount} | ضريبة تقديرية ${r.sales.vat}
+مشتريات: ${r.purchases.count} | إجمالي ${r.purchases.total} | ضريبة مدخلة ${r.purchases.vat}
+صافي الضريبة المستحقة: ${r.netVatPayable}`;
+      }catch(err){msg(err.message,true);}
+    });
+    async function loadScheduled(){
+      const list=await api('/pharmacy/scheduled');
+      $('schedBox').textContent=list.map(d=>`${d.scheduleClass}: ${d.name} (${d.sku})`).join(' · ')||'لا أصناف جداول';
+    }
+    $('schedBtn')?.addEventListener('click',()=>loadScheduled().catch(e=>msg(e.message,true)));
+
     $('receiveForm').onsubmit = async (e) => {
       e.preventDefault();
       try {
@@ -303,7 +437,7 @@
       if (session.user) $('userName').textContent = session.user.fullName || '';
       document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
       renderCart();
-      return Promise.all([loadDash(), loadSales(), loadExp()]);
+      return Promise.all([loadDash(), loadSales(), loadExp(), loadSuppliers(), loadPurchases(), loadScheduled()]);
     }).catch((e) => msg(e.message, true));
   </script>
 </body>
