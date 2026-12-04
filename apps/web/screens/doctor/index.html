@@ -123,7 +123,11 @@
                 <div class="field"><label for="orderItems">الفحوصات (افصل بفاصلة)</label><input id="orderItems" placeholder="CBC، CRP" /></div>
                 <div class="field"><label for="orderNotes">ملاحظات</label><input id="orderNotes" /></div>
               </div>
-              <div class="actions"><button class="btn" id="createOrder" type="button">إرسال الطلب</button></div>
+              <div class="actions">
+                <button class="btn" id="createOrder" type="button">إرسال الطلب</button>
+                <button class="btn" id="checkInteractions" type="button">فحص تداخل الأدوية</button>
+              </div>
+              <div id="interactionResult" class="muted" style="margin-top:8px"></div>
               <div id="orderList" style="margin-top:12px"></div>
             </section>
 
@@ -336,6 +340,17 @@
     $('refreshVisits').addEventListener('click', (e) => run(e.currentTarget, loadVisits));
     $('visitFilter').addEventListener('input', renderVisits);
     $('saveNote').addEventListener('click', (e) => run(e.currentTarget, saveNote));
+    
+    $('checkInteractions')?.addEventListener('click', () => run($('checkInteractions'), async () => {
+      const drugs = ($('orderItems').value || '').split(/[,،]/).map((s) => s.trim()).filter(Boolean);
+      if (drugs.length < 2) throw new Error('أدخل دواءين على الأقل مفصولين بفاصلة');
+      const hits = await api('/emr/drug-interactions', { drugs });
+      const box = $('interactionResult');
+      if (!hits.length) { box.textContent = 'لا تداخلات معروفة في القاعدة المحلية'; box.style.color = '#027a48'; return; }
+      box.style.color = '#b42318';
+      box.textContent = hits.map((h) => `${h.drugA} + ${h.drugB} (${h.severity}): ${h.description}`).join(' | ');
+    }));
+
     $('createOrder').addEventListener('click', (e) => run(e.currentTarget, createOrder));
 
     if (!canWrite) $('saveNote').disabled = true;

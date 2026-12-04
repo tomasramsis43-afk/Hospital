@@ -146,6 +146,15 @@
               <div id="invList"></div>
             </section>
 
+            <section class="panel" id="onlineRequestsPanel">
+              <h2>طلبات الحجز أونلاين</h2>
+              <div class="actions" style="margin-bottom:8px">
+                <button class="btn" type="button" id="refreshOnlineReq">تحديث الطلبات</button>
+                <a class="btn" href="../online-booking/" target="_blank">رابط الحجز العام</a>
+              </div>
+              <div id="onlineReqList"></div>
+            </section>
+
             <section class="panel">
               <h2 data-i18n="appointments.title">مواعيد اليوم</h2>
               <div class="field">
@@ -162,6 +171,7 @@
 
   <script src="../../assets/js/i18n.js"></script>
   <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/print.js"></script>
   <script>
     const $ = (id) => document.getElementById(id);
     const t = i18n.t;
@@ -470,6 +480,29 @@
         info.append(element('div', 'list-meta', t('invoice.returnedReason', { reason: inv.returnReason })));
       }
       row.append(info);
+      const actions = element('div', 'actions');
+      actions.style.marginTop = '6px';
+      const printBtn = element('button', 'btn', 'طباعة الفاتورة');
+      printBtn.type = 'button';
+      printBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        run(printBtn, async () => {
+          const full = await api(`/invoices/${inv.id}`);
+          HospitalPrint.printInvoice(full);
+        });
+      });
+      actions.append(printBtn);
+      // Waiting receipt shortcut when paid/partial
+      if (['paid', 'partial', 'approved', 'sent'].includes(inv.status)) {
+        const wr = element('button', 'btn', 'إيصال انتظار');
+        wr.type = 'button';
+        wr.addEventListener('click', (e) => {
+          e.stopPropagation();
+          window.open(`../waiting-receipt/?invoice=${inv.id}`, '_blank');
+        });
+        actions.append(wr);
+      }
+      row.append(actions);
       // Reception never cancels on its own: it asks, and the treasury decides
       const asked = inv.cancelRequest;
       if (asked?.status === 'pending') {
@@ -550,8 +583,52 @@
         document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
         // The treasury answers in the background: keep statuses fresh
         setInterval(() => { if (!document.hidden) loadInvoices().catch(() => {}); }, 15000);
+        
+    async function loadOnlineRequests() {
+      const box = $('onlineReqList');
+      if (!box) return;
+      try {
+        const list = await api('/appointments/online?status=pending');
+        box.replaceChildren();
+        if (!list.length) {
+          box.append(element('div', 'list-meta', 'لا طلبات معلّقة'));
+          return;
+        }
+        for (const r of list) {
+          const row = element('div', 'list-row');
+          const info = element('div');
+          info.append(
+            element('strong', null, `${r.fullName} · ${r.phone}`),
+            element('div', 'list-meta', `${r.specialty} — ${r.preferredAt ? String(r.preferredAt).slice(0,16).replace('T',' ') : 'بدون وقت'}`)
+          );
+          const acc = element('button', 'btn btn-primary', 'قبول');
+          acc.type = 'button';
+          acc.addEventListener('click', () => run(acc, async () => {
+            await api(`/appointments/online/${r.id}/decide`, { decision: 'accepted' }, { method: 'POST' });
+            notify('تم قبول الطلب');
+            await loadOnlineRequests();
+          }));
+          const rej = element('button', 'btn', 'رفض');
+          rej.type = 'button';
+          rej.addEventListener('click', () => run(rej, async () => {
+            const note = window.prompt('سبب الرفض (اختياري)') || '';
+            await api(`/appointments/online/${r.id}/decide`, { decision: 'rejected', note }, { method: 'POST' });
+            notify('تم رفض الطلب');
+            await loadOnlineRequests();
+          }));
+          const actions = element('div', 'actions');
+          actions.append(acc, rej);
+          row.append(info, actions);
+          box.append(row);
+        }
+      } catch (e) {
+        box.textContent = e.message || 'تعذر تحميل الطلبات';
+      }
+    }
+    $('refreshOnlineReq')?.addEventListener('click', () => loadOnlineRequests());
+
         return Promise.all([loadDoctors(), loadAppointments(),
-          loadInvoiceVisits(), loadInvoiceServices(), loadInvoices()]);
+          loadInvoiceVisits(), loadInvoiceServices(), loadInvoices(), loadOnlineRequests()]);
       })
       .catch((err) => notify(err.message, true));
   </script>
