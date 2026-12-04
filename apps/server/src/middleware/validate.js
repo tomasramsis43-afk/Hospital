@@ -76,7 +76,6 @@ const schemas = {
   refund: z.object({ amount: money, method, reason: text(500) }),
   shiftOpen: z.object({ openingBalance: moneyOrZero.default('0') }),
   shiftClose: z.object({ closingBalance: moneyOrZero }),
-<<<<<<< Updated upstream
   clinicalNote: z.object({
     visitId: id,
     chiefComplaint: optional(text(2000)),
@@ -182,41 +181,13 @@ const schemas = {
   twoFactorVerify: z.object({ challengeToken: text(2000), code: text(20) }),
   twoFactorDisable: z.object({ password: z.string().min(1).max(200), code: text(20) }),
   mfaPolicy: z.object({ required: z.boolean() })
-=======
-  emrNote: z.object({
-    chiefComplaint: optional(text(2000)),
-    history: optional(text(5000)),
-    examination: optional(text(5000)),
-    diagnosis: z.array(text(200)).max(20).default([]),
-    icdCodes: z.array(z.string().trim().regex(/^[A-Z][0-9]{2}(\.[0-9A-Z]{1,4})?$/)).max(20).default([]),
-    plan: optional(text(5000)),
-    version: optional(z.coerce.number().int().positive())
-  }),
-  emrAddendum: z.object({ text: text(5000) }),
-  clinicalOrder: z.object({
-    orderType: z.enum(['lab', 'radiology', 'prescription', 'procedure']),
-    items: z.array(z.object({
-      code: optional(text(40)),
-      name: text(200),
-      dose: optional(text(100)),
-      notes: optional(text(500))
-    })).min(1).max(50),
-    priority: optional(z.enum(['normal', 'urgent', 'stat'])),
-    notes: optional(text(1000))
-  }),
-  orderCancel: z.object({ reason: text(300) })
->>>>>>> Stashed changes
 };
 
 const labels = {
   roomId: 'غرفة العمليات', surgeonId: 'الجراح', procedureName: 'اسم العملية', team: 'الفريق', validDays: 'مدة صلاحية التعقيم', code: 'الكود',
   username: 'اسم المستخدم', password: 'كلمة المرور (12 حرفاً على الأقل)', fullName: 'الاسم الكامل',
   phone: 'رقم الهاتف', nationalId: 'الرقم القومي', dateOfBirth: 'تاريخ الميلاد', gender: 'النوع',
-<<<<<<< Updated upstream
   bloodType: 'فصيلة الدم', amount: 'المبلغ', method: 'طريقة الدفع', items: 'بنود الفاتورة', visitId: 'الزيارة', openingBalance: 'رصيد الافتتاح', closingBalance: 'رصيد الإقفال', scheduledAt: 'موعد الحجز', durationMin: 'مدة الموعد', doctorId: 'الطبيب', reason: 'السبب', sourceId: 'الملف المراد دمجه', targetId: 'الملف المراد الإبقاء عليه', allergies: 'الحساسية', patientId: 'المريض', specialty: 'التخصص', discountPercent: 'نسبة الخصم', discountReason: 'سبب الخصم', approvalUsername: 'اسم المشرف المعتمد', approvalPassword: 'كلمة مرور المشرف', chiefComplaint: 'الشكوى الرئيسية', history: 'التاريخ المرضي', examination: 'الفحص الإكلينيكي', diagnosis: 'التشخيص', plan: 'الخطة العلاجية', orderType: 'نوع الطلب', priority: 'الأولوية', status: 'الحالة', note: 'ملاحظة', sampleType: 'نوع العينة', barcode: 'الباركود', name: 'اسم الفحص', value: 'النتيجة', unit: 'الوحدة', referenceRange: 'المعدل الطبيعي', flag: 'التنبيه', modality: 'نوع الأشعة', bodyPart: 'منطقة التصوير', findings: 'الوصف', impression: 'الانطباع التشخيصي', recommendation: 'التوصية', bedId: 'السرير', diagnosis: 'التشخيص', attendingDoctorId: 'الطبيب المعالج', vitals: 'العلامات الحيوية', complaint: 'الشكوى', triageLevel: 'درجة الفرز', disposition: 'مصير الحالة'
-=======
-  bloodType: 'فصيلة الدم', amount: 'المبلغ', method: 'طريقة الدفع', items: 'بنود الفاتورة', visitId: 'الزيارة', openingBalance: 'رصيد الافتتاح', closingBalance: 'رصيد الإقفال', scheduledAt: 'موعد الحجز', durationMin: 'مدة الموعد', doctorId: 'الطبيب', reason: 'السبب', sourceId: 'الملف المراد دمجه', targetId: 'الملف المراد الإبقاء عليه', allergies: 'الحساسية', patientId: 'المريض', specialty: 'التخصص', chiefComplaint: 'الشكوى الرئيسية', icdCodes: 'كود التشخيص', orderType: 'نوع الطلب', priority: 'الأولوية', text: 'النص'
->>>>>>> Stashed changes
 };
 
 function validate(name) {
