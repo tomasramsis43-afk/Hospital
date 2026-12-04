@@ -54,8 +54,13 @@
                 <div class="field"><label>التخصصات (للأطباء، افصل بفاصلة)</label><input id="specialties" placeholder="باطنة، قلب" /></div>
               </div>
               <div class="field">
-                <label>الأدوار *</label>
+                <label>قوالب سريعة</label>
+                <div class="actions" id="templates" style="flex-wrap:wrap;gap:6px"></div>
+              </div>
+              <div class="field">
+                <label>الأدوار * (يمكن اختيار أكثر من دور)</label>
                 <div class="role-grid" id="roleGrid"></div>
+                <p class="list-meta" id="roleHint" style="margin-top:8px">اختر الأدوار المناسبة لمهام الموظف</p>
               </div>
               <div class="actions">
                 <button class="btn btn-primary" type="submit" id="saveBtn">حفظ الموظف</button>
@@ -112,6 +117,40 @@
       data_protection_officer: 'حماية بيانات', internal_auditor: 'مراجع داخلي', it_admin: 'تقنية معلومات'
     };
     const ROLE_ORDER = Object.keys(ROLE_LABELS);
+    const ROLE_DESC = {
+      super_admin: 'كل الصلاحيات',
+      general_manager: 'إدارة وتشغيل وتقارير',
+      medical_director: 'إشراف طبي وملف المريض',
+      financial_director: 'مالية وخصومات وتقارير',
+      accountant: 'فواتير وتقارير مالية',
+      cashier: 'وردية وتحصيل',
+      cashier_supervisor: 'اعتماد وإلغاء فواتير',
+      reception: 'مرضى وزيارات ومواعيد',
+      reception_supervisor: 'استقبال + دمج ملفات',
+      doctor: 'عيادات وملف طبي وطلبات',
+      nurse: 'تمريض وأسرّة وطوارئ',
+      lab_tech: 'نتائج المعمل',
+      radiology_tech: 'تقارير الأشعة',
+      pharmacist: 'صيدلية ومخزون',
+      storekeeper: 'مخازن وتسويات',
+      quality: 'مؤشرات وحوادث',
+      data_protection_officer: 'حماية بيانات وتدقيق',
+      internal_auditor: 'مراجعة داخلية',
+      it_admin: 'إدارة المستخدمين'
+    };
+    const TEMPLATES = [
+      { label: 'طبيب', roles: ['doctor'] },
+      { label: 'تمريض', roles: ['nurse'] },
+      { label: 'استقبال', roles: ['reception'] },
+      { label: 'خزنة', roles: ['cashier'] },
+      { label: 'محاسب', roles: ['accountant'] },
+      { label: 'معمل', roles: ['lab_tech'] },
+      { label: 'أشعة', roles: ['radiology_tech'] },
+      { label: 'صيدلي', roles: ['pharmacist'] },
+      { label: 'مخازن', roles: ['storekeeper'] },
+      { label: 'جودة', roles: ['quality'] },
+      { label: 'تقنية معلومات', roles: ['it_admin'] }
+    ];
 
     function msg(t, err) {
       const el = $('msg');
@@ -127,15 +166,38 @@
     function buildRoleGrid() {
       const grid = $('roleGrid');
       const filter = $('roleFilter');
+      const templates = $('templates');
       grid.replaceChildren();
       filter.replaceChildren(new Option('الكل', ''));
+      templates.replaceChildren();
       for (const role of ROLE_ORDER) {
         const id = 'role_' + role;
         const lab = document.createElement('label');
-        lab.innerHTML = `<input type="checkbox" id="${id}" value="${role}" /> ${ROLE_LABELS[role]}`;
+        lab.title = ROLE_DESC[role] || '';
+        lab.innerHTML = `<input type="checkbox" id="${id}" value="${role}" /> <span><strong>${ROLE_LABELS[role]}</strong><br><span class="list-meta">${ROLE_DESC[role] || ''}</span></span>`;
         grid.append(lab);
         filter.append(new Option(ROLE_LABELS[role], role));
       }
+      for (const tpl of TEMPLATES) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'btn';
+        b.textContent = tpl.label;
+        b.onclick = () => {
+          document.querySelectorAll('#roleGrid input').forEach((inp) => {
+            inp.checked = tpl.roles.includes(inp.value);
+          });
+          updateRoleHint();
+        };
+        templates.append(b);
+      }
+      grid.addEventListener('change', updateRoleHint);
+    }
+    function updateRoleHint() {
+      const roles = selectedRoles();
+      $('roleHint').textContent = roles.length
+        ? roles.map((r) => (ROLE_LABELS[r] || r) + ': ' + (ROLE_DESC[r] || '')).join(' · ')
+        : 'اختر الأدوار المناسبة لمهام الموظف';
     }
 
     function resetForm() {

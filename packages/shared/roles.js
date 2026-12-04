@@ -196,6 +196,9 @@ const RolePermissions = {
   [Roles.IT_ADMIN]: [
     'user:manage', 'role:assign', 'audit:read'
   ],
+  [Roles.DATA_PROTECTION_OFFICER]: [
+    'patient:read', 'patient:export', 'audit:read', 'report:operational'
+  ],
   [Roles.INTERNAL_AUDITOR]: [
     'audit:read', 'report:financial', 'patient:read', 'invoice:read', 'invoice:pay'
   ]
