@@ -23,6 +23,7 @@ const serviceCatalog = require('./modules/services/services.service');
 const inventory = require('./modules/inventory/inventory.service');
 const contracts = require('./modules/contracts/contracts.service');
 const quality = require('./modules/quality/quality.service');
+const bloodBank = require('./modules/blood-bank/blood-bank.service');
 const waitingReceipt = require('./modules/billing/waiting-receipt.service');
 const cashier = require('./modules/cashier/cashier.service');
 const reports = require('./modules/reports/reports.service');
@@ -452,6 +453,34 @@ function buildApiRouter() {
   }));
   r.get('/quality/summary', authenticate, requirePermission('quality:read'), wrap(async (req, res) => {
     res.json(await quality.getIndicatorSummary(req.user));
+  }));
+
+  // Blood bank
+  r.get('/blood/units', authenticate, requirePermission('blood:read'), wrap(async (req, res) => {
+    res.json(await bloodBank.listUnits(req.query, req.user));
+  }));
+  r.get('/blood/summary', authenticate, requirePermission('blood:read'), wrap(async (req, res) => {
+    res.json(await bloodBank.getStockSummary(req.user));
+  }));
+  r.get('/blood/available', authenticate, requirePermission('blood:read'), wrap(async (req, res) => {
+    res.json(await bloodBank.getAvailableByType(req.query.bloodType || null, req.user));
+  }));
+  r.post('/blood/units', authenticate, requirePermission('blood:manage'), validate('bloodUnitAdd'), wrap(async (req, res) => {
+    res.status(201).json(await bloodBank.addUnit(req.body, req.user));
+  }));
+  r.post('/blood/issue', authenticate, requirePermission('blood:manage'), validate('bloodIssue'), wrap(async (req, res) => {
+    res.json(await bloodBank.issueUnit(req.body.unitId, req.body.patientId, req.user));
+  }));
+
+  // Quality incidents
+  r.get('/quality/incidents', authenticate, requirePermission('quality:read'), wrap(async (req, res) => {
+    res.json(await quality.listIncidents(req.query, req.user));
+  }));
+  r.post('/quality/incidents', authenticate, requirePermission('quality:record'), validate('qualityIncident'), wrap(async (req, res) => {
+    res.status(201).json(await quality.reportIncident(req.body, req.user));
+  }));
+  r.post('/quality/incidents/:id/resolve', authenticate, requirePermission('quality:record'), intParam, validate('qualityResolve'), wrap(async (req, res) => {
+    res.json(await quality.resolveIncident(req.params.id, req.body.resolutionNotes, req.user));
   }));
 
   // ---------- Audit ----------

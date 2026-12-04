@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>الجودة والحوادث | Quality</title>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../assets/css/tokens.css" />
+  <link rel="stylesheet" href="../../assets/css/dashboard.css" />
+  <link rel="stylesheet" href="../../assets/css/forms.css" />
+  <style>
+    .two-col{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:var(--space-6);align-items:start}
+    table{width:100%;border-collapse:collapse} th,td{padding:10px 12px;border-bottom:1px solid var(--color-border);text-align:right;font-size:.9rem}
+    th{color:var(--color-text-muted);font-size:.78rem}
+    #msg{min-height:1.3em;margin-bottom:10px} #msg.error{color:#b42318} #msg.ok{color:#027a48}
+    .summary-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:16px}
+    .sum-card{background:var(--color-surface-soft);border:1px solid var(--color-border);border-radius:12px;padding:12px;text-align:center}
+    .sum-card strong{display:block;font-size:1.3rem;color:var(--color-accent)}
+    @media(max-width:960px){.two-col,.summary-grid{grid-template-columns:1fr 1fr}}
+  </style>
+</head>
+<body>
+  <div class="app-layout"><main class="main-content">
+    <header class="top-header">
+      <div><h1>الجودة والحوادث</h1><span class="list-meta" id="userName"></span></div>
+      <div class="header-actions">
+        <button class="btn" type="button" id="langToggle"></button>
+        <button class="btn" type="button" id="themeToggle"></button>
+      </div>
+    </header>
+    <div class="page-content">
+      <p id="msg" role="status"></p>
+      
+<div class="two-col">
+  <div class="stack">
+    <section class="panel"><h2>مؤشر جودة</h2>
+      <form id="indForm">
+        <div class="field-row">
+          <div class="field"><label>الكود *</label><input id="code" required /></div>
+          <div class="field"><label>الاسم *</label><input id="name" required /></div>
+        </div>
+        <div class="field-row">
+          <div class="field"><label>القيمة *</label><input id="value" required inputmode="decimal" /></div>
+          <div class="field"><label>الفترة</label><select id="period"><option value="monthly">شهري</option><option value="quarterly">ربع سنوي</option><option value="yearly">سنوي</option></select></div>
+        </div>
+        <div class="field"><label>ملاحظات</label><textarea id="notes" rows="2"></textarea></div>
+        <div class="actions"><button class="btn btn-primary" type="submit">حفظ</button></div>
+      </form>
+    </section>
+    <section class="panel"><h2>بلاغ حادث</h2>
+      <form id="incForm">
+        <div class="field"><label>العنوان *</label><input id="title" required /></div>
+        <div class="field-row">
+          <div class="field"><label>التصنيف</label><select id="category"><option value="clinical">سريري</option><option value="medication">دواء</option><option value="fall">سقوط</option><option value="infection">عدوى</option><option value="complaint">شكوى</option><option value="other">أخرى</option></select></div>
+          <div class="field"><label>الخطورة</label><select id="severity"><option value="minor">بسيطة</option><option value="moderate">متوسطة</option><option value="major">كبيرة</option><option value="sentinel">حارس</option></select></div>
+        </div>
+        <div class="field"><label>الوصف</label><textarea id="description" rows="2"></textarea></div>
+        <div class="actions"><button class="btn btn-primary" type="submit">تسجيل</button></div>
+      </form>
+    </section>
+  </div>
+  <div class="stack">
+    <section class="panel"><div class="panel-title"><span>ملخص المؤشرات</span><button class="btn" type="button" id="refresh">تحديث</button></div><div id="summary"></div></section>
+    <section class="panel"><h2>الحوادث</h2>
+      <div style="overflow:auto;max-height:360px"><table><thead><tr><th>#</th><th>العنوان</th><th>خطورة</th><th>حالة</th><th></th></tr></thead><tbody id="incRows"></tbody></table></div>
+    </section>
+  </div>
+</div>
+
+    </div>
+  </main></div>
+  <script src="../../assets/js/i18n.js"></script>
+  <script src="../../assets/js/api.js"></script>
+  <script>
+    const $=id=>document.getElementById(id);
+    function msg(t,err=false){const el=$('msg');el.textContent=t||'';el.classList.toggle('error',!!err);el.classList.toggle('ok',!!t&&!err);}
+    
+async function loadAll(){
+  const rows=await api('/quality/summary'); const box=$('summary'); box.replaceChildren();
+  if(!rows.length){box.textContent='لا مؤشرات';} else {
+    const table=document.createElement('table'); table.innerHTML='<thead><tr><th>كود</th><th>عدد</th><th>متوسط</th></tr></thead>';
+    const tb=document.createElement('tbody');
+    for(const r of rows){const tr=document.createElement('tr');[r.code,r.records,r.avg_value].forEach(v=>{const td=document.createElement('td');td.textContent=v;tr.append(td);});tb.append(tr);}
+    table.append(tb); box.append(table);
+  }
+  const list=await api('/quality/incidents'); const itb=$('incRows'); itb.replaceChildren();
+  if(!list.length){const tr=document.createElement('tr');const td=document.createElement('td');td.colSpan=5;td.textContent='لا حوادث';td.style.textAlign='center';tr.append(td);itb.append(tr);return;}
+  for(const x of list){
+    const tr=document.createElement('tr');
+    [x.id,x.title,x.severity,x.status].forEach(v=>{const td=document.createElement('td');td.textContent=v;tr.append(td);});
+    const td=document.createElement('td');
+    if(x.status==='open'||x.status==='investigating'){const b=document.createElement('button');b.type='button';b.className='btn';b.textContent='إغلاق';
+      b.onclick=async()=>{const notes=prompt('ملاحظات الحل');try{await api('/quality/incidents/'+x.id+'/resolve',{resolutionNotes:notes||''},{method:'POST'});msg('تم الإغلاق');await loadAll();}catch(e){msg(e.message,true);}};td.append(b);}
+    tr.append(td); itb.append(tr);
+  }
+}
+$('indForm').onsubmit=async e=>{e.preventDefault();try{await api('/quality/indicators',{code:$('code').value.trim(),name:$('name').value.trim(),value:$('value').value,period:$('period').value,notes:$('notes').value||undefined});msg('تم الحفظ');$('indForm').reset();await loadAll();}catch(err){msg(err.message,true);}};
+$('incForm').onsubmit=async e=>{e.preventDefault();try{await api('/quality/incidents',{title:$('title').value.trim(),category:$('category').value,severity:$('severity').value,description:$('description').value||undefined});msg('تم البلاغ');$('incForm').reset();await loadAll();}catch(err){msg(err.message,true);}};
+$('refresh').onclick=()=>loadAll().catch(e=>msg(e.message,true));
+
+    i18n.initToggle($('langToggle'));
+    if(typeof session!=='undefined'&&session.user)$('userName').textContent=session.user.fullName||'';
+    i18n.ready.then(()=>{initTheme($('themeToggle'));document.body.append(Object.assign(document.createElement('script'),{src:'../../assets/js/nav.js'}));return typeof loadAll==='function'?loadAll():null;}).catch(e=>msg(e.message,true));
+  </script>
+</body>
+</html>

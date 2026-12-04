@@ -226,6 +226,23 @@ const schemas = {
   }),
 
   // Quality (Phase 10)
+
+  bloodUnitAdd: z.object({
+    bloodType: z.enum(['A+','A-','B+','B-','AB+','AB-','O+','O-']),
+    donorId: optional(text(80)),
+    collectedAt: optional(z.string().max(40)),
+    expiryDate: text(20),
+    volumeMl: z.coerce.number().int().min(50).max(600).default(450)
+  }),
+  bloodIssue: z.object({ unitId: id, patientId: id }),
+  qualityIncident: z.object({
+    title: text(200),
+    category: z.enum(['clinical','medication','fall','infection','complaint','other']).default('other'),
+    severity: z.enum(['minor','moderate','major','sentinel']).default('minor'),
+    description: optional(z.string().max(4000)),
+    patientId: optional(id)
+  }),
+  qualityResolve: z.object({ resolutionNotes: optional(z.string().max(2000)) }),
   qualityIndicator: z.object({
     code: text(80),
     name: text(200),

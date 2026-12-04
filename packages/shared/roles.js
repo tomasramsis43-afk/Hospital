@@ -104,6 +104,8 @@ const Permissions = {
   // Quality & Accreditation (Phase 10)
   'quality:read': 'عرض مؤشرات الجودة',
   'quality:record': 'تسجيل مؤشرات الجودة',
+  'blood:read': 'عرض بنك الدم',
+  'blood:manage': 'إدارة وحدات الدم',
   'report:operational': 'التقارير التشغيلية',
 
   // Admin
@@ -125,18 +127,22 @@ const RolePermissions = {
     'emr:read', 'user:manage', 'role:assign', 'settings:prices',
     'audit:read', 'report:financial', 'patient:export',
     'bed:read', 'admission:read', 'admission:discharge',
-    'er:read', 'er:create', 'er:triage', 'er:manage'
+    'er:read', 'er:create', 'er:triage', 'er:manage',
+    'inventory:read', 'contracts:read', 'contracts:manage',
+    'quality:read', 'quality:record', 'blood:read', 'report:operational'
   ],
   [Roles.MEDICAL_DIRECTOR]: [
     'surgery:read', 'surgery:schedule', 'surgery:checklist', 'surgery:manage', 'cssd:read',
     'patient:read', 'visit:read', 'emr:read', 'emr:write', 'order:create',
     'bed:read', 'bed:manage', 'admission:create', 'admission:read', 'admission:discharge',
     'nursing:read', 'report:financial', 'audit:read',
-    'er:read', 'er:create', 'er:triage', 'er:manage'
+    'er:read', 'er:create', 'er:triage', 'er:manage',
+    'quality:read', 'quality:record', 'blood:read', 'blood:manage', 'report:operational'
   ],
   [Roles.FINANCIAL_DIRECTOR]: [
     'invoice:read', 'invoice:cancel_decide', 'invoice:pay', 'invoice:void', 'invoice:refund', 'discount:approve',
-    'shift:close', 'report:financial', 'audit:read', 'settings:prices'
+    'shift:close', 'report:financial', 'audit:read', 'settings:prices',
+    'contracts:read', 'contracts:manage', 'inventory:read'
   ],
   [Roles.CASHIER]: [
     'patient:read', 'invoice:read', 'invoice:approve', 'invoice:cancel_decide', 'invoice:pay', 'shift:open',
@@ -179,13 +185,13 @@ const RolePermissions = {
     'patient:read', 'order:create', 'radiology:report'
   ],
   [Roles.PHARMACIST]: [
-    'patient:read', 'inventory:read', 'inventory:manage'
+    'patient:read', 'inventory:read', 'inventory:manage', 'blood:read', 'blood:manage'
   ],
   [Roles.STOREKEEPER]: [
-    'patient:read', 'inventory:read', 'inventory:manage', 'stock:adjust'
+    'patient:read', 'inventory:read', 'inventory:manage', 'stock:adjust', 'blood:read', 'blood:manage'
   ],
   [Roles.QUALITY]: [
-    'patient:read', 'quality:read', 'quality:record', 'report:operational'
+    'patient:read', 'quality:read', 'quality:record', 'report:operational', 'blood:read'
   ],
   [Roles.IT_ADMIN]: [
     'user:manage', 'role:assign', 'audit:read'
