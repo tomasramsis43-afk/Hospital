@@ -7,6 +7,7 @@ const { logger } = require('../../core/logger/logger');
 const { Money } = require('../../core/money/Money');
 const { isDatabaseMock, getPool, withTransaction } = require('../../core/db/pool');
 const audit = require('../../core/audit/audit');
+const ledger = require('../ledger/ledger.service');
 
 const branchOf = (user) => user?.branchId || 1;
 function requireDb() {
@@ -229,6 +230,32 @@ async function createSale(data, user) {
           AND created_at > NOW() - INTERVAL '1 minute'`,
       [String(sale.id), user?.id ?? null]).catch(() => {});
 
+    // Accounting: cash/bank + revenue, COGS + inventory
+    const cashAccount = paymentMethod === 'cash' ? ledger.Accounts.CASH : ledger.Accounts.BANK;
+    const totalNum = Number(total);
+    const discNum = Number(disc);
+    const cogs = lineRows.reduce((s, ln) => s + Number(ln.unitCost || 0) * Number(ln.quantity || 0), 0);
+    const cogsN = Number(Money.normalize(cogs));
+    const journalLines = [];
+    if (totalNum > 0) {
+      journalLines.push({ accountCode: cashAccount, debit: totalNum, memo: 'تحصيل بيع صيدلية' });
+      journalLines.push({ accountCode: ledger.Accounts.PHARM_REV, credit: totalNum, memo: 'إيراد صيدلية' });
+    }
+    if (cogsN > 0) {
+      journalLines.push({ accountCode: '5100', debit: cogsN, memo: 'تكلفة بضاعة مباعة' });
+      journalLines.push({ accountCode: ledger.Accounts.INV, credit: cogsN, memo: 'صرف مخزون' });
+    }
+    if (journalLines.length >= 2) {
+      await ledger.postBalancedJournal(client, {
+        description: `بيع صيدلية ${sale.invoice_number}${discNum ? ' (بعد خصم ' + discNum + ')' : ''}`,
+        lines: journalLines,
+        branchId: branchOf(user),
+        createdBy: user?.id,
+        referenceType: 'pharmacy_sale',
+        referenceId: sale.id
+      });
+    }
+
     await audit.record(client, { user, action: 'pharmacy.sale', entity: 'pharmacy_sale', entityId: sale.id,
       after: { invoiceNumber: sale.invoice_number, total } });
     logger.info('Pharmacy sale', { invoice: sale.invoice_number, total });
@@ -305,6 +332,31 @@ async function voidSale(id, reason, user) {
     await client.query(
       `UPDATE pharmacy_sales SET status = 'voided', notes = COALESCE(notes,'') || $2 WHERE id = $1`,
       [id, reason ? `\nإلغاء: ${reason}` : '\nملغاة']);
+    // Reverse accounting
+    const payMethod = sale.paymentMethod || 'cash';
+    const cashAccount = payMethod === 'cash' ? ledger.Accounts.CASH : ledger.Accounts.BANK;
+    const totalNum = Number(sale.total || 0);
+    const cogs = (sale.items || []).reduce((s, ln) => s + Number(ln.unitCost || 0) * Number(ln.quantity || 0), 0);
+    const cogsN = Number(Money.normalize(cogs));
+    const revLines = [];
+    if (totalNum > 0) {
+      revLines.push({ accountCode: ledger.Accounts.PHARM_REV, debit: totalNum, memo: 'عكس إيراد' });
+      revLines.push({ accountCode: cashAccount, credit: totalNum, memo: 'عكس تحصيل' });
+    }
+    if (cogsN > 0) {
+      revLines.push({ accountCode: ledger.Accounts.INV, debit: cogsN, memo: 'إرجاع مخزون' });
+      revLines.push({ accountCode: '5100', credit: cogsN, memo: 'عكس تكلفة' });
+    }
+    if (revLines.length >= 2) {
+      await ledger.postBalancedJournal(client, {
+        description: `إلغاء بيع صيدلية ${sale.invoiceNumber || id}`,
+        lines: revLines,
+        branchId: branchOf(user),
+        createdBy: user?.id,
+        referenceType: 'pharmacy_sale_void',
+        referenceId: id
+      });
+    }
     await audit.record(client, { user, action: 'pharmacy.void', entity: 'pharmacy_sale', entityId: id, after: { reason } });
     return getSale(id, user, client);
   }, user);
@@ -478,6 +530,32 @@ async function createPurchase(data, user) {
          VALUES ($1,$2,'in',$3,$4,$5,'pharmacy_purchase',$6,$7,$8)`,
         [ln.item.id, lotId, ln.qty, upd[0].quantity, 'فاتورة شراء ' + purchase.purchase_number,
          String(purchase.id), branchOf(user), user?.id ?? null]);
+    }
+    // Accounting: inventory + VAT (input) vs AP
+    const invAmt = Number(Money.normalize(Math.max(0, Number(subtotal) - Number(disc))));
+    const vatN = Number(vatAmount);
+    const totalN = Number(total);
+    const purLines = [];
+    if (invAmt > 0) purLines.push({ accountCode: ledger.Accounts.INV, debit: invAmt, memo: 'مخزون مشتريات' });
+    if (vatN > 0) purLines.push({ accountCode: '2200', debit: vatN, memo: 'ضريبة مشتريات (قابلة للخصم)' });
+    if (totalN > 0) purLines.push({ accountCode: ledger.Accounts.AP, credit: totalN, memo: 'ذمم موردين' });
+    // balance if VAT+inv != total due to rounding
+    const dSum = purLines.filter((l) => l.debit).reduce((s, l) => s + l.debit, 0);
+    const cSum = purLines.filter((l) => l.credit).reduce((s, l) => s + l.credit, 0);
+    if (Math.abs(dSum - cSum) > 0.02 && purLines.length) {
+      const fix = Number(Money.normalize(cSum - dSum));
+      if (fix > 0) purLines.push({ accountCode: '5200', debit: fix, memo: 'تسوية تقريب شراء' });
+      else if (fix < 0) purLines.push({ accountCode: '5200', credit: Math.abs(fix), memo: 'تسوية تقريب شراء' });
+    }
+    if (purLines.length >= 2) {
+      await ledger.postBalancedJournal(client, {
+        description: `شراء صيدلية ${purchase.purchase_number}`,
+        lines: purLines,
+        branchId: branchOf(user),
+        createdBy: user?.id,
+        referenceType: 'pharmacy_purchase',
+        referenceId: purchase.id
+      });
     }
     await audit.record(client, { user, action: 'pharmacy.purchase', entity: 'pharmacy_purchase', entityId: purchase.id,
       after: { purchaseNumber: purchase.purchase_number, total } });

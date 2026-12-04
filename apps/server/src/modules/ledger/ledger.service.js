@@ -89,6 +89,55 @@ async function upsertAccount(data, user) {
   return { code: r.code, nameAr: r.name_ar, type: r.account_type, active: r.active };
 }
 
+/**
+ * Post balanced multi-line journal inside an existing transaction client.
+ * lines: [{ accountCode, debit?, credit?, memo? }]
+ */
+async function postBalancedJournal(client, {
+  description, lines, branchId, createdBy, referenceType = null, referenceId = null, entryDate = null
+}) {
+  if (!client) throw new Error('client required');
+  if (!lines || lines.length < 2) return null;
+  let totalDebit = 0;
+  let totalCredit = 0;
+  const cleaned = [];
+  for (const ln of lines) {
+    const d = Number(Money.normalize(ln.debit || 0));
+    const c = Number(Money.normalize(ln.credit || 0));
+    if (d <= 0 && c <= 0) continue;
+    if (d > 0 && c > 0) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'سطر قيد لا يكون مدين ودائن معاً', 400);
+    totalDebit += d;
+    totalCredit += c;
+    cleaned.push({ accountCode: ln.accountCode, debit: d, credit: c, memo: ln.memo || null });
+  }
+  totalDebit = Number(Money.normalize(totalDebit));
+  totalCredit = Number(Money.normalize(totalCredit));
+  if (cleaned.length < 2) return null;
+  if (Math.abs(totalDebit - totalCredit) > 0.02) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR,
+      `قيد غير متوازن: مدين ${totalDebit} ≠ دائن ${totalCredit}`, 400);
+  }
+  try {
+    const { rows: je } = await client.query(
+      `INSERT INTO journal_entries (entry_number, entry_date, description, reference_type, reference_id, status, branch_id, created_by)
+       VALUES ('JV' || lpad(nextval('journal_entry_seq')::text, 8, '0'), COALESCE($1::date, CURRENT_DATE), $2, $3, $4, 'posted', $5, $6)
+       RETURNING id, entry_number`,
+      [entryDate, description || 'قيد', referenceType, referenceId != null ? String(referenceId) : null,
+       branchId, createdBy ?? null]);
+    for (const ln of cleaned) {
+      await client.query(
+        `INSERT INTO journal_lines (entry_id, account_code, debit, credit, line_memo)
+         VALUES ($1,$2,$3,$4,$5)`,
+        [je[0].id, ln.accountCode, Money.normalize(ln.debit), Money.normalize(ln.credit), ln.memo]);
+    }
+    return { id: je[0].id, entryNumber: je[0].entry_number };
+  } catch (err) {
+    // Chart/journal not migrated yet
+    if (err.code === '42P01') return null;
+    throw err;
+  }
+}
+
 async function postJournal(data, user) {
   requireDb();
   const { entryDate = null, description = '', lines = [], referenceType = null, referenceId = null } = data;
@@ -279,7 +328,7 @@ async function dashboard(user) {
 }
 
 module.exports = {
-  Accounts, accountForMethod, postEntry, getEntriesByReference,
+  Accounts, accountForMethod, postEntry, postBalancedJournal, getEntriesByReference,
   listAccounts, upsertAccount, postJournal, getJournal, listJournals,
   trialBalance, incomeStatement, accountStatement, dashboard
 };
