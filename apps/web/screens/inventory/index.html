@@ -4,20 +4,30 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>المخازن | Inventory</title>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="../../assets/css/tokens.css" />
   <link rel="stylesheet" href="../../assets/css/dashboard.css" />
   <style>
-    .panel {
-      background: var(--color-surface); border-radius: var(--card-radius);
-      border: 1px solid var(--color-border); padding: var(--space-5); box-shadow: var(--card-shadow);
-      margin-bottom: var(--space-5);
-    }
-    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
-    th { text-align: right; padding: 10px 8px; border-bottom: 1px solid var(--color-border); color: var(--color-text-muted); font-weight: 500; }
-    td { padding: 10px 8px; border-bottom: 1px solid var(--color-border); }
-    .low { color: #C45C5C; font-weight: 600; }
-    .ok { color: #2E7D4F; }
+    .panel{background:var(--color-surface);border:1px solid var(--color-border);border-radius:var(--card-radius);box-shadow:var(--card-shadow);padding:var(--space-5);margin-bottom:var(--space-5)}
+    table{width:100%;border-collapse:collapse;font-size:0.9rem}
+    th{text-align:right;padding:10px 8px;border-bottom:1px solid var(--color-border);color:var(--color-text-muted);font-weight:500}
+    td{padding:10px 8px;border-bottom:1px solid var(--color-border)}
+    .low{color:#C45C5C;font-weight:600}.ok{color:#2E7D4F}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:var(--space-4)}
+    .field{display:flex:flex-direction:column;gap:6px}
+    .field label{font-size:0.85rem;color:var(--color-text-muted)}
+    .field input,.field select{width:100%;padding:10px;border:1px solid var(--color-border);border-radius:8px;background:var(--color-bg);color:var(--color-text-primary);font:inherit}
+    .row{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end}
+    .btn{padding:10px 16px;border:none;border-radius:8px;background:var(--color-primary,#17263C);color:#fff;font:inherit;cursor:pointer;font-weight:600}
+    .btn.secondary{background:var(--color-surface);color:var(--color-text-primary);border:1px solid var(--color-border)}
+    .btn-sm{padding:6px 10px;font-size:0.85rem}
+    .message{color:#2E7D4F;min-height:20px;font-size:0.9rem}
+    .message.error{color:#C45C5C}
+    .badge{display:inline-block;padding:2px 8px;border-radius:10px;font-size:0.75rem;font-weight:700;background:var(--color-surface);color:var(--color-text-primary);border:1px solid var(--color-border)}
+    .badge.warn{background:rgba(196,92,92,0.15);color:#C45C5C}
+    .form-panel{display:none}
+    .form-panel.open{display:block}
+    @media(max-width:650px){.grid{grid-template-columns:1fr}}
   </style>
 </head>
 <body>
@@ -26,86 +36,182 @@
       <header class="top-header">
         <div>
           <strong>المخازن</strong>
-          <span style="color:var(--color-text-muted); margin-right:12px; font-size:0.9rem">المخزون والتنبيهات</span>
+          <span style="color:var(--color-text-muted); margin-right:12px; font-size:0.9rem">إدارة الأصناف والأرصدة والحركات</span>
         </div>
         <div class="header-actions">
-          <button class="icon-btn" id="themeToggle">🌙</button>
+          <button class="icon-btn" id="langToggle" title="تغيير اللغة">🌐</button>
+          <button class="icon-btn" id="themeToggle" title="الوضع الليلي">🌙</button>
         </div>
       </header>
 
       <div class="page-content">
+        <p id="message" class="message" role="status"></p>
+
+        <div class="row">
+          <div class="field" style="min-width:220px">
+            <label>إضافة / تعديل صنف</label>
+            <button class="btn" id="openItemForm">إضافة صنف جديد</button>
+          </div>
+          <div class="field" style="min-width:220px">
+            <label>تسجيل حركة مخزون</label>
+            <button class="btn secondary" id="openMoveForm">إدخال / صرف</button>
+          </div>
+          <button class="btn" id="refresh">تحديث البيانات</button>
+        </div>
+
         <div class="panel">
-          <div style="font-weight:600; margin-bottom:16px">أصناف منخفضة المخزون</div>
-          <table>
-            <thead>
-              <tr>
-                <th>الكود</th>
-                <th>الصنف</th>
-                <th>الكمية</th>
-                <th>الحد الأدنى</th>
-                <th>الحالة</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td>DRG-001</td>
-                <td>أموكسيسيلين 500 مجم</td>
-                <td class="low">8</td>
-                <td>20</td>
-                <td class="low">منخفض</td>
-              </tr>
-              <tr>
-                <td>SUP-014</td>
-                <td>سرنجة 5 مل</td>
-                <td class="low">45</td>
-                <td>100</td>
-                <td class="low">منخفض</td>
-              </tr>
-              <tr>
-                <td>DRG-088</td>
-                <td>إنسولين</td>
-                <td class="ok">120</td>
-                <td>30</td>
-                <td class="ok">طبيعي</td>
-              </tr>
-            </tbody>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+            <div style="font-weight:600">أصناف منخفضة المخزون</div>
+            <span id="lowCount" class="badge warn">0</span>
+          </div>
+          <table id="lowStockTable">
+            <thead><tr><th>الكود</th><th>الصنف</th><th>الكمية</th><th>الحد الأدنى</th><th>الفرع</th></tr></thead>
+            <tbody><tr><td colspan="5">جارٍ التحميل...</td></tr></tbody>
           </table>
         </div>
 
         <div class="panel">
-          <div style="font-weight:600; margin-bottom:16px">تنبيهات قرب انتهاء الصلاحية</div>
-          <table>
-            <thead>
-              <tr>
-                <th>الصنف</th>
-                <th>تاريخ الانتهاء</th>
-                <th>الكمية</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td>محلول ملح 500 مل</td>
-                <td>15 يناير 2027</td>
-                <td>24</td>
-              </tr>
-              <tr>
-                <td>قفازات معقمة</td>
-                <td>02 فبراير 2027</td>
-                <td>8 علب</td>
-              </tr>
-            </tbody>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+            <div style="font-weight:600">جميع الأصناف</div>
+            <label style="font-size:0.85rem;color:var(--color-text-muted)"><input type="checkbox" id="lowOnly"> عرض المنخفض مخزوناً فقط</label>
+          </div>
+          <table id="itemsTable">
+            <thead><tr><th>الكود</th><th>الصنف</th><th>الفئة</th><th>الكمية</th><th>الوحدة</th><th>السعر</th><th>الحالة</th><th>الإجراءات</th></tr></thead>
+            <tbody><tr><td colspan="8">جارٍ التحميل...</td></tr></tbody>
           </table>
+        </div>
+
+        <div class="panel">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+            <div style="font-weight:600">تنبيهات قرب انتهاء الصلاحية</div>
+            <span id="expiryCount" class="badge warn">0</span>
+          </div>
+          <table id="expiryTable">
+            <thead><tr><th>الصنف</th><th>رقم الدفعة</th><th>تاريخ الانتهاء</th><th>الكمية</th><th>المتبقي (أيام)</th></tr></thead>
+            <tbody><tr><td colspan="5">جارٍ التحميل...</td></tr></tbody>
+          </table>
+        </div>
+
+        <div class="panel form-panel" id="itemForm">
+          <div style="font-weight:600;margin-bottom:12px">بيانات الصنف</div>
+          <form id="itemFormEl">
+            <div class="grid">
+              <div class="field"><label>الكود (SKU)</label><input id="iSku" required maxlength="80"></div>
+              <div class="field"><label>اسم الصنف</label><input id="iName" required maxlength="200"></div>
+              <div class="field"><label>الفئة</label><select id="iCategory"><option value="general">عام</option><option value="drug">دواء</option><option value="supply">إمدادات</option><option value="consumable">استهلاكية</option><option value="equipment">معدات</option></select></div>
+              <div class="field"><label>الوحدة</label><input id="iUnit" value="piece"></div>
+              <div class="field"><label>الحد الأدنى للمخزون</label><input id="iMinStock" type="number" value="10"></div>
+              <div class="field"><label>السعر التكلفة للوحدة</label><input id="iUnitCost" type="number" step="0.01" min="0" value="0"></div>
+              <div class="field"><label>تاريخ الصلاحية (للدفعة)</label><input id="iExpiryDate" type="date"></div>
+              <div class="field"><label>رقم الدفعة</label><input id="iLotNumber" maxlength="100"></div>
+            </div>
+            <div class="row" style="margin-top:12px">
+              <button class="btn" type="submit">حفظ الصنف</button>
+              <button class="btn secondary" type="button" id="cancelItem">إلغاء</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="panel form-panel" id="moveForm">
+          <div style="font-weight:600;margin-bottom:12px">تسجيل حركة مخزون</div>
+          <form id="moveFormEl">
+            <div class="grid">
+              <div class="field"><label>كود الصنف (SKU)</label><input id="mSku" required maxlength="80"></div>
+              <div class="field"><label>نوع الحركة</label><select id="mType"><option value="in">إدخال</option><option value="out">صرف</option><option value="adjustment">تعديل رصيد</option></select></div>
+              <div class="field"><label>الكمية</label><input id="mQty" type="number" step="0.001" min="0.001" required></div>
+              <div class="field"><label>رقم الدفعة (للمواد ذات صلاحية)</label><input id="mLotNumber" maxlength="100"></div>
+              <div class="field"><label>سبب الحركة</label><input id="mReason" placeholder="مثال: توريد جديد / صرف لعيادة"></div>
+              <div class="field"><label>السعر التكلفة (لإدخال جديد)</label><input id="mUnitCost" type="number" step="0.01" min="0" value="0"></div>
+            </div>
+            <div class="row" style="margin-top:12px">
+              <button class="btn" type="submit">تسجيل الحركة</button>
+              <button class="btn secondary" type="button" id="cancelMove">إلغاء</button>
+            </div>
+          </form>
         </div>
       </div>
     </main>
   </div>
-  <script>
-    document.getElementById('themeToggle').addEventListener('click', () => {
-      document.documentElement.setAttribute('data-theme',
-        document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
-    });
-  </script>
+  <script src="../../assets/js/i18n.js"></script>
   <script src="../../assets/js/api.js"></script>
   <script src="../../assets/js/nav.js"></script>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const msg = (text, isError) => { const el = $('message'); el.textContent = text || ''; el.classList.toggle('error', !!isError); };
+    const money = (v) => Number(v || 0).toFixed(2);
+    const catLabel = { general: 'عام', drug: 'دواء', supply: 'إمدادات', consumable: 'استهلاكية', equipment: 'معدات' };
+    function setTable(id, rowsHtml) { $(id).querySelector('tbody').innerHTML = rowsHtml; }
+    async function loadItems() {
+      try {
+        const params = new URLSearchParams();
+        if ($('lowOnly').checked) params.set('lowStockOnly', 'true');
+        const list = await api('/inventory/items?' + params.toString());
+        $('lowCount').textContent = list.filter(i => i.quantity <= i.minStock).length;
+        const rows = list.map(i => {
+          const low = i.quantity <= i.minStock;
+          return `<tr><td><strong>${i.sku}</strong></td><td>${i.name}</td><td>${catLabel[i.category] || i.category}</td><td class="${low ? 'low' : 'ok'}">${i.quantity}</td><td>${i.unit}</td><td>${money(i.unitCost)} ج.م</td><td><span class="${low ? 'badge warn' : 'badge'}">${low ? 'منخفض' : 'طبيعي'}</span></td><td><button class="btn btn-sm" onclick="editItem('${i.sku}','${i.name}','${i.category}','${i.unit}',${i.minStock},${i.unitCost})">تعديل</button></td></tr>`;
+        }).join('');
+        setTable('itemsTable', rows || '<tr><td colspan="8">لا توجد أصناف</td></tr>');
+      } catch (e) { msg(e.message, true); }
+    }
+    async function loadLowStock() {
+      try {
+        const list = await api('/inventory/items?lowStockOnly=true');
+        const rows = list.map(i => `<tr><td><strong>${i.sku}</strong></td><td>${i.name}</td><td class="low">${i.quantity}</td><td>${i.minStock}</td><td>${i.branchId}</td></tr>`).join('');
+        setTable('lowStockTable', rows || '<tr><td colspan="5">لا توجد أصناف منخفضة المخزون</td></tr>');
+      } catch (e) { msg(e.message, true); }
+    }
+    async function loadExpiring() {
+      try {
+        const list = await api('/inventory/expiring?days=90');
+        $('expiryCount').textContent = list.length;
+        const now = new Date();
+        const rows = list.map(i => {
+          const days = Math.ceil((new Date(i.expiryDate) - now) / (1000*60*60*24));
+          return `<tr><td>${i.name}</td><td>${i.lotNumber || '—'}</td><td>${i.expiryDate}</td><td>${i.quantity}</td><td class="low">${days} يوماً</td></tr>`;
+        }).join('');
+        setTable('expiryTable', rows || '<tr><td colspan="5">لا توجد أصناف قريبة من انتهاء الصلاحية</td></tr>');
+      } catch (e) { msg(e.message, true); }
+    }
+    async function loadAll() { await Promise.all([loadItems(), loadLowStock(), loadExpiring()]); }
+    $('openItemForm').addEventListener('click', () => { $('itemForm').classList.toggle('open'); $('moveForm').classList.remove('open'); $('itemFormEl').reset(); $('iSku').disabled = false; });
+    $('cancelItem').addEventListener('click', () => { $('itemForm').classList.remove('open'); });
+    $('itemFormEl').onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        const body = { sku: $('iSku').value, name: $('iName').value, category: $('iCategory').value, unit: $('iUnit').value, minStock: Number($('iMinStock').value || 0), quantity: 0, unitCost: Number($('iUnitCost').value || 0), expiryDate: $('iExpiryDate').value || null, lotNumber: $('iLotNumber').value || null };
+        await api('/inventory/items', body);
+        msg('تم حفظ الصنف');
+        $('itemForm').classList.remove('open');
+        await loadAll();
+      } catch (err) { msg(err.message, true); }
+    };
+    $('openMoveForm').addEventListener('click', () => { $('moveForm').classList.toggle('open'); $('itemForm').classList.remove('open'); $('moveFormEl').reset(); });
+    $('cancelMove').addEventListener('click', () => { $('moveForm').classList.remove('open'); });
+    $('moveFormEl').onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        const body = { sku: $('mSku').value, quantity: Number($('mQty').value), type: $('mType').value, reason: $('mReason').value || '', lotNumber: $('mLotNumber').value || null, unitCost: Number($('mUnitCost').value || 0) };
+        await api('/inventory/move', body);
+        msg('تم تسجيل حركة المخزون');
+        $('moveForm').classList.remove('open');
+        await loadAll();
+      } catch (err) { msg(err.message, true); }
+    };
+    window.editItem = (sku, name, category, unit, minStock, unitCost) => {
+      $('iSku').value = sku; $('iSku').disabled = true;
+      $('iName').value = name; $('iCategory').value = category; $('iUnit').value = unit;
+      $('iMinStock').value = minStock; $('iUnitCost').value = unitCost;
+      $('itemForm').classList.add('open'); $('moveForm').classList.remove('open');
+    };
+    $('refresh').addEventListener('click', () => loadAll());
+    $('lowOnly').addEventListener('change', () => loadItems());
+    function initTheme(btn) {
+      const apply = (t) => { document.documentElement.dataset.theme = t; btn.textContent = t === 'dark' ? '☀️' : '🌙'; };
+      apply(localStorage.getItem('theme') || 'light');
+      btn.addEventListener('click', () => { const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; localStorage.setItem('theme', t); apply(t); });
+    }
+    i18n.ready.then(() => { initTheme($('themeToggle')); if (typeof i18n.initToggle === 'function') i18n.initToggle($('langToggle')); return loadAll(); }).catch((err) => { initTheme($('themeToggle')); msg(err.message, true); });
+  </script>
 </body>
 </html>
