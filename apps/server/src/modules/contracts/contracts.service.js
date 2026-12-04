@@ -1,8 +1,6 @@
 /**
  * Contracts & Insurance Service — Phase 9 (PostgreSQL)
- * Company/insurance contracts with coverage rules, patient linking, and copay calculation.
  */
-
 const { AppError, ErrorCodes } = require('../../core/errors/AppError');
 const { logger } = require('../../core/logger/logger');
 const { Money } = require('../../core/money/Money');
@@ -10,12 +8,14 @@ const { isDatabaseMock, getPool, withTransaction } = require('../../core/db/pool
 const audit = require('../../core/audit/audit');
 
 const branchOf = (user) => user?.branchId || 1;
-function requireDb() { if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'إدارة العقود تحتاج قاعدة بيانات', 503); }
+function requireDb() {
+  if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'إدارة العقود تحتاج قاعدة بيانات', 503);
+}
 
 const mapContract = (r) => ({
   id: r.id, companyName: r.company_name, contractNumber: r.contract_number,
   startDate: r.start_date, endDate: r.end_date, coveragePercent: r.coverage_percent,
-  maxCoverageAmount: r.max_coverage_amount ? Number(r.max_coverage_amount) : null,
+  maxCoverageAmount: r.max_coverage_amount != null ? Number(r.max_coverage_amount) : null,
   requiresApprovalAbove: Number(r.requires_approval_above),
   active: r.active, branchId: r.branch_id, createdBy: r.created_by, createdAt: r.created_at
 });
@@ -35,13 +35,13 @@ async function createContract(data, user) {
     const { rows } = await client.query(
       `INSERT INTO contracts (company_name,contract_number,start_date,end_date,coverage_percent,
         max_coverage_amount,requires_approval_above,active,branch_id,created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9) RETURNING *`,
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
       [companyName, contractNumber, startDate, endDate, coveragePercent,
-       maxCoverageAmount ? Money.normalize(maxCoverageAmount) : null,
+       maxCoverageAmount != null ? Money.normalize(maxCoverageAmount) : null,
        Money.normalize(requiresApprovalAbove), active, branchId, user?.id ?? null]);
     const contract = mapContract(rows[0]);
-    await audit.record(client, { user, action: 'contracts.create', entity: 'contract', entityId: contract.id, after: { companyName, contractNumber, coveragePercent } });
-    logger.info('Contract created', { id: contract.id, company: companyName });
+    await audit.record(client, { user, action: 'contracts.create', entity: 'contract', entityId: contract.id,
+      after: { companyName, contractNumber, coveragePercent } });
     return contract;
   }, user);
 }
@@ -49,33 +49,41 @@ async function createContract(data, user) {
 async function linkPatientToContract(patientId, contractId, membershipNumber = null, user) {
   requireDb();
   return withTransaction(async (client) => {
-    const { rows: contracts } = await client.query('SELECT * FROM contracts WHERE id = $1 AND branch_id = $2 AND active = true FOR UPDATE', [contractId, branchOf(user)]);
-    if (!contracts[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'العقد غير موجود أو غير نشط', 404);
+    const { rows: contracts } = await client.query(
+      'SELECT id FROM contracts WHERE id = $1 AND branch_id = $2 AND active = true',
+      [contractId, branchOf(user)]);
+    if (!contracts[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'العقد غير موجود', 404);
     const { rows: existing } = await client.query('SELECT id FROM patient_contracts WHERE patient_id = $1', [patientId]);
     if (existing[0]) {
-      await client.query('UPDATE patient_contracts SET contract_id = $1, membership_number = $2, linked_at = NOW() WHERE patient_id = $3 RETURNING *', [contractId, membershipNumber, patientId]);
+      await client.query(
+        'UPDATE patient_contracts SET contract_id = $1, membership_number = $2, linked_at = NOW() WHERE patient_id = $3',
+        [contractId, membershipNumber, patientId]);
     } else {
-      await client.query('INSERT INTO patient_contracts (patient_id, contract_id, membership_number) VALUES ($1,$2,$3)', [patientId, contractId, membershipNumber]);
+      await client.query(
+        'INSERT INTO patient_contracts (patient_id, contract_id, membership_number) VALUES ($1,$2,$3)',
+        [patientId, contractId, membershipNumber]);
     }
-    await audit.record(client, { user, action: 'contracts.link_patient', entity: 'patient_contract', entityId: patientId, after: { contractId, membershipNumber } });
+    await audit.record(client, { user, action: 'contracts.link_patient', entity: 'patient_contract',
+      entityId: patientId, after: { contractId, membershipNumber } });
     return getPatientContract(patientId, user);
   }, user);
 }
 
 function calculateCoverage(contract, totalAmount) {
   const total = parseFloat(Money.normalize(totalAmount));
-  const coverage = contract.coveragePercent / 100;
+  const coverage = (contract.coveragePercent || 0) / 100;
   let companyShare = total * coverage;
-  if (contract.maxCoverageAmount) {
+  if (contract.maxCoverageAmount != null) {
     const max = parseFloat(contract.maxCoverageAmount);
     if (companyShare > max) companyShare = max;
   }
-  const patientShare = total - companyShare;
+  const patientShare = Math.max(0, total - companyShare);
   return {
     total: Money.normalize(total),
     companyShare: Money.normalize(companyShare),
     patientShare: Money.normalize(patientShare),
-    requiresApproval: companyShare >= parseFloat(contract.requiresApprovalAbove)
+    coveragePercent: contract.coveragePercent || 0,
+    requiresApproval: companyShare >= parseFloat(contract.requiresApprovalAbove || 0)
   };
 }
 
@@ -87,16 +95,20 @@ async function getPatientContract(patientId, user) {
             c.coverage_percent, c.max_coverage_amount, c.requires_approval_above, c.active
        FROM patient_contracts pc
        JOIN contracts c ON c.id = pc.contract_id
-      WHERE pc.patient_id = $1 AND c.branch_id = $2 AND c.active = true`,
+      WHERE pc.patient_id = $1 AND c.branch_id = $2 AND c.active = true
+        AND c.start_date <= CURRENT_DATE AND c.end_date >= CURRENT_DATE`,
     [patientId, branchOf(user)]);
   if (!rows[0]) return null;
   const r = rows[0];
   return {
-    id: r.id, patientId, contractId: r.contract_id, membershipNumber: r.membership_number, linkedAt: r.linked_at,
-    contract: { id: r.contract_id, companyName: r.company_name, contractNumber: r.contract_number,
+    id: r.id, patientId: Number(patientId), contractId: r.contract_id,
+    membershipNumber: r.membership_number, linkedAt: r.linked_at,
+    contract: {
+      id: r.contract_id, companyName: r.company_name, contractNumber: r.contract_number,
       startDate: r.start_date, endDate: r.end_date, coveragePercent: r.coverage_percent,
-      maxCoverageAmount: r.max_coverage_amount ? Number(r.max_coverage_amount) : null,
-      requiresApprovalAbove: Number(r.requires_approval_above), active: r.active }
+      maxCoverageAmount: r.max_coverage_amount != null ? Number(r.max_coverage_amount) : null,
+      requiresApprovalAbove: Number(r.requires_approval_above), active: r.active
+    }
   };
 }
 
@@ -107,4 +119,109 @@ async function listContracts(user) {
   return rows.map(mapContract);
 }
 
-module.exports = { createContract, linkPatientToContract, calculateCoverage, getPatientContract, listContracts };
+async function setServicePrice(contractId, serviceId, price, user) {
+  requireDb();
+  return withTransaction(async (client) => {
+    const { rows: c } = await client.query(
+      'SELECT id FROM contracts WHERE id = $1 AND branch_id = $2', [contractId, branchOf(user)]);
+    if (!c[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'العقد غير موجود', 404);
+    const { rows } = await client.query(
+      `INSERT INTO contract_service_prices (contract_id, service_id, price)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (contract_id, service_id) DO UPDATE SET price = EXCLUDED.price
+       RETURNING *`,
+      [contractId, serviceId, Money.normalize(price)]);
+    await audit.record(client, { user, action: 'contracts.set_service_price', entity: 'contract_service_price',
+      entityId: rows[0].id, after: { contractId, serviceId, price: rows[0].price } });
+    return { id: rows[0].id, contractId, serviceId, price: Number(rows[0].price) };
+  }, user);
+}
+
+async function listServicePrices(contractId, user) {
+  requireDb();
+  const { rows } = await getPool().query(
+    `SELECT csp.*, s.name_ar, s.code
+       FROM contract_service_prices csp
+       JOIN services s ON s.id = csp.service_id
+       JOIN contracts c ON c.id = csp.contract_id
+      WHERE csp.contract_id = $1 AND c.branch_id = $2
+      ORDER BY s.name_ar`,
+    [contractId, branchOf(user)]);
+  return rows.map((r) => ({
+    id: r.id, contractId: r.contract_id, serviceId: r.service_id,
+    price: Number(r.price), serviceName: r.name_ar, serviceCode: r.code
+  }));
+}
+
+/** Resolve unit price for a service under a contract (contract price or catalog). */
+async function resolveServicePrice(client, contractId, serviceId, catalogPrice) {
+  if (!contractId) return catalogPrice;
+  const { rows } = await client.query(
+    'SELECT price FROM contract_service_prices WHERE contract_id = $1 AND service_id = $2',
+    [contractId, serviceId]);
+  return rows[0] ? rows[0].price : catalogPrice;
+}
+
+async function generateMonthlyClaim(contractId, year, month, user) {
+  requireDb();
+  const y = Number(year); const m = Number(month);
+  if (!y || !m || m < 1 || m > 12) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'سنة وشهر صالحان مطلوبان', 400);
+  return withTransaction(async (client) => {
+    const { rows: c } = await client.query(
+      'SELECT id FROM contracts WHERE id = $1 AND branch_id = $2', [contractId, branchOf(user)]);
+    if (!c[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'العقد غير موجود', 404);
+    const { rows: agg } = await client.query(
+      `SELECT COUNT(*)::int AS cnt,
+              COALESCE(SUM(company_share),0) AS company_share,
+              COALESCE(SUM(COALESCE(patient_share, total - company_share)),0) AS patient_share
+         FROM invoices
+        WHERE contract_id = $1 AND branch_id = $2
+          AND status NOT IN ('voided')
+          AND EXTRACT(YEAR FROM created_at) = $3
+          AND EXTRACT(MONTH FROM created_at) = $4`,
+      [contractId, branchOf(user), y, m]);
+    const a = agg[0];
+    const { rows } = await client.query(
+      `INSERT INTO insurance_claims
+         (contract_id, period_year, period_month, total_invoices, total_company_share, total_patient_share, status, branch_id, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,'draft',$7,$8)
+       ON CONFLICT (contract_id, period_year, period_month, branch_id) DO UPDATE SET
+         total_invoices = EXCLUDED.total_invoices,
+         total_company_share = EXCLUDED.total_company_share,
+         total_patient_share = EXCLUDED.total_patient_share
+       RETURNING *`,
+      [contractId, y, m, a.cnt, a.company_share, a.patient_share, branchOf(user), user?.id ?? null]);
+    const claim = rows[0];
+    await audit.record(client, { user, action: 'contracts.generate_claim', entity: 'insurance_claim',
+      entityId: claim.id, after: { year: y, month: m, totalInvoices: a.cnt } });
+    return {
+      id: claim.id, contractId, year: y, month: m,
+      totalInvoices: claim.total_invoices,
+      totalCompanyShare: Number(claim.total_company_share),
+      totalPatientShare: Number(claim.total_patient_share),
+      status: claim.status
+    };
+  }, user);
+}
+
+async function listClaims(user) {
+  requireDb();
+  const { rows } = await getPool().query(
+    `SELECT ic.*, c.company_name, c.contract_number
+       FROM insurance_claims ic
+       JOIN contracts c ON c.id = ic.contract_id
+      WHERE ic.branch_id = $1
+      ORDER BY ic.period_year DESC, ic.period_month DESC
+      LIMIT 100`, [branchOf(user)]);
+  return rows.map((r) => ({
+    id: r.id, contractId: r.contract_id, companyName: r.company_name, contractNumber: r.contract_number,
+    year: r.period_year, month: r.period_month, totalInvoices: r.total_invoices,
+    totalCompanyShare: Number(r.total_company_share), totalPatientShare: Number(r.total_patient_share),
+    status: r.status, createdAt: r.created_at
+  }));
+}
+
+module.exports = {
+  createContract, linkPatientToContract, calculateCoverage, getPatientContract, listContracts,
+  setServicePrice, listServicePrices, resolveServicePrice, generateMonthlyClaim, listClaims
+};

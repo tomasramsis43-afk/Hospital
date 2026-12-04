@@ -15,6 +15,7 @@ const audit = require('../../core/audit/audit');
 const outbox = require('../../jobs/outbox-relay');
 const ledger = require('../ledger/ledger.service');
 const auth = require('../auth/auth.service');
+const contracts = require('../contracts/contracts.service');
 
 function requireDb() {
   if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'الفواتير تحتاج قاعدة بيانات', 503);
@@ -32,6 +33,9 @@ const rowToInvoice = (r) => ({
   createdBy: r.created_by, sentAt: r.sent_at, approvedAt: r.approved_at, approvedBy: r.approved_by,
   returnedAt: r.returned_at, returnReason: r.return_reason,
   voidedAt: r.voided_at, voidReason: r.void_reason,
+  contractId: r.contract_id || null, coveragePercent: r.coverage_percent ?? null,
+  companyShare: r.company_share != null ? r.company_share : undefined,
+  patientShare: r.patient_share != null ? r.patient_share : undefined,
   patientName: r.patient_name, patientMrn: r.patient_mrn,
   cancelRequest: r.cancel_status ? { status: r.cancel_status, reason: r.cancel_reason,
     decisionNote: r.cancel_note, requestedAt: r.cancel_requested_at } : null
@@ -113,10 +117,19 @@ async function createInvoice({ visitId, items, discountPercent = 0, discountReas
        VALUES ('INV' || lpad(nextval('invoice_seq')::text, 8, '0'), $1,$2,$3,$4,$5,$6,$7,$8, 'sent', NOW()) RETURNING id`,
       [visit.id, visit.patient_id, visit.branch_id, userId(user), discount.percent, discount.reason, userId(user), discount.approvedBy]);
     const invoiceId = rows[0].id;
-    const resolved = items.map((item) => {
+    // Patient contract (coverage + optional negotiated prices)
+    const linked = await contracts.getPatientContract(visit.patient_id, user);
+    const contractId = linked?.contractId || null;
+    const contract = linked?.contract || null;
+
+    const resolved = [];
+    for (const item of items) {
       const service = byId.get(item.serviceId);
-      return { serviceId: service.id, description: service.name_ar, amount: service.price, quantity: item.quantity };
-    });
+      const amount = contractId
+        ? await contracts.resolveServicePrice(client, contractId, service.id, service.price)
+        : service.price;
+      resolved.push({ serviceId: service.id, description: service.name_ar, amount, quantity: item.quantity });
+    }
     await client.query(
       `INSERT INTO invoice_items (invoice_id, service_id, description, amount, quantity)
        SELECT $1, sid, d, a::numeric, q FROM unnest($2::int[], $3::text[], $4::text[], $5::int[]) AS t(sid,d,a,q)`,
@@ -128,10 +141,32 @@ async function createInvoice({ visitId, items, discountPercent = 0, discountReas
        UPDATE invoices SET subtotal = s.subtotal,
          discount = round(s.subtotal * $2::numeric / 100, 2),
          total = s.subtotal - round(s.subtotal * $2::numeric / 100, 2),
-         discount_approved_at = CASE WHEN discount_approved_by IS NULL THEN NULL ELSE NOW() END
-       FROM s WHERE invoices.id = $1 RETURNING invoices.*`, [invoiceId, discount.percent]);
+         discount_approved_at = CASE WHEN discount_approved_by IS NULL THEN NULL ELSE NOW() END,
+         contract_id = $3,
+         coverage_percent = $4,
+         company_share = $5,
+         patient_share = $6
+       FROM s WHERE invoices.id = $1 RETURNING invoices.*`,
+      [invoiceId, discount.percent, contractId,
+       contract ? contract.coveragePercent : null,
+       // placeholders updated below after we know total — first pass uses 0; recalculate
+       0, 0]);
     if (!(Number(upd.rows[0].total) > 0)) {
       throw new AppError(ErrorCodes.VALIDATION_ERROR, 'إجمالي الفاتورة يجب أن يكون أكبر من صفر', 400, { fields: ['items'] });
+    }
+    // Apply insurance coverage on the net total (after staff discount)
+    let invRow = upd.rows[0];
+    if (contract) {
+      const cov = contracts.calculateCoverage(contract, invRow.total);
+      const covUpd = await client.query(
+        `UPDATE invoices SET company_share = $2, patient_share = $3, coverage_percent = $4
+          WHERE id = $1 RETURNING *`,
+        [invoiceId, cov.companyShare, cov.patientShare, cov.coveragePercent]);
+      invRow = covUpd.rows[0];
+      upd.rows[0] = invRow;
+    } else {
+      await client.query(
+        `UPDATE invoices SET company_share = 0, patient_share = total WHERE id = $1`, [invoiceId]);
     }
     await audit.record(client, { user, action: 'invoice.send', entity: 'invoice', entityId: invoiceId,
       after: { invoiceNumber: upd.rows[0].invoice_number, subtotal: upd.rows[0].subtotal,

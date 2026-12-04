@@ -60,6 +60,28 @@
         <div class="actions"><button class="btn btn-primary" type="submit">ربط</button></div>
       </form>
     </section>
+
+    <section class="panel"><h2>سعر خدمة للعقد</h2>
+      <form id="priceForm">
+        <div class="field-row">
+          <div class="field"><label>معرّف العقد *</label><input id="priceContractId" required inputmode="numeric" /></div>
+          <div class="field"><label>معرّف الخدمة *</label><input id="priceServiceId" required inputmode="numeric" /></div>
+        </div>
+        <div class="field"><label>السعر *</label><input id="priceValue" required inputmode="decimal" /></div>
+        <div class="actions"><button class="btn btn-primary" type="submit">حفظ السعر</button></div>
+      </form>
+    </section>
+    <section class="panel"><h2>مطالبة شهرية</h2>
+      <form id="claimForm">
+        <div class="field-row">
+          <div class="field"><label>معرّف العقد *</label><input id="claimContractId" required inputmode="numeric" /></div>
+          <div class="field"><label>السنة *</label><input id="claimYear" required type="number" /></div>
+        </div>
+        <div class="field"><label>الشهر *</label><input id="claimMonth" required type="number" min="1" max="12" /></div>
+        <div class="actions"><button class="btn btn-primary" type="submit">إنشاء / تحديث المطالبة</button></div>
+      </form>
+      <div id="claimsList" style="margin-top:12px"></div>
+    </section>
   </div>
   <div class="stack">
     <section class="panel">
@@ -86,7 +108,13 @@ $('form').onsubmit=async e=>{e.preventDefault();try{await api('/contracts',{comp
 $('linkForm').onsubmit=async e=>{e.preventDefault();try{await api('/contracts/link-patient',{patientId:Number($('patientId').value),contractId:Number($('linkContractId').value),membershipNumber:$('membershipNumber').value.trim()||undefined});msg('تم الربط');$('linkForm').reset();}catch(err){msg(err.message,true);}};
 $('refresh').onclick=()=>loadAll().catch(e=>msg(e.message,true));
 
-    i18n.initToggle($('langToggle'));
+    
+$('priceForm')&&($('priceForm').onsubmit=async e=>{e.preventDefault();try{await api('/contracts/'+$('priceContractId').value+'/prices',{serviceId:Number($('priceServiceId').value),price:$('priceValue').value});msg('تم حفظ سعر الخدمة');$('priceForm').reset();}catch(err){msg(err.message,true);}});
+$('claimForm')&&($('claimForm').onsubmit=async e=>{e.preventDefault();try{const r=await api('/contracts/'+$('claimContractId').value+'/claims',{year:Number($('claimYear').value),month:Number($('claimMonth').value)});msg('مطالبة: فواتير '+r.totalInvoices+' | حصة الشركة '+r.totalCompanyShare);await loadClaims();}catch(err){msg(err.message,true);}});
+async function loadClaims(){try{const list=await api('/contracts/claims');const box=$('claimsList');if(!box)return;if(!list.length){box.textContent='لا مطالبات';return;}box.innerHTML='<table><thead><tr><th>شركة</th><th>فترة</th><th>فواتير</th><th>حصة الشركة</th><th>حالة</th></tr></thead><tbody>'+list.map(c=>'<tr><td>'+c.companyName+'</td><td>'+c.year+'-'+c.month+'</td><td>'+c.totalInvoices+'</td><td>'+c.totalCompanyShare+'</td><td>'+c.status+'</td></tr>').join('')+'</tbody></table>';}catch(e){}}
+const _loadAll=loadAll;loadAll=async()=>{await _loadAll();await loadClaims();};
+
+i18n.initToggle($('langToggle'));
     if(typeof session!=='undefined'&&session.user)$('userName').textContent=session.user.fullName||'';
     i18n.ready.then(()=>{initTheme($('themeToggle'));document.body.append(Object.assign(document.createElement('script'),{src:'../../assets/js/nav.js'}));return typeof loadAll==='function'?loadAll():null;}).catch(e=>msg(e.message,true));
   </script>

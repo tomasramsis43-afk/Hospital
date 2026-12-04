@@ -24,6 +24,7 @@ const inventory = require('./modules/inventory/inventory.service');
 const contracts = require('./modules/contracts/contracts.service');
 const quality = require('./modules/quality/quality.service');
 const bloodBank = require('./modules/blood-bank/blood-bank.service');
+const equipment = require('./modules/equipment/equipment.service');
 const waitingReceipt = require('./modules/billing/waiting-receipt.service');
 const cashier = require('./modules/cashier/cashier.service');
 const reports = require('./modules/reports/reports.service');
@@ -442,6 +443,30 @@ function buildApiRouter() {
   }));
   r.get('/patients/:id/contract', authenticate, requirePermission('contracts:read'), intParam, wrap(async (req, res) => {
     res.json(await contracts.getPatientContract(req.params.id, req.user));
+  }));
+
+  r.post('/contracts/:id/prices', authenticate, requirePermission('contracts:manage'), intParam, wrap(async (req, res) => {
+    res.status(201).json(await contracts.setServicePrice(Number(req.params.id), Number(req.body.serviceId), req.body.price, req.user));
+  }));
+  r.get('/contracts/:id/prices', authenticate, requirePermission('contracts:read'), intParam, wrap(async (req, res) => {
+    res.json(await contracts.listServicePrices(Number(req.params.id), req.user));
+  }));
+  r.post('/contracts/:id/claims', authenticate, requirePermission('contracts:manage'), intParam, wrap(async (req, res) => {
+    res.status(201).json(await contracts.generateMonthlyClaim(Number(req.params.id), req.body.year, req.body.month, req.user));
+  }));
+  r.get('/contracts/claims', authenticate, requirePermission('contracts:read'), wrap(async (req, res) => {
+    res.json(await contracts.listClaims(req.user));
+  }));
+
+  // Equipment
+  r.get('/equipment', authenticate, requirePermission('inventory:read'), wrap(async (req, res) => {
+    res.json(await equipment.listAssets(req.user));
+  }));
+  r.post('/equipment', authenticate, requirePermission('inventory:manage'), wrap(async (req, res) => {
+    res.status(201).json(await equipment.upsertAsset(req.body, req.user));
+  }));
+  r.post('/equipment/maintenance', authenticate, requirePermission('inventory:manage'), wrap(async (req, res) => {
+    res.status(201).json(await equipment.recordMaintenance(req.body, req.user));
   }));
 
   // ---------- Quality & Accreditation (Phase 10) ----------
