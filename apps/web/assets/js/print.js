@@ -21,7 +21,7 @@
 <style>
   @page { size: A4; margin: 12mm; }
   * { box-sizing: border-box; }
-  body { font-family: 'IBM Plex Sans Arabic', Tahoma, sans-serif; color: #1a1a1a; background: #fff; margin: 0; padding: 16px; }
+  body { font-family: 'Readex Pro', Tahoma, sans-serif; color: #1a1a1a; background: #fff; margin: 0; padding: 16px; }
   .sheet { max-width: 180mm; margin: 0 auto; }
   .head { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #2E4A3B; padding-bottom: 12px; margin-bottom: 16px; }
   .brand { font-size: 1.25rem; font-weight: 700; color: #2E4A3B; }
