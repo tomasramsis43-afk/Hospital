@@ -33,6 +33,12 @@
   if (canManagePrices) {
     screens.splice(screens.length - 1, 0, ['services', 'إدارة الخدمات والأسعار', 'Services & pricing', true]);
   }
+  const canManageUsers = (session.user?.roles || []).some((role) =>
+    ['super_admin', 'general_manager', 'it_admin'].includes(role)
+  );
+  if (canManageUsers) {
+    screens.splice(screens.length - 1, 0, ['settings', 'الإعدادات والموظفين', 'Settings & HR', true]);
+  }
 
   const icons = {
     reception: '<path d="M15 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/>',
@@ -51,7 +57,8 @@
     'blood-bank': '<path d="M12 3c-3 4-6 7-6 10a6 6 0 0012 0c0-3-3-6-6-10z"/>',
     quality: '<path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7l8-4z"/><path d="M9 12l2 2 4-4"/>',
     reports: '<path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/><path d="M22 20H2"/>',
-    services: '<path d="M12 2v4M12 18v4M2 12h4M18 12h4"/><circle cx="12" cy="12" r="4"/><path d="M19.1 4.9l-2.8 2.8M7.7 16.3l-2.8 2.8M19.1 19.1l-2.8-2.8M7.7 7.7L4.9 4.9"/>'
+    services: '<path d="M12 2v4M12 18v4M2 12h4M18 12h4"/><circle cx="12" cy="12" r="4"/><path d="M19.1 4.9l-2.8 2.8M7.7 16.3l-2.8 2.8M19.1 19.1l-2.8-2.8M7.7 7.7L4.9 4.9"/>',
+    settings: '<circle cx="12" cy="12" r="3"/><path d="M12 1v2M12 21v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M1 12h2M21 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4"/>'
   };
 
   const icon = (name) =>

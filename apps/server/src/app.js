@@ -94,6 +94,27 @@ function buildApiRouter() {
   r.post('/users', authenticate, requirePermission('user:manage'), validate('user'), wrap(async (req, res) => {
     res.status(201).json(await auth.createUser(req.body, req.user));
   }));
+  r.get('/users', authenticate, requirePermission('user:manage'), wrap(async (req, res) => {
+    res.json(await auth.listUsers({
+      role: req.query.role, q: req.query.q, active: req.query.active, limit: req.query.limit
+    }, req.user));
+  }));
+  r.patch('/users/:id', authenticate, requirePermission('user:manage'), intParam, validate('userUpdate'), wrap(async (req, res) => {
+    res.json(await auth.updateUser(req.params.id, req.body, req.user));
+  }));
+  r.post('/users/:id/activate', authenticate, requirePermission('user:manage'), intParam, wrap(async (req, res) => {
+    res.json(await auth.setUserActive(req.params.id, true, req.user));
+  }));
+  r.post('/users/:id/deactivate', authenticate, requirePermission('user:manage'), intParam, wrap(async (req, res) => {
+    res.json(await auth.setUserActive(req.params.id, false, req.user));
+  }));
+  r.get('/roles', authenticate, requirePermission('user:manage'), wrap(async (req, res) => {
+    const { Roles: R, RolePermissions } = require('../../../packages/shared/roles');
+    res.json(Object.values(R).map((role) => ({
+      id: role,
+      permissions: RolePermissions[role] || []
+    })));
+  }));
   r.put('/users/:id/mfa', authenticate, requirePermission('user:manage'), intParam, validate('mfaPolicy'), wrap(async (req, res) => {
     res.json(await auth.setMfaRequired(req.params.id, req.body.required, req.user));
   }));

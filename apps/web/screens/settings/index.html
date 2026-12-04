@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>الإعدادات والموارد البشرية | Settings & HR</title>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../assets/css/tokens.css" />
+  <link rel="stylesheet" href="../../assets/css/dashboard.css" />
+  <link rel="stylesheet" href="../../assets/css/forms.css" />
+  <style>
+    .two-col{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1.2fr);gap:var(--space-6);align-items:start}
+    table{width:100%;border-collapse:collapse}
+    th,td{padding:10px 8px;border-bottom:1px solid var(--color-border);text-align:right;font-size:.88rem;vertical-align:top}
+    th{color:var(--color-text-muted);font-size:.75rem}
+    .role-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:6px}
+    .role-grid label{display:flex;gap:6px;align-items:center;font-size:.85rem;padding:6px 8px;border:1px solid var(--color-border);border-radius:8px;cursor:pointer}
+    .role-grid input{margin:0}
+    .badge{display:inline-block;padding:2px 8px;border-radius:999px;background:var(--color-bg);font-size:.72rem;margin:1px}
+    .badge.off{opacity:.5;text-decoration:line-through}
+    #msg{min-height:1.3em;margin-bottom:10px}
+    #msg.error{color:#b42318}#msg.ok{color:#027a48}
+    .filters{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px;align-items:end}
+    .filters .field{margin:0;min-width:140px}
+    @media(max-width:960px){.two-col{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+  <div class="app-layout"><main class="main-content">
+    <header class="top-header">
+      <div>
+        <h1>الإعدادات والموارد البشرية</h1>
+        <span class="list-meta" id="userName"></span>
+      </div>
+      <div class="header-actions">
+        <button class="btn" type="button" id="langToggle"></button>
+        <button class="btn" type="button" id="themeToggle"></button>
+      </div>
+    </header>
+    <div class="page-content">
+      <p id="msg" role="status"></p>
+      <div class="two-col">
+        <div class="stack">
+          <section class="panel">
+            <h2 id="formTitle">موظف جديد</h2>
+            <form id="staffForm">
+              <input type="hidden" id="editId" />
+              <div class="field-row">
+                <div class="field"><label>اسم المستخدم *</label><input id="username" required autocomplete="off" /></div>
+                <div class="field"><label>الاسم الكامل *</label><input id="fullName" required /></div>
+              </div>
+              <div class="field-row">
+                <div class="field"><label id="passwordLabel">كلمة المرور * (12+)</label><input id="password" type="password" minlength="12" autocomplete="new-password" /></div>
+                <div class="field"><label>التخصصات (للأطباء، افصل بفاصلة)</label><input id="specialties" placeholder="باطنة، قلب" /></div>
+              </div>
+              <div class="field">
+                <label>الأدوار *</label>
+                <div class="role-grid" id="roleGrid"></div>
+              </div>
+              <div class="actions">
+                <button class="btn btn-primary" type="submit" id="saveBtn">حفظ الموظف</button>
+                <button class="btn" type="button" id="resetBtn">تفريغ</button>
+              </div>
+            </form>
+          </section>
+          <section class="panel">
+            <h2>إعدادات النظام</h2>
+            <div id="settingsBox" class="muted">جارٍ التحميل…</div>
+          </section>
+        </div>
+        <div class="stack">
+          <section class="panel">
+            <div class="panel-title">
+              <span>دليل الموظفين</span>
+              <button class="btn" type="button" id="refreshUsers">تحديث</button>
+            </div>
+            <div class="filters">
+              <div class="field"><label>بحث</label><input id="q" placeholder="اسم أو مستخدم" /></div>
+              <div class="field"><label>الدور</label>
+                <select id="roleFilter"><option value="">الكل</option></select>
+              </div>
+              <div class="field"><label>الحالة</label>
+                <select id="activeFilter">
+                  <option value="">الكل</option>
+                  <option value="true">نشط</option>
+                  <option value="false">معطّل</option>
+                </select>
+              </div>
+              <button class="btn" type="button" id="searchBtn">بحث</button>
+            </div>
+            <div style="overflow:auto;max-height:640px">
+              <table>
+                <thead><tr><th>الاسم</th><th>المستخدم</th><th>الأدوار</th><th>حالة</th><th></th></tr></thead>
+                <tbody id="rows"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  </main></div>
+  <script src="../../assets/js/i18n.js"></script>
+  <script src="../../assets/js/api.js"></script>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const ROLE_LABELS = {
+      super_admin: 'مدير النظام', general_manager: 'المدير العام', medical_director: 'المدير الطبي',
+      financial_director: 'المدير المالي', accountant: 'محاسب', cashier: 'خزنة',
+      cashier_supervisor: 'مشرف خزنة', reception: 'استقبال', reception_supervisor: 'مشرف استقبال',
+      doctor: 'طبيب', nurse: 'تمريض', lab_tech: 'فني معمل', radiology_tech: 'فني أشعة',
+      pharmacist: 'صيدلي', storekeeper: 'أمين مخزن', quality: 'جودة',
+      data_protection_officer: 'حماية بيانات', internal_auditor: 'مراجع داخلي', it_admin: 'تقنية معلومات'
+    };
+    const ROLE_ORDER = Object.keys(ROLE_LABELS);
+
+    function msg(t, err) {
+      const el = $('msg');
+      el.textContent = t || '';
+      el.classList.toggle('error', !!err);
+      el.classList.toggle('ok', !!t && !err);
+    }
+
+    function selectedRoles() {
+      return [...document.querySelectorAll('#roleGrid input:checked')].map((i) => i.value);
+    }
+
+    function buildRoleGrid() {
+      const grid = $('roleGrid');
+      const filter = $('roleFilter');
+      grid.replaceChildren();
+      filter.replaceChildren(new Option('الكل', ''));
+      for (const role of ROLE_ORDER) {
+        const id = 'role_' + role;
+        const lab = document.createElement('label');
+        lab.innerHTML = `<input type="checkbox" id="${id}" value="${role}" /> ${ROLE_LABELS[role]}`;
+        grid.append(lab);
+        filter.append(new Option(ROLE_LABELS[role], role));
+      }
+    }
+
+    function resetForm() {
+      $('editId').value = '';
+      $('staffForm').reset();
+      $('username').disabled = false;
+      $('password').required = true;
+      $('passwordLabel').textContent = 'كلمة المرور * (12+)';
+      $('formTitle').textContent = 'موظف جديد';
+      $('saveBtn').textContent = 'حفظ الموظف';
+    }
+
+    function fillEdit(u) {
+      $('editId').value = u.id;
+      $('username').value = u.username;
+      $('username').disabled = true;
+      $('fullName').value = u.fullName || '';
+      $('password').value = '';
+      $('password').required = false;
+      $('passwordLabel').textContent = 'كلمة مرور جديدة (اختياري)';
+      $('specialties').value = (u.specialties || []).join('، ');
+      document.querySelectorAll('#roleGrid input').forEach((inp) => {
+        inp.checked = (u.roles || []).includes(inp.value);
+      });
+      $('formTitle').textContent = 'تعديل: ' + (u.fullName || u.username);
+      $('saveBtn').textContent = 'حفظ التعديلات';
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    async function loadUsers() {
+      const params = new URLSearchParams();
+      if ($('q').value.trim()) params.set('q', $('q').value.trim());
+      if ($('roleFilter').value) params.set('role', $('roleFilter').value);
+      if ($('activeFilter').value) params.set('active', $('activeFilter').value);
+      const list = await api('/users?' + params.toString());
+      const tb = $('rows');
+      tb.replaceChildren();
+      if (!list.length) {
+        const tr = document.createElement('tr');
+        tr.innerHTML = '<td colspan="5" style="text-align:center">لا موظفين</td>';
+        tb.append(tr);
+        return;
+      }
+      for (const u of list) {
+        const tr = document.createElement('tr');
+        const roles = (u.roles || []).map((r) => `<span class="badge">${ROLE_LABELS[r] || r}</span>`).join(' ');
+        const status = u.isActive === false ? '<span class="badge off">معطّل</span>' : '<span class="badge">نشط</span>';
+        const td1 = document.createElement('td'); td1.textContent = u.fullName || '';
+        const td2 = document.createElement('td'); td2.textContent = u.username || '';
+        const td3 = document.createElement('td'); td3.innerHTML = roles || '—';
+        const td4 = document.createElement('td'); td4.innerHTML = status;
+        const td5 = document.createElement('td');
+        const edit = document.createElement('button');
+        edit.className = 'btn'; edit.type = 'button'; edit.textContent = 'تعديل';
+        edit.onclick = () => fillEdit(u);
+        const toggle = document.createElement('button');
+        toggle.className = 'btn'; toggle.type = 'button';
+        toggle.textContent = u.isActive === false ? 'تفعيل' : 'تعطيل';
+        toggle.onclick = async () => {
+          try {
+            const path = u.isActive === false ? `/users/${u.id}/activate` : `/users/${u.id}/deactivate`;
+            await api(path, {});
+            msg(u.isActive === false ? 'تم التفعيل' : 'تم التعطيل');
+            await loadUsers();
+          } catch (e) { msg(e.message, true); }
+        };
+        td5.append(edit, toggle);
+        tr.append(td1, td2, td3, td4, td5);
+        tb.append(tr);
+      }
+    }
+
+    async function loadSettings() {
+      const box = $('settingsBox');
+      try {
+        const rows = await api('/settings');
+        if (!rows.length) { box.textContent = 'لا إعدادات مسجّلة بعد'; return; }
+        box.replaceChildren(...rows.map((r) => {
+          const div = document.createElement('div');
+          div.style.marginBottom = '8px';
+          div.innerHTML = `<strong>${r.key}</strong> <span class="list-meta">${r.description || ''}</span><br><code style="font-size:.8rem">${JSON.stringify(r.value)}</code>`;
+          return div;
+        }));
+      } catch (e) {
+        box.textContent = e.message || 'لا يمكن عرض الإعدادات';
+      }
+    }
+
+    $('staffForm').onsubmit = async (e) => {
+      e.preventDefault();
+      const roles = selectedRoles();
+      if (!roles.length) return msg('اختر دوراً واحداً على الأقل', true);
+      const specialties = ($('specialties').value || '').split(/[,،]/).map((s) => s.trim()).filter(Boolean);
+      const editId = $('editId').value;
+      try {
+        if (editId) {
+          const body = { fullName: $('fullName').value.trim(), roles, specialties };
+          if ($('password').value) body.password = $('password').value;
+          await api(`/users/${editId}`, body, { method: 'PATCH' });
+          msg('تم تحديث الموظف');
+        } else {
+          if (!$('password').value || $('password').value.length < 12) {
+            return msg('كلمة المرور 12 حرفاً على الأقل', true);
+          }
+          await api('/users', {
+            username: $('username').value.trim(),
+            password: $('password').value,
+            fullName: $('fullName').value.trim(),
+            roles,
+            specialties
+          });
+          msg('تم إنشاء الموظف');
+        }
+        resetForm();
+        await loadUsers();
+      } catch (err) { msg(err.message, true); }
+    };
+
+    $('resetBtn').onclick = () => resetForm();
+    $('refreshUsers').onclick = () => loadUsers().catch((e) => msg(e.message, true));
+    $('searchBtn').onclick = () => loadUsers().catch((e) => msg(e.message, true));
+
+    buildRoleGrid();
+    i18n.initToggle($('langToggle'));
+    i18n.ready.then(() => {
+      initTheme($('themeToggle'));
+      if (session.user) $('userName').textContent = session.user.fullName || '';
+      document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
+      return Promise.all([loadUsers(), loadSettings()]);
+    }).catch((e) => msg(e.message, true));
+  </script>
+</body>
+</html>

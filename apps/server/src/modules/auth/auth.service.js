@@ -85,7 +85,7 @@ let dummyHash;
 
 async function createUser(data, actor) {
   if (isDatabaseMock()) return createUserMem(data);
-  const { username, password, fullName, roles = [], branchId = 1 } = data;
+  const { username, password, fullName, roles = [], branchId = 1, specialties = [] } = data;
   if (!username || !fullName || !password || String(password).length < 12) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'اسم المستخدم والاسم الكامل وكلمة مرور (12 حرفاً على الأقل) مطلوبة', 400);
   }
@@ -96,12 +96,15 @@ async function createUser(data, actor) {
     throw new AppError(ErrorCodes.INSUFFICIENT_PERMISSION, 'لا يمكنك منح هذا الدور', 403);
   }
   const passwordHash = await hashPassword(password);
+  const specs = Array.isArray(specialties) ? specialties.filter(Boolean) : [];
   try {
     const user = await withTransaction(async (client) => {
       const res = await client.query(
-        'INSERT INTO users (username, password_hash, full_name, roles, branch_id) VALUES ($1,$2,$3,$4,$5) RETURNING *',
-        [normalize(username), passwordHash, fullName.trim(), roles, branchId]);
+        `INSERT INTO users (username, password_hash, full_name, roles, branch_id, specialties)
+         VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
+        [normalize(username), passwordHash, fullName.trim(), roles, branchId, specs]);
       const created = mapUser(res.rows[0]);
+      created.specialties = res.rows[0].specialties || [];
       await audit.record(client, { user: actor, action: 'user.create', entity: 'user', entityId: created.id, after: { username: created.username, roles } });
       return created;
     });
@@ -111,6 +114,93 @@ async function createUser(data, actor) {
     if (err.code === '23505') throw new AppError(ErrorCodes.CONFLICT, 'اسم المستخدم موجود مسبقاً', 409);
     throw err;
   }
+}
+
+async function listUsers({ role, q, active, limit = 100 } = {}, actor) {
+  if (isDatabaseMock()) {
+    return [...users.values()].map((u) => ({
+      id: u.id, username: u.username, fullName: u.fullName, roles: u.roles,
+      branchId: u.branchId, isActive: u.isActive, specialties: []
+    }));
+  }
+  const params = [];
+  const where = ['1=1'];
+  if (role) {
+    params.push(role);
+    where.push(`$${params.length} = ANY(roles)`);
+  }
+  if (q) {
+    params.push(`%${String(q).trim()}%`);
+    where.push(`(username ILIKE $${params.length} OR full_name ILIKE $${params.length})`);
+  }
+  if (active === true || active === 'true') where.push('is_active = true');
+  if (active === false || active === 'false') where.push('is_active = false');
+  params.push(Math.min(Number(limit) || 100, 300));
+  const { rows } = await getPool().query(
+    `SELECT id, username, full_name, roles, branch_id, is_active, specialties, mfa_required, last_login_at, created_at
+       FROM users WHERE ${where.join(' AND ')}
+       ORDER BY full_name ASC LIMIT $${params.length}`, params);
+  return rows.map((r) => ({
+    id: r.id, username: r.username, fullName: r.full_name, roles: r.roles || [],
+    branchId: r.branch_id, isActive: r.is_active, specialties: r.specialties || [],
+    mfaRequired: r.mfa_required, lastLoginAt: r.last_login_at, createdAt: r.created_at
+  }));
+}
+
+async function updateUser(id, data, actor) {
+  if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'تعديل المستخدمين يحتاج قاعدة بيانات', 503);
+  const { fullName, roles, specialties, password, branchId } = data;
+  if (roles && roles.some((r) => !Object.values(Roles).includes(r))) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'دور غير معروف', 400);
+  }
+  if (roles && roles.includes(Roles.SUPER_ADMIN) && actor && !actor.roles.includes(Roles.SUPER_ADMIN)) {
+    throw new AppError(ErrorCodes.INSUFFICIENT_PERMISSION, 'لا يمكنك منح هذا الدور', 403);
+  }
+  return withTransaction(async (client) => {
+    const { rows: existing } = await client.query('SELECT * FROM users WHERE id = $1 FOR UPDATE', [id]);
+    if (!existing[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'المستخدم غير موجود', 404);
+    const sets = [];
+    const params = [];
+    if (fullName != null) { params.push(String(fullName).trim()); sets.push(`full_name = $${params.length}`); }
+    if (roles != null) { params.push(roles); sets.push(`roles = $${params.length}`); }
+    if (specialties != null) { params.push(specialties); sets.push(`specialties = $${params.length}`); }
+    if (branchId != null) { params.push(branchId); sets.push(`branch_id = $${params.length}`); }
+    if (password) {
+      if (String(password).length < 12) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'كلمة المرور 12 حرفاً على الأقل', 400);
+      params.push(await hashPassword(password));
+      sets.push(`password_hash = $${params.length}`);
+      sets.push('token_version = token_version + 1');
+    }
+    if (!sets.length) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'لا يوجد ما يُحدَّث', 400);
+    params.push(id);
+    const { rows } = await client.query(
+      `UPDATE users SET ${sets.join(', ')} WHERE id = $${params.length} RETURNING *`, params);
+    const u = mapUser(rows[0]);
+    u.specialties = rows[0].specialties || [];
+    u.isActive = rows[0].is_active;
+    await audit.record(client, { user: actor, action: 'user.update', entity: 'user', entityId: id,
+      after: { fullName: u.fullName, roles: u.roles } });
+    return publicUser(u);
+  }, actor);
+}
+
+async function setUserActive(id, isActive, actor) {
+  if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'تعديل المستخدمين يحتاج قاعدة بيانات', 503);
+  if (actor && Number(actor.id) === Number(id) && !isActive) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'لا يمكنك تعطيل حسابك الحالي', 400);
+  }
+  return withTransaction(async (client) => {
+    const { rows } = await client.query(
+      `UPDATE users SET is_active = $2, token_version = CASE WHEN $2 = false THEN token_version + 1 ELSE token_version END
+       WHERE id = $1 RETURNING *`, [id, !!isActive]);
+    if (!rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'المستخدم غير موجود', 404);
+    await audit.record(client, { user: actor, action: isActive ? 'user.activate' : 'user.deactivate',
+      entity: 'user', entityId: id });
+    const u = mapUser(rows[0]);
+    u.isActive = rows[0].is_active;
+    u.specialties = rows[0].specialties || [];
+    return publicUser(u);
+  }, actor);
 }
 
 async function authenticate(username, password, requestId) {
@@ -366,6 +456,9 @@ function checkPermission(user, permission) {
 
 module.exports = {
   createUser,
+  listUsers,
+  updateUser,
+  setUserActive,
   authenticate,
   login,
   verify2fa,

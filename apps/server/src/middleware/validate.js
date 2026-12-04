@@ -22,7 +22,15 @@ const schemas = {
     password: z.string().min(12).max(200),
     fullName: text(150),
     roles: roles.default([]),
-    branchId: id.default(1)
+    branchId: id.default(1),
+    specialties: z.array(text(50)).max(20).default([])
+  }),
+  userUpdate: z.object({
+    fullName: optional(text(150)),
+    password: optional(z.string().min(12).max(200)),
+    roles: optional(roles),
+    branchId: optional(id),
+    specialties: optional(z.array(text(50)).max(20))
   }),
   patient: z.object({
     fullName: text(200),
