@@ -90,3 +90,26 @@ npm run start:local
 
 **مهم:** فتح ملفات HTML مباشرة من القرص (`file://`) لن يعمل. يجب تشغيل السيرفر.
 بدون `DATABASE_URL` كل الشاشات ستفشل في الحفظ (وضع عرض فقط).
+
+
+## نشر كامل على Render (Blueprint)
+
+1. ادخل [https://dashboard.render.com](https://dashboard.render.com)
+2. **New** → **Blueprint**
+3. اربط مستودع `tomasramsis43-afk/Hospital` واختر فرع `main`
+4. Render هيقرأ `render.yaml` وينشئ:
+   - قاعدة **PostgreSQL** مجانية `hospital-db`
+   - خدمة ويب `hospital-system-api`
+   - يملأ `DATABASE_URL` و`JWT_SECRET` تلقائياً
+5. بعد **Live** افتح:
+   - `https://hospital-system-api.onrender.com/health` → يجب `database: connected`
+   - `https://hospital-system-api.onrender.com/screens/login/`
+6. دخول تجريبي:
+   - `admin` / `Admin12345678`
+   - `reception` / `Reception1234`
+   - `cashier` / `Cashier123456`
+   - `doctor` / `Doctor1234567`
+
+> غيّر `ADMIN_PASSWORD` من Environment بعد أول دخول.
+> خطة Free تنام بعد خمول؛ أول طلب قد يأخذ دقيقة.
+

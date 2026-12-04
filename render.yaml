@@ -1,3 +1,13 @@
+# Render Blueprint — one-click deploy
+# Dashboard → New → Blueprint → connect this repo
+# https://render.com/docs/infrastructure-as-code
+
+databases:
+  - name: hospital-db
+    plan: free
+    region: frankfurt
+    postgresMajorVersion: "16"
+
 services:
   - type: web
     name: hospital-system-api
@@ -6,10 +16,8 @@ services:
     region: frankfurt
     branch: main
     autoDeploy: true
-    # Do NOT run migrations at build time — DATABASE_URL may be unavailable and fails the deploy.
     buildCommand: npm install
-    # Migrate then start. PORT is injected by Render automatically.
-    startCommand: node scripts/init-schema.js && npm start
+    startCommand: node scripts/init-schema.js && node scripts/seed-demo.js && npm start
     healthCheckPath: /health
     envVars:
       - key: NODE_ENV
@@ -17,10 +25,16 @@ services:
       - key: NODE_VERSION
         value: "22"
       - key: DATABASE_URL
-        sync: false
+        fromDatabase:
+          name: hospital-db
+          property: connectionString
       - key: JWT_SECRET
-        sync: false
+        generateValue: true
       - key: ADMIN_PASSWORD
-        sync: false
+        value: Admin12345678
+      - key: ADMIN_USERNAME
+        value: admin
       - key: FIELD_ENCRYPTION_KEY
-        sync: false
+        generateValue: true
+      - key: RUN_WORKER
+        value: "false"
