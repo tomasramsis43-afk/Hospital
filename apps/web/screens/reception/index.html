@@ -280,7 +280,10 @@
 
       const card = element('button', 'btn', t('patient.card'));
       card.addEventListener('click', () => run(card, () => printCard(patient.id)));
+      const fileBtn = element('button', 'btn', 'ملف المريض');
+      fileBtn.addEventListener('click', () => { location.href = `../patient-file/?id=${patient.id}`; });
       buttons.push(card);
+      buttons.push(fileBtn);
 
       if (canMerge) {
         const label = mergeSource?.id === patient.id ? t('patient.mergeCancel')

@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ملف المريض | Patient File</title>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../assets/css/tokens.css" />
+  <link rel="stylesheet" href="../../assets/css/dashboard.css" />
+  <link rel="stylesheet" href="../../assets/css/forms.css" />
+  <style>
+    .two-col{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.3fr);gap:var(--space-6);align-items:start}
+    .metrics{display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:8px;margin:12px 0}
+    .metric{background:var(--color-bg);border:1px solid var(--color-border);border-radius:10px;padding:10px;text-align:center}
+    .metric b{display:block;font-size:1.2rem}
+    .event{border-bottom:1px solid var(--color-border);padding:10px 4px}
+    .event .meta{font-size:.78rem;color:var(--color-text-muted)}
+    #msg{min-height:1.3em;margin-bottom:10px}
+    #msg.error{color:#b42318}#msg.ok{color:#027a48}
+    .allergy{background:rgba(180,84,75,.08);border:1px solid rgba(180,84,75,.28);color:#a84a43;border-radius:8px;padding:6px 10px;display:inline-block;margin:2px;font-size:.85rem}
+    @media(max-width:960px){.two-col{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+  <div class="app-layout"><main class="main-content">
+    <header class="top-header">
+      <div><h1>ملف المريض</h1><span class="list-meta" id="userName"></span></div>
+      <div class="header-actions">
+        <button class="btn" type="button" id="langToggle"></button>
+        <button class="btn" type="button" id="themeToggle"></button>
+      </div>
+    </header>
+    <div class="page-content">
+      <p id="msg" role="status"></p>
+      <section class="panel">
+        <div class="field-row">
+          <div class="field" style="flex:2"><label>بحث (اسم / هاتف / رقم طبي)</label><input id="q" placeholder="اكتب للبحث..." /></div>
+          <div class="field"><label>&nbsp;</label><button class="btn btn-primary" type="button" id="searchBtn">بحث</button></div>
+        </div>
+        <div id="searchResults"></div>
+      </section>
+      <div class="two-col" id="filePanel" hidden>
+        <div class="stack">
+          <section class="panel">
+            <div class="panel-title">
+              <span id="patientTitle">—</span>
+              <div class="actions">
+                <button class="btn" type="button" id="printCardBtn">طباعة البطاقة</button>
+                <button class="btn btn-primary" type="button" id="printFileBtn">طباعة الملف</button>
+              </div>
+            </div>
+            <div id="patientInfo"></div>
+            <div class="metrics" id="metrics"></div>
+            <div class="actions" style="margin-top:12px;flex-wrap:wrap">
+              <button class="btn" type="button" id="btnReception">الاستقبال</button>
+              <button class="btn" type="button" id="btnDoctor">العيادات</button>
+              <button class="btn" type="button" id="btnCashier">الخزنة</button>
+            </div>
+          </section>
+          <section class="panel">
+            <h2>الفواتير</h2>
+            <div id="invoicesBox" class="muted">—</div>
+          </section>
+          <section class="panel">
+            <h2>المرفقات</h2>
+            <div id="attachBox" class="muted">—</div>
+          </section>
+        </div>
+        <div class="stack">
+          <section class="panel">
+            <div class="panel-title"><span>الخط الزمني</span><button class="btn" type="button" id="refreshFile">تحديث</button></div>
+            <div id="timeline"></div>
+          </section>
+        </div>
+      </div>
+    </div>
+  </main></div>
+  <script src="../../assets/js/i18n.js"></script>
+  <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/print.js"></script>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let currentId = null;
+    let currentTimeline = null;
+    function msg(t, err) {
+      const el = $('msg'); el.textContent = t || '';
+      el.classList.toggle('error', !!err); el.classList.toggle('ok', !!t && !err);
+    }
+    function typeAr(t) {
+      return ({ visit:'زيارة', note:'ملاحظة', lab:'معمل', radiology:'أشعة', invoice:'فاتورة', admission:'إقامة', attachment:'مرفق' }[t] || t);
+    }
+
+    async function search() {
+      const q = $('q').value.trim();
+      if (!q) return msg('اكتب كلمة بحث', true);
+      const list = await api('/patients?q=' + encodeURIComponent(q));
+      const box = $('searchResults');
+      box.replaceChildren();
+      if (!list.length) { box.textContent = 'لا نتائج'; return; }
+      for (const p of list) {
+        const row = document.createElement('div');
+        row.className = 'list-row';
+        row.style.cssText = 'display:flex;justify-content:space-between;gap:8px;align-items:center;padding:10px 0;border-bottom:1px solid var(--color-border)';
+        const info = document.createElement('div');
+        info.innerHTML = `<strong>${p.fullName}</strong><div class="list-meta">${p.mrn} · ${p.phone || ''}</div>`;
+        const actions = document.createElement('div');
+        actions.className = 'actions';
+        const open = document.createElement('button');
+        open.className = 'btn btn-primary'; open.type = 'button'; open.textContent = 'فتح الملف';
+        open.onclick = () => openFile(p.id);
+        const card = document.createElement('button');
+        card.className = 'btn'; card.type = 'button'; card.textContent = 'طباعة البطاقة';
+        card.onclick = () => printCard(p.id);
+        actions.append(open, card);
+        row.append(info, actions);
+        box.append(row);
+      }
+    }
+
+    async function printCard(id) {
+      const card = await api(`/patients/${id}/card`);
+      const esc = HospitalPrint.esc;
+      HospitalPrint.openPrintWindow(card.mrn, `
+        <div class="head"><div class="brand">بطاقة مريض</div><div class="meta"><strong>${esc(card.mrn)}</strong></div></div>
+        <h2 style="text-align:center">${esc(card.fullName || '')}</h2>
+        <div style="text-align:center;margin:16px 0">${card.barcodeSvg || ''}</div>
+        <div style="text-align:center">${card.qrSvg || ''}</div>
+        <div class="foot">لا تُطبع بيانات حساسة على السوار — الرقم الطبي فقط</div>`);
+    }
+
+    async function openFile(id) {
+      currentId = id;
+      const data = await api(`/patients/${id}/timeline`);
+      currentTimeline = data;
+      $('filePanel').hidden = false;
+      const p = data.patient || {};
+      $('patientTitle').textContent = `${p.fullName || ''} · ${p.mrn || ''}`;
+      const allergies = (p.allergies || []).map((a) => `<span class="allergy">${a}</span>`).join(' ') || 'لا حساسية مسجّلة';
+      $('patientInfo').innerHTML = `
+        <div class="list-meta">هاتف: ${p.phone || '—'} · النوع: ${p.gender || '—'} · الميلاد: ${p.dateOfBirth || '—'}</div>
+        <div class="list-meta">فصيلة الدم: ${p.bloodType || '—'} · العنوان: ${p.address || '—'}</div>
+        <div style="margin-top:8px">${allergies}</div>`;
+      const s = data.summary || {};
+      $('metrics').innerHTML = [
+        ['زيارات', s.visits], ['ملاحظات', s.notes], ['معمل', s.labs],
+        ['أشعة', s.radiology], ['فواتير', s.invoices], ['إقامات', s.admissions]
+      ].map(([k,v]) => `<div class="metric"><b>${v ?? 0}</b>${k}</div>`).join('');
+      const tl = $('timeline');
+      tl.replaceChildren();
+      (data.events || []).forEach((e) => {
+        const div = document.createElement('div');
+        div.className = 'event';
+        div.innerHTML = `<div><strong>${typeAr(e.type)}</strong> — ${e.title || ''}</div>
+          <div class="meta">${(e.at || '').toString().slice(0,19).replace('T',' ')}</div>
+          <div>${e.detail || ''}</div>`;
+        tl.append(div);
+      });
+      if (!(data.events || []).length) tl.textContent = 'لا أحداث بعد';
+      const inv = $('invoicesBox');
+      inv.replaceChildren();
+      (data.invoices || []).forEach((i) => {
+        const row = document.createElement('div');
+        row.className = 'list-row';
+        row.style.cssText = 'display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--color-border)';
+        row.innerHTML = `<div><strong>${i.invoice_number}</strong><div class="list-meta">${i.status} · ${i.total} ج.م</div></div>`;
+        const btn = document.createElement('button');
+        btn.className = 'btn'; btn.type = 'button'; btn.textContent = 'طباعة';
+        btn.onclick = async () => {
+          const full = await api(`/invoices/${i.id}`);
+          HospitalPrint.printInvoice(full);
+        };
+        row.append(btn);
+        inv.append(row);
+      });
+      if (!(data.invoices || []).length) inv.textContent = 'لا فواتير';
+      const ab = $('attachBox');
+      ab.textContent = (data.attachments || []).length
+        ? data.attachments.map((a) => a.file_name || a.fileName).join(' · ')
+        : 'لا مرفقات';
+    }
+
+    $('searchBtn').onclick = () => search().catch((e) => msg(e.message, true));
+    $('q').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); search().catch((err) => msg(err.message, true)); } });
+    $('printCardBtn').onclick = () => currentId && printCard(currentId).catch((e) => msg(e.message, true));
+    $('printFileBtn').onclick = () => {
+      if (!currentTimeline) return msg('افتح ملفاً أولاً', true);
+      try { HospitalPrint.printPatientFile(currentTimeline); } catch (e) { msg(e.message, true); }
+    };
+    $('refreshFile').onclick = () => currentId && openFile(currentId).catch((e) => msg(e.message, true));
+    $('btnReception').onclick = () => { location.href = '../reception/'; };
+    $('btnDoctor').onclick = () => { location.href = '../doctor/'; };
+    $('btnCashier').onclick = () => { location.href = '../cashier/'; };
+
+    i18n.initToggle($('langToggle'));
+    i18n.ready.then(() => {
+      initTheme($('themeToggle'));
+      if (session.user) $('userName').textContent = session.user.fullName || '';
+      document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
+      const params = new URLSearchParams(location.search);
+      const id = Number(params.get('id'));
+      if (id) openFile(id).catch((e) => msg(e.message, true));
+    }).catch((e) => msg(e.message, true));
+  </script>
+</body>
+</html>

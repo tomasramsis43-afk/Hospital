@@ -349,10 +349,120 @@ async function getPatientCard(id, user) {
   };
 }
 
+
+/**
+ * Unified patient timeline for the patient file screen.
+ */
+async function getTimeline(id, user) {
+  if (isDatabaseMock()) return { patient: await getPatientByIdMem(id), events: [] };
+  const patient = await getPatientByIdDb(id);
+  await audit.recordAccess(user, [patient.id], 'patient.timeline');
+  const pool = getPool();
+  const pid = patient.id;
+  const branch = user?.branchId || 1;
+
+  const [visits, notes, labs, rads, invoices, admissions, attachments] = await Promise.all([
+    pool.query(
+      `SELECT id, visit_number, specialty, status, opened_at, closed_at, queue_number
+         FROM visits WHERE patient_id = $1 ORDER BY opened_at DESC LIMIT 50`, [pid]),
+    pool.query(
+      `SELECT id, visit_id, note_type, content, created_at, doctor_id
+         FROM emr_notes WHERE patient_id = $1 AND is_active = true ORDER BY created_at DESC LIMIT 40`, [pid]).catch(() => ({ rows: [] })),
+    pool.query(
+      `SELECT id, visit_id, tests, status, critical, entered_at, verified_at
+         FROM lab_results WHERE patient_id = $1 ORDER BY entered_at DESC LIMIT 40`, [pid]).catch(() => ({ rows: [] })),
+    pool.query(
+      `SELECT id, visit_id, modality, body_part, impression, status, reported_at
+         FROM radiology_reports WHERE patient_id = $1 ORDER BY reported_at DESC LIMIT 40`, [pid]).catch(() => ({ rows: [] })),
+    pool.query(
+      `SELECT id, invoice_number, total, paid_amount, status, created_at, company_share, patient_share
+         FROM invoices WHERE patient_id = $1 AND branch_id = $2 ORDER BY created_at DESC LIMIT 40`, [pid, branch]).catch(() => ({ rows: [] })),
+    pool.query(
+      `SELECT id, bed_id, admitted_at, discharged_at, status
+         FROM admissions WHERE patient_id = $1 ORDER BY admitted_at DESC LIMIT 20`, [pid]).catch(() => ({ rows: [] })),
+    pool.query(
+      `SELECT id, file_name, content_type, description, created_at
+         FROM emr_attachments WHERE patient_id = $1 ORDER BY created_at DESC LIMIT 30`, [pid]).catch(() => ({ rows: [] }))
+  ]);
+
+  const events = [];
+  for (const v of visits.rows) {
+    events.push({
+      type: 'visit', at: v.opened_at, id: v.id,
+      title: `زيارة ${v.visit_number || v.id}`,
+      detail: `${v.specialty || '—'} · ${v.status}${v.queue_number ? ' · طابور ' + v.queue_number : ''}`
+    });
+  }
+  for (const n of notes.rows) {
+    events.push({
+      type: 'note', at: n.created_at, id: n.id, visitId: n.visit_id,
+      title: `ملاحظة ${n.note_type || 'طبية'}`,
+      detail: String(n.content || '').slice(0, 180)
+    });
+  }
+  for (const l of labs.rows) {
+    const tests = Array.isArray(l.tests) ? l.tests : [];
+    const label = tests.map((x) => x.code || x.name || x).filter(Boolean).slice(0, 3).join(', ') || ('#' + l.id);
+    events.push({
+      type: 'lab', at: l.entered_at || l.verified_at, id: l.id,
+      title: `معمل: ${label}`,
+      detail: `${l.status || ''}${l.critical ? ' · حرج' : ''}`
+    });
+  }
+  for (const r of rads.rows) {
+    events.push({
+      type: 'radiology', at: r.reported_at, id: r.id,
+      title: `أشعة: ${r.modality || ''}${r.body_part ? ' — ' + r.body_part : ''}`,
+      detail: `${r.status || ''} ${r.impression ? '— ' + String(r.impression).slice(0, 120) : ''}`
+    });
+  }
+  for (const inv of invoices.rows) {
+    events.push({
+      type: 'invoice', at: inv.created_at, id: inv.id,
+      title: `فاتورة ${inv.invoice_number}`,
+      detail: `${inv.status} · ${inv.total} ج.م (مدفوع ${inv.paid_amount || 0})`
+    });
+  }
+  for (const a of admissions.rows) {
+    events.push({
+      type: 'admission', at: a.admitted_at, id: a.id,
+      title: 'إقامة داخلية',
+      detail: a.discharged_at ? `خروج ${a.discharged_at}` : (a.status || 'نشطة')
+    });
+  }
+  for (const f of attachments.rows) {
+    events.push({
+      type: 'attachment', at: f.created_at, id: f.id,
+      title: `مرفق: ${f.file_name}`,
+      detail: f.description || f.content_type || ''
+    });
+  }
+  events.sort((a, b) => new Date(b.at) - new Date(a.at));
+
+  return {
+    patient,
+    summary: {
+      visits: visits.rows.length,
+      notes: notes.rows.length,
+      labs: labs.rows.length,
+      radiology: rads.rows.length,
+      invoices: invoices.rows.length,
+      admissions: admissions.rows.length,
+      attachments: attachments.rows.length
+    },
+    events: events.slice(0, 100),
+    visits: visits.rows,
+    invoices: invoices.rows,
+    attachments: attachments.rows
+  };
+}
+
 module.exports = {
   mergePatients,
   getPatientCard,
   registerPatient,
   findPatients,
-  getPatientById
+  getPatientById,
+  getTimeline
 };
+

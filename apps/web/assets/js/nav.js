@@ -10,6 +10,7 @@
 
   const screens = [
     ['reception', 'الاستقبال', 'Reception', true],
+    ['patient-file', 'ملف المريض', 'Patient file', true],
     ['dashboard', 'لوحة القيادة', 'Dashboard'],
     ['cashier', 'الخزينة', 'Cashier', true],
     ['waiting-receipt', 'إيصال الانتظار', 'Waiting receipt', true],
@@ -42,6 +43,7 @@
 
   const icons = {
     reception: '<path d="M15 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/>',
+    'patient-file': '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8M8 9h2"/>',
     dashboard: '<rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/>',
     cashier: '<rect x="2" y="5" width="20" height="14" rx="3"/><path d="M2 10h20"/><path d="M6 15h4"/>',
     'waiting-receipt': '<path d="M6 3h12a1 1 0 0 1 1 1v17l-3-2-2 2-2-2-2 2-3-2V4a1 1 0 0 1 1-1z"/><path d="M9 8h6M9 12h6"/>',

@@ -143,5 +143,39 @@
     return openPrintWindow(payment.receiptNumber || 'إيصال', body);
   }
 
-  global.HospitalPrint = { printInvoice, printPaymentReceipt, openPrintWindow, money, esc };
+  
+  function printPatientFile(timeline) {
+    const p = timeline.patient || {};
+    const events = timeline.events || [];
+    const rows = events.slice(0, 40).map((e) =>
+      `<tr><td>${esc((e.at || '').toString().slice(0, 19).replace('T',' '))}</td>
+       <td>${esc(e.type)}</td><td>${esc(e.title)}</td><td>${esc(e.detail)}</td></tr>`
+    ).join('') || '<tr><td colspan="4">لا أحداث</td></tr>';
+    const body = `
+      <div class="head">
+        <div>
+          <div class="brand">المستشفى التخصصي</div>
+          <div class="sub">ملف المريض</div>
+        </div>
+        <div class="meta">
+          <div><strong>${esc(p.mrn || '')}</strong></div>
+          <div>${esc(p.fullName || '')}</div>
+        </div>
+      </div>
+      <table>
+        <tr><th>الهاتف</th><td>${esc(p.phone || '—')}</td><th>النوع</th><td>${esc(p.gender || '—')}</td></tr>
+        <tr><th>تاريخ الميلاد</th><td>${esc(p.dateOfBirth || '—')}</td><th>فصيلة الدم</th><td>${esc(p.bloodType || '—')}</td></tr>
+        <tr><th>الحساسية</th><td colspan="3">${esc((p.allergies || []).join('، ') || 'لا يوجد')}</td></tr>
+      </table>
+      <h2>الخط الزمني</h2>
+      <table>
+        <thead><tr><th>الوقت</th><th>النوع</th><th>العنوان</th><th>التفاصيل</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+      <div class="foot">طُبع من نظام إدارة المستشفى — ${new Date().toLocaleString('ar-EG')}</div>`;
+    return openPrintWindow(p.mrn || 'ملف مريض', body);
+  }
+
+  global.HospitalPrint = { printInvoice, printPaymentReceipt, printPatientFile, openPrintWindow, money, esc };
+
 })(typeof window !== 'undefined' ? window : globalThis);
