@@ -123,9 +123,47 @@ async function stockAlertsReport() {
   return { lowStockItems: [], expiringItems: [], note: 'Phase 8 inventory tables not installed yet' };
 }
 
+async function kpis(user) {
+  requireDb();
+  const branchId = branchOf(user);
+  const today = new Date().toLocaleDateString('en-CA');
+  const pool = getPool();
+  const [
+    newPatients,
+    visitsToday,
+    activeAdmissions,
+    pendingOrders,
+    todayRevenue,
+    bedStats
+  ] = await Promise.all([
+    pool.query(`SELECT COUNT(*)::int AS n FROM patients WHERE branch_id = $1 AND ${DAY('created_at')} = $2::date`, [branchId, today]),
+    pool.query(`SELECT COUNT(*)::int AS n FROM visits WHERE branch_id = $1 AND ${DAY('opened_at')} = $2::date`, [branchId, today]),
+    pool.query(`SELECT COUNT(*)::int AS n FROM admissions WHERE branch_id = $1 AND discharged_at IS NULL`, [branchId]),
+    pool.query(`SELECT COUNT(*)::int AS n FROM orders WHERE branch_id = $1 AND status IN ('pending','paid','in_progress')`, [branchId]),
+    pool.query(`SELECT COALESCE(SUM(total),0) AS n FROM invoices WHERE branch_id = $1 AND status <> 'voided' AND ${DAY('created_at')} = $2::date`, [branchId, today]),
+    pool.query(`SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE status = 'occupied')::int AS occupied, COUNT(*) FILTER (WHERE status = 'available')::int AS available FROM beds WHERE branch_id = $1`, [branchId])
+  ]);
+  const b = bedStats.rows[0];
+  const occupancyRate = b.total ? ((b.occupied / b.total) * 100).toFixed(1) : '0.0';
+  return {
+    date: today,
+    currency: 'EGP',
+    newPatients: newPatients.rows[0].n,
+    visitsToday: visitsToday.rows[0].n,
+    activeAdmissions: activeAdmissions.rows[0].n,
+    pendingOrders: pendingOrders.rows[0].n,
+    todayRevenue: todayRevenue.rows[0].n,
+    bedsTotal: b.total,
+    bedsOccupied: b.occupied,
+    bedsAvailable: b.available,
+    occupancyRate
+  };
+}
+
 module.exports = {
   dailyRevenueReport,
   occupancyReport,
   patientFlowReport,
-  stockAlertsReport
+  stockAlertsReport,
+  kpis
 };

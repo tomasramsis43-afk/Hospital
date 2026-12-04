@@ -22,6 +22,7 @@ const billing = require('./modules/billing/billing.service');
 const serviceCatalog = require('./modules/services/services.service');
 const inventory = require('./modules/inventory/inventory.service');
 const contracts = require('./modules/contracts/contracts.service');
+const quality = require('./modules/quality/quality.service');
 const waitingReceipt = require('./modules/billing/waiting-receipt.service');
 const cashier = require('./modules/cashier/cashier.service');
 const reports = require('./modules/reports/reports.service');
@@ -442,6 +443,17 @@ function buildApiRouter() {
     res.json(await contracts.getPatientContract(req.params.id, req.user));
   }));
 
+  // ---------- Quality & Accreditation (Phase 10) ----------
+  r.post('/quality/indicators', authenticate, requirePermission('quality:record'), validate('qualityIndicator'), wrap(async (req, res) => {
+    res.status(201).json(await quality.recordIndicator(req.body, req.user));
+  }));
+  r.get('/quality/indicators', authenticate, requirePermission('quality:read'), wrap(async (req, res) => {
+    res.json(await quality.listIndicators(req.query.code || null, req.user));
+  }));
+  r.get('/quality/summary', authenticate, requirePermission('quality:read'), wrap(async (req, res) => {
+    res.json(await quality.getIndicatorSummary(req.user));
+  }));
+
   // ---------- Audit ----------
   r.get('/audit', authenticate, requirePermission('audit:read'), wrap(async (req, res) => {
     const limit = limitOf(req.query.limit, 50, 200);
@@ -460,6 +472,9 @@ function buildApiRouter() {
   }));
   r.get('/reports/occupancy', authenticate, requirePermission('report:financial'), wrap(async (req, res) => {
     res.json(await reports.occupancyReport(req.user));
+  }));
+  r.get('/reports/kpis', authenticate, requireAnyPermission('report:financial', 'report:operational'), wrap(async (req, res) => {
+    res.json(await reports.kpis(req.user));
   }));
 
   r.use((req, res, next) => next(new AppError(ErrorCodes.NOT_FOUND, 'Route not found', 404)));

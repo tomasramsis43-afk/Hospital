@@ -223,6 +223,15 @@ const schemas = {
     patientId: id,
     contractId: id,
     membershipNumber: optional(text(100))
+  }),
+
+  // Quality (Phase 10)
+  qualityIndicator: z.object({
+    code: text(80),
+    name: text(200),
+    value: z.preprocess((v) => (typeof v === 'number' ? String(v) : v), z.string().regex(/^-?\d{1,14}(\.\d{1,4})?$/)),
+    period: z.enum(['monthly', 'quarterly', 'yearly']).default('monthly'),
+    notes: optional(text(1000))
   })
 };
 
