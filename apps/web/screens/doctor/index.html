@@ -90,7 +90,6 @@
               <div id="allergyBox"></div>
               <div class="actions" style="margin:8px 0">
                 <button class="btn btn-primary" type="button" id="completeVisitBtn">إنهاء الزيارة</button>
-                <button class="btn" type="button" id="printEncounterBtn">طباعة ملخص الزيارة</button>
               </div>
 
               <details style="margin:10px 0">
@@ -157,7 +156,6 @@
   </div>
 
   <script src="../../assets/js/i18n.js"></script>
-  <script src="../../assets/js/print.js"></script>
   <script src="../../assets/js/api.js"></script>
   <script>
     const $ = (id) => document.getElementById(id);
@@ -376,10 +374,6 @@
       $('emptyPanel').hidden = false;
       await loadVisits();
     }));
-    $('printEncounterBtn')?.addEventListener('click', () => {
-      if (!current) return notify('اختر زيارة أولاً', true);
-      try { HospitalPrint.printEncounter(current); } catch (e) { notify(e.message, true); }
-    });
     $('visitFilter').addEventListener('input', renderVisits);
     $('saveNote').addEventListener('click', (e) => run(e.currentTarget, saveNote));
     

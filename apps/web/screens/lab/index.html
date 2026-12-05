@@ -86,7 +86,7 @@
             </section>
 
             <section class="panel" id="resultsPanel" hidden>
-              <div class="panel-title"><span>نتائج المريض</span><button class="mini" id="printResultsBtn" type="button">طباعة</button></div>
+              <div class="panel-title"><span>نتائج المريض</span></div>
               <div id="resultList"></div>
             </section>
 
@@ -100,7 +100,6 @@
   </div>
 
   <script src="../../assets/js/i18n.js"></script>
-  <script src="../../assets/js/print.js"></script>
   <script src="../../assets/js/api.js"></script>
   <script>
     const $ = (id) => document.getElementById(id);
@@ -273,7 +272,6 @@
     }
 
     function renderResults(results) {
-      window.__labLastResults = results || [];
       const box = $('resultList');
       box.replaceChildren(...(results.length ? results.map((r) => {
         const card = el('div');
@@ -323,12 +321,6 @@
     $('refresh').addEventListener('click', (e) => run(e.currentTarget, load));
     $('addTest').addEventListener('click', () => addTestRow());
     $('saveResult').addEventListener('click', (e) => run(e.currentTarget, saveResult));
-
-    $('printResultsBtn')?.addEventListener('click', () => {
-      const cards = window.__labLastResults || [];
-      if (!cards.length) return notify('لا توجد نتائج للطباعة', true);
-      try { HospitalPrint.printLabResult(cards[0], selected, null); } catch (e) { notify(e.message, true); }
-    });
 
     if (!canWork) {
       $('saveResult').disabled = true;

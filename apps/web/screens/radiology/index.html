@@ -100,7 +100,6 @@
   </div>
 
   <script src="../../assets/js/i18n.js"></script>
-  <script src="../../assets/js/print.js"></script>
   <script src="../../assets/js/api.js"></script>
   <script>
     const $ = (id) => document.getElementById(id);
@@ -165,7 +164,6 @@
     }
 
     function renderReports(reports) {
-      window.__radLastReports = reports || [];
       const box = $('reportList');
       box.replaceChildren(...(reports.length ? reports.map((r) => {
         const card = el('div', 'report');
@@ -213,11 +211,6 @@
     }
 
     $('refresh').addEventListener('click', (e) => run(e.currentTarget, load));
-    $('printRadBtn')?.addEventListener('click', () => {
-      const list = window.__radLastReports || [];
-      if (!list.length) return notify('لا يوجد تقرير للطباعة', true);
-      try { HospitalPrint.printRadiologyReport(list[0], selected, null); } catch (e) { notify(e.message, true); }
-    });
     $('saveDraft').addEventListener('click', (e) => run(e.currentTarget, () => saveReport(false)));
     $('saveFinal').addEventListener('click', (e) => run(e.currentTarget, () => saveReport(true)));
 
