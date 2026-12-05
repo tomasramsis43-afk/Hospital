@@ -1,35 +1,67 @@
-# Execution Status
+# Enterprise Transformation — Execution Status
+
 Last updated: 2026-12-05
-Branch: enterprise/phase-0-audit-and-hardening
-Base commit: 2fb1d55e0cd10dd14b0c30571f26daa1c127ba66
 
-Statuses: NOT_STARTED, IN_PROGRESS, BLOCKED, IMPLEMENTED, TESTING, VERIFIED.
+## Release state
 
-| ID | Priority | Module | Description | Acceptance criteria | Status |
-|---|---|---|---|---|---|
-| AUD-001 | P0 | Audit | Enumerate repository tree and inspect platform foundations | 211 blobs enumerated; recursive tree not truncated | IMPLEMENTED |
-| OPS-001 | P0 | Deployment | Remove demo seeding from production startup | Render and Docker image no longer seed on boot; demo script is guarded; CI passes | IMPLEMENTED |
-| SEC-001 | P0 | Secrets | Remove literal ADMIN_PASSWORD from Render Blueprint | Render requires external secret; empty DB bootstrap fails without it | IMPLEMENTED |
-| DB-001 | P0 | Migrations | Stop ignoring migration failures in production | Render and Docker startup chain migration with &&; CI migration passes | IMPLEMENTED |
-| FIN-001 | P0 | Accounting | Remove silent catch around required journal posting | Journal failure propagates; regression test passes in CI | VERIFIED |
-| DB-002 | P1 | Database | Reconcile duplicate migration prefix and stale docs | No applied migration renamed; future prefix unique | IN_PROGRESS |
-| DB-003 | P1 | Database | Audit constraints, indexes, RLS and schema drift | Evidence-backed schema report and tests | NOT_STARTED |
-| QA-001 | P1 | CI | Run current PostgreSQL-backed CI workflow | npm ci, npm audit, migrations and npm test passed on PR #13 | VERIFIED |
-| SEC-002 | P1 | Security | Complete route-level RBAC/IDOR audit | Negative tests across roles and branches | NOT_STARTED |
-| CLN-001 | P1 | Clinical | Verify patient-to-visit-to-order-to-result | End-to-end clinical scenario passes | NOT_STARTED |
-| FIN-002 | P1 | Finance | Verify invoice/payment/refund/journal | Balanced immutable journal and reversal invariants | NOT_STARTED |
-| UI-001 | P2 | Frontend | Audit every screen, button, form and locale | Every action has tested behavior in AR/EN | NOT_STARTED |
-| PERF-001 | P2 | Performance | Load test 20/50/100 users | Reproducible latency/error/resource report | BLOCKED |
-| INT-001 | P2 | Integrations | Verify NPHIES/ZATCA/DICOM/HL7/FHIR | Real sandbox exchange evidence | BLOCKED |
-| PROD-001 | P0 | Release | Production migration/deployment | All gates pass and user explicitly approves | BLOCKED |
+- Production branch: `main`
+- Current production commit: `fe82a8e6bea8e8ee34f0df218dee1da4c8ac6a27`
+- Render service: `hospital-system-api`
+- Last observed Render deploy: `dep-dc9v8368bjmc738mfvog` — `live`
+- Health check path: `/health`
+- PR #13 (P0 production startup, secrets and ledger hardening): merged.
+- PR #14 (P1 authorization and data-isolation hardening): open; not merged or deployed.
+- No production database migration has been run for PR #14.
 
-## Verified progress
-- Initial source inspection and evidence capture completed; 211 tracked files enumerated.
-- 186 API route declarations and 24 screen entry points counted.
-- P0 production seeding, secret, mock database, field encryption and ledger failure-handling changes implemented on the working branch.
-- New regression tests added for production demo/mock DB guards and journal failure propagation.
-- GitHub Actions run 47513631741 completed successfully: npm ci, npm audit --audit-level=high, PostgreSQL migrations and npm test all passed.
-- PR #13 is open; no merge, production migration or production deployment performed.
+## Verified baseline
 
-## Next action
-Complete route-level permission and schema/RLS audit, validate PostgreSQL TLS against the actual hosting provider, and implement remaining clinical/financial E2E tests. Production release remains blocked pending explicit approval.
+- Initial repository inventory: 211 tracked blobs; tree was not truncated.
+- API route declarations: 186.
+- Frontend screen entry points: 24.
+- Database migration inventory: 30 SQL migration files; duplicate prefix `0026` exists in historical files. Do not rename migrations already applied. New migrations must use a unique prefix.
+- PR #13 added production demo-seed/mock-DB/secrets guards, TLS certificate verification, required journal failure propagation, audit documentation and regression tests.
+- Render logs after the deployment show PostgreSQL and Redis connected, schema up to date, and the HTTP server listening.
+- The Render service still has a legacy Start Command that invokes `seed-demo.js`; the script now safely exits without seeding in production. The repository Blueprint's start command no longer includes demo seeding.
+
+## P1 work in PR #14
+
+| ID | Priority | Area | Work | Status |
+|---|---|---|---|---|
+| QA-002 | P1 | CI | Update the production demo-seed regression test to assert safe no-op behavior | VERIFIED on CI run 47514547993 |
+| DB-004 | P1 | RLS context | Apply transaction-local user/branch settings inside a transaction and clear them before pooled connection reuse | IMPLEMENTED; CI passed on commit ef6324d |
+| SEC-003 | P1 | Patient IDOR | Explicit branch scope for patient search, detail, registration duplicate checks, card and timeline reads | IMPLEMENTED; integration test passed on CI run 47514547993 |
+| SEC-004 | P1 | Patient merge | Require source and target patients to belong to the actor's branch unless super_admin | IMPLEMENTED; latest test pending |
+| SEC-005 | P1 | Public booking | Validate public online appointment input and rate-limit requests by IP | IMPLEMENTED; latest positive/negative tests pending |
+| SEC-002 | P1 | Route/RBAC | Complete per-route and per-resource authorization audit | IN_PROGRESS |
+| DB-003 | P1 | RLS/schema | Verify every sensitive query and the actual production DB role; resolve fail-open policies safely | IN_PROGRESS |
+
+## Security findings still open
+
+1. Several RLS policies include a permissive clause for a missing `app.branch_id`. Direct pool queries that do not run inside `withTransaction` or `withUserContext` can therefore fail to receive transaction-local context. Do not remove that fallback globally until all affected query paths have explicit scope and tests.
+2. The actual Neon database role used by Render has not been independently verified as a non-owner/non-superuser. RLS must not be assumed to protect production until that is proven.
+3. Patient/clinical/financial resource access outside the patient service still needs an IDOR review, including visits, EMR notes/orders, lab, radiology, admissions, surgery, attachments, reports and user administration.
+4. Public online booking stores the optional national ID in a plaintext column in the current schema. A separate encryption/backfill plan is required before changing that data model.
+5. The public booking endpoint now has input validation and per-IP rate limiting; CAPTCHA/abuse monitoring and retention policy remain future controls.
+
+## CI state
+
+- CI run `47514547993` passed all steps: install, npm audit, PostgreSQL migrations and tests (52/52).
+- That run predates the latest small regex/test/merge-scope commits. A new CI run for the current PR head is required before merge.
+- Earlier failed runs on intermediate commits were caused by an outdated seed test expectation and a missing helper import; both were corrected. Do not treat those intermediate failures as the current result.
+
+## Safety gates
+
+- Do not merge PR #14 or trigger its production deployment until CI passes on the latest head and the security review is complete.
+- Do not run ad-hoc SQL against production.
+- Do not modify or rename applied migration files.
+- Keep production demo seeding disabled.
+- Production release remains subject to explicit approval.
+
+## Next actions
+
+1. Verify the latest PR #14 CI run after the most recent commit.
+2. Continue route-by-route IDOR and branch-isolation review for clinical, pharmacy, inventory, HR and finance modules.
+3. Inventory direct `getPool().query` calls against RLS-protected tables and add explicit branch scope or transaction context.
+4. Confirm the Render Neon role without exposing credentials.
+5. Design a safe migration/backfill for plaintext online-booking national IDs and document retention.
+6. Add clinical and financial end-to-end negative tests, then request review before merge.
