@@ -78,18 +78,19 @@ cp .env.example .env
 
 # 2) Docker (موصى به محلياً)
 docker compose up --build
-# افتح http://localhost:3000/screens/login/
-# admin / Admin12345678
-# reception / Reception1234
-# cashier / Cashier123456
-# doctor / Doctor1234567
+# ضع الأسرار المحلية الفريدة في ملف .env أولاً
+# بيانات demo تُنشأ محلياً فقط عبر ENABLE_DEMO_SEED=true داخل docker-compose
 
 # 3) بدون Docker (مع Postgres جاهز)
 npm install
 export DATABASE_URL="postgresql://..."
 export JWT_SECRET="your-32-char-minimum-secret-here!!"
-export ADMIN_PASSWORD="Admin12345678"
-npm run start:local
+export ADMIN_PASSWORD="ضع-كلمة-مرور-محلية-قوية-هنا"
+npm run db:migrate
+# عند الحاجة لبيانات العرض المحلية فقط:
+# PowerShell: $env:ENABLE_DEMO_SEED='true'; node scripts/seed-demo.js
+# Bash: ENABLE_DEMO_SEED=true node scripts/seed-demo.js
+npm start
 ```
 
 **مهم:** فتح ملفات HTML مباشرة من القرص (`file://`) لن يعمل. يجب تشغيل السيرفر.
