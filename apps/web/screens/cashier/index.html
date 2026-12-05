@@ -412,7 +412,11 @@
       const result = await api(`/invoices/${selected.id}/pay`, {
         amount, method: $('payMethod').value
       }, { idempotencyKey: newKey() });
-      notify(`تم السداد — إيصال ${result.payment.receiptNumber}`);
+      const route = result.routing;
+      let extra = '';
+      if (route?.clinicQueued) extra += ' · أُضيف لطابور العيادة';
+      if (route?.orders?.length) extra += ' · طلبات: ' + route.orders.map((o) => o.orderType).join(', ');
+      notify(`تم السداد — إيصال ${result.payment.receiptNumber}${extra}`);
       lastPayment = result.payment;
       try { HospitalPrint.printPaymentReceipt({ ...selected, ...result.invoice }, result.payment); } catch (_) {}
       await openInvoice(selected.id);
@@ -433,7 +437,11 @@
       try {
         const result = await api(`/invoices/${id}/pay`, { amount, method: $('payMethod').value },
           { idempotencyKey: newKey() });
-        notify(`تم الاعتماد والتحصيل — إيصال ${result.payment.receiptNumber}`);
+        const route = result.routing;
+        let extra = '';
+        if (route?.clinicQueued) extra += ' · طابور العيادة';
+        if (route?.orders?.length) extra += ' · ' + route.orders.map((o) => o.orderType).join(',');
+        notify(`تم الاعتماد والتحصيل — إيصال ${result.payment.receiptNumber}${extra}`);
       } catch (err) {
         notify(`تم الاعتماد لكن التحصيل لم يتم: ${err.message}`, true);
       }

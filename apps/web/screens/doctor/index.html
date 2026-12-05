@@ -182,19 +182,23 @@
 
     function renderVisits() {
       const term = $('visitFilter').value.trim().toLowerCase();
-      const list = visits.filter((v) => !term
-        || String(v.patientName || '').toLowerCase().includes(term)
-        || String(v.visitNumber || '').toLowerCase().includes(term));
+      const rank = (v) => (v.queueStatus === 'waiting' ? 0 : v.queueStatus === 'called' ? 1 : 2);
+      const list = visits
+        .filter((v) => !term
+          || String(v.patientName || '').toLowerCase().includes(term)
+          || String(v.visitNumber || '').toLowerCase().includes(term))
+        .sort((a, b) => rank(a) - rank(b) || (a.queueNumber || 0) - (b.queueNumber || 0));
       const box = $('visitList');
       box.replaceChildren(...(list.length ? list.map((v) => {
         const row = el('div', 'visit-row');
         if (current?.visit?.id === v.id) row.classList.add('active');
         row.append(el('div', 'name', v.patientName || `مريض #${v.patientId}`));
+        const q = v.queueStatus === 'waiting' ? 'بانتظار' : v.queueStatus === 'called' ? 'تم النداء' : (v.queueStatus || '');
         row.append(el('div', 'meta',
-          `${v.visitNumber} · ${v.specialty || 'عام'}${v.queueNumber ? ` · دور ${v.queueNumber}` : ''}${v.patientMrn ? ` · ${v.patientMrn}` : ''}`));
+          `${v.visitNumber} · ${v.specialty || 'عام'}${v.queueNumber ? ` · دور ${v.queueNumber}` : ''} · ${q}${v.patientMrn ? ` · ${v.patientMrn}` : ''}`));
         row.addEventListener('click', () => run(null, () => openEncounter(v.id)));
         return row;
-      }) : [el('div', 'muted', 'لا توجد زيارات مفتوحة')]));
+      }) : [el('div', 'muted', 'لا توجد زيارات مفتوحة — بعد تحصيل فاتورة الكشف يظهر المريض هنا')]));
     }
 
     async function openEncounter(visitId) {

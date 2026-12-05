@@ -11,6 +11,9 @@
 | Ledger entry on pay | ✅ code | ledger.postEntry |
 | Role nav isolation | ✅ code | nav.js filter |
 | Services always seeded | ✅ code | seed-demo.js |
-| Dashboard live numbers | 🔧 in progress | wire /reports/dashboard |
-| Automated E2E 1000/400/600 | 🔧 in progress | test file |
+| Dashboard live numbers | ✅ code | /reports/kpis + /reports/dashboard |
+| Automated E2E 1000/400/600 | ✅ test added | financial-workflow.test.js (needs DATABASE_URL) |
 | Full clinical auto-loop verified live | ⚠️ needs DB run | |
+
+| Lab worklist after pay | ✅ code | getWorklist + routeAfterPayment |
+| Doctor queue after clinic pay | ✅ code | visits.queue_status=waiting |

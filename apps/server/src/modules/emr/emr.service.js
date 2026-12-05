@@ -9,7 +9,7 @@
 const { AppError, ErrorCodes } = require('../../core/errors/AppError');
 const { logger } = require('../../core/logger/logger');
 const { DomainEvents } = require('../../core/events/EventBus');
-const { isDatabaseMock, getPool, withTransaction } = require('../../core/db/pool');
+const { isDatabaseMock, getPool, withTransaction, withUserContext } = require('../../core/db/pool');
 const audit = require('../../core/audit/audit');
 const outbox = require('../../jobs/outbox-relay');
 
@@ -221,16 +221,18 @@ async function getWorklist(orderType, statuses, user) {
   requireDb();
   const allowed = (statuses && statuses.length ? statuses : ['paid', 'in_progress'])
     .filter((s) => ['pending', 'paid', 'in_progress', 'completed', 'cancelled'].includes(s));
-  const { rows } = await getPool().query(
-    `SELECT o.*, u.full_name AS ordered_by_name, p.full_name AS patient_name, p.mrn, v.visit_number
-       FROM clinical_orders o
-       JOIN patients p ON p.id = o.patient_id
-       JOIN visits v ON v.id = o.visit_id
-       LEFT JOIN users u ON u.id = o.ordered_by
-      WHERE o.branch_id = $1 AND o.order_type = $2 AND o.status = ANY($3)
-      ORDER BY CASE o.priority WHEN 'stat' THEN 0 WHEN 'urgent' THEN 1 ELSE 2 END,
-               o.ordered_at`, [branchOf(user), orderType, allowed]);
-  return rows.map(rowToOrder);
+  return withUserContext(user, async (client) => {
+    const { rows } = await client.query(
+      `SELECT o.*, u.full_name AS ordered_by_name, p.full_name AS patient_name, p.mrn, v.visit_number
+         FROM clinical_orders o
+         JOIN patients p ON p.id = o.patient_id
+         JOIN visits v ON v.id = o.visit_id
+         LEFT JOIN users u ON u.id = o.ordered_by
+        WHERE o.branch_id = $1 AND o.order_type = $2 AND o.status = ANY($3)
+        ORDER BY CASE o.priority WHEN 'stat' THEN 0 WHEN 'urgent' THEN 1 ELSE 2 END,
+                 o.ordered_at`, [branchOf(user), orderType, allowed]);
+    return rows.map(rowToOrder);
+  });
 }
 
 

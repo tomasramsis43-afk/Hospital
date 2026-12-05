@@ -319,15 +319,16 @@ async function pay(invoiceId, { amount, method }, user) {
       amount, patientId: inv.patient_id, visitId: inv.visit_id, status: upd.rows[0].status });
 
     // Full payment → route patient to clinic queue and open lab/radiology work orders
+    let routing = null;
     if (upd.rows[0].status === 'paid' && inv.visit_id) {
-      await routeAfterPayment(client, {
+      routing = await routeAfterPayment(client, {
         invoiceId, visitId: inv.visit_id, patientId: inv.patient_id, branchId: inv.branch_id, user
       });
     }
-    return { invoice: rowToInvoice(upd.rows[0]), payment: rowToPayment(payment) };
+    return { invoice: rowToInvoice(upd.rows[0]), payment: rowToPayment(payment), routing };
   }, user);
   outbox.notify();
-  logger.info('Payment confirmed', { invoice: result.invoice.invoiceNumber, receipt: result.payment.receiptNumber });
+  logger.info('Payment confirmed', { invoice: result.invoice.invoiceNumber, receipt: result.payment.receiptNumber, routing: result.routing });
   return result;
 }
 
@@ -351,17 +352,19 @@ async function routeAfterPayment(client, { invoiceId, visitId, patientId, branch
     else byType.clinic.push(row);
   }
 
-  // Clinic / consultation → ensure visit is open and waiting for the doctor
+  const summary = { visitId, clinicQueued: false, orders: [] };
+
   if (byType.clinic.length) {
     const specialty = byType.clinic.find((r) => r.specialty)?.specialty || null;
     await client.query(
       `UPDATE visits SET status = 'open',
-         queue_status = CASE WHEN queue_status = 'done' THEN 'waiting' ELSE COALESCE(queue_status, 'waiting') END,
+         queue_status = 'waiting',
          specialty = COALESCE($2, specialty)
        WHERE id = $1`, [visitId, specialty]);
     await outbox.enqueue(client, DomainEvents.VISIT_OPENED, {
       visitId, patientId, branchId, reason: 'invoice_paid_clinic'
     });
+    summary.clinicQueued = true;
   }
 
   for (const orderType of ['lab', 'radiology', 'procedure']) {
@@ -373,15 +376,15 @@ async function routeAfterPayment(client, { invoiceId, visitId, patientId, branch
       serviceId: r.service_id,
       quantity: r.quantity
     }));
-    // Avoid duplicate open orders for the same invoice+type
     const exists = await client.query(
       `SELECT id FROM clinical_orders
        WHERE visit_id = $1 AND order_type = $2 AND notes LIKE $3
        LIMIT 1`, [visitId, orderType, `%invoice:${invoiceId}%`]);
     if (exists.rows[0]) {
       await client.query(
-        `UPDATE clinical_orders SET status = 'paid' WHERE id = $1 AND status = 'pending'`,
+        `UPDATE clinical_orders SET status = 'paid' WHERE id = $1 AND status IN ('pending','paid')`,
         [exists.rows[0].id]);
+      summary.orders.push({ orderType, orderId: exists.rows[0].id, reused: true });
       continue;
     }
     const { rows } = await client.query(
@@ -392,7 +395,9 @@ async function routeAfterPayment(client, { invoiceId, visitId, patientId, branch
     await outbox.enqueue(client, DomainEvents.ORDER_CREATED, {
       orderId: rows[0].id, visitId, patientId, orderType, status: 'paid', invoiceId
     });
+    summary.orders.push({ orderType, orderId: rows[0].id, reused: false });
   }
+  return summary;
 }
 
 async function voidInvoice(invoiceId, reason, user, ifMatch) {
