@@ -443,11 +443,24 @@ test('cancelling: reception asks, the treasury decides, no approval means no can
   assert.strictEqual(askE.status, 201, 'paid invoice can be requested for cancellation/refund');
   // approval is blocked while money is still on the invoice (treasury must refund first)
   assert.strictEqual((await decide(askE, 'approve', {})).status, 409, 'refund required before approval');
+  assert.strictEqual((await decide(askE, 'approve', { refundMethod: 'cash' })).status, 400, 'original receipt must be back');
   const refund = await callMoney(`/api/invoices/${e.body.id}/refund`, { amount: '10', method: 'cash', reason: 'إلغاء بعد الدفع' }, fin, newKey());
   assert.strictEqual(refund.status, 200);
   const approvedAfterRefund = await decide(askE, 'approve', { note: 'تم الاسترداد ثم الإلغاء' });
   assert.strictEqual(approvedAfterRefund.status, 200);
   assert.strictEqual(approvedAfterRefund.body.invoice.status, 'voided');
+
+  // the treasury confirms the cancellation, returns the money and takes the original receipt in one step
+  const f = await send('60');
+  assert.strictEqual((await approve(f)).status, 200);
+  assert.strictEqual((await callMoney(`/api/invoices/${f.body.id}/pay`, { amount: '60', method: 'cash', bookReceiptNumber: 'T-2' }, cash, newKey())).status, 200);
+  const askF = await ask(f);
+  const out = await decide(askF, 'approve', { refundMethod: 'cash', originalReceiptReturned: true });
+  assert.strictEqual(out.status, 200);
+  assert.strictEqual(out.body.invoice.status, 'voided');
+  assert.strictEqual(Number(out.body.invoice.paidAmount), 0);
+  assert.strictEqual(out.body.refund.kind, 'refund');
+  assert.strictEqual(Number(out.body.refund.amount), 60);
 
   // segregation of duties: nobody decides their own request or approves their own invoice
   const d = await callMoney('/api/invoices', { visitId: visit.body.id, items: [{ description: 'كشف', amount: '50' }] }, admin, newKey());

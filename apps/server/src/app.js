@@ -422,7 +422,7 @@ function buildApiRouter() {
     res.json(await billing.listCancelRequests({ status: req.query.status, limit: req.query.limit }, req.user));
   }));
   r.post('/invoices/cancel-requests/:id/approve', authenticate, requirePermission('invoice:cancel_decide'), intParam, idempotent, validate('cancelApprove'), wrap(async (req, res) => {
-    res.json(await billing.decideCancellation(req.params.id, { approve: true, note: req.body.note }, req.user));
+    res.json(await billing.decideCancellation(req.params.id, { ...req.body, approve: true }, req.user));
   }));
   r.post('/invoices/cancel-requests/:id/reject', authenticate, requirePermission('invoice:cancel_decide'), intParam, idempotent, validate('cancelReject'), wrap(async (req, res) => {
     res.json(await billing.decideCancellation(req.params.id, { approve: false, note: req.body.note }, req.user));

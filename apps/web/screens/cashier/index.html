@@ -351,35 +351,33 @@
         meta.className = 'muted';
         meta.textContent = `${money(r.total)} ج.م — السبب: ${r.reason}${r.requestedByName ? ` — طلبه ${r.requestedByName}` : ''}`;
         info.append(title, meta);
-                if (Number(r.paidAmount) > 0) {
-          const warn = document.createElement('div');
-          warn.className = 'muted';
-          warn.textContent = 'الفاتورة مدفوعة: سيتم الاسترداد ثم الإلغاء عند الاعتماد.';
-          info.append(warn);
-        }
         const actions = document.createElement('div');
         actions.className = 'actions';
         actions.style.marginTop = '0';
+        const paid = Number(r.paidAmount) > 0;
+        const refundMethod = document.createElement('select');
+        const returned = document.createElement('input');
+        returned.type = 'checkbox';
+        if (paid) {
+          refundMethod.setAttribute('aria-label', 'طريقة رد المبلغ');
+          refundMethod.append(new Option('رد نقدي', 'cash'), new Option('رد على البطاقة', 'card'), new Option('رد بتحويل', 'transfer'));
+          const label = document.createElement('label');
+          label.append(returned, ' استلمت الإيصال الأصلي');
+          actions.append(refundMethod, label);
+        }
         const yes = document.createElement('button');
         yes.className = 'btn btn-primary';
         yes.type = 'button';
-        yes.textContent = Number(r.paidAmount) > 0 ? 'استرداد ثم إلغاء' : 'اعتماد الإلغاء';
+        yes.textContent = paid ? `تأكيد الإلغاء ورد ${money(r.paidAmount)}` : 'تأكيد الإلغاء';
         yes.addEventListener('click', () => run(yes, async () => {
-          if (Number(r.paidAmount) > 0) {
-            if (!window.confirm(`سيتم استرداد ${money(r.paidAmount)} ج.م ثم إلغاء الفاتورة ${r.invoiceNumber}. متابعة؟`)) return;
-            const method = window.prompt('طريقة الاسترداد: cash / card / transfer', 'cash');
-            if (!method) return;
-            const reason = window.prompt('سبب الاسترداد/الإلغاء', r.reason || 'إلغاء بطلب الاستقبال');
-            if (!reason || !reason.trim()) return;
-            await api(`/invoices/${r.invoiceId}/refund`, { amount: String(r.paidAmount), method: method.trim(), reason: reason.trim() }, { idempotencyKey: newKey() });
-            await api(`/invoices/cancel-requests/${r.id}/approve`, { note: 'تم الاسترداد ثم الإلغاء' }, { idempotencyKey: newKey() });
-            notify(`تم استرداد وإلغاء الفاتورة ${r.invoiceNumber}`);
-          } else {
-            if (!window.confirm(`تأكيد إلغاء الفاتورة ${r.invoiceNumber}؟`)) return;
-            await api(`/invoices/cancel-requests/${r.id}/approve`, {}, { idempotencyKey: newKey() });
-            notify(`تم إلغاء الفاتورة ${r.invoiceNumber}`);
-          }
-          await Promise.all([loadCancelRequests(), loadInvoices()]);
+          if (paid && !returned.checked) throw new Error('استلم الإيصال الأصلي من المريض ثم أكد ذلك');
+          if (!window.confirm(`تأكيد إلغاء الفاتورة ${r.invoiceNumber}؟`)) return;
+          const out = await api(`/invoices/cancel-requests/${r.id}/approve`,
+            paid ? { refundMethod: refundMethod.value, originalReceiptReturned: true } : {}, { idempotencyKey: newKey() });
+          notify(out.refund
+            ? `تم إلغاء ${r.invoiceNumber} ورد ${money(out.refund.amount)} — إيصال رد ${out.refund.receiptNumber}`
+            : `تم إلغاء الفاتورة ${r.invoiceNumber}`);
+          await Promise.all([loadCancelRequests(), loadInvoices(), loadShift(), loadOps()]);
           if (selected?.id === r.invoiceId) await openInvoice(r.invoiceId);
         }));
         const no = document.createElement('button');
