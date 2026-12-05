@@ -44,10 +44,12 @@ const eventBus = new EventBus();
 const DomainEvents = {
   PATIENT_REGISTERED: 'patient.registered',
   PATIENT_MERGED: 'patient.merged',
+  PATIENT_UPDATED: 'patient.updated',
   VISIT_OPENED: 'visit.opened',
   APPOINTMENT_BOOKED: 'appointment.booked',
   APPOINTMENT_CANCELLED: 'appointment.cancelled',
   APPOINTMENT_CHECKED_IN: 'appointment.checked_in',
+  APPOINTMENT_RESCHEDULED: 'appointment.rescheduled',
   EMR_NOTE_CREATED: 'emr.note_created',
   ORDER_CREATED: 'order.created',
   ORDER_STATUS_CHANGED: 'order.status_changed',

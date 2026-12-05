@@ -46,6 +46,7 @@
             <div class="panel-title">
               <span id="patientTitle">—</span>
               <div class="actions">
+                <button class="btn" type="button" id="editPatientBtn">تعديل البيانات</button>
                 <button class="btn" type="button" id="printCardBtn">طباعة البطاقة</button>
                 <button class="btn btn-primary" type="button" id="printFileBtn">طباعة الملف</button>
               </div>
@@ -80,7 +81,9 @@
   <script src="../../assets/js/api.js"></script>
   <script src="../../assets/js/theme.js"></script>
   <script src="../../assets/js/print.js"></script>
+  <script src="../../assets/js/edit-dialog.js"></script>
   <script>
+    const esc = HospitalPrint.esc;
     const $ = (id) => document.getElementById(id);
     let currentId = null;
     let currentTimeline = null;
@@ -104,7 +107,7 @@
         row.className = 'list-row';
         row.style.cssText = 'display:flex;justify-content:space-between;gap:8px;align-items:center;padding:10px 0;border-bottom:1px solid var(--color-border)';
         const info = document.createElement('div');
-        info.innerHTML = `<strong>${p.fullName}</strong><div class="list-meta">${p.mrn} · ${p.phone || ''}</div>`;
+        info.innerHTML = `<strong>${esc(p.fullName)}</strong><div class="list-meta">${esc(p.mrn)} · ${esc(p.phone)}</div>`;
         const actions = document.createElement('div');
         actions.className = 'actions';
         const open = document.createElement('button');
@@ -120,14 +123,7 @@
     }
 
     async function printCard(id) {
-      const card = await api(`/patients/${id}/card`);
-      const esc = HospitalPrint.esc;
-      HospitalPrint.openPrintWindow(card.mrn, `
-        <div class="head"><div class="brand">بطاقة مريض</div><div class="meta"><strong>${esc(card.mrn)}</strong></div></div>
-        <h2 style="text-align:center">${esc(card.fullName || '')}</h2>
-        <div style="text-align:center;margin:16px 0">${card.barcodeSvg || ''}</div>
-        <div style="text-align:center">${card.qrSvg || ''}</div>
-        <div class="foot">لا تُطبع بيانات حساسة على السوار — الرقم الطبي فقط</div>`);
+      HospitalPrint.printPatientCard(await api(`/patients/${id}/card`));
     }
 
     async function openFile(id) {
@@ -137,10 +133,11 @@
       $('filePanel').hidden = false;
       const p = data.patient || {};
       $('patientTitle').textContent = `${p.fullName || ''} · ${p.mrn || ''}`;
-      const allergies = (p.allergies || []).map((a) => `<span class="allergy">${a}</span>`).join(' ') || 'لا حساسية مسجّلة';
+      const allergies = (p.allergies || []).map((a) => `<span class="allergy">${esc(a)}</span>`).join(' ') || 'لا حساسية مسجّلة';
+      const gender = { male: 'ذكر', female: 'أنثى' }[p.gender] || '—';
       $('patientInfo').innerHTML = `
-        <div class="list-meta">هاتف: ${p.phone || '—'} · النوع: ${p.gender || '—'} · الميلاد: ${p.dateOfBirth || '—'}</div>
-        <div class="list-meta">فصيلة الدم: ${p.bloodType || '—'} · العنوان: ${p.address || '—'}</div>
+        <div class="list-meta">هاتف: ${esc(p.phone || '—')} · النوع: ${gender} · الميلاد: ${esc((p.dateOfBirth || '—').slice(0, 10))}</div>
+        <div class="list-meta">فصيلة الدم: ${esc(p.bloodType || '—')} · العنوان: ${esc(p.address || '—')}</div>
         <div style="margin-top:8px">${allergies}</div>`;
       const s = data.summary || {};
       $('metrics').innerHTML = [
@@ -183,6 +180,10 @@
 
     $('searchBtn').onclick = () => search().catch((e) => msg(e.message, true));
     $('q').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); search().catch((err) => msg(err.message, true)); } });
+    $('editPatientBtn').onclick = () => currentId && HospitalEdit.patient(currentId, () => {
+      msg('تم تعديل بيانات المريض');
+      return openFile(currentId);
+    }).catch((e) => msg(e.message, true));
     $('printCardBtn').onclick = () => currentId && printCard(currentId).catch((e) => msg(e.message, true));
     $('printFileBtn').onclick = () => {
       if (!currentTimeline) return msg('افتح ملفاً أولاً', true);

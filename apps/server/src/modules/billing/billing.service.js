@@ -117,6 +117,82 @@ async function resolveDiscount(user, percent, reason, approvalUsername, approval
   return { percent: value, reason: String(reason).trim(), approvedBy: approver.id, approverName: approver.fullName };
 }
 
+/**
+ * Price the items (contract prices when the patient has one), write them, and set
+ * subtotal, discount, total and the insurance split on the invoice.
+ */
+async function writeItemsAndTotals(client, { invoiceId, patientId, branchId, items, discountPercent }, user) {
+  const serviceIds = [...new Set(items.map((item) => item.serviceId))];
+  const catalog = await client.query(
+    `SELECT id, name_ar, price FROM services WHERE id = ANY($1::int[])
+     AND branch_id = $2 AND is_active = true FOR SHARE`, [serviceIds, branchId]);
+  const byId = new Map(catalog.rows.map((service) => [service.id, service]));
+  if (byId.size !== serviceIds.length || items.some((item) => !byId.has(item.serviceId))) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'إحدى الخدمات غير متاحة لهذا الفرع أو تم إيقافها', 400, { fields: ['items'] });
+  }
+  // Patient contract (coverage + optional negotiated prices) — never block billing if contracts fail
+  let linked = null;
+  try {
+    linked = await contracts.getPatientContract(patientId, user, client);
+  } catch (err) {
+    logger.warn('contract lookup skipped during invoice create', { message: err.message, patientId: patientId });
+  }
+  const contractId = linked?.contractId || null;
+  const contract = linked?.contract || null;
+
+  const resolved = [];
+  for (const item of items) {
+    const service = byId.get(item.serviceId);
+    const amount = contractId
+      ? await contracts.resolveServicePrice(client, contractId, service.id, service.price)
+      : service.price;
+    resolved.push({ serviceId: service.id, description: service.name_ar, amount, quantity: item.quantity });
+  }
+  await client.query(
+    `INSERT INTO invoice_items (invoice_id, service_id, description, amount, quantity)
+     SELECT $1, sid, d, a::numeric, q FROM unnest($2::int[], $3::text[], $4::text[], $5::int[]) AS t(sid,d,a,q)`,
+    [invoiceId, resolved.map(i=>i.serviceId), resolved.map(i=>i.description), resolved.map(i=>i.amount), resolved.map(i=>i.quantity)]);
+  const upd = await client.query(
+    `WITH s AS (
+       SELECT COALESCE(SUM(amount * quantity), 0) AS subtotal FROM invoice_items WHERE invoice_id = $1
+     )
+     UPDATE invoices SET subtotal = s.subtotal,
+       discount = round(s.subtotal * $2::numeric / 100, 2),
+       total = s.subtotal - round(s.subtotal * $2::numeric / 100, 2),
+       discount_approved_at = CASE WHEN discount_approved_by IS NULL THEN NULL ELSE NOW() END,
+       contract_id = $3,
+       coverage_percent = $4,
+       company_share = $5,
+       patient_share = $6
+     FROM s WHERE invoices.id = $1 RETURNING invoices.*`,
+    [invoiceId, discountPercent, contractId,
+     contract ? contract.coveragePercent : null,
+     // placeholders updated below after we know total — first pass uses 0; recalculate
+     0, 0]);
+  if (!(Number(upd.rows[0].total) > 0)) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'إجمالي الفاتورة يجب أن يكون أكبر من صفر', 400, { fields: ['items'] });
+  }
+  // Apply insurance coverage on the net total (after staff discount)
+  let invRow = upd.rows[0];
+  if (contract) {
+    const cov = contracts.calculateCoverage(contract, invRow.total);
+    const covUpd = await client.query(
+      `UPDATE invoices SET company_share = $2, hospital_share = $3, patient_share = $4,
+          coverage_percent = $5, hospital_share_percent = $6
+        WHERE id = $1 RETURNING *`,
+      [invoiceId, cov.companyShare, cov.hospitalShare, cov.patientShare,
+       cov.coveragePercent, cov.hospitalSharePercent]);
+    invRow = covUpd.rows[0];
+    upd.rows[0] = invRow;
+  } else {
+    const plain = await client.query(
+      `UPDATE invoices SET company_share = 0, hospital_share = 0, patient_share = total,
+          coverage_percent = NULL, hospital_share_percent = NULL WHERE id = $1 RETURNING *`, [invoiceId]);
+    upd.rows[0] = plain.rows[0];
+  }
+  return upd.rows[0];
+}
+
 async function createInvoice({ visitId = null, patientId = null, specialty = null, doctorId = null, items,
   discountPercent = 0, discountReason = null,
   approvalUsername = null, approvalPassword = null }, user) {
@@ -162,90 +238,25 @@ async function createInvoice({ visitId = null, patientId = null, specialty = nul
     } else {
       throw new AppError(ErrorCodes.VALIDATION_ERROR, 'حدد المريض أو الزيارة', 400, { fields: ['patientId', 'visitId'] });
     }
-    const serviceIds = [...new Set(items.map((item) => item.serviceId))];
-    const catalog = await client.query(
-      `SELECT id, name_ar, price FROM services WHERE id = ANY($1::int[])
-       AND branch_id = $2 AND is_active = true FOR SHARE`, [serviceIds, visit.branch_id]);
-    const byId = new Map(catalog.rows.map((service) => [service.id, service]));
-    if (byId.size !== serviceIds.length || items.some((item) => !byId.has(item.serviceId))) {
-      throw new AppError(ErrorCodes.VALIDATION_ERROR, 'إحدى الخدمات غير متاحة لهذا الفرع أو تم إيقافها', 400, { fields: ['items'] });
-    }
     const { rows } = await client.query(
       `INSERT INTO invoices (invoice_number, visit_id, patient_id, branch_id, created_by,
          discount_percent, discount_reason, discount_requested_by, discount_approved_by, status, sent_at)
        VALUES ('INV' || lpad(nextval('invoice_seq')::text, 8, '0'), $1,$2,$3,$4,$5,$6,$7,$8, 'sent', NOW()) RETURNING id`,
       [visit.id, visit.patient_id, visit.branch_id, userId(user), discount.percent, discount.reason, userId(user), discount.approvedBy]);
     const invoiceId = rows[0].id;
-    // Patient contract (coverage + optional negotiated prices) — never block billing if contracts fail
-    let linked = null;
-    try {
-      linked = await contracts.getPatientContract(visit.patient_id, user, client);
-    } catch (err) {
-      logger.warn('contract lookup skipped during invoice create', { message: err.message, patientId: visit.patient_id });
-    }
-    const contractId = linked?.contractId || null;
-    const contract = linked?.contract || null;
-
-    const resolved = [];
-    for (const item of items) {
-      const service = byId.get(item.serviceId);
-      const amount = contractId
-        ? await contracts.resolveServicePrice(client, contractId, service.id, service.price)
-        : service.price;
-      resolved.push({ serviceId: service.id, description: service.name_ar, amount, quantity: item.quantity });
-    }
-    await client.query(
-      `INSERT INTO invoice_items (invoice_id, service_id, description, amount, quantity)
-       SELECT $1, sid, d, a::numeric, q FROM unnest($2::int[], $3::text[], $4::text[], $5::int[]) AS t(sid,d,a,q)`,
-      [invoiceId, resolved.map(i=>i.serviceId), resolved.map(i=>i.description), resolved.map(i=>i.amount), resolved.map(i=>i.quantity)]);
-    const upd = await client.query(
-      `WITH s AS (
-         SELECT COALESCE(SUM(amount * quantity), 0) AS subtotal FROM invoice_items WHERE invoice_id = $1
-       )
-       UPDATE invoices SET subtotal = s.subtotal,
-         discount = round(s.subtotal * $2::numeric / 100, 2),
-         total = s.subtotal - round(s.subtotal * $2::numeric / 100, 2),
-         discount_approved_at = CASE WHEN discount_approved_by IS NULL THEN NULL ELSE NOW() END,
-         contract_id = $3,
-         coverage_percent = $4,
-         company_share = $5,
-         patient_share = $6
-       FROM s WHERE invoices.id = $1 RETURNING invoices.*`,
-      [invoiceId, discount.percent, contractId,
-       contract ? contract.coveragePercent : null,
-       // placeholders updated below after we know total — first pass uses 0; recalculate
-       0, 0]);
-    if (!(Number(upd.rows[0].total) > 0)) {
-      throw new AppError(ErrorCodes.VALIDATION_ERROR, 'إجمالي الفاتورة يجب أن يكون أكبر من صفر', 400, { fields: ['items'] });
-    }
-    // Apply insurance coverage on the net total (after staff discount)
-    let invRow = upd.rows[0];
-    if (contract) {
-      const cov = contracts.calculateCoverage(contract, invRow.total);
-      const covUpd = await client.query(
-        `UPDATE invoices SET company_share = $2, hospital_share = $3, patient_share = $4,
-            coverage_percent = $5, hospital_share_percent = $6
-          WHERE id = $1 RETURNING *`,
-        [invoiceId, cov.companyShare, cov.hospitalShare, cov.patientShare,
-         cov.coveragePercent, cov.hospitalSharePercent]);
-      invRow = covUpd.rows[0];
-      upd.rows[0] = invRow;
-    } else {
-      await client.query(
-        `UPDATE invoices SET company_share = 0, hospital_share = 0, patient_share = total,
-            coverage_percent = NULL, hospital_share_percent = NULL WHERE id = $1`, [invoiceId]);
-    }
+    const inv = await writeItemsAndTotals(client, {
+      invoiceId, patientId: visit.patient_id, branchId: visit.branch_id, items, discountPercent: discount.percent }, user);
     await ledger.postInvoiceAccrual(client, {
-      invoiceId, invoiceNumber: upd.rows[0].invoice_number, total: upd.rows[0].total,
+      invoiceId, invoiceNumber: inv.invoice_number, total: inv.total,
       branchId: visit.branch_id, createdBy: userId(user) });
     await audit.record(client, { user, action: 'invoice.send', entity: 'invoice', entityId: invoiceId,
-      after: { invoiceNumber: upd.rows[0].invoice_number, subtotal: upd.rows[0].subtotal,
-        discount: upd.rows[0].discount, total: upd.rows[0].total, visitId,
+      after: { invoiceNumber: inv.invoice_number, subtotal: inv.subtotal,
+        discount: inv.discount, total: inv.total, visitId,
         discountApprovedBy: discount.approvedBy } });
     await outbox.enqueue(client, DomainEvents.INVOICE_SENT, {
-      invoiceId, invoiceNumber: upd.rows[0].invoice_number, total: upd.rows[0].total,
+      invoiceId, invoiceNumber: inv.invoice_number, total: inv.total,
       patientId: visit.patient_id, visitId, branchId: visit.branch_id });
-    return rowToInvoice(upd.rows[0]);
+    return rowToInvoice(inv);
   }, user);
   outbox.notify();
   logger.info('Invoice created', { invoiceNumber: created.invoiceNumber, total: created.total,
@@ -267,14 +278,14 @@ async function getInvoice(id, user) {
     const inv = rows[0];
     if (!inv || inv.branch_id !== branchOf(user)) throw new AppError(ErrorCodes.NOT_FOUND, 'الفاتورة غير موجودة', 404);
     const [items, payments] = await Promise.all([
-      client.query('SELECT description, amount, quantity, amount * quantity AS line_total FROM invoice_items WHERE invoice_id = $1 ORDER BY id', [id]),
+      client.query('SELECT service_id, description, amount, quantity, amount * quantity AS line_total FROM invoice_items WHERE invoice_id = $1 ORDER BY id', [id]),
       client.query('SELECT * FROM payments WHERE invoice_id = $1 ORDER BY id', [id])
     ]);
     const entries = payments.rows.length ? await ledger.getEntriesByReference('payment', payments.rows.map((p) => p.id)) : [];
     await audit.recordAccess(user, [inv.patient_id], 'invoice.view');
     return {
       ...rowToInvoice(inv),
-      items: items.rows.map((i) => ({ description: i.description, amount: i.amount, quantity: i.quantity, lineTotal: i.line_total })),
+      items: items.rows.map((i) => ({ serviceId: i.service_id, description: i.description, amount: i.amount, quantity: i.quantity, lineTotal: i.line_total })),
       payments: payments.rows.map(rowToPayment),
       ledger: entries
     };
@@ -693,6 +704,42 @@ async function decideCancellation(requestId, { approve, note = null, refundMetho
 /**
  * Reception reworks a returned invoice and sends it back to the treasury inbox.
  */
+/**
+ * Reception corrects a returned invoice before resending it: items, quantities, discount.
+ * Only while nothing has been paid; the accrual is adjusted by the difference.
+ */
+async function editReturned(invoiceId, { items, discountPercent = 0, discountReason = null,
+  approvalUsername = null, approvalPassword = null }, user, ifMatch) {
+  requireDb();
+  const discount = await resolveDiscount(user, discountPercent, discountReason, approvalUsername, approvalPassword);
+  const result = await withTransaction(async (client) => {
+    const inv = await lockInvoice(client, invoiceId, user, ifMatch);
+    if (inv.status !== 'returned') {
+      throw new AppError(ErrorCodes.CONFLICT, 'التعديل متاح للفواتير المرتجعة فقط', 409, { status: inv.status });
+    }
+    if (Number(inv.paid_amount) > 0) {
+      throw new AppError(ErrorCodes.CONFLICT, 'الفاتورة عليها مدفوعات ولا يمكن تعديلها', 409, { paidAmount: inv.paid_amount });
+    }
+    const before = await client.query(
+      'SELECT service_id, description, amount, quantity FROM invoice_items WHERE invoice_id = $1 ORDER BY id', [invoiceId]);
+    await client.query('DELETE FROM invoice_items WHERE invoice_id = $1', [invoiceId]);
+    await client.query(
+      `UPDATE invoices SET discount_percent = $2, discount_reason = $3, discount_requested_by = $4,
+         discount_approved_by = $5, version = version + 1 WHERE id = $1`,
+      [invoiceId, discount.percent, discount.reason, userId(user), discount.approvedBy]);
+    const updated = await writeItemsAndTotals(client, {
+      invoiceId, patientId: inv.patient_id, branchId: inv.branch_id, items, discountPercent: discount.percent }, user);
+    await ledger.adjustInvoiceAccrual(client, {
+      invoiceId, invoiceNumber: inv.invoice_number, oldTotal: inv.total, newTotal: updated.total,
+      branchId: inv.branch_id, createdBy: userId(user) });
+    await audit.record(client, { user, action: 'invoice.edit', entity: 'invoice', entityId: invoiceId,
+      before: { items: before.rows, discountPercent: inv.discount_percent, total: inv.total },
+      after: { items, discountPercent: discount.percent, total: updated.total, discountApprovedBy: discount.approvedBy } });
+    return rowToInvoice({ ...updated, remaining: updated.patient_share });
+  }, user);
+  return result;
+}
+
 async function resendReturned(invoiceId, user, ifMatch) {
   requireDb();
   const result = await withTransaction(async (client) => {
@@ -770,5 +817,5 @@ async function listCollections({ from, to, method, kind, q, limit = 100 } = {}, 
   });
 }
 
-module.exports = { createInvoice, getInvoice, listInvoices, approve, returnInvoice, resendReturned, pay, voidInvoice, refund, listCollections,
+module.exports = { createInvoice, getInvoice, listInvoices, approve, returnInvoice, editReturned, resendReturned, pay, voidInvoice, refund, listCollections,
   requestCancellation, listCancelRequests, decideCancellation };

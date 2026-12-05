@@ -13,6 +13,7 @@ const moneyOrZero = z.preprocess((v) => (typeof v === 'number' ? String(v) : v),
   z.string().regex(/^\d{1,12}(\.\d{1,2})?$/));
 const method = z.enum(['cash', 'card', 'transfer']);
 const id = z.coerce.number().int().positive().max(2147483647);
+const clearable = (schema) => z.union([z.literal(''), schema]).optional();
 const roles = z.array(z.string().max(40)).max(10);
 
 const schemas = {
@@ -43,6 +44,16 @@ const schemas = {
     allergies: z.array(text(100)).max(30).default([]),
     confirmNotDuplicate: z.boolean().default(false)
   }),
+  patientUpdate: z.object({
+    fullName: text(200).optional(),
+    phone: z.preprocess(latinDigits, z.string().regex(/^\+?[0-9]{7,19}$/)).optional(),
+    nationalId: clearable(text(20)),
+    dateOfBirth: clearable(z.iso.date()),
+    gender: clearable(z.enum(['male', 'female'])),
+    address: clearable(text(500)),
+    bloodType: clearable(z.enum(['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'])),
+    allergies: z.array(text(100)).max(30).optional()
+  }).refine((o) => Object.keys(o).length > 0),
   visit: z.object({
     patientId: id,
     specialty: optional(text(50)),
@@ -59,6 +70,13 @@ const schemas = {
     durationMin: z.coerce.number().int().min(5).max(240).default(15),
     notes: optional(text(1000))
   }),
+  appointmentUpdate: z.object({
+    specialty: optional(text(50)),
+    doctorId: z.union([z.literal(''), z.null(), id]).optional(),
+    scheduledAt: optional(z.iso.datetime({ offset: true })),
+    durationMin: optional(z.coerce.number().int().min(5).max(240)),
+    notes: z.union([z.literal(''), text(1000)]).optional()
+  }),
   appointmentCancel: z.object({ reason: text(300) }),
   patientMerge: z.object({ sourceId: id, targetId: id, reason: text(500) }),
   invoice: z.object({
@@ -72,6 +90,13 @@ const schemas = {
     approvalUsername: optional(text(50)),
     approvalPassword: z.string().max(200).optional()
   }).refine((d) => d.visitId || d.patientId, { message: 'patientId or visitId required', path: ['patientId'] }),
+  invoiceEdit: z.object({
+    items: z.array(z.object({ serviceId: id, quantity: z.coerce.number().int().min(1).max(1000).default(1) })).min(1).max(100),
+    discountPercent: z.coerce.number().min(0).max(100).default(0),
+    discountReason: optional(text(300)),
+    approvalUsername: optional(text(50)),
+    approvalPassword: z.string().max(200).optional()
+  }),
   serviceCreate: z.object({
     code: text(40).transform((v) => v.toUpperCase()), nameAr: text(160), nameEn: optional(text(160)),
     category: z.enum(['clinic','emergency','lab','radiology','pharmacy','inpatient','intermediate','icu','nursery','dialysis','procedure','other','room','nursing']),

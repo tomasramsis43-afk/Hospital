@@ -108,6 +108,8 @@
                   <div class="muted" id="pMeta"></div>
                   <div class="tags" id="pTags"></div>
                 </div>
+                <button class="btn" type="button" id="editPatient">تعديل البيانات</button>
+                <button class="btn" type="button" id="printPatientCard">طباعة البطاقة</button>
                 <button class="btn" type="button" id="clearPatient">تغيير</button>
                 <a class="btn" id="openFile" href="#">ملف المريض</a>
               </div>
@@ -153,7 +155,7 @@
               </div>
               <div class="svc-list" id="svcList"><div class="muted">جاري تحميل الخدمات…</div></div>
 
-              <h3 style="margin:16px 0 8px;font-size:0.95rem">بنود الفاتورة</h3>
+              <h3 style="margin:16px 0 8px;font-size:0.95rem" id="draftTitle">بنود الفاتورة</h3>
               <div class="draft-list" id="draftList"><div class="muted">أضف خدمة من القائمة أعلاه</div></div>
               <div class="totals"><span>الإجمالي قبل الخصم</span><span id="draftTotal">0.00</span></div>
               <div class="sumbox" id="sumBox" hidden></div>
@@ -171,6 +173,7 @@
               <div class="actions">
                 <button class="btn btn-primary" type="button" id="sendBill">إرسال الفاتورة للخزنة</button>
                 <button class="btn" type="button" id="clearDraft">تفريغ البنود</button>
+                <button class="btn" type="button" id="cancelEditInv" hidden>إلغاء تعديل الفاتورة</button>
               </div>
             </div>
 
@@ -237,6 +240,7 @@
   <script src="../../assets/js/i18n.js"></script>
   <script src="../../assets/js/api.js"></script>
   <script src="../../assets/js/print.js"></script>
+  <script src="../../assets/js/edit-dialog.js"></script>
   <script>
     const $ = (id) => document.getElementById(id);
     const money = (v) => Number(v || 0).toFixed(2);
@@ -247,6 +251,8 @@
     let draft = [];
     let coverPct = 0;
     let openVisits = [];
+    let editingInvoice = null;
+    const SPECIALTIES = ['عام', 'باطنة', 'أطفال', 'جراحة', 'عظام', 'نساء وتوليد', 'جلدية'];
     window.__invs = [];
     window.__apptCount = 0;
     const cats = [
@@ -295,6 +301,108 @@
         }
       } catch (_) { /* no contract */ }
       renderDraft();
+    }
+
+    async function editPatient() {
+      if (!patient) throw new Error('اختر المريض أولاً');
+      await HospitalEdit.patient(patient.id, async (updated) => {
+        await setPatient({ ...patient, ...updated });
+        notify(`تم تعديل بيانات ${updated.fullName}`);
+      });
+    }
+
+    async function printPatientCard() {
+      if (!patient) throw new Error('اختر المريض أولاً');
+      HospitalPrint.printPatientCard(await api(`/patients/${patient.id}/card`));
+    }
+
+    async function printInvoice(inv) {
+      HospitalPrint.printInvoice(await api(`/invoices/${inv.id}`));
+    }
+
+    async function startInvoiceEdit(inv) {
+      const full = await api(`/invoices/${inv.id}`);
+      const p = await api(`/patients/${full.patientId}`);
+      await setPatient(p);
+      draft = (full.items || []).map((it) => {
+        const svc = services.find((s) => s.id === it.serviceId);
+        return { serviceId: it.serviceId, nameAr: it.description, price: Number(svc ? svc.price : it.amount), quantity: Number(it.quantity), specialty: svc?.specialty || null };
+      });
+      if (draft.some((d) => !d.serviceId)) throw new Error('هذه الفاتورة قديمة ولا تحتوي على رموز الخدمات، اطلب إلغاءها وأنشئ فاتورة جديدة');
+      editingInvoice = full;
+      $('discount').value = full.discountPercent || 0;
+      $('discountReason').value = full.discountReason || '';
+      setEditMode();
+      renderDraft();
+      $('draftList').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      notify(`تعديل ${full.invoiceNumber}: عدّل البنود ثم اضغط «حفظ وإعادة الإرسال»`);
+    }
+
+    function setEditMode() {
+      const on = !!editingInvoice;
+      $('draftTitle').textContent = on ? `تعديل بنود ${editingInvoice.invoiceNumber}` : 'بنود الفاتورة';
+      $('sendBill').textContent = on ? 'حفظ وإعادة الإرسال للخزنة' : 'إرسال الفاتورة للخزنة';
+      $('cancelEditInv').hidden = !on;
+    }
+
+    function endInvoiceEdit() {
+      editingInvoice = null;
+      draft = [];
+      $('discount').value = '0';
+      $('discountReason').value = '';
+      setEditMode();
+      renderDraft();
+    }
+
+    function apptTimeParts(iso) {
+      const d = new Date(iso);
+      return { date: d.toLocaleDateString('en-CA'), time: d.toTimeString().slice(0, 5) };
+    }
+
+    async function editAppointment(a) {
+      const { date, time } = apptTimeParts(a.scheduledAt);
+      const docs = await api('/users/doctors').catch(() => []);
+      const specialties = [...new Set([...SPECIALTIES, a.specialty])];
+      HospitalEdit.open({
+        title: `تعديل موعد ${a.patientName || ''}`,
+        fields: [
+          { name: 'date', label: 'التاريخ', type: 'date', required: true, value: date },
+          { name: 'time', label: 'الوقت', type: 'time', required: true, value: time },
+          { name: 'specialty', label: 'التخصص', type: 'select', options: specialties.map((s) => [s, s]), value: a.specialty },
+          { name: 'doctorId', label: 'الطبيب', type: 'select', options: [['', 'بدون'], ...docs.map((d) => [String(d.id), d.fullName])], value: a.doctorId ? String(a.doctorId) : '' },
+          { name: 'notes', label: 'ملاحظات', type: 'textarea', maxLength: 1000, value: a.notes || '' }
+        ],
+        onSave: async (v) => {
+          const body = {};
+          if (v.date !== date || v.time !== time) body.scheduledAt = new Date(`${v.date}T${v.time}`).toISOString();
+          if (v.specialty !== a.specialty) body.specialty = v.specialty;
+          if (v.doctorId !== (a.doctorId ? String(a.doctorId) : '')) body.doctorId = v.doctorId ? Number(v.doctorId) : null;
+          if (v.notes !== (a.notes || '')) body.notes = v.notes;
+          if (!Object.keys(body).length) return;
+          await api(`/appointments/${a.id}`, body, { method: 'PATCH' });
+          notify('تم تعديل الموعد');
+          await loadAppts();
+        }
+      });
+    }
+
+    function printAppointment(a) {
+      const { date, time } = apptTimeParts(a.scheduledAt);
+      HospitalPrint.printSlip({
+        title: 'تأكيد حجز موعد',
+        rows: [['المريض', a.patientName], ['الرقم الطبي', a.patientMrn], ['التخصص', a.specialty],
+          ['الطبيب', a.doctorName], ['التاريخ', date], ['الوقت', time]],
+        note: 'يرجى الحضور قبل الموعد بـ 15 دقيقة'
+      });
+    }
+
+    function printQueueTicket({ patientName, patientMrn, specialty, doctorName, queueNumber, visitNumber }) {
+      HospitalPrint.printSlip({
+        title: 'تذكرة دور',
+        big: queueNumber,
+        rows: [['المريض', patientName], ['الرقم الطبي', patientMrn], ['العيادة', specialty], ['الطبيب', doctorName], ['رقم الزيارة', visitNumber]],
+        note: 'انتظر النداء على رقمك'
+      });
     }
 
     function renderSearch(rows) {
@@ -601,6 +709,20 @@
           pending.textContent = 'بانتظار قرار الخزنة';
           row.append(pending);
         }
+        const print = document.createElement('button');
+        print.className = 'btn';
+        print.type = 'button';
+        print.textContent = 'طباعة';
+        print.addEventListener('click', () => run(print, () => printInvoice(inv)));
+        row.append(print);
+        if (inv.status === 'returned' && !(Number(inv.paidAmount) > 0)) {
+          const edit = document.createElement('button');
+          edit.className = 'btn';
+          edit.type = 'button';
+          edit.textContent = 'تعديل البنود';
+          edit.addEventListener('click', () => run(edit, () => startInvoiceEdit(inv)));
+          row.append(edit);
+        }
         if (inv.status === 'returned') {
           const resend = document.createElement('button');
           resend.className = 'btn btn-primary';
@@ -641,6 +763,12 @@
         left.append(title, meta);
         div.append(left);
         if (a.status === 'booked') {
+          const print = document.createElement('button');
+          print.className = 'btn';
+          print.type = 'button';
+          print.textContent = 'طباعة';
+          print.addEventListener('click', () => printAppointment(a));
+          div.append(print);
           const actions = document.createElement('div');
           actions.style.display = 'flex';
           actions.style.gap = '6px';
@@ -651,6 +779,7 @@
           cin.addEventListener('click', () => run(cin, async () => {
             const res = await api(`/appointments/${a.id}/check-in`, {});
             notify(`تم الوصول · زيارة ${res.visitNumber || ''} · دور ${res.queueNumber || ''}`);
+            printQueueTicket({ ...a, ...res });
             await loadAppts();
           }));
           const cancel = document.createElement('button');
@@ -663,7 +792,12 @@
             notify('تم إلغاء الموعد');
             await loadAppts();
           }));
-          actions.append(cin, cancel);
+          const edit = document.createElement('button');
+          edit.className = 'btn';
+          edit.type = 'button';
+          edit.textContent = 'تعديل';
+          edit.addEventListener('click', () => run(edit, () => editAppointment(a)));
+          actions.append(cin, edit, cancel);
           div.append(actions);
         }
         box.append(div);
@@ -726,6 +860,9 @@
       }), 280);
     });
     $('clearPatient').addEventListener('click', () => setPatient(null));
+    $('editPatient').addEventListener('click', (e) => run(e.currentTarget, editPatient));
+    $('printPatientCard').addEventListener('click', (e) => run(e.currentTarget, printPatientCard));
+    $('cancelEditInv').addEventListener('click', () => { endInvoiceEdit(); notify('أُلغي تعديل الفاتورة'); });
     $('toggleNew').addEventListener('click', () => { $('newPatient').hidden = !$('newPatient').hidden; });
     $('cancelNew').addEventListener('click', () => { $('newPatient').reset(); $('newPatient').hidden = true; });
     $('newPatient').addEventListener('submit', (e) => {
@@ -750,7 +887,9 @@
       if (e.key === 'F2') { e.preventDefault(); $('searchQ').focus(); }
       else if (e.key === 'F4') { e.preventDefault(); $('newPatient').hidden = false; const f = $('newPatient').querySelector('input'); if (f) f.focus(); }
       else if (e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); $('sendBill').click(); }
-      else if (e.key === 'Escape' && tg !== 'input' && tg !== 'select' && tg !== 'textarea') { draft = []; renderDraft(); }
+      else if (e.key === 'Escape' && tg !== 'input' && tg !== 'select' && tg !== 'textarea' && !document.querySelector('dialog[open]')) {
+        if (editingInvoice) endInvoiceEdit(); else { draft = []; renderDraft(); }
+      }
     });
     $('visitDoctor').addEventListener('change', showDoctorDetails);
     $('visitSpecialty').addEventListener('change', showVisitPrice);
@@ -765,7 +904,7 @@
       if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') { e.preventDefault(); e.currentTarget.requestSubmit(); }
     });
     $('specialty').addEventListener('change', () => loadDoctors().catch(() => {}));
-    $('clearDraft').addEventListener('click', () => { draft = []; renderDraft(); });
+    $('clearDraft').addEventListener('click', () => { if (editingInvoice) endInvoiceEdit(); else { draft = []; renderDraft(); } });
     $('sendBill').addEventListener('click', (e) => run(e.currentTarget, async () => {
       if (!patient) throw new Error('اختر مريضاً أولاً');
       if (!draft.length) throw new Error('أضف خدمة واحدة على الأقل');
@@ -786,7 +925,16 @@
       }
       let inv;
       try {
-        inv = await api('/invoices', payload, { idempotencyKey: newKey() });
+        if (editingInvoice) {
+          const { patientId, specialty, ...changes } = payload;
+          const edited = await api(`/invoices/${editingInvoice.id}`, { discountPercent: 0, ...changes },
+            { method: 'PATCH', idempotencyKey: newKey(), ifMatch: editingInvoice.version });
+          inv = await api(`/invoices/${edited.id}/resend`, {}, { idempotencyKey: newKey(), ifMatch: edited.version });
+          editingInvoice = null;
+          setEditMode();
+        } else {
+          inv = await api('/invoices', payload, { idempotencyKey: newKey() });
+        }
       } catch (err) {
         if (err.details?.requiresApproval) $('approvalBox').open = true;
         throw err;

@@ -86,7 +86,7 @@
             </section>
 
             <section class="panel" id="reportsPanel" hidden>
-              <div class="panel-title"><span>تقارير المريض</span></div>
+              <div class="panel-title"><span>تقارير المريض</span><button class="mini" id="printRadBtn" type="button">طباعة آخر تقرير</button></div>
               <div id="reportList"></div>
             </section>
 
@@ -173,6 +173,12 @@
         head.append(el('strong', null, `${r.modality}${r.bodyPart ? ` · ${r.bodyPart}` : ''}`));
         const right = el('span');
         right.append(el('span', `badge badge-${r.status}`, r.status === 'verified' ? 'معتمد' : r.status === 'final' ? 'نهائي' : 'مسودة'));
+        const print = el('button', 'mini', 'طباعة');
+        print.type = 'button';
+        print.addEventListener('click', () => {
+          try { HospitalPrint.printRadiologyReport(r, selected, null); } catch (e) { notify(e.message, true); }
+        });
+        right.append(print);
         if (r.status === 'final' && canReport) {
           const verify = el('button', 'mini', 'اعتماد');
           verify.type = 'button';

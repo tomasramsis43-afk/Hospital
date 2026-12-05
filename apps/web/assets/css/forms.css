@@ -478,3 +478,54 @@ html[dir="rtl"] .list-item [dir="auto"] {
 [data-theme="dark"] {
   color-scheme: dark;
 }
+
+/* Shared edit dialog (assets/js/edit-dialog.js) */
+.edit-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  height: fit-content;
+  width: min(560px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--card-radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  box-shadow: var(--card-shadow-hover);
+}
+.edit-dialog::backdrop { background: rgba(23, 38, 60, 0.42); }
+.edit-dialog form { display: flex; flex-direction: column; max-height: inherit; }
+.edit-dialog h2 {
+  margin: 0;
+  padding: var(--space-5) var(--space-6) var(--space-4);
+  font-size: 1.05rem;
+  font-weight: 600;
+  border-bottom: 1px solid var(--color-border);
+}
+.edit-dialog-body {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  column-gap: var(--space-4);
+  padding: var(--space-5) var(--space-6) 0;
+  overflow: auto;
+}
+.edit-dialog-body .field:has(textarea) { grid-column: 1 / -1; }
+.edit-dialog-error { min-height: 1.2em; margin: 0; padding: 0 var(--space-6); color: var(--color-danger); font-size: 0.85rem; }
+.edit-dialog .actions {
+  display: flex;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-6) var(--space-5);
+  border-top: 1px solid var(--color-border);
+}
+
+/* Printing a screen prints its content only */
+@media print {
+  .app-sidebar, .sidebar-toggle, .sidebar-backdrop, .header-actions, .hint,
+  #printPageBtn, button, .btn, input[type="search"], .message:empty { display: none !important; }
+  body, .app-layout, .main-content, .panel { background: #fff !important; color: #000 !important; box-shadow: none !important; }
+  .main-content { margin: 0 !important; padding: 0 !important; width: 100% !important; }
+  .panel { border: 1px solid #ccc !important; break-inside: avoid; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { border-bottom: 1px solid #ccc; }
+}
