@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title data-i18n="reception.title">الاستقبال | تسجيل المرضى</title>
+  <title>الاستقبال | محطة العمل</title>
   <link href="https://fonts.googleapis.com/css2?family=Readex+Pro:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="../../assets/css/tokens.css" />
   <link rel="stylesheet" href="../../assets/css/dashboard.css" />
@@ -11,14 +11,50 @@
   <link rel="stylesheet" href="../../assets/css/theme.css" />
   <style>
     [hidden] { display: none !important; }
-    .reception-layout { width: 100%; max-width: none; }
-    .tab-panel.stack { width: 100%; }
-    #searchQ { font-size: 1.1rem; }
-    .current-patient { padding: var(--space-3) var(--space-4); border-radius: 12px; border: 1px solid var(--color-border); background: var(--color-surface); }
-    .tabs { display: flex; gap: var(--space-2); flex-wrap: wrap; border-bottom: 1px solid var(--color-border); }
-    .tab { padding: 12px var(--space-5); border: 0; border-bottom: 3px solid transparent; background: transparent; color: var(--color-text-secondary); font: inherit; font-weight: 600; cursor: pointer; }
-    .tab[aria-selected="true"] { color: var(--color-text-primary); border-bottom-color: var(--color-accent); }
-    .tab:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+    .desk {
+      display: grid;
+      grid-template-columns: minmax(0, 1.35fr) minmax(280px, 0.85fr);
+      gap: var(--space-5);
+      align-items: start;
+    }
+    @media (max-width: 980px) { .desk { grid-template-columns: 1fr; } }
+    .desk-main, .desk-side { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+    .patient-bar {
+      display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+      padding: 12px 14px; border-radius: 14px;
+      background: var(--color-surface-soft); border: 1px solid var(--color-border);
+    }
+    .patient-bar strong { font-size: 1.05rem; }
+    .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 12px; }
+    .chip {
+      border: 1px solid var(--color-border); background: var(--color-surface);
+      border-radius: 999px; padding: 8px 14px; font: inherit; font-weight: 600;
+      cursor: pointer; color: var(--color-text-secondary);
+    }
+    .chip[aria-pressed="true"] {
+      background: #2e4a3b; color: #fff; border-color: transparent;
+    }
+    .svc-list, .draft-list, .inv-list { display: flex; flex-direction: column; gap: 6px; max-height: 280px; overflow: auto; }
+    .svc-item, .draft-item, .inv-item {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      padding: 10px 12px; border-radius: 12px; border: 1px solid var(--color-border);
+      background: var(--color-surface);
+    }
+    .svc-item:hover { background: var(--color-surface-soft); cursor: pointer; }
+    .svc-item .price { font-weight: 700; white-space: nowrap; }
+    .muted { color: var(--color-text-muted); font-size: 0.85rem; }
+    .badge {
+      font-size: 0.72rem; padding: 2px 10px; border-radius: 999px; font-weight: 600;
+      background: rgba(205,166,47,0.18); color: #8a6f18;
+    }
+    .badge.paid { background: rgba(94,128,104,0.16); color: #4f735c; }
+    .badge.returned { background: rgba(245,158,11,0.18); color: #92400e; }
+    .totals {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 12px 0 4px; font-weight: 700; font-size: 1.05rem;
+    }
+    #message.error { color: #a84a43; }
+    #message.ok { color: #4f735c; }
   </style>
 </head>
 <body class="reception-page">
@@ -26,7 +62,7 @@
     <main class="main-content">
       <header class="top-header">
         <div>
-          <h1 data-i18n="reception.heading">الاستقبال</h1>
+          <h1>محطة الاستقبال</h1>
           <span class="list-meta" id="userName"></span>
         </div>
         <div class="header-actions">
@@ -37,157 +73,116 @@
 
       <div class="page-content">
         <p class="message" id="message" role="status"></p>
-        <section class="panel" style="margin-bottom:16px">
-          <div class="field-row" style="align-items:end">
-            <div class="field" style="flex:1"><label for="searchQ">ابحث عن المريض أولاً بالاسم أو رقم الهاتف أو الرقم الطبي</label><input id="searchQ" type="search" autocomplete="off" placeholder="اكتب الاسم الأول أو جزءاً منه..." /></div>
-            <button class="btn btn-primary" type="button" id="toggleNewPatient" aria-expanded="false">＋ إضافة مريض جديد</button>
-          </div>
-          <div id="searchResults"></div>
-        </section>
 
-        <div class="reception-layout">
-          <div class="stack">
-            <form class="panel" id="patientForm" hidden>
-              <h2>تسجيل مريض جديد</h2>
-              <div class="field-row">
-                <div class="field"><label for="fullName">الاسم الكامل *</label><input id="fullName" name="fullName" maxlength="200" autocomplete="name" required /></div>
-                <div class="field"><label for="phone">رقم الهاتف *</label><input id="phone" name="phone" type="tel" maxlength="20" autocomplete="tel" required /></div>
-              </div>
-              <div class="field-row">
-                <div class="field"><label for="nationalId">رقم الهوية (اختياري)</label><input id="nationalId" name="nationalId" inputmode="numeric" maxlength="20" /></div>
-                <div class="field"><label for="address">محل الإقامة</label><input id="address" name="address" maxlength="500" autocomplete="street-address" /></div>
-              </div>
-              <div class="actions"><button class="btn btn-primary" type="submit">حفظ المريض</button><button class="btn" type="button" id="cancelPatientForm">إلغاء</button></div>
-            </form>
-          </div>
-
-          <div class="stack">
-            <div class="current-patient" id="currentPatient" hidden>
-            <span>المريض المختار</span>: <strong id="currentPatientName" dir="auto"></strong>
-          </div>
-
-          <div class="tabs" role="tablist">
-            <button class="tab" type="button" role="tab" id="tabBtn-visit" data-tab="visit">الزيارة والمواعيد</button>
-            <button class="tab" type="button" role="tab" id="tabBtn-booking" data-tab="booking">حجز موعد</button>
-            <button class="tab" type="button" role="tab" id="tabBtn-invoice" data-tab="invoice">الفواتير والخزنة</button>
-          </div>
-
-          <div class="tab-panel stack" id="tab-visit" role="tabpanel">
+        <div class="desk">
+          <div class="desk-main">
             <section class="panel">
-              <h2 data-i18n="visit.title">الزيارة</h2>
-              <div class="field">
-                <label for="specialty" data-i18n="visit.specialty">التخصص</label>
-                <select id="specialty">
-                  <option value="عام" data-i18n="specialty.عام">عام</option>
-                  <option value="باطنة" data-i18n="specialty.باطنة">باطنة</option>
-                  <option value="أطفال" data-i18n="specialty.أطفال">أطفال</option>
-                  <option value="جراحة" data-i18n="specialty.جراحة">جراحة</option>
-                  <option value="عظام" data-i18n="specialty.عظام">عظام</option>
-                  <option value="نساء وتوليد" data-i18n="specialty.نساء وتوليد">نساء وتوليد</option>
-                </select>
-              </div>
-            </section>
-            <section class="panel">
-              <h2 data-i18n="appointments.title">مواعيد اليوم</h2>
-              <div class="field">
-                <input id="apptListDate" type="date" />
-              </div>
-              <div id="apptList"></div>
-            </section>
-          </div>
-          <div class="tab-panel stack" id="tab-booking" role="tabpanel" hidden>
-            <section class="panel" id="bookingPanel">
-              <h2 data-i18n="booking.title">حجز موعد</h2>
-              <div class="field">
-                <label data-i18n="booking.patient">المريض</label>
-                <div id="patientContractBox" class="list-meta" style="margin-top:6px"></div>
-                <div id="bookingPatient" class="list-meta" data-i18n="booking.none">لم يتم اختيار مريض — ابحث عنه ثم اضغط «اختيار»</div>
-              </div>
-              <div class="field-row">
-                <div class="field">
-                  <label for="apptDate" data-i18n="booking.date">التاريخ</label>
-                  <input id="apptDate" type="date" />
-                </div>
-                <div class="field">
-                  <label for="apptTime" data-i18n="booking.time">الوقت</label>
-                  <input id="apptTime" type="time" value="09:00" />
-                </div>
+              <div class="panel-title"><span>1) المريض</span>
+                <button class="btn" type="button" id="toggleNew">＋ مريض جديد</button>
               </div>
               <div class="field">
-                <label for="apptDoctor" data-i18n="booking.doctor">الطبيب (اختياري)</label>
-                <select id="apptDoctor"><option value="" data-i18n="booking.noDoctor">بدون طبيب محدد</option></select>
+                <label for="searchQ">بحث بالاسم / الهاتف / الرقم الطبي</label>
+                <input id="searchQ" type="search" autocomplete="off" placeholder="اكتب للبحث…" />
               </div>
-              <button class="btn btn-primary" id="bookAppointment" data-i18n="booking.submit">حجز الموعد</button>
-            </section>
-            <section class="panel" id="onlineRequestsPanel">
-              <h2>طلبات الحجز أونلاين</h2>
-              <div class="actions" style="margin-bottom:8px">
-                <button class="btn" type="button" id="refreshOnlineReq">تحديث الطلبات</button>
-                <a class="btn" href="../online-booking/" target="_blank">رابط الحجز العام</a>
-              </div>
-              <div id="onlineReqList"></div>
-            </section>
-          </div>
-          <div class="tab-panel stack" id="tab-invoice" role="tabpanel" hidden>
-            <section class="panel" id="invoicePanel">
-              <h2 data-i18n="invoice.title">فاتورة للخزنة</h2>
-              <div class="field">
-                <label for="invVisit" data-i18n="invoice.visit">الزيارة المفتوحة</label>
-                <select id="invVisit"><option value="" data-i18n="invoice.pickVisit">— اختر زيارة —</option></select>
-              </div>
-              <div class="field">
-                <label for="invItem" data-i18n="invoice.item">البند</label>
-                <input id="invItem" list="invServices" />
-                <datalist id="invServices"></datalist>
-              </div>
-              <div class="field-row">
-                <div class="field">
-                  <label for="invAmount" data-i18n="invoice.amount">المبلغ</label>
-                  <input id="invAmount" inputmode="decimal" readonly aria-label="السعر المحدد من قائمة الإدارة" />
+              <div id="searchResults"></div>
+              <div class="patient-bar" id="patientBar" hidden>
+                <div>
+                  <strong id="pName"></strong>
+                  <div class="muted" id="pMeta"></div>
                 </div>
-                <div class="field">
-                  <label for="invQty" data-i18n="invoice.qty">الكمية</label>
-                  <input id="invQty" type="number" min="1" max="1000" value="1" />
-                </div>
+                <button class="btn" type="button" id="clearPatient">تغيير</button>
+                <a class="btn" id="openFile" href="#">ملف المريض</a>
               </div>
-              <div class="actions">
-                <button class="btn" type="button" id="invAddItem" data-i18n="invoice.addItem">إضافة بند</button>
-              </div>
-              <div id="invDraft" class="list-meta"></div>
-              <div class="field-row">
-                <div class="field">
-                  <label for="invDiscount" data-i18n="invoice.discount">خصم %</label>
-                  <input id="invDiscount" type="number" min="0" max="100" step="0.01" value="0" />
-                </div>
-                <div class="field">
-                  <label for="invDiscountReason" data-i18n="invoice.discountReason">سبب الخصم</label>
-                  <input id="invDiscountReason" maxlength="200" />
-                </div>
-              </div>
-              <details id="invApproval">
-                <summary class="list-meta" data-i18n="invoice.approvalNeeded">خصم يتجاوز حدك؟ بيانات مشرف الاعتماد</summary>
+              <form id="newPatient" hidden>
                 <div class="field-row">
-                  <div class="field">
-                    <label for="invApprover" data-i18n="invoice.approver">مشرف الاعتماد</label>
-                    <input id="invApprover" autocomplete="off" />
-                  </div>
-                  <div class="field">
-                    <label for="invApproverPassword" data-i18n="invoice.approverPassword">كلمة مروره</label>
-                    <input id="invApproverPassword" type="password" autocomplete="off" />
-                  </div>
+                  <div class="field"><label>الاسم الكامل *</label><input name="fullName" required maxlength="200" /></div>
+                  <div class="field"><label>الهاتف *</label><input name="phone" required maxlength="20" /></div>
+                </div>
+                <div class="field-row">
+                  <div class="field"><label>رقم الهوية</label><input name="nationalId" maxlength="20" /></div>
+                  <div class="field"><label>العنوان</label><input name="address" maxlength="500" /></div>
+                </div>
+                <div class="actions">
+                  <button class="btn btn-primary" type="submit">حفظ المريض</button>
+                  <button class="btn" type="button" id="cancelNew">إلغاء</button>
+                </div>
+              </form>
+            </section>
+
+            <section class="panel">
+              <div class="panel-title"><span>2) الخدمات والفاتورة</span>
+                <span class="muted">عيادة / معمل / أشعة — بدون اشتراط زيارة مسبقة</span>
+              </div>
+              <div class="chips" id="catChips" role="group" aria-label="تصنيف الخدمة"></div>
+              <div class="field-row">
+                <div class="field">
+                  <label for="svcFilter">بحث خدمة</label>
+                  <input id="svcFilter" placeholder="اسم الخدمة…" />
+                </div>
+                <div class="field">
+                  <label for="specialty">تخصص الزيارة (تلقائي)</label>
+                  <select id="specialty">
+                    <option value="عام">عام</option>
+                    <option value="باطنة">باطنة</option>
+                    <option value="أطفال">أطفال</option>
+                    <option value="جراحة">جراحة</option>
+                    <option value="عظام">عظام</option>
+                    <option value="نساء وتوليد">نساء وتوليد</option>
+                  </select>
+                </div>
+              </div>
+              <div class="svc-list" id="svcList"><div class="muted">جاري تحميل الخدمات…</div></div>
+
+              <h3 style="margin:16px 0 8px;font-size:0.95rem">بنود الفاتورة</h3>
+              <div class="draft-list" id="draftList"><div class="muted">أضف خدمة من القائمة أعلاه</div></div>
+              <div class="totals"><span>الإجمالي قبل الخصم</span><span id="draftTotal">0.00</span></div>
+              <div class="field-row">
+                <div class="field"><label>خصم %</label><input id="discount" type="number" min="0" max="100" step="0.01" value="0" /></div>
+                <div class="field"><label>سبب الخصم</label><input id="discountReason" maxlength="200" /></div>
+              </div>
+              <details id="approvalBox">
+                <summary class="muted">خصم أعلى من حدك؟ بيانات مشرف الاعتماد</summary>
+                <div class="field-row">
+                  <div class="field"><label>مشرف</label><input id="approver" autocomplete="off" /></div>
+                  <div class="field"><label>كلمة المرور</label><input id="approverPass" type="password" autocomplete="off" /></div>
                 </div>
               </details>
               <div class="actions">
-                <button class="btn btn-primary" type="button" id="invSend" data-i18n="invoice.send">إرسال للخزنة</button>
+                <button class="btn btn-primary" type="button" id="sendBill">إرسال الفاتورة للخزنة</button>
+                <button class="btn" type="button" id="clearDraft">تفريغ البنود</button>
               </div>
             </section>
+
             <section class="panel">
-              <h2 data-i18n="invoice.mine">فواتير الخزنة</h2>
-              <p class="list-meta" id="invSentHint" hidden>مرسلة وبانتظار اعتماد الخزنة تظهر هنا وتظهر أيضاً في صندوق وارد الخزنة.</p>
-              <div id="invList"></div>
+              <div class="panel-title"><span>مواعيد اليوم</span>
+                <div class="actions" style="margin:0">
+                  <input id="apptDate" type="date" />
+                  <button class="btn" type="button" id="refreshAppt">تحديث</button>
+                </div>
+              </div>
+              <div id="apptList" class="muted">—</div>
+              <div class="field-row" style="margin-top:12px">
+                <div class="field"><label>وقت الحجز</label><input id="bookTime" type="time" value="09:00" /></div>
+                <div class="field"><label>طبيب (اختياري)</label><select id="bookDoctor"><option value="">بدون</option></select></div>
+              </div>
+              <button class="btn" type="button" id="bookBtn">حجز موعد للمريض المختار</button>
             </section>
           </div>
 
+          <div class="desk-side">
+            <section class="panel">
+              <div class="panel-title"><span>صندوق الصادر للخزنة</span>
+                <button class="btn" type="button" id="refreshInv">تحديث</button>
+              </div>
+              <p class="muted">الفواتير «المرسلة» تظهر هنا وفي الخزنة (بانتظار الاعتماد).</p>
+              <div class="inv-list" id="invList"><div class="muted">—</div></div>
+            </section>
+            <section class="panel">
+              <div class="panel-title"><span>طلبات حجز أونلاين</span>
+                <button class="btn" type="button" id="refreshOnline">تحديث</button>
+              </div>
+              <div id="onlineList" class="muted">—</div>
+            </section>
           </div>
         </div>
       </div>
@@ -199,532 +194,353 @@
   <script src="../../assets/js/print.js"></script>
   <script>
     const $ = (id) => document.getElementById(id);
-    const t = i18n.t;
-    i18n.initToggle($('langToggle'));
-    $('userName').textContent = session.user?.fullName || '';
+    const money = (v) => Number(v || 0).toFixed(2);
+    const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : `k-${Date.now()}-${Math.random()}`);
+    let patient = null;
+    let services = [];
+    let category = 'all';
+    let draft = [];
+    const cats = [
+      { id: 'all', label: 'الكل' },
+      { id: 'clinic', label: 'عيادات' },
+      { id: 'lab', label: 'معمل' },
+      { id: 'radiology', label: 'أشعة' },
+      { id: 'procedure', label: 'إجراءات' },
+      { id: 'emergency', label: 'طوارئ' },
+      { id: 'other', label: 'أخرى' }
+    ];
 
-    function element(tag, className, text) {
-      const node = document.createElement(tag);
-      if (className) node.className = className;
-      if (text) {
-        node.textContent = text;
-        node.dir = 'auto';
-      }
-      return node;
+    function notify(text, isError) {
+      const el = $('message');
+      el.textContent = text || '';
+      el.classList.toggle('error', !!isError);
+      el.classList.toggle('ok', !!text && !isError);
     }
-
-    function notify(text, isError = false) {
-      $('message').textContent = text;
-      $('message').classList.toggle('error', isError);
-    }
-
-    async function run(button, task) {
-      button.disabled = true;
+    async function run(btn, fn) {
+      if (btn) btn.disabled = true;
       notify('');
-      try {
-        await task();
-      } catch (err) {
-        notify(err.details?.existingMRN ? `${err.message} (${err.details.existingMRN})` : err.message, true);
-        if (err.details?.existingMRN) search(err.details.existingMRN);
-      } finally {
-        button.disabled = false;
+      try { await fn(); }
+      catch (e) { notify(e.message || String(e), true); }
+      finally { if (btn) btn.disabled = false; }
+    }
+
+    function setPatient(p) {
+      patient = p;
+      $('patientBar').hidden = !p;
+      if (!p) return;
+      $('pName').textContent = p.fullName;
+      $('pMeta').textContent = `${p.mrn || ''} · ${p.phone || ''}`;
+      $('openFile').href = `../patient-file/?id=${p.id}`;
+    }
+
+    function renderSearch(rows) {
+      const box = $('searchResults');
+      box.replaceChildren();
+      if (!rows.length) {
+        box.append(Object.assign(document.createElement('div'), { className: 'muted', textContent: 'لا نتائج' }));
+        return;
+      }
+      for (const p of rows) {
+        const row = document.createElement('div');
+        row.className = 'svc-item';
+        const info = document.createElement('div');
+        const name = document.createElement('strong');
+        name.dir = 'auto';
+        name.textContent = p.fullName;
+        const meta = document.createElement('div');
+        meta.className = 'muted';
+        meta.textContent = `${p.mrn || ''} · ${p.phone || ''}`;
+        info.append(name, meta);
+        const btn = document.createElement('button');
+        btn.className = 'btn btn-primary';
+        btn.type = 'button';
+        btn.textContent = 'اختيار';
+        btn.addEventListener('click', () => { setPatient(p); box.replaceChildren(); $('searchQ').value = ''; notify(`تم اختيار ${p.fullName}`); });
+        row.append(info, btn);
+        box.append(row);
       }
     }
 
-    const canMerge = (session.user?.roles || []).some((r) => ['super_admin', 'reception_supervisor'].includes(r));
-    let selectedPatient = null;
-    let mergeSource = null;
-
-    async function choosePatient(patient) {
-      selectedPatient = patient;
-      $('bookingPatient').textContent = `${patient.fullName} · ${patient.mrn}`;
-      const box = $('patientContractBox');
-      if (box) {
-        box.textContent = 'جاري تحميل التعاقد...';
-        try {
-          const pc = await api(`/patients/${patient.id}/contract`);
-          if (pc && pc.contract) {
-            const c = pc.contract;
-            const hosp = c.hospitalSharePercent != null ? c.hospitalSharePercent : 0;
-            const pat = Math.max(0, 100 - Number(c.coveragePercent || 0) - Number(hosp));
-            box.textContent = `تعاقد: ${c.companyName} — شركة ${c.coveragePercent}% · مستشفى ${hosp}% · مريض ${pat}%`;
-          } else {
-            box.textContent = 'بدون تعاقد — المريض يتحمل 100%';
-          }
-        } catch (_) {
-          box.textContent = 'تعاقد: غير متاح';
-        }
+    function renderChips() {
+      const box = $('catChips');
+      box.replaceChildren();
+      for (const c of cats) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'chip';
+        b.textContent = c.label;
+        b.setAttribute('aria-pressed', String(c.id === category));
+        b.addEventListener('click', () => { category = c.id; renderChips(); renderServices(); });
+        box.append(b);
       }
-      $('bookingPatient').dir = 'auto';
-      notify(t('booking.selected', { name: patient.fullName }));
     }
 
-    function actionGroup(...buttons) {
-      const group = element('div');
-      group.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap';
-      group.append(...buttons);
-      return group;
-    }
-
-    async function printCard(id) {
-      const card = await api(`/patients/${id}/card`);
-      const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => (
-        { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-      const win = window.open('', '_blank');
-      if (!win) throw new Error(t('patient.popupBlocked'));
-      win.document.write(`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
-        <title>${esc(card.mrn)}</title>
-        <style>
-          body{font-family:'Readex Pro',sans-serif;padding:24px;color:#1a1a1a;background:#fff}
-          .card{width:85mm;border:1px solid #c9a84c;border-radius:12px;padding:16px;text-align:center}
-          h1{font-size:16px;margin:0 0 4px} .mrn{font-size:20px;letter-spacing:2px;margin:8px 0}
-          svg{max-width:100%;height:auto;display:block;margin:4px auto}
-          .hint{font-size:10px;color:#777;margin-top:8px}
-        </style>  <link rel="stylesheet" href="../../assets/css/theme.css" />
-</head><body>
-        <div class="card"><h1>${esc(card.fullName)}</h1><div class="mrn">${esc(card.mrn)}</div>
-        ${card.barcodeSvg}<div>${card.qrSvg}</div><div class="hint">${esc(t('app.name'))}</div></div>
-        <script>window.onload=function(){window.print()}<\/script></body></html>`);
-      win.document.close();
-    }
-
-    function mergeWith(button, patient) {
-      if (!mergeSource) {
-        mergeSource = patient;
-        notify(t('patient.mergeTarget', { name: patient.fullName }));
-        return search($('searchQ').value.trim());
-      }
-      if (mergeSource.id === patient.id) {
-        mergeSource = null;
-        notify('');
-        return search($('searchQ').value.trim());
-      }
-      const source = mergeSource;
-      mergeSource = null;
-      const reason = window.prompt(t('patient.mergePrompt'), t('patient.mergeReason'));
-      if (!reason || !reason.trim()) return search(patient.mrn);
-      return run(button, async () => {
-        const result = await api('/patients/merge', { sourceId: source.id, targetId: patient.id, reason: reason.trim() });
-        notify(t('patient.merged', { source: result.sourceMrn, target: result.targetMrn }));
-        await search(patient.mrn);
+    function filteredServices() {
+      const q = ($('svcFilter').value || '').trim();
+      return services.filter((s) => {
+        if (category !== 'all' && s.category !== category) return false;
+        if (q && !(s.nameAr || '').includes(q) && !(s.code || '').includes(q)) return false;
+        return true;
       });
     }
 
-    function patientRow(patient) {
-      const row = element('div', 'list-item');
-      const info = element('div');
-      info.append(element('div', '', patient.fullName), element('div', 'list-meta', `${patient.mrn} · ${patient.phone || ''}`));
-      (patient.allergies || []).forEach((a) => info.append(element('span', 'allergy-tag', a)));
-
-      const buttons = [];
-      const choose = element('button', 'btn', t('patient.choose'));
-      choose.addEventListener('click', () => choosePatient(patient));
-      buttons.push(choose);
-
-      const card = element('button', 'btn', t('patient.card'));
-      card.addEventListener('click', () => run(card, () => printCard(patient.id)));
-      const fileBtn = element('button', 'btn', 'ملف المريض');
-      fileBtn.addEventListener('click', () => { location.href = `../patient-file/?id=${patient.id}`; });
-      buttons.push(card);
-      buttons.push(fileBtn);
-
-      if (canMerge) {
-        const label = mergeSource?.id === patient.id ? t('patient.mergeCancel')
-          : mergeSource ? t('patient.mergeHere') : t('patient.merge');
-        const merge = element('button', 'btn', label);
-        merge.addEventListener('click', () => mergeWith(merge, patient));
-        buttons.push(merge);
+    function renderServices() {
+      const list = filteredServices();
+      const box = $('svcList');
+      box.replaceChildren();
+      if (!services.length) {
+        box.append(Object.assign(document.createElement('div'), {
+          className: 'muted',
+          textContent: 'لا توجد خدمات. ادخل كمدير وافتح «إدارة الخدمات والأسعار» أو أعد docker compose مع seed.'
+        }));
+        return;
       }
-
-      const open = element('button', 'btn', t('visit.open'));
-      open.addEventListener('click', () => run(open, async () => {
-        const visit = await api('/visits', { patientId: patient.id, specialty: $('specialty').value });
-        notify(t('visit.opened', { number: visit.visitNumber }));
-        await loadInvoiceVisits();
-      }));
-      buttons.push(open);
-
-      row.append(info, actionGroup(...buttons));
-      return row;
+      if (!list.length) {
+        box.append(Object.assign(document.createElement('div'), { className: 'muted', textContent: 'لا نتائج لهذا التصنيف' }));
+        return;
+      }
+      for (const s of list.slice(0, 40)) {
+        const row = document.createElement('div');
+        row.className = 'svc-item';
+        const left = document.createElement('div');
+        const title = document.createElement('div');
+        title.dir = 'auto';
+        title.textContent = s.nameAr;
+        const meta = document.createElement('div');
+        meta.className = 'muted';
+        meta.textContent = `${s.category || ''} · ${s.code || ''}`;
+        left.append(title, meta);
+        const price = document.createElement('div');
+        price.className = 'price';
+        price.textContent = money(s.price);
+        row.append(left, price);
+        row.addEventListener('click', () => addDraft(s));
+        box.append(row);
+      }
     }
 
-    let searchSeq = 0;
-    async function search(q) {
-      const seq = ++searchSeq;
-      if (!q) return $('searchResults').replaceChildren();
-      try {
-        const results = await api(`/patients?q=${encodeURIComponent(q)}`);
-        if (seq !== searchSeq) return;
-        $('searchResults').replaceChildren(...(results.length ? results.map(patientRow) : [element('div', 'list-meta', t('search.empty'))]));
-      } catch (err) {
-        notify(err.message, true);
+    function addDraft(s) {
+      const existing = draft.find((d) => d.serviceId === s.id);
+      if (existing) existing.quantity += 1;
+      else draft.push({ serviceId: s.id, nameAr: s.nameAr, price: Number(s.price), quantity: 1 });
+      renderDraft();
+    }
+
+    function renderDraft() {
+      const box = $('draftList');
+      box.replaceChildren();
+      if (!draft.length) {
+        box.append(Object.assign(document.createElement('div'), { className: 'muted', textContent: 'أضف خدمة من القائمة أعلاه' }));
+        $('draftTotal').textContent = '0.00';
+        return;
+      }
+      let total = 0;
+      draft.forEach((d, i) => {
+        const line = d.price * d.quantity;
+        total += line;
+        const row = document.createElement('div');
+        row.className = 'draft-item';
+        const left = document.createElement('div');
+        left.dir = 'auto';
+        left.textContent = `${d.nameAr} × ${d.quantity}`;
+        const amount = document.createElement('div');
+        amount.textContent = money(line);
+        const rm = document.createElement('button');
+        rm.className = 'btn';
+        rm.type = 'button';
+        rm.textContent = 'حذف';
+        rm.addEventListener('click', () => { draft.splice(i, 1); renderDraft(); });
+        row.append(left, amount, rm);
+        box.append(row);
+      });
+      $('draftTotal').textContent = money(total);
+    }
+
+    function statusBadge(st) {
+      const map = { sent: 'مرسلة للخزنة', approved: 'معتمدة', partial: 'جزئي', paid: 'مسددة', returned: 'مرتجعة', voided: 'ملغاة' };
+      const el = document.createElement('span');
+      el.className = 'badge' + (st === 'paid' ? ' paid' : st === 'returned' ? ' returned' : '');
+      el.textContent = map[st] || st;
+      return el;
+    }
+
+    async function loadServices() {
+      services = await api('/services').catch(() => []);
+      renderServices();
+    }
+
+    async function loadInvoices() {
+      const [sent, all] = await Promise.all([
+        api('/invoices?status=sent&limit=40').catch(() => []),
+        api('/invoices?limit=40').catch(() => [])
+      ]);
+      const map = new Map();
+      [...sent, ...all].forEach((i) => map.set(i.id, i));
+      const list = [...map.values()].sort((a, b) => (b.id || 0) - (a.id || 0));
+      const box = $('invList');
+      box.replaceChildren();
+      if (!list.length) {
+        box.append(Object.assign(document.createElement('div'), { className: 'muted', textContent: 'لا فواتير بعد' }));
+        return;
+      }
+      for (const inv of list.slice(0, 25)) {
+        const row = document.createElement('div');
+        row.className = 'inv-item';
+        const left = document.createElement('div');
+        left.innerHTML = '';
+        const t = document.createElement('div');
+        t.innerHTML = `<strong>${inv.invoiceNumber}</strong> · ${money(inv.total)}`;
+        const m = document.createElement('div');
+        m.className = 'muted';
+        m.textContent = `${inv.patientName || ''} · ${inv.sentAt ? new Date(inv.sentAt).toLocaleString('ar-EG') : ''}`;
+        left.append(t, m);
+        row.append(left, statusBadge(inv.status));
+        box.append(row);
+      }
+    }
+
+    async function loadAppts() {
+      const date = $('apptDate').value || new Date().toLocaleDateString('en-CA');
+      const list = await api(`/appointments?date=${encodeURIComponent(date)}`).catch(() => []);
+      const box = $('apptList');
+      if (!list.length) { box.textContent = 'لا مواعيد لهذا اليوم'; box.className = 'muted'; return; }
+      box.className = '';
+      box.replaceChildren();
+      for (const a of list.slice(0, 20)) {
+        const div = document.createElement('div');
+        div.className = 'svc-item';
+        const t = a.scheduledAt ? new Date(a.scheduledAt).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }) : '';
+        div.textContent = `${t} · ${a.patientName || ''} · ${a.status || ''}`;
+        box.append(div);
+      }
+    }
+
+    async function loadDoctors() {
+      const docs = await api(`/users/doctors?specialty=${encodeURIComponent($('specialty').value)}`).catch(() => []);
+      const sel = $('bookDoctor');
+      const cur = sel.value;
+      sel.replaceChildren(new Option('بدون', ''));
+      docs.forEach((d) => sel.append(new Option(d.fullName, d.id)));
+      if (cur) sel.value = cur;
+    }
+
+    async function loadOnline() {
+      const list = await api('/appointments/online?status=pending').catch(() => []);
+      const box = $('onlineList');
+      box.replaceChildren();
+      if (!list.length) { box.textContent = 'لا طلبات'; box.className = 'muted'; return; }
+      box.className = '';
+      for (const r of list) {
+        const row = document.createElement('div');
+        row.className = 'svc-item';
+        const left = document.createElement('div');
+        const n = document.createElement('strong');
+        n.dir = 'auto';
+        n.textContent = r.fullName;
+        const m = document.createElement('div');
+        m.className = 'muted';
+        m.textContent = `${r.phone || ''} · ${r.specialty || ''}`;
+        left.append(n, m);
+        const ok = document.createElement('button');
+        ok.className = 'btn btn-primary'; ok.type = 'button'; ok.textContent = 'قبول';
+        ok.addEventListener('click', () => run(ok, async () => {
+          await api(`/appointments/online/${r.id}/decide`, { decision: 'accepted' });
+          notify('تم القبول'); await loadOnline(); await loadAppts();
+        }));
+        row.append(left, ok);
+        box.append(row);
       }
     }
 
     let searchTimer;
-    $('searchQ').addEventListener('input', (e) => {
+    $('searchQ').addEventListener('input', () => {
       clearTimeout(searchTimer);
-      searchTimer = setTimeout(() => search(e.target.value.trim()), 300);
+      searchTimer = setTimeout(() => run(null, async () => {
+        const q = $('searchQ').value.trim();
+        if (!q) { $('searchResults').replaceChildren(); return; }
+        renderSearch(await api(`/patients?q=${encodeURIComponent(q)}`));
+      }), 280);
     });
-
-    const todayStr = () => new Date().toLocaleDateString('en-CA');
-
-    async function loadDoctors() {
-      const select = $('apptDoctor');
-      const current = select.value;
-      const doctors = await api(`/users/doctors?specialty=${encodeURIComponent($('specialty').value)}`);
-      const options = [new Option(t('booking.noDoctor'), '')];
-      for (const doc of doctors) options.push(new Option(doc.fullName, doc.id));
-      select.replaceChildren(...options);
-      if (current) select.value = current;
-    }
-
-    function appointmentRow(appt) {
-      const row = element('div', 'list-item');
-      const info = element('div');
-      const time = new Date(appt.scheduledAt)
-        .toLocaleTimeString(i18n.lang === 'ar' ? 'ar-EG' : 'en-GB', { hour: '2-digit', minute: '2-digit' });
-      const status = i18n.has(`status.${appt.status}`) ? t(`status.${appt.status}`) : appt.status;
-      info.append(
-        element('div', '', `${time} · ${appt.patientName || appt.patientMrn || ''}`),
-        element('div', 'list-meta', [appt.specialty, appt.doctorName, status].filter(Boolean).join(' · ')));
-      row.append(info);
-
-      if (appt.status === 'booked') {
-        const buttons = [];
-        const checkIn = element('button', 'btn', t('appointments.checkIn'));
-        checkIn.addEventListener('click', () => run(checkIn, async () => {
-          await api(`/appointments/${appt.id}/check-in`, {});
-          notify(t('appointments.checkedIn', { name: appt.patientName || appt.patientMrn }));
-          await loadAppointments();
-        }));
-        buttons.push(checkIn);
-
-        const cancel = element('button', 'btn', t('appointments.cancel'));
-        cancel.addEventListener('click', () => {
-          const reason = window.prompt(t('appointments.cancelPrompt'), '');
-          if (!reason || !reason.trim()) return;
-          run(cancel, async () => {
-            await api(`/appointments/${appt.id}/cancel`, { reason: reason.trim() });
-            notify(t('appointments.cancelled'));
-            await loadAppointments();
-          });
-        });
-        buttons.push(cancel);
-        row.append(actionGroup(...buttons));
-      }
-      return row;
-    }
-
-    async function loadAppointments() {
-      const date = $('apptListDate').value || todayStr();
-      const list = await api(`/appointments?date=${encodeURIComponent(date)}`);
-      $('apptList').replaceChildren(...(list.length
-        ? list.map(appointmentRow)
-        : [element('div', 'list-meta', t('appointments.empty'))]));
-    }
-
-    $('specialty').addEventListener('change', () => loadDoctors().catch((err) => notify(err.message, true)));
-    $('apptListDate').addEventListener('change', () => loadAppointments().catch((err) => notify(err.message, true)));
-
-    $('bookAppointment').addEventListener('click', (e) => run(e.currentTarget, async () => {
-      if (!selectedPatient) throw new Error(t('booking.pickPatient'));
-      const date = $('apptDate').value;
-      const time = $('apptTime').value;
-      if (!date || !time) throw new Error(t('booking.date'));
-      const doctorId = $('apptDoctor').value ? Number($('apptDoctor').value) : undefined;
-      await api('/appointments', {
-        patientId: selectedPatient.id,
-        specialty: $('specialty').value,
-        scheduledAt: new Date(`${date}T${time}`).toISOString(),
-        ...(doctorId ? { doctorId } : {})
-      });
-      notify(t('booking.booked', { time }));
-      selectedPatient = null;
-      $('bookingPatient').textContent = t('booking.none');
-      $('bookingPatient').removeAttribute('dir');
-      $('apptListDate').value = date;
-      await loadAppointments();
-    }));
-
-    $('toggleNewPatient').addEventListener('click', () => {
-      const form = $('patientForm');
-      form.hidden = !form.hidden;
-      $('toggleNewPatient').setAttribute('aria-expanded', String(!form.hidden));
-      if (!form.hidden) $('fullName').focus();
-    });
-    $('cancelPatientForm').addEventListener('click', () => {
-      $('patientForm').reset();
-      $('patientForm').hidden = true;
-      $('toggleNewPatient').setAttribute('aria-expanded', 'false');
-    });
-
-    $('patientForm').addEventListener('submit', (e) => {
+    $('clearPatient').addEventListener('click', () => setPatient(null));
+    $('toggleNew').addEventListener('click', () => { $('newPatient').hidden = !$('newPatient').hidden; });
+    $('cancelNew').addEventListener('click', () => { $('newPatient').reset(); $('newPatient').hidden = true; });
+    $('newPatient').addEventListener('submit', (e) => {
       e.preventDefault();
-      const form = e.target;
-      run(form.querySelector('[type="submit"]'), async () => {
-        const data = Object.fromEntries(new FormData(form));
-        const patient = await api('/patients', data);
-        form.reset();
-        form.hidden = true;
-        $('toggleNewPatient').setAttribute('aria-expanded', 'false');
-        notify(t('patient.registered', { mrn: patient.mrn }));
-        $('searchQ').value = patient.mrn;
-        await search(patient.mrn);
+      run(e.submitter, async () => {
+        const data = Object.fromEntries(new FormData(e.target));
+        const p = await api('/patients', data);
+        e.target.reset(); $('newPatient').hidden = true;
+        setPatient(p);
+        notify(`تم تسجيل ${p.fullName} · ${p.mrn}`);
       });
     });
-
-    // ---------- Invoices: reception sends, the treasury approves and collects ----------
-    const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : `idem-${Date.now()}-${Math.random()}`);
-    const money = (v) => Number(v || 0).toFixed(2);
-    const isMoney = (v) => /^\d+(\.\d{1,2})?$/.test(v) && /[1-9]/.test(v);
-    let invDraft = [];
-
-    function renderInvDraft() {
-      $('invDraft').replaceChildren(...invDraft.map((item, index) => {
-        const row = element('div');
-        row.style.cssText = 'display:flex;justify-content:space-between;gap:8px;padding:4px 0';
-        const text = element('span', null, `${item.description} ×${item.quantity} — ${money(Number(item.amount) * item.quantity)}`);
-        const remove = element('button', 'btn', t('invoice.removeItem'));
-        remove.type = 'button';
-        remove.addEventListener('click', () => { invDraft.splice(index, 1); renderInvDraft(); });
-        row.append(text, remove);
-        return row;
-      }));
-    }
-
-    async function loadInvoiceVisits() {
-      const visits = await api('/visits/open');
-      const select = $('invVisit');
-      const current = select.value;
-      select.replaceChildren(new Option(t('invoice.pickVisit'), ''));
-      for (const v of visits) select.append(new Option(`${v.visitNumber} · ${v.patientName || ''} · ${v.specialty || ''}`, v.id));
-      if (current) select.value = current;
-    }
-
-    let invoiceServices = [];
-    async function loadInvoiceServices() {
-      invoiceServices = await api('/services').catch(() => []);
-      $('invServices').replaceChildren(...invoiceServices.map((s) => {
-        const option = document.createElement('option');
-        option.value = s.nameAr;
-        option.label = money(s.price);
-        return option;
-      }));
-      $('invItem').addEventListener('change', () => {
-        const match = invoiceServices.find((s) => s.nameAr === $('invItem').value);
-        $('invAmount').value = match ? money(match.price) : '';
-      });
-    }
-
-    function invoiceRow(inv) {
-      const row = element('div', 'list-row');
-      const info = element('div');
-      info.append(element('strong', null, `${inv.invoiceNumber} · ${inv.patientName || ''}`),
-        element('div', 'list-meta', `${money(inv.total)} — ${t(`invoice.status.${inv.status}`)}`));
-      if (inv.status === 'returned' && inv.returnReason) {
-        info.append(element('div', 'list-meta', t('invoice.returnedReason', { reason: inv.returnReason })));
-      }
-      row.append(info);
-      const actions = element('div', 'actions');
-      actions.style.marginTop = '6px';
-      const printBtn = element('button', 'btn', 'طباعة الفاتورة');
-      printBtn.type = 'button';
-      printBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        run(printBtn, async () => {
-          const full = await api(`/invoices/${inv.id}`);
-          HospitalPrint.printInvoice(full);
-        });
-      });
-      actions.append(printBtn);
-      // Waiting receipt shortcut when paid/partial
-      if (['paid', 'partial', 'approved', 'sent'].includes(inv.status)) {
-        const wr = element('button', 'btn', 'إيصال انتظار');
-        wr.type = 'button';
-        wr.addEventListener('click', (e) => {
-          e.stopPropagation();
-          window.open(`../waiting-receipt/?invoice=${inv.id}`, '_blank');
-        });
-        actions.append(wr);
-      }
-      row.append(actions);
-      // Reception never cancels on its own: it asks, and the treasury decides
-      const asked = inv.cancelRequest;
-      if (asked?.status === 'pending') {
-        info.append(element('div', 'list-meta', t('invoice.cancelPending')));
-      } else {
-        if (asked?.status === 'rejected' && !['voided', 'paid', 'partial'].includes(inv.status)) {
-          info.append(element('div', 'list-meta', t('invoice.cancelRejected', { note: asked.decisionNote || '' })));
-        }
-        const cancellable = ['sent', 'returned', 'approved'].includes(inv.status) && Number(inv.paidAmount) === 0;
-        if (cancellable) {
-          const request = element('button', 'btn', t('invoice.cancelRequest'));
-          request.addEventListener('click', () => run(request, async () => {
-            const reason = window.prompt(t('invoice.cancelReason'));
-            if (!reason || !reason.trim()) return;
-            await api(`/invoices/${inv.id}/cancel-request`, { reason: reason.trim() },
-              { idempotencyKey: newKey() });
-            notify(t('invoice.cancelSent', { number: inv.invoiceNumber }));
-            await loadInvoices();
-          }));
-          row.append(request);
-        }
-      }
-      return row;
-    }
-
-    async function loadInvoices() {
-      // Prefer inbox-visible states first so a just-sent invoice never "vanishes" under limit=30 noise
-      const [sent, rest] = await Promise.all([
-        api('/invoices?status=sent&limit=50').catch(() => []),
-        api('/invoices?limit=50').catch(() => [])
-      ]);
-      const byId = new Map();
-      for (const inv of [...sent, ...rest]) byId.set(inv.id, inv);
-      const list = [...byId.values()].sort((a, b) => {
-        if (a.status === 'sent' && b.status !== 'sent') return -1;
-        if (b.status === 'sent' && a.status !== 'sent') return 1;
-        return (b.id || 0) - (a.id || 0);
-      });
-      const sentCount = list.filter((i) => i.status === 'sent').length;
-      const hint = $('invSentHint');
-      if (hint) {
-        hint.hidden = sentCount === 0;
-        hint.textContent = sentCount
-          ? `${sentCount} فاتورة بانتظار اعتماد الخزنة — تظهر أيضاً في صندوق وارد الخزنة (فلتر: بانتظار الاعتماد).`
-          : '';
-      }
-      $('invList').replaceChildren(...(list.length ? list.map(invoiceRow) : [element('div', 'list-meta', t('invoice.empty'))]));
-    }
-
-    $('invAddItem').addEventListener('click', () => {
-      const description = $('invItem').value.trim();
-      const service = invoiceServices.find((s) => s.nameAr === description);
-      const quantity = Math.max(1, parseInt($('invQty').value, 10) || 1);
-      if (!invoiceServices.length) return notify('لا توجد خدمات مسجّلة. افتح الإعدادات أو أعد تشغيل الترحيل/البذور.', true);
-      if (!service) return notify('اختر خدمة مسجلة من قائمة الإدارة؛ لا يمكن إدخال سعر يدوي', true);
-      invDraft.push({ serviceId: service.id, description: service.nameAr, amount: money(service.price), quantity });
-      $('invItem').value = '';
-      $('invAmount').value = '';
-      $('invQty').value = '1';
-      renderInvDraft();
-    });
-
-    $('invSend').addEventListener('click', (e) => run(e.currentTarget, async () => {
-      const visitId = Number($('invVisit').value);
-      if (!visitId) throw new Error(t('invoice.noVisit') || 'افتح زيارة أولاً واخترها من القائمة');
-      if (!invDraft.length) throw new Error(t('invoice.noItems') || 'أضف بنداً واحداً على الأقل');
-      if (!invoiceServices.length) throw new Error('لا توجد خدمات في الكتالوج — لا يمكن إنشاء فاتورة');
-      const percent = Number($('invDiscount').value || 0);
-      const payload = { visitId, items: invDraft.map(({ serviceId, quantity }) => ({ serviceId, quantity })) };
+    $('svcFilter').addEventListener('input', renderServices);
+    $('specialty').addEventListener('change', () => loadDoctors().catch(() => {}));
+    $('clearDraft').addEventListener('click', () => { draft = []; renderDraft(); });
+    $('sendBill').addEventListener('click', (e) => run(e.currentTarget, async () => {
+      if (!patient) throw new Error('اختر مريضاً أولاً');
+      if (!draft.length) throw new Error('أضف خدمة واحدة على الأقل');
+      if (!services.length) throw new Error('لا توجد خدمات في النظام');
+      const percent = Number($('discount').value || 0);
+      const payload = {
+        patientId: patient.id,
+        specialty: $('specialty').value || 'عام',
+        items: draft.map((d) => ({ serviceId: d.serviceId, quantity: d.quantity }))
+      };
       if (percent > 0) {
         payload.discountPercent = percent;
-        payload.discountReason = $('invDiscountReason').value.trim();
-        if ($('invApprover').value.trim()) {
-          payload.approvalUsername = $('invApprover').value.trim();
-          payload.approvalPassword = $('invApproverPassword').value;
+        payload.discountReason = $('discountReason').value.trim();
+        if ($('approver').value.trim()) {
+          payload.approvalUsername = $('approver').value.trim();
+          payload.approvalPassword = $('approverPass').value;
         }
       }
       let inv;
       try {
         inv = await api('/invoices', payload, { idempotencyKey: newKey() });
       } catch (err) {
-        if (err.details?.requiresApproval) $('invApproval').open = true;
+        if (err.details?.requiresApproval) $('approvalBox').open = true;
         throw err;
       }
-      if (!inv || !inv.id) throw new Error('لم تُرجع الخادم فاتورة — لم يتم الإرسال');
-      invDraft = [];
-      renderInvDraft();
-      for (const id of ['invDiscountReason', 'invApprover', 'invApproverPassword']) $(id).value = '';
-      $('invDiscount').value = '0';
-      $('invApproval').open = false;
-      notify(`${t('invoice.sent', { number: inv.invoiceNumber }) || 'تم الإرسال'} — الحالة: ${inv.status || 'sent'} · تظهر في الخزنة`);
-      await loadInvoiceVisits().catch(() => {});
+      if (!inv?.id) throw new Error('الخادم لم يُرجع فاتورة');
+      draft = [];
+      renderDraft();
+      $('discount').value = '0';
+      $('discountReason').value = '';
+      notify(`تم إرسال ${inv.invoiceNumber} للخزنة · الحالة: ${inv.status || 'sent'} · ${money(inv.total)}`);
       await loadInvoices();
     }));
-
-    i18n.ready
-      .then(() => {
-        initTheme($('themeToggle'));
-        $('apptDate').value = todayStr();
-        $('apptListDate').value = todayStr();
-        document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
-        // The treasury answers in the background: keep statuses fresh
-        setInterval(() => { if (!document.hidden) loadInvoices().catch(() => {}); }, 15000);
-        
-    async function loadOnlineRequests() {
-      const box = $('onlineReqList');
-      if (!box) return;
-      try {
-        const list = await api('/appointments/online?status=pending');
-        box.replaceChildren();
-        if (!list.length) {
-          box.append(element('div', 'list-meta', 'لا طلبات معلّقة'));
-          return;
-        }
-        for (const r of list) {
-          const row = element('div', 'list-row');
-          const info = element('div');
-          info.append(
-            element('strong', null, `${r.fullName} · ${r.phone}`),
-            element('div', 'list-meta', `${r.specialty} — ${r.preferredAt ? String(r.preferredAt).slice(0,16).replace('T',' ') : 'بدون وقت'}`)
-          );
-          const acc = element('button', 'btn btn-primary', 'قبول');
-          acc.type = 'button';
-          acc.addEventListener('click', () => run(acc, async () => {
-            await api(`/appointments/online/${r.id}/decide`, { decision: 'accepted' }, { method: 'POST' });
-            notify('تم قبول الطلب');
-            await loadOnlineRequests();
-          }));
-          const rej = element('button', 'btn', 'رفض');
-          rej.type = 'button';
-          rej.addEventListener('click', () => run(rej, async () => {
-            const note = window.prompt('سبب الرفض (اختياري)') || '';
-            await api(`/appointments/online/${r.id}/decide`, { decision: 'rejected', note }, { method: 'POST' });
-            notify('تم رفض الطلب');
-            await loadOnlineRequests();
-          }));
-          const actions = element('div', 'actions');
-          actions.append(acc, rej);
-          row.append(info, actions);
-          box.append(row);
-        }
-      } catch (e) {
-        box.textContent = e.message || 'تعذر تحميل الطلبات';
-      }
-    }
-    $('refreshOnlineReq')?.addEventListener('click', () => loadOnlineRequests());
-
-        return Promise.all([loadDoctors(), loadAppointments(),
-          loadInvoiceVisits(), loadInvoiceServices(), loadInvoices(), loadOnlineRequests()]);
-      })
-      .catch((err) => notify(err.message, true));
-  </script>
-  <script>
-    // Layout only: tabs and the chosen-patient banner. No business logic here.
-    (() => {
-      const panels = ['visit', 'booking', 'invoice'];
-      function showTab(name) {
-        for (const p of panels) {
-          document.getElementById(`tab-${p}`).hidden = p !== name;
-          document.getElementById(`tabBtn-${p}`).setAttribute('aria-selected', String(p === name));
-        }
-      }
-      for (const button of document.querySelectorAll('.tab')) button.addEventListener('click', () => showTab(button.dataset.tab));
-      showTab('visit');
-
-      // Show who is selected at the top, whichever tab is open
-      const banner = document.getElementById('currentPatient');
-      const refresh = () => {
-        const chosen = typeof selectedPatient !== 'undefined' && selectedPatient;
-        banner.hidden = !chosen;
-        if (chosen) document.getElementById('currentPatientName').textContent = `${chosen.fullName} · ${chosen.mrn}`;
+    $('bookBtn').addEventListener('click', (e) => run(e.currentTarget, async () => {
+      if (!patient) throw new Error('اختر مريضاً');
+      const date = $('apptDate').value || new Date().toLocaleDateString('en-CA');
+      const time = $('bookTime').value;
+      if (!time) throw new Error('حدد الوقت');
+      const body = {
+        patientId: patient.id,
+        specialty: $('specialty').value,
+        scheduledAt: new Date(`${date}T${time}`).toISOString()
       };
-      const source = document.getElementById('bookingPatient');
-      if (source) new MutationObserver(refresh).observe(source, { childList: true, characterData: true, subtree: true });
-      refresh();
-    })();
+      if ($('bookDoctor').value) body.doctorId = Number($('bookDoctor').value);
+      await api('/appointments', body);
+      notify('تم الحجز');
+      await loadAppts();
+    }));
+    $('refreshInv').addEventListener('click', (e) => run(e.currentTarget, loadInvoices));
+    $('refreshAppt').addEventListener('click', (e) => run(e.currentTarget, loadAppts));
+    $('refreshOnline').addEventListener('click', (e) => run(e.currentTarget, loadOnline));
+    $('apptDate').addEventListener('change', () => loadAppts().catch(() => {}));
+
+    $('userName').textContent = session.user?.fullName || '';
+    if (!session.token) session.logout();
+    i18n.ready.then(() => {
+      initTheme($('themeToggle'));
+      i18n.initToggle($('langToggle'));
+      document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
+      $('apptDate').value = new Date().toLocaleDateString('en-CA');
+      renderChips();
+      return Promise.all([loadServices(), loadInvoices(), loadAppts(), loadDoctors(), loadOnline()]);
+    }).catch((e) => notify(e.message, true));
+    setInterval(() => { if (!document.hidden) loadInvoices().catch(() => {}); }, 12000);
   </script>
 </body>
 </html>

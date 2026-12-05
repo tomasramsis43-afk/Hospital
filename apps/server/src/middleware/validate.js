@@ -62,13 +62,15 @@ const schemas = {
   appointmentCancel: z.object({ reason: text(300) }),
   patientMerge: z.object({ sourceId: id, targetId: id, reason: text(500) }),
   invoice: z.object({
-    visitId: id,
+    visitId: optional(id),
+    patientId: optional(id),
+    specialty: optional(text(50)),
     items: z.array(z.object({ serviceId: id, quantity: z.coerce.number().int().min(1).max(1000).default(1) })).min(1).max(100),
     discountPercent: z.coerce.number().min(0).max(100).default(0),
     discountReason: optional(text(300)),
     approvalUsername: optional(text(50)),
     approvalPassword: z.string().max(200).optional()
-  }),
+  }).refine((d) => d.visitId || d.patientId, { message: 'patientId or visitId required', path: ['patientId'] }),
   serviceCreate: z.object({
     code: text(40).transform((v) => v.toUpperCase()), nameAr: text(160), nameEn: optional(text(160)),
     category: z.enum(['clinic','emergency','lab','radiology','pharmacy','inpatient','intermediate','icu','nursery','dialysis','procedure','other']),

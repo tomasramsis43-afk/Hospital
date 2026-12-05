@@ -97,14 +97,44 @@ async function resolveDiscount(user, percent, reason, approvalUsername, approval
   return { percent: value, reason: String(reason).trim(), approvedBy: approver.id, approverName: approver.fullName };
 }
 
-async function createInvoice({ visitId, items, discountPercent = 0, discountReason = null,
+async function createInvoice({ visitId = null, patientId = null, specialty = null, items,
+  discountPercent = 0, discountReason = null,
   approvalUsername = null, approvalPassword = null }, user) {
   requireDb();
   const discount = await resolveDiscount(user, discountPercent, discountReason, approvalUsername, approvalPassword);
   const created = await withTransaction(async (client) => {
-    const v = await client.query('SELECT id, patient_id, branch_id FROM visits WHERE id = $1', [visitId]);
-    const visit = v.rows[0];
-    if (!visit || visit.branch_id !== branchOf(user)) throw new AppError(ErrorCodes.NOT_FOUND, 'الزيارة غير موجودة', 404);
+    let visit = null;
+    if (visitId) {
+      const v = await client.query('SELECT id, patient_id, branch_id FROM visits WHERE id = $1', [visitId]);
+      visit = v.rows[0];
+      if (!visit || visit.branch_id !== branchOf(user)) throw new AppError(ErrorCodes.NOT_FOUND, 'الزيارة غير موجودة', 404);
+    } else if (patientId) {
+      const pid = parseInt(patientId, 10);
+      if (!Number.isInteger(pid)) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'يجب تحديد المريض', 400, { fields: ['patientId'] });
+      const pat = await client.query('SELECT id FROM patients WHERE id = $1 AND is_active = true', [pid]);
+      if (!pat.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'المريض غير موجود', 404);
+      // Reuse today's open visit for same patient+branch, else open one (reception desk flow)
+      const open = await client.query(
+        `SELECT id, patient_id, branch_id FROM visits
+         WHERE patient_id = $1 AND branch_id = $2 AND status = 'open'
+         ORDER BY opened_at DESC LIMIT 1 FOR UPDATE`,
+        [pid, branchOf(user)]);
+      if (open.rows[0]) {
+        visit = open.rows[0];
+      } else {
+        const spec = (specialty && String(specialty).trim()) || 'عام';
+        const ins = await client.query(
+          `INSERT INTO visits (visit_number, patient_id, specialty, visit_type, branch_id, opened_by, queue_number)
+           VALUES ('VIS' || lpad(nextval('visit_seq')::text, 8, '0'), $1, $2, 'clinic', $3, $4,
+             COALESCE((SELECT COALESCE(MAX(queue_number),0)+1 FROM visits
+                       WHERE branch_id = $3 AND specialty = $2 AND opened_at::date = CURRENT_DATE), 1))
+           RETURNING id, patient_id, branch_id`,
+          [pid, spec, branchOf(user), userId(user)]);
+        visit = ins.rows[0];
+      }
+    } else {
+      throw new AppError(ErrorCodes.VALIDATION_ERROR, 'حدد المريض أو الزيارة', 400, { fields: ['patientId', 'visitId'] });
+    }
     const serviceIds = [...new Set(items.map((item) => item.serviceId))];
     const catalog = await client.query(
       `SELECT id, name_ar, price FROM services WHERE id = ANY($1::int[])
