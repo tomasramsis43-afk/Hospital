@@ -833,7 +833,8 @@ function buildApiRouter() {
 
 
   // Online booking requests (public create; staff list/decide)
-  r.post('/appointments/online', wrap(async (req, res) => {
+  const bookingLimit = rateLimit({ windowMs: 15 * 60000, limit: Number(process.env.BOOKING_RATE_LIMIT) || 10, handler: limited, standardHeaders: true, legacyHeaders: false });
+  r.post('/appointments/online', bookingLimit, validate('onlineBooking'), wrap(async (req, res) => {
     res.status(201).json(await appointments.requestOnline(req.body));
   }));
   r.get('/appointments/online', authenticate, requirePermission('appointment:read'), wrap(async (req, res) => {

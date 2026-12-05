@@ -22,7 +22,6 @@ const userId = (user) => (Number.isInteger(user?.id) ? user.id : null);
 
 function clinicalScope(alias, user, params, patientExpr = `${alias}.patient_id`) {
   const branchParam = params.push(branchOf(user));
-  const idParam = params.push(userId(user));
   const roles = user?.roles || [];
   if (roles.includes('super_admin') || roles.includes('medical_director')) {
     return `EXISTS (SELECT 1 FROM patients scope_branch_patient WHERE scope_branch_patient.id = ${patientExpr} AND scope_branch_patient.branch_id = $${branchParam})`;
@@ -33,6 +32,7 @@ function clinicalScope(alias, user, params, patientExpr = `${alias}.patient_id`)
   if (alias === 'o' && roles.includes('radiology_tech')) {
     return `o.order_type = 'radiology' AND o.branch_id = $${branchParam}`;
   }
+  const idParam = params.push(userId(user));
   const carePredicate = roles.includes('doctor')
     ? `EXISTS (SELECT 1 FROM visits scope_v WHERE scope_v.patient_id = ${patientExpr} AND scope_v.branch_id = $${branchParam} AND scope_v.doctor_id = $${idParam})`
     : roles.includes('nurse')

@@ -43,7 +43,7 @@
         if($('preferredAt').value) body.preferredAt=new Date($('preferredAt').value).toISOString();
         const res=await fetch('/api/appointments/online',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
         const data=await res.json().catch(()=>({}));
-        if(!res.ok) throw new Error(data.message||data.error||'فشل الإرسال');
+        if(!res.ok) throw new Error(data.error?.message||'فشل الإرسال');
         msgEl.style.color='#027a48';
         msgEl.textContent='تم إرسال الطلب رقم '+data.id+' بنجاح. سيتم التواصل معك.';
         $('form').reset();

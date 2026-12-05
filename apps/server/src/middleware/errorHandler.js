@@ -6,6 +6,12 @@
 const { AppError, ErrorCodes } = require('../core/errors/AppError');
 const { logger } = require('../core/logger/logger');
 
+// PostgreSQL rejections caused by what the client sent, not by a server fault
+const dbInputErrors = {
+  '22001': 400, '22003': 400, '22007': 400, '22008': 400, '22P02': 400, '2201W': 400, '2201X': 400,
+  '23502': 400, '23503': 400, '23514': 400, '23505': 409
+};
+
 function errorHandler(err, req, res, next) {
   const requestId = req.requestId || null;
 
@@ -16,6 +22,20 @@ function errorHandler(err, req, res, next) {
       path: req.path
     });
     return res.status(err.statusCode).json(err.toJSON(requestId));
+  }
+
+  const status = dbInputErrors[err.code];
+  if (status) {
+    logger.warn('Rejected by database', { dbCode: err.code, detail: err.message, requestId, path: req.path });
+    const conflict = status === 409;
+    return res.status(status).json({
+      error: {
+        code: conflict ? ErrorCodes.CONFLICT : ErrorCodes.VALIDATION_ERROR,
+        message: conflict ? 'السجل موجود مسبقاً' : 'بيانات غير صحيحة',
+        details: null,
+        requestId
+      }
+    });
   }
 
   // Unexpected errors

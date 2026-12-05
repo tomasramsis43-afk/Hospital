@@ -16,6 +16,15 @@ const id = z.coerce.number().int().positive().max(2147483647);
 const roles = z.array(z.string().max(40)).max(10);
 
 const schemas = {
+  onlineBooking: z.object({
+    fullName: text(200),
+    phone: z.preprocess(latinDigits, z.string().regex(/^\+?[0-9]{7,19}$/)),
+    specialty: text(50),
+    nationalId: optional(text(20)),
+    preferredAt: optional(z.iso.datetime({ offset: true })),
+    notes: optional(text(500)),
+    branchId: id.default(1)
+  }),
   login: z.object({ username: text(50), password: z.string().min(1).max(200) }),
   user: z.object({
     username: text(50),
@@ -313,6 +322,7 @@ const schemas = {
 };
 
 const labels = {
+  preferredAt: 'الموعد المفضل', notes: 'ملاحظات',
   roomId: 'غرفة العمليات', surgeonId: 'الجراح', procedureName: 'اسم العملية', team: 'الفريق', validDays: 'مدة صلاحية التعقيم', code: 'الكود',
   username: 'اسم المستخدم', password: 'كلمة المرور (12 حرفاً على الأقل)', fullName: 'الاسم الكامل',
   phone: 'رقم الهاتف', nationalId: 'الرقم القومي', dateOfBirth: 'تاريخ الميلاد', gender: 'النوع',
