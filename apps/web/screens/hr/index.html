@@ -60,7 +60,11 @@
           <section class="panel">
             <div class="row" style="justify-content:space-between;margin-bottom:12px">
               <h2 style="margin:0">حضور اليوم</h2>
-              <input type="date" id="attDate" />
+              <div class="row">
+                <button class="btn" type="button" id="markAllPresent">حضور الجميع</button>
+                <button class="btn" type="button" id="markAllAbsent">غياب الجميع</button>
+                <input type="date" id="attDate" />
+              </div>
             </div>
             <div id="attList" class="muted">جارٍ التحميل…</div>
           </section>
@@ -79,9 +83,7 @@
       </div>
     </main>
   </div>
-  <script src="../../assets/js/i18n.js">
-    document.getElementById('printPageBtn')?.addEventListener('click',()=>window.print());
-  </script>
+  <script src="../../assets/js/i18n.js"></script>
   <script src="../../assets/js/api.js"></script>
   <script src="../../assets/js/print.js"></script>
   <script src="../../assets/js/theme.js"></script>
@@ -95,11 +97,11 @@
       const box = $('empList');
       if (!employees.length) { box.textContent = 'لا يوجد موظفون — أضف من النموذج'; return; }
       const table = document.createElement('table');
-      table.innerHTML = '<thead><tr><th>الكود</th><th>الاسم</th><th>القسم</th><th>حضور</th></tr></thead>';
+      table.innerHTML = '<thead><tr><th>الكود</th><th>الاسم</th><th>القسم</th><th>الراتب</th><th>حضور</th></tr></thead>';
       const tb = document.createElement('tbody');
       for (const e of employees) {
         const tr = document.createElement('tr');
-        tr.innerHTML = `<td>${e.employeeCode}</td><td>${e.fullName}</td><td>${e.department || ''}</td>`;
+        tr.innerHTML = `<td>${e.employeeCode}</td><td>${e.fullName}</td><td>${e.department || ''}</td><td>${Number(e.baseSalary || 0).toFixed(2)}</td>`;
         const td = document.createElement('td');
         const cin = document.createElement('button');
         cin.className = 'btn'; cin.type = 'button'; cin.textContent = 'حضور';
@@ -139,8 +141,8 @@
     }
 
     // Mark all employees present for the selected date
-    $('markAllPresent').addEventListener('click', async () => {
-      if (!confirm('تسجيل جميع الموظفينpresentاً لليوم المحدد؟')) return;
+    $('markAllPresent')?.addEventListener('click', async () => {
+      if (!confirm('تسجيل حضور جميع الموظفين لليوم المحدد؟')) return;
       const d = $('attDate').value;
       if (!d) return msg('حدد التاريخ أولاً', true);
       try {
@@ -155,8 +157,8 @@
     });
 
     // Mark all employees absent for the selected date
-    $('markAllAbsent').addEventListener('click', async () => {
-      if (!confirm('تسجيل جميع الموظفينabsentاً لليوم المحدد؟')) return;
+    $('markAllAbsent')?.addEventListener('click', async () => {
+      if (!confirm('تسجيل غياب جميع الموظفين لليوم المحدد؟')) return;
       const d = $('attDate').value;
       if (!d) return msg('حدد التاريخ أولاً', true);
       try {
@@ -195,11 +197,14 @@
       const box = $('payList');
       if (!list.length) { box.textContent = 'لا مسيرات بعد'; return; }
       const table = document.createElement('table');
-      table.innerHTML = '<thead><tr><th>الفترة</th><th>الصافي</th><th>الحالة</th><th></th></tr></thead>';
+      table.innerHTML = '<thead><tr><th>الفترة</th><th>الصافي</th><th>الحالة</th><th>القيد</th><th></th></tr></thead>';
       const tb = document.createElement('tbody');
       for (const r of list) {
         const tr = document.createElement('tr');
-        tr.innerHTML = `<td>${r.year}-${String(r.month).padStart(2,'0')}</td><td>${Number(r.totalNet).toFixed(2)}</td><td>${r.status}</td>`;
+        const entry = r.status === 'paid'
+          ? (r.paymentEntry || '—')
+          : (r.accrualEntry || '—');
+        tr.innerHTML = `<td>${r.year}-${String(r.month).padStart(2,'0')}</td><td>${Number(r.totalNet).toFixed(2)}</td><td>${r.status === 'paid' ? 'مصروف' : r.status === 'approved' ? 'معتمد' : 'مسودة'}</td><td>${entry}</td>`;
         const td = document.createElement('td');
         const view = document.createElement('button');
         view.className = 'btn'; view.type = 'button'; view.textContent = 'عرض';
@@ -221,12 +226,31 @@
         if (r.status === 'draft') {
           const ap = document.createElement('button');
           ap.className = 'btn btn-primary'; ap.type = 'button'; ap.textContent = 'اعتماد';
-          ap.onclick = async () => { try { await api('/hr/payroll/' + r.id + '/approve', {}); msg('تم اعتماد المسير'); await loadPayroll(); } catch (e) { msg(e.message, true); } };
+          ap.onclick = async () => { try { const res = await api('/hr/payroll/' + r.id + '/approve', {}); msg('تم اعتماد المسير' + (res.journal ? ' · قيد ' + res.journal : '')); await loadPayroll(); } catch (e) { msg(e.message, true); } };
           td.append(ap);
+        }
+        if (r.status === 'approved') {
+          const bank = document.createElement('button');
+          bank.className = 'btn btn-primary'; bank.type = 'button'; bank.textContent = 'صرف بنك';
+          bank.onclick = () => disburse(r.id, 'bank');
+          const cash = document.createElement('button');
+          cash.className = 'btn'; cash.type = 'button'; cash.textContent = 'صرف صندوق';
+          cash.onclick = () => disburse(r.id, 'cash');
+          td.append(bank, cash);
         }
         tr.append(td); tb.append(tr);
       }
       table.append(tb); box.replaceChildren(table);
+    }
+
+    async function disburse(id, method) {
+      const label = method === 'cash' ? 'الصندوق' : 'البنك';
+      if (!confirm('تأكيد صرف المسير من ' + label + ' وترحيل القيد؟')) return;
+      try {
+        const res = await api('/hr/payroll/' + id + '/pay', { method });
+        msg('تم الصرف' + (res.journal ? ' · قيد ' + res.journal : ''));
+        await loadPayroll();
+      } catch (e) { msg(e.message, true); }
     }
 
     $('genPay').addEventListener('click', async () => {
@@ -234,18 +258,19 @@
       const month = Number($('pm').value);
       const workingDays = Number($('pwd').value || 30);
 
-      if (!year || year < 2020 || year > 2100) return msg('سنغ غير صحيحة', true);
+      if (!year || year < 2020 || year > 2100) return msg('سنة غير صحيحة', true);
       if (!month || month < 1 || month > 12) return msg('شهر غير صحيحة', true);
       if (!workingDays || workingDays < 1 || workingDays > 31) return msg('أيام العمل غير صحيحة', true);
 
       try {
         const r = await api('/hr/payroll/generate', { year, month, workingDays });
-        msg('تم توليد مسير ' + r.year + '-' + r.month + ' · صافي ' + Number(r.totalNet).toFixed(2), true);
+        msg('تم توليد مسير ' + r.year + '-' + r.month + ' · صافي ' + Number(r.totalNet).toFixed(2));
         await loadPayroll();
       } catch (e) { msg(e.message, true); }
     });
 
     i18n.initToggle($('langToggle'));
+    $('printPageBtn')?.addEventListener('click', () => window.print());
 
     i18n.ready.then(() => {
       if (typeof initTheme === 'function') initTheme($('themeToggle'));

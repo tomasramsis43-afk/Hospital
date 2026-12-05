@@ -148,11 +148,13 @@ const RolePermissions = {
     'accounting:manage',
     'invoice:read', 'invoice:cancel_decide', 'invoice:pay', 'invoice:void', 'invoice:refund', 'discount:approve',
     'shift:close', 'report:financial', 'audit:read', 'settings:prices',
-    'contracts:read', 'contracts:manage', 'inventory:read'
+    'contracts:read', 'contracts:manage', 'inventory:read',
+    'hr:read'
   ],
   [Roles.ACCOUNTANT]: [
     'accounting:manage', 'report:financial', 'invoice:read', 'invoice:pay',
-    'discount:approve', 'audit:read', 'contracts:read', 'patient:read'
+    'discount:approve', 'audit:read', 'contracts:read', 'patient:read',
+    'hr:read'
   ],
   [Roles.CASHIER]: [
     'patient:read', 'invoice:read', 'invoice:approve', 'invoice:cancel_decide', 'invoice:pay', 'shift:open',

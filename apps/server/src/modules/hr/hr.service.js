@@ -2,12 +2,33 @@
  * HR MVP — employees + attendance check-in/out
  */
 const { AppError, ErrorCodes } = require('../../core/errors/AppError');
-const { isDatabaseMock, getPool, withTransaction, withUserContext } = require('../../core/db/pool');
+const { isDatabaseMock, withTransaction, withUserContext } = require('../../core/db/pool');
 const audit = require('../../core/audit/audit');
+const ledger = require('../ledger/ledger.service');
 
 const branchOf = (user) => user?.branchId || 1;
 function requireDb() {
   if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'الموارد البشرية تحتاج قاعدة بيانات', 503);
+}
+function money(n) {
+  return Math.round((Number(n) || 0) * 100) / 100;
+}
+function mapRun(r) {
+  return {
+    id: r.id,
+    year: r.period_year,
+    month: r.period_month,
+    status: r.status,
+    totalGross: Number(r.total_gross),
+    totalDeductions: Number(r.total_deductions),
+    totalNet: Number(r.total_net),
+    createdAt: r.created_at,
+    approvedAt: r.approved_at,
+    paidAt: r.paid_at,
+    paymentMethod: r.payment_method,
+    accrualEntry: r.accrual_entry_number,
+    paymentEntry: r.payment_entry_number
+  };
 }
 
 const mapEmp = (r) => ({
@@ -268,11 +289,7 @@ async function listPayrollRuns(user) {
     const { rows } = await client.query(
       `SELECT * FROM payroll_runs WHERE branch_id = $1
         ORDER BY period_year DESC, period_month DESC LIMIT 24`, [branchOf(user)]);
-    return rows.map((r) => ({
-      id: r.id, year: r.period_year, month: r.period_month, status: r.status,
-      totalGross: Number(r.total_gross), totalDeductions: Number(r.total_deductions),
-      totalNet: Number(r.total_net), createdAt: r.created_at, approvedAt: r.approved_at
-    }));
+    return rows.map(mapRun);
   });
 }
 
@@ -288,9 +305,7 @@ async function getPayrollRun(id, user) {
         WHERE l.run_id = $1 ORDER BY e.department, e.full_name`, [id]);
     const r = rows[0];
     return {
-      id: r.id, year: r.period_year, month: r.period_month, status: r.status,
-      totalGross: Number(r.total_gross), totalDeductions: Number(r.total_deductions),
-      totalNet: Number(r.total_net),
+      ...mapRun(r),
       lines: lines.rows.map((l) => ({
         employeeId: l.employee_id, employeeCode: l.employee_code, fullName: l.full_name,
         department: l.department, baseSalary: Number(l.base_salary),
@@ -305,13 +320,103 @@ async function approvePayroll(id, user) {
   requireDb();
   return withTransaction(async (client) => {
     const { rows } = await client.query(
-      `UPDATE payroll_runs SET status = 'approved', approved_by = $2, approved_at = NOW()
-       WHERE id = $1 AND branch_id = $3 AND status = 'draft' RETURNING *`,
-      [id, user?.id ?? null, branchOf(user)]);
-    if (!rows[0]) throw new AppError(ErrorCodes.CONFLICT, 'لا يمكن اعتماد هذا المسير', 409);
-    await audit.record(client, { user, action: 'hr.payroll_approve', entity: 'payroll_run', entityId: id });
-    return { id: rows[0].id, status: rows[0].status, totalNet: Number(rows[0].total_net) };
+      `SELECT * FROM payroll_runs WHERE id = $1 AND branch_id = $2 FOR UPDATE`,
+      [id, branchOf(user)]
+    );
+    const run = rows[0];
+    if (!run || run.status !== 'draft') {
+      throw new AppError(ErrorCodes.CONFLICT, 'لا يمكن اعتماد هذا المسير', 409);
+    }
+    const gross = money(run.total_gross);
+    const deductions = money(run.total_deductions);
+    const net = money(run.total_net);
+    if (Math.abs(money(gross - net - deductions)) > 0.02) {
+      throw new AppError(ErrorCodes.CONFLICT, 'مسير غير متوازن: الإجمالي لا يساوي الصافي والاستقطاعات', 409);
+    }
+    let journal = null;
+    if (gross > 0) {
+      const lines = [{ accountCode: '5300', debit: gross, memo: 'مصروف رواتب وأجور' }];
+      if (net > 0) lines.push({ accountCode: '2410', credit: net, memo: 'مستحقات رواتب الموظفين' });
+      if (deductions > 0) lines.push({ accountCode: '2420', credit: deductions, memo: 'استقطاعات رواتب' });
+      if (lines.length < 2) {
+        throw new AppError(ErrorCodes.CONFLICT, 'لا يمكن ترحيل مسير بلا طرف دائن', 409);
+      }
+      journal = await ledger.postBalancedJournal(client, {
+        description: `استحقاق رواتب ${run.period_year}-${String(run.period_month).padStart(2, '0')}`,
+        lines,
+        branchId: branchOf(user),
+        createdBy: user?.id ?? null,
+        referenceType: 'payroll_accrual',
+        referenceId: id
+      });
+    }
+    const updated = await client.query(
+      `UPDATE payroll_runs
+          SET status = 'approved', approved_by = $2, approved_at = NOW(),
+              accrual_entry_number = $3
+        WHERE id = $1 RETURNING *`,
+      [id, user?.id ?? null, journal?.entryNumber || null]
+    );
+    await audit.record(client, {
+      user, action: 'hr.payroll_approve', entity: 'payroll_run', entityId: id,
+      after: { journal: journal?.entryNumber || null, totalNet: net, totalGross: gross }
+    });
+    return { ...mapRun(updated.rows[0]), journal: journal?.entryNumber || null };
   }, user);
 }
 
-module.exports = { listEmployees, upsertEmployee, listAttendance, checkIn, checkOut, markAbsent, generatePayroll, listPayrollRuns, getPayrollRun, approvePayroll };
+async function payPayroll(id, { method = 'bank' } = {}, user) {
+  requireDb();
+  if (method !== 'cash' && method !== 'bank') {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'طريقة الصرف: صندوق أو بنك', 400);
+  }
+  const creditAccount = method === 'cash' ? '1100' : '1200';
+  return withTransaction(async (client) => {
+    const { rows } = await client.query(
+      `SELECT * FROM payroll_runs WHERE id = $1 AND branch_id = $2 FOR UPDATE`,
+      [id, branchOf(user)]
+    );
+    const run = rows[0];
+    if (!run) throw new AppError(ErrorCodes.NOT_FOUND, 'مسير الرواتب غير موجود', 404);
+    if (run.status === 'paid') throw new AppError(ErrorCodes.CONFLICT, 'هذا المسير مصروف بالفعل', 409);
+    if (run.status !== 'approved') throw new AppError(ErrorCodes.CONFLICT, 'يُصرف المسير بعد اعتماد الموارد البشرية', 409);
+    const net = money(run.total_net);
+    let journal = null;
+    if (net > 0) {
+      if (!run.accrual_entry_number) {
+        throw new AppError(ErrorCodes.CONFLICT, 'لا يوجد قيد استحقاق لهذا المسير — أعد الاعتماد بعد ترحيل دليل الحسابات', 409);
+      }
+      journal = await ledger.postBalancedJournal(client, {
+        description: `صرف رواتب ${run.period_year}-${String(run.period_month).padStart(2, '0')} من ${method === 'cash' ? 'الصندوق' : 'البنك'}`,
+        lines: [
+          { accountCode: '2410', debit: net, memo: 'تسوية مستحقات الرواتب' },
+          { accountCode: creditAccount, credit: net, memo: method === 'cash' ? 'صرف من الصندوق' : 'صرف من البنك' }
+        ],
+        branchId: branchOf(user),
+        createdBy: user?.id ?? null,
+        referenceType: 'payroll_payment',
+        referenceId: id
+      });
+      if (!journal) {
+        throw new AppError(ErrorCodes.INTERNAL_ERROR, 'تعذر ترحيل قيد الصرف', 500);
+      }
+    }
+    const updated = await client.query(
+      `UPDATE payroll_runs
+          SET status = 'paid', paid_by = $2, paid_at = NOW(),
+              payment_method = $3, payment_entry_number = $4
+        WHERE id = $1 RETURNING *`,
+      [id, user?.id ?? null, method, journal?.entryNumber || null]
+    );
+    await audit.record(client, {
+      user, action: 'hr.payroll_pay', entity: 'payroll_run', entityId: id,
+      after: { method, journal: journal?.entryNumber || null, totalNet: net }
+    });
+    return { ...mapRun(updated.rows[0]), journal: journal?.entryNumber || null };
+  }, user);
+}
+
+module.exports = {
+  listEmployees, upsertEmployee, listAttendance, checkIn, checkOut, markAbsent,
+  generatePayroll, listPayrollRuns, getPayrollRun, approvePayroll, payPayroll
+};

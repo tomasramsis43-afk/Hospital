@@ -535,6 +535,9 @@ function buildApiRouter() {
   r.post('/hr/payroll/:id/approve', authenticate, requirePermission('hr:manage'), intParam, wrap(async (req, res) => {
     res.json(await hr.approvePayroll(req.params.id, req.user));
   }));
+  r.post('/hr/payroll/:id/pay', authenticate, requirePermission('accounting:manage'), intParam, wrap(async (req, res) => {
+    res.json(await hr.payPayroll(req.params.id, req.body || {}, req.user));
+  }));
 
   r.get('/accounting/dashboard', authenticate, requireAnyPermission('report:financial', 'accounting:manage'), wrap(async (req, res) => {
     res.json(await ledger.dashboard(req.user));
