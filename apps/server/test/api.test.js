@@ -259,6 +259,15 @@ test('patient records cannot be read across branches', async () => {
   }, branch2StorekeeperToken);
   assert.strictEqual(branch2Item.status, 201);
   assert.strictEqual(branch2Item.body.branchId, branch2Id);
+  await getPool().query(
+    `INSERT INTO inventory_lots (item_id, lot_number, expiry_date, received_quantity, quantity, unit_cost)
+     VALUES ($1, 'SEC-EXPIRY-LOT', CURRENT_DATE + INTERVAL '30 days', 5, 5, 2.50)`,
+    [branch2Item.body.id]);
+  const inventory = require('../src/modules/inventory/inventory.service');
+  const branch1Expiring = await inventory.getExpiringItems(90, { branchId: 1 });
+  const branch2Expiring = await inventory.getExpiringItems(90, { branchId: branch2Id });
+  assert.ok(!branch1Expiring.some((item) => item.sku === 'SEC-BRANCH-SPOOF'));
+  assert.ok(branch2Expiring.some((item) => item.sku === 'SEC-BRANCH-SPOOF'));
 
   const crossBranchMerge = await call('/api/patients/merge', {
     sourceId: created.body.id, targetId: branch1Patient.body.id, reason: 'cross-branch security test'
