@@ -140,10 +140,10 @@ test('patient records cannot be read across branches', async () => {
     [branch2Id]);
   const branch2Bed = await getPool().query("SELECT id FROM beds WHERE code = 'TEST-B2-01'");
   await auth.createUser({
-    username: 'branch2-admin', password, fullName: 'Branch 2 Admin',
-    roles: ['admin'], branchId: branch2Id
+    username: 'branch2-medical-director', password, fullName: 'Branch 2 Medical Director',
+    roles: ['medical_director'], branchId: branch2Id
   });
-  const branch2AdminToken = (await login('branch2-admin')).body.token;
+  const branch2AdminToken = (await login('branch2-medical-director')).body.token;
   const crossBranchAdmission = await call('/api/admissions', {
     patientId: created.body.id, visitId: branch1Visit.body.id,
     bedId: branch2Bed.rows[0].id, diagnosis: 'isolation test'
