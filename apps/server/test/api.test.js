@@ -254,20 +254,23 @@ test('patient records cannot be read across branches', async () => {
 
 test('trial balance aggregates only journal entries from the requested branch', async () => {
   const ledger = require('../src/modules/ledger/ledger.service');
+  const branch2 = await getPool().query("SELECT id FROM branches WHERE code = 'TEST-BRANCH-2'");
+  assert.ok(branch2.rows[0]);
+  const branch2Id = branch2.rows[0].id;
   const before = await ledger.trialBalance({}, { branchId: 1 });
   const beforeCash = before.accounts.find((a) => a.code === '1100')?.debit || 0;
 
   const entry = await getPool().query(
     `INSERT INTO journal_entries (entry_number, entry_date, description, status, branch_id)
      VALUES ('SEC-BRANCH-' || nextval('journal_entry_seq'), CURRENT_DATE, 'branch isolation test', 'posted', $1)
-     RETURNING id`, [branchResult.rows[0].id]);
+     RETURNING id`, [branch2Id]);
   await getPool().query(
     `INSERT INTO journal_lines (entry_id, account_code, debit, credit, line_memo)
      VALUES ($1,'1100',250,0,'branch 2 cash'),($1,'4100',0,250,'branch 2 revenue')`,
     [entry.rows[0].id]);
 
   const afterBranch1 = await ledger.trialBalance({}, { branchId: 1 });
-  const afterBranch2 = await ledger.trialBalance({}, { branchId: branchResult.rows[0].id });
+  const afterBranch2 = await ledger.trialBalance({}, { branchId: branch2Id });
   const branch1Cash = afterBranch1.accounts.find((a) => a.code === '1100')?.debit || 0;
   const branch2Cash = afterBranch2.accounts.find((a) => a.code === '1100')?.debit || 0;
   assert.strictEqual(branch1Cash, beforeCash);
