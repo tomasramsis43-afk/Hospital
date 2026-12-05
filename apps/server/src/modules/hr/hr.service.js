@@ -68,6 +68,11 @@ async function upsertEmployee(data, user) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'كود الموظف والاسم مطلوبان', 400);
   }
   return withTransaction(async (client) => {
+    if (userId) {
+      const linkedUser = await client.query(
+        'SELECT id FROM users WHERE id = $1 AND branch_id = $2', [userId, branchOf(user)]);
+      if (!linkedUser.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'حساب المستخدم غير موجود في هذا الفرع', 404);
+    }
     if (id) {
       const { rows } = await client.query(
         `UPDATE employees SET
