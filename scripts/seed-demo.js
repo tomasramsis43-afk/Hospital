@@ -1,7 +1,7 @@
 /**
- * Idempotent bootstrap seed: users + services + branch.
- * Run after migrations: npm run db:seed
- * Also invoked from docker-compose / Render startCommand.
+ * Local-only demo fixtures: users + services + beds + stock.
+ * Run after migrations with ENABLE_DEMO_SEED=true in a non-production environment.
+ * Never run this script in production.
  */
 require('dotenv').config();
 if (process.env.NODE_ENV === 'production' || process.env.ENABLE_DEMO_SEED !== 'true') {
