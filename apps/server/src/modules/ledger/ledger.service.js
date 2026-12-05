@@ -32,8 +32,8 @@ async function postEntry(client, { referenceType, referenceId, debitAccount, cre
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
     [referenceType, Number(referenceId), debit, credit, amt, description || '', branchId, createdBy ?? null]);
 
-  // Mirror into formal journal if chart exists
-  try {
+  // The formal journal is mandatory: any failure must abort the enclosing transaction.
+  {
     const { rows: je } = await client.query(
       `INSERT INTO journal_entries (entry_number, entry_date, description, reference_type, reference_id, status, branch_id, created_by)
        VALUES ('JV' || lpad(nextval('journal_entry_seq')::text, 8, '0'), CURRENT_DATE, $1, $2, $3, 'posted', $4, $5)
@@ -43,8 +43,6 @@ async function postEntry(client, { referenceType, referenceId, debitAccount, cre
       `INSERT INTO journal_lines (entry_id, account_code, debit, credit, line_memo) VALUES
          ($1,$2,$3,0,$5), ($1,$4,0,$3,$5)`,
       [je[0].id, debit, amt, credit, description || '']);
-  } catch (_) {
-    // journal tables may not exist yet during partial migrate
   }
   return rows[0];
 }

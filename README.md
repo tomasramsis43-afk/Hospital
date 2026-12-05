@@ -40,8 +40,10 @@
 
 ## التشغيل على Render
 
-الإعدادات في `render.yaml`. المتغيرات السرية: `DATABASE_URL` و `JWT_SECRET` (32 حرفاً على الأقل) و `ADMIN_PASSWORD` (لإنشاء أول مدير).
+الإعدادات في `render.yaml`. عيّن الأسرار من لوحة Render فقط: `DATABASE_URL` و `JWT_SECRET` (32 حرفاً على الأقل) و `ADMIN_PASSWORD` (لإنشاء أول مدير عند خلو قاعدة البيانات) و `FIELD_ENCRYPTION_KEY`. لا توجد كلمات مرور إنتاج افتراضية، ولا يتم تشغيل بيانات العرض التجريبية تلقائياً.
 مسار فحص الصحة `/health`، وفحص القاعدة `/health/ready`.
+
+لإنشاء بيانات عرض محلية فقط، شغّل بعد الترحيلات: `ENABLE_DEMO_SEED=true node scripts/seed-demo.js` (في PowerShell: `$env:ENABLE_DEMO_SEED='true'; node scripts/seed-demo.js`). هذا السكربت يرفض العمل في بيئة production.
 
 
 ## الألوان الرسمية
@@ -61,10 +63,10 @@
 1. **Environment** يجب أن يحتوي على:
    - `DATABASE_URL` — رابط Neon (يفضّل مع `?sslmode=require`)
    - `JWT_SECRET` — 32 حرفاً على الأقل (وليس القيمة الافتراضية)
-   - `ADMIN_PASSWORD` — لكلمة مرور أول مدير
+   - `ADMIN_PASSWORD` — سر قوي لأول مدير، ولا تستخدم كلمة مرور افتراضية
    - `FIELD_ENCRYPTION_KEY` — مُستحسن للإنتاج
 2. **Build** = `npm install` فقط (بدون DB).
-3. **Start** = `node scripts/init-schema.js && npm start` (ترحيل ثم تشغيل).
+3. **Start** = `node scripts/init-schema.js && npm start` (أي فشل في الترحيل يوقف بدء التطبيق؛ لا يتم تشغيل seed تجريبي).
 4. Free tier: أول طلب بعد الخمول قد يستغرق دقيقة؛ افحص `/health`.
 5. لو فشل الترحيل: اقرأ سطر `001x_....sql: ...` في الـ logs وأعد الـ deploy بعد الإصلاح.
 
@@ -78,18 +80,19 @@ cp .env.example .env
 
 # 2) Docker (موصى به محلياً)
 docker compose up --build
-# افتح http://localhost:3000/screens/login/
-# admin / Admin12345678
-# reception / Reception1234
-# cashier / Cashier123456
-# doctor / Doctor1234567
+# ضع الأسرار المحلية الفريدة في ملف .env أولاً
+# بيانات demo تُنشأ محلياً فقط عبر ENABLE_DEMO_SEED=true داخل docker-compose
 
 # 3) بدون Docker (مع Postgres جاهز)
 npm install
 export DATABASE_URL="postgresql://..."
 export JWT_SECRET="your-32-char-minimum-secret-here!!"
-export ADMIN_PASSWORD="Admin12345678"
-npm run start:local
+export ADMIN_PASSWORD="ضع-كلمة-مرور-محلية-قوية-هنا"
+npm run db:migrate
+# عند الحاجة لبيانات العرض المحلية فقط:
+# PowerShell: $env:ENABLE_DEMO_SEED='true'; node scripts/seed-demo.js
+# Bash: ENABLE_DEMO_SEED=true node scripts/seed-demo.js
+npm start
 ```
 
 **مهم:** فتح ملفات HTML مباشرة من القرص (`file://`) لن يعمل. يجب تشغيل السيرفر.
@@ -108,12 +111,7 @@ npm run start:local
 5. بعد **Live** افتح:
    - `https://hospital-system-api.onrender.com/health` → يجب `database: connected`
    - `https://hospital-system-api.onrender.com/screens/login/`
-6. دخول تجريبي:
-   - `admin` / `Admin12345678`
-   - `reception` / `Reception1234`
-   - `cashier` / `Cashier123456`
-   - `doctor` / `Doctor1234567`
+6. أنشئ حسابات الموظفين من داخل النظام بأدوار وصلاحيات منفصلة. لا تستخدم حسابات تجريبية أو كلمات مرور منشورة في بيئة الإنتاج.
 
-> غيّر `ADMIN_PASSWORD` من Environment بعد أول دخول.
 > خطة Free تنام بعد خمول؛ أول طلب قد يأخذ دقيقة.
 

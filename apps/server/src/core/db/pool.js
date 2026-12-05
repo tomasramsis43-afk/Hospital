@@ -10,6 +10,9 @@ let pool = null;
 let isMock = true;
 
 async function createPool(config) {
+  if (process.env.NODE_ENV === 'production' && process.env.ALLOW_MOCK_DB === 'true') {
+    throw new Error('ALLOW_MOCK_DB must never be enabled in production');
+  }
   let pg;
   try {
     pg = require('pg');
@@ -28,7 +31,7 @@ async function createPool(config) {
   const poolConfig = connectionString
     ? {
         connectionString,
-        ssl: sslDisabled ? false : { rejectUnauthorized: false },
+        ssl: sslDisabled ? false : { rejectUnauthorized: true },
         max: 10,
         idleTimeoutMillis: 30000
       }
@@ -39,7 +42,7 @@ async function createPool(config) {
         user: config.user || process.env.DB_USER || 'hospital',
         password: config.password || process.env.DB_PASSWORD || '',
         ssl: (config.ssl || process.env.DB_SSL === 'true')
-          ? { rejectUnauthorized: false }
+          ? { rejectUnauthorized: true }
           : false,
         max: 10
       };
