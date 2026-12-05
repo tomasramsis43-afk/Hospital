@@ -77,7 +77,7 @@ const schemas = {
     price: moneyOrZero, specialty: optional(text(50))
   }),
   servicePrice: z.object({ price: moneyOrZero, reason: text(300) }),
-  payment: z.object({ amount: money, method }),
+  payment: z.object({ amount: money, method, bookReceiptNumber: optional(text(60)) }),
   voidInvoice: z.object({ reason: text(500) }),
   returnInvoice: z.object({ reason: text(500) }),
   cancelRequest: z.object({ reason: text(500) }),

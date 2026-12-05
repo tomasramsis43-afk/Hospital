@@ -60,8 +60,12 @@ const rowToInvoice = (r) => ({
 });
 
 const rowToPayment = (p) => ({
-  id: p.id, receiptNumber: p.receipt_number, invoiceId: p.invoice_id, shiftId: p.shift_id,
-  kind: p.kind, method: p.method, amount: p.amount, reason: p.reason, createdAt: p.created_at
+  id: p.id, receiptNumber: p.receipt_number, bookReceiptNumber: p.book_receipt_number || null,
+  invoiceId: p.invoice_id, shiftId: p.shift_id,
+  kind: p.kind, method: p.method, amount: p.amount, reason: p.reason, createdAt: p.created_at,
+  createdBy: p.created_by, cashierName: p.cashier_name || null,
+  invoiceNumber: p.invoice_number || null, patientName: p.patient_name || null,
+  patientMrn: p.patient_mrn || null, invoiceTotal: p.invoice_total, invoiceStatus: p.invoice_status
 });
 
 async function lockInvoice(client, id, user, ifMatch) {
@@ -294,11 +298,13 @@ async function listInvoices({ visitId, patientId, status, limit = 50 }, user) {
   });
 }
 
-async function recordMovement(client, inv, { kind, method, amount, reason, shiftId }, user) {
+async function recordMovement(client, inv, { kind, method, amount, reason, shiftId, bookReceiptNumber = null }, user) {
+  const book = bookReceiptNumber != null && String(bookReceiptNumber).trim()
+    ? String(bookReceiptNumber).trim().slice(0, 60) : null;
   const { rows } = await client.query(
-    `INSERT INTO payments (receipt_number, invoice_id, shift_id, kind, method, amount, reason, created_by, branch_id)
-     VALUES ('RCT' || lpad(nextval('receipt_seq')::text, 8, '0'), $1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
-    [inv.id, shiftId, kind, method, amount, reason ?? null, userId(user), inv.branch_id]);
+    `INSERT INTO payments (receipt_number, invoice_id, shift_id, kind, method, amount, reason, created_by, branch_id, book_receipt_number)
+     VALUES ('RCT' || lpad(nextval('receipt_seq')::text, 8, '0'), $1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+    [inv.id, shiftId, kind, method, amount, reason ?? null, userId(user), inv.branch_id, book]);
   const payment = rows[0];
   const account = ledger.accountForMethod(method);
   await ledger.postEntry(client, {
@@ -311,7 +317,7 @@ async function recordMovement(client, inv, { kind, method, amount, reason, shift
   return payment;
 }
 
-async function pay(invoiceId, { amount, method }, user) {
+async function pay(invoiceId, { amount, method, bookReceiptNumber = null }, user) {
   requireDb();
   const result = await withTransaction(async (client) => {
     const shift = await client.query("SELECT id FROM shifts WHERE user_id = $1 AND status = 'open'", [user.id]);
@@ -328,7 +334,9 @@ async function pay(invoiceId, { amount, method }, user) {
         remaining: dueRemain, patientDue: patientDueAmount(inv), companyShare: inv.company_share
       });
     }
-    const payment = await recordMovement(client, inv, { kind: 'payment', method, amount, shiftId: shift.rows[0].id }, user);
+    const payment = await recordMovement(client, inv, {
+      kind: 'payment', method, amount, shiftId: shift.rows[0].id, bookReceiptNumber
+    }, user);
     const due = patientDueAmount(inv);
     const upd = await client.query(
       `UPDATE invoices SET paid_amount = paid_amount + $2::numeric,
@@ -644,5 +652,58 @@ async function resendReturned(invoiceId, user, ifMatch) {
   return result;
 }
 
-module.exports = { createInvoice, getInvoice, listInvoices, approve, returnInvoice, resendReturned, pay, voidInvoice, refund,
+
+/**
+ * Cashier operations log: payments/refunds with invoice + patient context.
+ * Filters: from, to (YYYY-MM-DD), method, kind, q (invoice/patient/receipt/book receipt)
+ */
+async function listCollections({ from, to, method, kind, q, limit = 100 } = {}, user) {
+  requireDb();
+  const where = ['p.branch_id = $1'];
+  const params = [branchOf(user)];
+  if (from) {
+    params.push(from);
+    where.push(`(p.created_at AT TIME ZONE 'Africa/Cairo')::date >= $${params.length}::date`);
+  }
+  if (to) {
+    params.push(to);
+    where.push(`(p.created_at AT TIME ZONE 'Africa/Cairo')::date <= $${params.length}::date`);
+  }
+  if (method) {
+    params.push(method);
+    where.push(`p.method = $${params.length}`);
+  }
+  if (kind) {
+    params.push(kind);
+    where.push(`p.kind = $${params.length}`);
+  }
+  if (q && String(q).trim()) {
+    params.push(`%${String(q).trim()}%`);
+    where.push(`(
+      i.invoice_number ILIKE $${params.length}
+      OR p.receipt_number ILIKE $${params.length}
+      OR COALESCE(p.book_receipt_number,'') ILIKE $${params.length}
+      OR COALESCE(pt.full_name,'') ILIKE $${params.length}
+      OR COALESCE(pt.mrn,'') ILIKE $${params.length}
+    )`);
+  }
+  params.push(Math.min(Math.max(parseInt(limit, 10) || 100, 1), 300));
+  return withUserContext(user, async (client) => {
+    const { rows } = await client.query(
+      `SELECT p.*, i.invoice_number, i.total AS invoice_total, i.status AS invoice_status, i.patient_id,
+              pt.full_name AS patient_name, pt.mrn AS patient_mrn,
+              u.full_name AS cashier_name
+         FROM payments p
+         JOIN invoices i ON i.id = p.invoice_id
+         JOIN patients pt ON pt.id = i.patient_id
+         LEFT JOIN users u ON u.id = p.created_by
+        WHERE ${where.join(' AND ')}
+        ORDER BY p.created_at DESC
+        LIMIT $${params.length}`, params);
+    await audit.recordAccess(user, [...new Set(rows.map((r) => r.patient_id || null).filter(Boolean))], 'payment.list');
+    return rows.map(rowToPayment);
+  });
+}
+
+module.exports = { createInvoice, getInvoice, listInvoices, approve, returnInvoice, resendReturned, pay, voidInvoice, refund, listCollections,
   requestCancellation, listCancelRequests, decideCancellation };

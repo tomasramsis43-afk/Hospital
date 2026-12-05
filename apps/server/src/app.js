@@ -388,6 +388,10 @@ function buildApiRouter() {
     res.json(await billing.listInvoices({ visitId: parseInt(visitId, 10) || undefined,
       patientId: parseInt(patientId, 10) || undefined, status, limit }, req.user));
   }));
+  r.get('/payments', authenticate, requirePermission('invoice:pay'), wrap(async (req, res) => {
+    const { from, to, method, kind, q, limit } = req.query;
+    res.json(await billing.listCollections({ from, to, method, kind, q, limit }, req.user));
+  }));
   // Cancellation: reception requests, the treasury decides (declared before /invoices/:id)
   r.get('/invoices/cancel-requests', authenticate, requirePermission('invoice:cancel_decide'), wrap(async (req, res) => {
     res.json(await billing.listCancelRequests({ status: req.query.status, limit: req.query.limit }, req.user));

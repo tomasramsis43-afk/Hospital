@@ -437,18 +437,22 @@
     async function pay() {
       if (!shift) throw new Error('افتح وردية أولاً قبل استلام أي مبلغ');
       const amount = validAmount();
+      const book = ($('bookReceipt')?.value || '').trim() || undefined;
       const result = await api(`/invoices/${selected.id}/pay`, {
-        amount, method: $('payMethod').value
+        amount, method: $('payMethod').value, bookReceiptNumber: book
       }, { idempotencyKey: newKey() });
       const route = result.routing;
       let extra = '';
       if (route?.clinicQueued) extra += ' · أُضيف لطابور العيادة';
       if (route?.orders?.length) extra += ' · طلبات: ' + route.orders.map((o) => o.orderType).join(', ');
+      if (result.payment?.bookReceiptNumber) extra += ' · دفتري ' + result.payment.bookReceiptNumber;
       notify(`تم السداد — إيصال ${result.payment.receiptNumber}${extra}`);
       lastPayment = result.payment;
+      if ($('bookReceipt')) $('bookReceipt').value = '';
       try { HospitalPrint.printPaymentReceipt({ ...selected, ...result.invoice }, result.payment); } catch (_) {}
       await openInvoice(selected.id);
       await loadShift();
+      await loadOps();
     }
 
     function validAmount() {
@@ -464,18 +468,23 @@
       const id = selected.id;
       await api(`/invoices/${id}/approve`, {}, { idempotencyKey: newKey(), ifMatch: selected.version });
       try {
-        const result = await api(`/invoices/${id}/pay`, { amount, method: $('payMethod').value },
-          { idempotencyKey: newKey() });
+        const book = ($('bookReceipt')?.value || '').trim() || undefined;
+        const result = await api(`/invoices/${id}/pay`, {
+          amount, method: $('payMethod').value, bookReceiptNumber: book
+        }, { idempotencyKey: newKey() });
         const route = result.routing;
         let extra = '';
         if (route?.clinicQueued) extra += ' · طابور العيادة';
         if (route?.orders?.length) extra += ' · ' + route.orders.map((o) => o.orderType).join(',');
+        if (result.payment?.bookReceiptNumber) extra += ' · دفتري ' + result.payment.bookReceiptNumber;
         notify(`تم الاعتماد والتحصيل — إيصال ${result.payment.receiptNumber}${extra}`);
+        if ($('bookReceipt')) $('bookReceipt').value = '';
       } catch (err) {
         notify(`تم الاعتماد لكن التحصيل لم يتم: ${err.message}`, true);
       }
       await openInvoice(id);
       await loadShift();
+      await loadOps();
     }
 
     async function returnToReception() {
@@ -511,7 +520,61 @@
     $('refreshInvoices').addEventListener('click', (e) => run(e.currentTarget, loadInvoices));
     $('statusFilter').addEventListener('change', () => run(null, loadInvoices));
     $('invoiceSearch')?.addEventListener('input', () => renderInvoiceRows());
+    async function loadOps() {
+      const params = new URLSearchParams();
+      if ($('opsFrom')?.value) params.set('from', $('opsFrom').value);
+      if ($('opsTo')?.value) params.set('to', $('opsTo').value);
+      if ($('opsKind')?.value) params.set('kind', $('opsKind').value);
+      if ($('opsMethod')?.value) params.set('method', $('opsMethod').value);
+      if ($('opsQ')?.value.trim()) params.set('q', $('opsQ').value.trim());
+      params.set('limit', '100');
+      const list = await api('/payments?' + params.toString()).catch(() => []);
+      const box = $('opsList');
+      if (!box) return;
+      if (!list.length) {
+        box.innerHTML = '<div class="muted">لا عمليات مطابقة للفلاتر</div>';
+        return;
+      }
+      const table = document.createElement('table');
+      table.style.width = '100%';
+      table.style.borderCollapse = 'collapse';
+      table.style.fontSize = '0.85rem';
+      table.innerHTML = '<thead><tr>'
+        + '<th style="text-align:right;padding:6px;border-bottom:1px solid var(--color-border)">الوقت</th>'
+        + '<th style="text-align:right;padding:6px;border-bottom:1px solid var(--color-border)">النوع</th>'
+        + '<th style="text-align:right;padding:6px;border-bottom:1px solid var(--color-border)">الفاتورة</th>'
+        + '<th style="text-align:right;padding:6px;border-bottom:1px solid var(--color-border)">المريض</th>'
+        + '<th style="text-align:right;padding:6px;border-bottom:1px solid var(--color-border)">المبلغ</th>'
+        + '<th style="text-align:right;padding:6px;border-bottom:1px solid var(--color-border)">الطريقة</th>'
+        + '<th style="text-align:right;padding:6px;border-bottom:1px solid var(--color-border)">إيصال النظام</th>'
+        + '<th style="text-align:right;padding:6px;border-bottom:1px solid var(--color-border)">دفتري</th>'
+        + '<th style="text-align:right;padding:6px;border-bottom:1px solid var(--color-border)">الكاشير</th>'
+        + '</tr></thead>';
+      const tb = document.createElement('tbody');
+      const methodAr = { cash: 'نقدي', card: 'بطاقة', transfer: 'تحويل' };
+      const kindAr = { payment: 'تحصيل', refund: 'استرداد' };
+      for (const p of list) {
+        const tr = document.createElement('tr');
+        tr.style.cursor = 'pointer';
+        tr.innerHTML = ''
+          + `<td style="padding:6px;border-bottom:1px solid var(--color-border)">${p.createdAt ? new Date(p.createdAt).toLocaleString('ar-EG') : ''}</td>`
+          + `<td style="padding:6px;border-bottom:1px solid var(--color-border)">${kindAr[p.kind] || p.kind}</td>`
+          + `<td style="padding:6px;border-bottom:1px solid var(--color-border)">${p.invoiceNumber || ''}</td>`
+          + `<td style="padding:6px;border-bottom:1px solid var(--color-border)">${p.patientName || ''} <span class="muted">${p.patientMrn || ''}</span></td>`
+          + `<td style="padding:6px;border-bottom:1px solid var(--color-border)">${money(p.amount)}</td>`
+          + `<td style="padding:6px;border-bottom:1px solid var(--color-border)">${methodAr[p.method] || p.method}</td>`
+          + `<td style="padding:6px;border-bottom:1px solid var(--color-border)">${p.receiptNumber || ''}</td>`
+          + `<td style="padding:6px;border-bottom:1px solid var(--color-border)">${p.bookReceiptNumber || '—'}</td>`
+          + `<td style="padding:6px;border-bottom:1px solid var(--color-border)">${p.cashierName || ''}</td>`;
+        tr.addEventListener('click', () => openInvoice(p.invoiceId));
+        tb.append(tr);
+      }
+      table.append(tb);
+      box.replaceChildren(table);
+    }
+
     $('payBtn').addEventListener('click', (e) => run(e.currentTarget, pay));
+
     $('refundBtn').addEventListener('click', (e) => run(e.currentTarget, refund));
     $('voidBtn').addEventListener('click', (e) => run(e.currentTarget, voidInvoice));
     $('approvePayBtn').addEventListener('click', (e) => run(e.currentTarget, approveAndPay));
@@ -542,7 +605,7 @@
         loadCancelRequests().catch(() => {});
         if ($('statusFilter').value === 'sent') loadInvoices().catch(() => {});
       }, 10000);
-      return Promise.all([loadShift(), loadInvoices(), loadCancelRequests()]);
+      return Promise.all([loadShift(), loadInvoices(), loadCancelRequests(), loadOps().catch(() => {})]);
     }).catch((err) => notify(err.message, true));
   </script>
 </body>
