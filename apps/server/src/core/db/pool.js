@@ -109,10 +109,11 @@ function isDatabaseMock() {
 async function applyUserContext(client, user) {
   if (!user) return;
   const roles = Array.isArray(user.roles) ? user.roles.join(',') : '';
-  const branch = user.branchId ?? user.branch_id ?? '';
+  const branchNum = Number(user.branchId ?? user.branch_id ?? 1);
+  const branch = Number.isFinite(branchNum) && branchNum > 0 ? String(branchNum) : '1';
   await client.query(`SELECT set_config('app.user_id', $1, true)`, [String(user.id || '')]);
-  await client.query(`SELECT set_config('app.branch_id', $1, true)`, [String(branch)]);
-  await client.query(`SELECT set_config('app.roles', $1, true)`, [roles]);
+  await client.query(`SELECT set_config('app.branch_id', $1, true)`, [branch]);
+  await client.query(`SELECT set_config('app.roles', $1, true)`, [roles || '']);
 }
 
 /**

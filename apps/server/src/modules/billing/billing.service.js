@@ -22,7 +22,10 @@ function requireDb() {
 }
 
 const userId = (user) => (Number.isInteger(user?.id) ? user.id : null);
-const branchOf = (user) => user?.branchId || 1;
+const branchOf = (user) => {
+  const b = Number(user?.branchId ?? user?.branch_id ?? 1);
+  return Number.isFinite(b) && b > 0 ? b : 1;
+};
 
 const rowToInvoice = (r) => ({
   id: r.id, invoiceNumber: r.invoice_number, visitId: r.visit_id, patientId: r.patient_id,
@@ -149,8 +152,13 @@ async function createInvoice({ visitId = null, patientId = null, specialty = nul
        VALUES ('INV' || lpad(nextval('invoice_seq')::text, 8, '0'), $1,$2,$3,$4,$5,$6,$7,$8, 'sent', NOW()) RETURNING id`,
       [visit.id, visit.patient_id, visit.branch_id, userId(user), discount.percent, discount.reason, userId(user), discount.approvedBy]);
     const invoiceId = rows[0].id;
-    // Patient contract (coverage + optional negotiated prices)
-    const linked = await contracts.getPatientContract(visit.patient_id, user);
+    // Patient contract (coverage + optional negotiated prices) — never block billing if contracts fail
+    let linked = null;
+    try {
+      linked = await contracts.getPatientContract(visit.patient_id, user);
+    } catch (err) {
+      logger.warn('contract lookup skipped during invoice create', { message: err.message, patientId: visit.patient_id });
+    }
     const contractId = linked?.contractId || null;
     const contract = linked?.contract || null;
 

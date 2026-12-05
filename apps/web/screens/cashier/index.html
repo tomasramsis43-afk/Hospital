@@ -273,8 +273,11 @@
     let invoiceCache = [];
     async function loadInvoices() {
       const status = $('statusFilter').value;
-      const list = await api(`/invoices${status ? `?status=${encodeURIComponent(status)}&limit=100` : '?limit=100'}`);
-      invoiceCache = Array.isArray(list) ? list : [];
+      const raw = await api(`/invoices${status ? `?status=${encodeURIComponent(status)}&limit=100` : '?limit=100'}`);
+      invoiceCache = Array.isArray(raw) ? raw
+        : Array.isArray(raw?.items) ? raw.items
+        : Array.isArray(raw?.data) ? raw.data
+        : [];
       const waiting = status === 'sent' ? invoiceCache.length
         : (await api('/invoices?status=sent&limit=200').catch(() => [])).length;
       $('inboxCount').textContent = `${waiting} بانتظار الاعتماد`;
@@ -314,8 +317,14 @@
         row.addEventListener('click', () => openInvoice(inv.id));
         return row;
       });
-      $('invoicesList').replaceChildren(...(rows.length ? rows
-        : [Object.assign(document.createElement('div'), { className: 'muted', textContent: 'لا توجد فواتير' })]));
+      if (!rows.length) {
+        const empty = document.createElement('div');
+        empty.className = 'muted';
+        empty.innerHTML = 'لا توجد فواتير في هذا الفلتر.<br>جرّب فلتر «الكل» أو «بانتظار الاعتماد»، وتأكد أن الاستقبال أرسل الفاتورة بنجاح.';
+        $('invoicesList').replaceChildren(empty);
+      } else {
+        $('invoicesList').replaceChildren(...rows);
+      }
     }
 
     async function loadCancelRequests() {
