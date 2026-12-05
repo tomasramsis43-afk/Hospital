@@ -14,7 +14,7 @@ services:
     buildCommand: npm install
     # Start schema migration + seed, then the API. If DB is still waking up (Render free tier),
     # init-schema waits/reports but the API still starts so /health responds.
-    startCommand: node scripts/init-schema.js || true; node scripts/seed-demo.js || true; npm start
+    startCommand: node scripts/init-schema.js && npm start
     healthCheckPath: /health
     envVars:
       - key: NODE_ENV
@@ -28,7 +28,7 @@ services:
       - key: JWT_SECRET
         generateValue: true
       - key: ADMIN_PASSWORD
-        value: Admin12345678
+        sync: false
       - key: ADMIN_USERNAME
         value: admin
       - key: FIELD_ENCRYPTION_KEY
