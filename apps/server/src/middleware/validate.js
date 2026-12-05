@@ -61,7 +61,7 @@ const schemas = {
   }),
   onlineAppointment: z.object({
     fullName: text(200),
-    phone: z.preprocess(latinDigits, z.string().regex(/^\\+?[0-9]{7,19}$/)),
+    phone: z.preprocess(latinDigits, z.string().regex(/^\+?[0-9]{7,19}$/)),
     nationalId: optional(text(20)),
     specialty: text(80),
     preferredAt: optional(z.iso.datetime({ offset: true })),
