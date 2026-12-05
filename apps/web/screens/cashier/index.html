@@ -106,6 +106,10 @@
                 <label for="payAmount">المبلغ المدفوع</label>
                 <input id="payAmount" inputmode="decimal" />
               </div>
+              <div class="field">
+                <label for="bookReceipt">رقم سند القبض الدفتري (إجباري)</label>
+                <input id="bookReceipt" maxlength="60" autocomplete="off" required />
+              </div>
               </div>
               <p class="muted" id="invoiceHint" hidden></p>
               <div class="actions">
@@ -448,7 +452,8 @@
     async function pay() {
       if (!shift) throw new Error('افتح وردية أولاً قبل استلام أي مبلغ');
       const amount = validAmount();
-      const book = ($('bookReceipt')?.value || '').trim() || undefined;
+      const book = ($('bookReceipt')?.value || '').trim();
+      if (!book) { $('bookReceipt')?.focus(); throw new Error('أدخل رقم سند القبض الدفتري لتأكيد السداد'); }
       const result = await api(`/invoices/${selected.id}/pay`, {
         amount, method: $('payMethod').value, bookReceiptNumber: book
       }, { idempotencyKey: newKey() });
@@ -479,7 +484,8 @@
       const id = selected.id;
       await api(`/invoices/${id}/approve`, {}, { idempotencyKey: newKey(), ifMatch: selected.version });
       try {
-        const book = ($('bookReceipt')?.value || '').trim() || undefined;
+        const book = ($('bookReceipt')?.value || '').trim();
+      if (!book) { $('bookReceipt')?.focus(); throw new Error('أدخل رقم سند القبض الدفتري لتأكيد السداد'); }
         const result = await api(`/invoices/${id}/pay`, {
           amount, method: $('payMethod').value, bookReceiptNumber: book
         }, { idempotencyKey: newKey() });
@@ -585,6 +591,10 @@
     }
 
     $('payBtn').addEventListener('click', (e) => run(e.currentTarget, pay));
+    // Enter in the book-receipt box confirms the payment
+    $('bookReceipt').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !$('payBtn').hidden) { e.preventDefault(); run($('payBtn'), pay); }
+    });
 
     $('refundBtn').addEventListener('click', (e) => run(e.currentTarget, refund));
     $('voidBtn').addEventListener('click', (e) => run(e.currentTarget, voidInvoice));

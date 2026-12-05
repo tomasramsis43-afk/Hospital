@@ -117,7 +117,7 @@ test('financial path: create patient, invoice 1000, pay 400 then 600', async (t)
   assert.ok([200, 201].includes(appr.status), JSON.stringify(appr.body));
 
   const pay1 = await call(`/api/invoices/${invoice.id}/pay`, {
-    body: { amount: 400, method: 'cash' },
+    body: { amount: 400, method: 'cash', bookReceiptNumber: 'T-1' },
     token: cTok,
     key: crypto.randomUUID()
   });
@@ -128,7 +128,7 @@ test('financial path: create patient, invoice 1000, pay 400 then 600', async (t)
   assert.equal(Number(after1.remaining ?? (after1.total - after1.paidAmount)), 600);
 
   const pay2 = await call(`/api/invoices/${invoice.id}/pay`, {
-    body: { amount: 600, method: 'cash' },
+    body: { amount: 600, method: 'cash', bookReceiptNumber: 'T-1' },
     token: cTok,
     key: crypto.randomUUID()
   });
@@ -234,7 +234,7 @@ test('reject collection above remaining balance', async (t) => {
   await call(`/api/invoices/${inv.body.id}/approve`, { body: {}, token: cTok, key: crypto.randomUUID() });
   const total = Number(inv.body.total);
   const over = await call(`/api/invoices/${inv.body.id}/pay`, {
-    body: { amount: total + 50, method: 'cash' },
+    body: { amount: total + 50, method: 'cash', bookReceiptNumber: 'T-1' },
     token: cTok,
     key: crypto.randomUUID()
   });
