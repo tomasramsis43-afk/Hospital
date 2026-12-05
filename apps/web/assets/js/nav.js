@@ -32,6 +32,7 @@
     ['blood-bank', 'بنك الدم', 'Blood Bank', ['lab_tech', 'blood_bank', 'medical_director', 'nurse']],
     ['quality', 'الجودة', 'Quality', ['quality_officer', 'medical_director', 'general_manager']],
     ['hr', 'الموارد البشرية', 'HR', ['general_manager', 'it_admin']],
+    ['organization', 'الهيكل والتكليفات', 'Organization & assignments', ['general_manager', 'it_admin', 'medical_director', 'reception_supervisor']],
     ['accounting', 'المحاسبة', 'Accounting', ['accountant', 'financial_director', 'general_manager']],
     ['reports', 'التقارير', 'Reports', ['general_manager', 'medical_director', 'financial_director', 'accountant', 'quality_officer']],
     ['services', 'إدارة الخدمات والأسعار', 'Services & pricing', ['financial_director', 'general_manager']],

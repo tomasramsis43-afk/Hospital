@@ -26,6 +26,7 @@ const pharmacy = require('./modules/pharmacy/pharmacy.service');
 const ledger = require('./modules/ledger/ledger.service');
 const contracts = require('./modules/contracts/contracts.service');
 const hr = require('./modules/hr/hr.service');
+const organization = require('./modules/organization/organization.service');
 const quality = require('./modules/quality/quality.service');
 const bloodBank = require('./modules/blood-bank/blood-bank.service');
 const equipment = require('./modules/equipment/equipment.service');
@@ -508,6 +509,29 @@ function buildApiRouter() {
   // ---------- Accounting ----------
 
   // ---------- HR ----------
+  // ---------- Organization, assignments & dynamic RBAC ----------
+  const orgAccess = requireAnyPermission('user:manage', 'hr:manage', 'department:manage');
+  r.get('/organization/departments', authenticate, orgAccess, wrap(async (req, res) => {
+    res.json(await organization.listDepartments(req.user, { includeInactive: req.query.all === '1' }));
+  }));
+  r.post('/organization/departments', authenticate, orgAccess, wrap(async (req, res) => {
+    res.status(201).json(await organization.upsertDepartment(req.body, req.user));
+  }));
+  r.get('/organization/roles', authenticate, orgAccess, wrap(async (req, res) => {
+    res.json(await organization.listRoles(req.user));
+  }));
+  r.get('/organization/assignments', authenticate, orgAccess, wrap(async (req, res) => {
+    res.json(await organization.listAssignments(req.user, {
+      departmentId: req.query.departmentId, userId: req.query.userId
+    }));
+  }));
+  r.post('/organization/assignments', authenticate, orgAccess, wrap(async (req, res) => {
+    res.status(201).json(await organization.assignUserDepartment(req.body, req.user));
+  }));
+  r.post('/organization/assignments/:id/end', authenticate, orgAccess, intParam, wrap(async (req, res) => {
+    res.json(await organization.endAssignment(req.params.id, req.user));
+  }));
+
   r.get('/hr/employees', authenticate, requirePermission('hr:read'), wrap(async (req, res) => {
     res.json(await hr.listEmployees(req.user, { activeOnly: req.query.all !== '1' }));
   }));

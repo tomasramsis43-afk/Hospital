@@ -60,6 +60,10 @@ const Permissions = {
 
   'hr:read': 'عرض الموارد البشرية',
   'hr:manage': 'إدارة الموظفين والحضور',
+  'employee:read': 'عرض دليل الموظفين',
+  'employee:manage': 'إدارة بيانات الموظفين',
+  'department:manage': 'إدارة الأقسام والتكليفات',
+  'permission:manage': 'إدارة الصلاحيات',
   'shift:open': 'فتح وردية',
   'shift:close': 'قفل وردية',
   'discount:request': 'طلب خصم',
@@ -142,7 +146,8 @@ const RolePermissions = {
     'bed:read', 'bed:manage', 'admission:create', 'admission:read', 'admission:discharge',
     'nursing:read', 'report:financial', 'audit:read',
     'er:read', 'er:create', 'er:triage', 'er:manage',
-    'quality:read', 'quality:record', 'blood:read', 'blood:manage', 'report:operational'
+    'quality:read', 'quality:record', 'blood:read', 'blood:manage', 'report:operational',
+    'employee:read', 'employee:manage', 'department:manage'
   ],
   [Roles.FINANCIAL_DIRECTOR]: [
     'accounting:manage',
@@ -176,7 +181,7 @@ const RolePermissions = {
     'appointment:create', 'appointment:read', 'appointment:manage',
     'invoice:create', 'invoice:read', 'invoice:cancel_request', 'discount:request', 'discount:approve',
     'bed:read', 'admission:read',
-    'er:create', 'er:read'
+    'er:create', 'er:read', 'employee:read', 'employee:manage', 'department:manage'
   ],
   [Roles.DOCTOR]: [
     'surgery:read', 'surgery:schedule', 'surgery:checklist', 'surgery:manage', 'cssd:read',
