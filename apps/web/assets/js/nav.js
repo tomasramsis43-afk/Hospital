@@ -8,39 +8,49 @@
     return value === key ? fallback : value;
   };
 
-  const screens = [
-    ['reception', 'الاستقبال', 'Reception', true],
-    ['patient-file', 'ملف المريض', 'Patient file', true],
-    ['dashboard', 'لوحة القيادة', 'Dashboard'],
-    ['cashier', 'الخزينة', 'Cashier', true],
-    ['waiting-receipt', 'إيصال الانتظار', 'Waiting receipt', true],
-    ['doctor', 'العيادات', 'Clinics', true],
-    ['lab', 'المعمل', 'Laboratory', true],
-    ['radiology', 'الأشعة', 'Radiology', true],
-    ['er', 'الطوارئ', 'Emergency', true],
-    ['ward', 'الداخلي', 'Inpatient', true],
-    ['or', 'العمليات', 'Operating Rooms', true],
-    ['inventory', 'المخازن', 'Inventory', true],
-    ['pharmacy', 'الصيدلية', 'Pharmacy', true],
-    ['equipment', 'صيانة الأجهزة', 'Equipment', true],
-    ['contracts', 'التعاقدات', 'Contracts', true],
-    ['blood-bank', 'بنك الدم', 'Blood Bank', true],
-    ['quality', 'الجودة', 'Quality', true],
-    ['accounting', 'المحاسبة', 'Accounting', true],
-    ['reports', 'التقارير', 'Reports', true]
+  const userRoles = session.user?.roles || [];
+  const isAdmin = userRoles.includes('super_admin');
+  const hasRole = (...roles) => isAdmin || roles.some((r) => userRoles.includes(r));
+
+  // path, ar, en, allowed roles (empty = admin only via isAdmin checks above)
+  const allScreens = [
+    ['reception', 'الاستقبال', 'Reception', ['reception', 'reception_supervisor', 'general_manager']],
+    ['patient-file', 'ملف المريض', 'Patient file', ['reception', 'reception_supervisor', 'doctor', 'nurse', 'medical_director', 'general_manager']],
+    ['dashboard', 'لوحة القيادة', 'Dashboard', ['general_manager', 'medical_director', 'financial_director', 'accountant', 'it_admin']],
+    ['cashier', 'الخزينة', 'Cashier', ['cashier', 'cashier_supervisor', 'financial_director', 'accountant']],
+    ['waiting-receipt', 'إيصال الانتظار', 'Waiting receipt', ['cashier', 'cashier_supervisor', 'reception', 'reception_supervisor']],
+    ['doctor', 'العيادات', 'Clinics', ['doctor', 'medical_director', 'nurse']],
+    ['lab', 'المعمل', 'Laboratory', ['lab_tech', 'medical_director', 'doctor']],
+    ['radiology', 'الأشعة', 'Radiology', ['radiology_tech', 'medical_director', 'doctor']],
+    ['er', 'الطوارئ', 'Emergency', ['doctor', 'nurse', 'reception', 'reception_supervisor', 'medical_director', 'er_physician']],
+    ['ward', 'الداخلي', 'Inpatient', ['nurse', 'doctor', 'medical_director', 'ward_clerk']],
+    ['or', 'العمليات', 'Operating Rooms', ['doctor', 'medical_director', 'nurse', 'or_nurse']],
+    ['inventory', 'المخازن', 'Inventory', ['pharmacist', 'store_keeper', 'inventory_manager', 'general_manager']],
+    ['pharmacy', 'الصيدلية', 'Pharmacy', ['pharmacist', 'pharmacy_manager']],
+    ['equipment', 'صيانة الأجهزة', 'Equipment', ['biomedical', 'it_admin', 'general_manager']],
+    ['contracts', 'التعاقدات', 'Contracts', ['financial_director', 'accountant', 'contracts_officer', 'general_manager']],
+    ['blood-bank', 'بنك الدم', 'Blood Bank', ['lab_tech', 'blood_bank', 'medical_director', 'nurse']],
+    ['quality', 'الجودة', 'Quality', ['quality_officer', 'medical_director', 'general_manager']],
+    ['accounting', 'المحاسبة', 'Accounting', ['accountant', 'financial_director', 'general_manager']],
+    ['reports', 'التقارير', 'Reports', ['general_manager', 'medical_director', 'financial_director', 'accountant', 'quality_officer']],
+    ['services', 'إدارة الخدمات والأسعار', 'Services & pricing', ['financial_director', 'general_manager']],
+    ['settings', 'الإعدادات والموظفين', 'Settings & HR', ['general_manager', 'it_admin']]
   ];
 
-  const canManagePrices = (session.user?.roles || []).some((role) =>
-    ['super_admin', 'general_manager', 'financial_director'].includes(role)
-  );
-  if (canManagePrices) {
-    screens.splice(screens.length - 1, 0, ['services', 'إدارة الخدمات والأسعار', 'Services & pricing', true]);
-  }
-  const canManageUsers = (session.user?.roles || []).some((role) =>
-    ['super_admin', 'general_manager', 'it_admin'].includes(role)
-  );
-  if (canManageUsers) {
-    screens.splice(screens.length - 1, 0, ['settings', 'الإعدادات والموظفين', 'Settings & HR', true]);
+  const screens = allScreens.filter((row) => {
+    const allowed = row[3] || [];
+    return hasRole(...allowed);
+  });
+
+  // If current page is not allowed for this role, bounce to first allowed screen
+  const currentPath = location.pathname.split('/').filter((p) => p && p !== 'index.html').pop() || '';
+  const allowedPaths = new Set(screens.map((s) => s[0]));
+  if (currentPath && !allowedPaths.has(currentPath) && !isAdmin) {
+    const fallback = screens[0]?.[0];
+    if (fallback && fallback !== currentPath) {
+      location.replace(`../${fallback}/`);
+      return;
+    }
   }
 
   const icons = {
@@ -138,7 +148,10 @@
     <div class="sidebar-footer">
       <div class="sidebar-tip">
         <small data-sidebar="summary">${t('sidebar.summary', tr('ملخص اليوم', 'Today at a glance'))}</small>
-        <strong data-sidebar="ready">${t('sidebar.ready', tr('كل الأقسام تحت السيطرة', 'All departments under control'))}</strong>
+        <strong data-sidebar="ready">${t('sidebar.ready', tr(
+          isAdmin ? 'صلاحيات مدير النظام — كل الأقسام' : `صلاحياتك: ${(userRoles || []).join('، ') || 'محدودة'}`,
+          isAdmin ? 'Admin access — all modules' : `Your roles: ${(userRoles || []).join(', ') || 'limited'}`
+        ))}</strong>
         <div class="sidebar-spark" aria-hidden="true">
           <i style="height:35%"></i><i style="height:62%"></i><i style="height:48%"></i>
           <i style="height:80%"></i><i style="height:58%"></i><i style="height:92%"></i><i style="height:66%"></i>
@@ -154,7 +167,7 @@
   `;
 
   const nav = aside.querySelector('.app-nav');
-  for (const [path, ar, en, real] of screens) {
+  for (const [path, ar, en] of screens) {
     const link = document.createElement('a');
     link.className = 'sidebar-link';
     link.href = `../${path}/`;
@@ -163,7 +176,6 @@
     link.innerHTML = `${icon(path)}<span class="label">${t(`nav.${path}`, tr(ar, en))}</span>`;
     link.title = tr(ar, en);
     if (path === current) link.setAttribute('aria-current', 'page');
-    if (!real) link.dataset.demo = 'true';
     nav.append(link);
   }
 
@@ -202,16 +214,7 @@
     if (event.key === 'Escape') setSidebar(false);
   });
 
-  if (!screens.find(([path]) => path === current)?.[3]) {
-    const notice = document.createElement('p');
-    notice.className = 'demo-notice';
-    notice.textContent = tr(
-      'شاشة تجريبية: البيانات المعروضة غير حقيقية ولا يُحفظ أي إدخال.',
-      'Demo screen: the data shown is not real and no input is saved.'
-    );
-    if (header) header.after(notice);
-    else main.prepend(notice);
-  }
+  // Role guard: if somehow on a page not in allowed list, soft-notice (hard redirect already ran above)
 
   const refreshLabels = () => {
     aside.querySelector('[data-sidebar="brand"]').textContent = t('app.name', tr('المستشفى التخصصي', 'Specialized Hospital'));
