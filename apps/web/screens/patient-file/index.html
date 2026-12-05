@@ -47,7 +47,8 @@
               <span id="patientTitle">—</span>
               <div class="actions">
                 <button class="btn" type="button" id="printCardBtn">طباعة البطاقة</button>
-                <button class="btn btn-primary" type="button" id="printFileBtn">طباعة الملف</button>
+                <button class="btn" type="button" id="editPatientBtn">تعديل البيانات</button>
+<button class="btn btn-primary" type="button" id="printFileBtn">طباعة الملف</button>
               </div>
             </div>
             <div id="patientInfo"></div>
@@ -78,6 +79,7 @@
   </main></div>
   <script src="../../assets/js/i18n.js"></script>
   <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/edit.js"></script>
   <script src="../../assets/js/theme.js"></script>
   <script src="../../assets/js/print.js"></script>
   <script>
@@ -129,6 +131,13 @@
         <div class="foot">لا تُطبع بيانات حساسة على السوار — الرقم الطبي فقط</div>`);
     }
 
+    $('editPatientBtn').addEventListener('click', async () => {
+      const p = currentTimeline && currentTimeline.patient;
+      if (!p) return;
+      try {
+        if (await Edit.patient(p)) await openFile(currentId);
+      } catch (e) { alert(e.message); }
+    });
     async function openFile(id) {
       currentId = id;
       const data = await api(`/patients/${id}/timeline`);

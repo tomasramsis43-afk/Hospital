@@ -31,6 +31,7 @@ const approvals = require('./modules/approvals/approval.service');
 const quality = require('./modules/quality/quality.service');
 const bloodBank = require('./modules/blood-bank/blood-bank.service');
 const equipment = require('./modules/equipment/equipment.service');
+const masterEdit = require('./modules/master/master-edit');
 const waitingReceipt = require('./modules/billing/waiting-receipt.service');
 const cashier = require('./modules/cashier/cashier.service');
 const reports = require('./modules/reports/reports.service');
@@ -739,6 +740,23 @@ function buildApiRouter() {
   }));
   r.get('/equipment/:id', authenticate, requirePermission('inventory:read'), intParam, wrap(async (req, res) => {
     res.json(await equipment.getAsset(req.params.id, req.user));
+  }));
+  // ---------- Edit any master record (whitelisted fields, audited) ----------
+  [
+    ['patients', 'patients', 'patient:update'],
+    ['services', 'services', 'settings:prices'],
+    ['hr/employees', 'employees', 'hr:manage'],
+    ['pharmacy/suppliers', 'suppliers', 'inventory:manage'],
+    ['inventory/items', 'inventoryItems', 'inventory:manage'],
+    ['equipment', 'equipment', 'inventory:manage'],
+    ['contracts', 'contracts', 'contracts:manage']
+  ].forEach(([path, key, perm]) => {
+    r.patch(`/${path}/:id`, authenticate, requirePermission(perm), intParam, wrap(async (req, res) => {
+      res.json(await masterEdit.updateEntity(key, req.params.id, req.body || {}, req.user));
+    }));
+  });
+  r.patch('/appointments/:id', authenticate, requirePermission('appointment:manage'), intParam, wrap(async (req, res) => {
+    res.json(await masterEdit.rescheduleAppointment(req.params.id, req.body || {}, req.user));
   }));
   r.delete('/equipment/:id', authenticate, requirePermission('inventory:manage'), intParam, wrap(async (req, res) => {
     res.json(await equipment.deleteAsset(req.params.id, req.user));

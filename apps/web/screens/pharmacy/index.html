@@ -206,6 +206,7 @@
   </main></div>
   <script src="../../assets/js/i18n.js"></script>
   <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/edit.js"></script>
   <script src="../../assets/js/print.js"></script>
   <script>
     const $ = (id) => document.getElementById(id);
@@ -369,7 +370,22 @@
     };
     async function loadSuppliers(){
       const list=await api('/pharmacy/suppliers');
-      $('suppliersList').textContent=list.map(s=>`#${s.id} ${s.code} — ${s.name}`).join(' · ')||'لا موردين';
+      const box=$('suppliersList'); box.replaceChildren();
+      if(!list.length){box.textContent='لا موردين';return;}
+      list.forEach(s=>{
+        const row=document.createElement('div');row.style.cssText='display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--color-border)';
+        const t=document.createElement('span');t.textContent=`#${s.id} ${s.code} — ${s.name}${s.phone?' · '+s.phone:''}`;
+        const b=document.createElement('button');b.className='btn';b.type='button';b.textContent='تعديل';
+        b.onclick=async()=>{try{const r=await Edit.open({title:'تعديل المورد '+s.code,values:s,fields:[
+          {key:'name',label:'الاسم',required:true,maxLength:200},
+          {key:'taxId',label:'الرقم الضريبي',maxLength:50},
+          {key:'phone',label:'الهاتف',type:'tel',maxLength:40},
+          {key:'address',label:'العنوان',wide:true,maxLength:500},
+          {key:'active',label:'المورد نشط',type:'checkbox',wide:true}],
+          save:(payload)=>Edit.patch('/pharmacy/suppliers/'+s.id,payload)});
+          if(r){msg('تم تعديل المورد');await loadSuppliers();}}catch(e){msg(e.message,true);}};
+        row.append(t,b);box.append(row);
+      });
     }
     $('supplierForm')?.addEventListener('submit',async e=>{
       e.preventDefault();

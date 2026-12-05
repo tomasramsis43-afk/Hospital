@@ -90,7 +90,7 @@
   <div class="stack">
     <section class="panel">
       <div class="panel-title"><span>العقود</span><button class="btn" type="button" id="refresh">تحديث</button></div>
-      <div style="overflow:auto;max-height:560px"><table><thead><tr><th>#</th><th>الشركة</th><th>الرقم</th><th>التغطية</th><th>الحالة</th></tr></thead><tbody id="rows"></tbody></table></div>
+      <div style="overflow:auto;max-height:560px"><table><thead><tr><th>#</th><th>الشركة</th><th>الرقم</th><th>التغطية</th><th>الحالة</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
     </section>
   </div>
 </div>
@@ -100,6 +100,7 @@
   <script src="../../assets/js/i18n.js"></script>
   <script>document.getElementById('printPageBtn')?.addEventListener('click',()=>window.print());</script>
   <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/edit.js"></script>
   <script src="../../assets/js/theme.js"></script>
   <script src="../../assets/js/print.js"></script>
   <script>
@@ -108,8 +109,21 @@
     
 async function loadAll(){
   const list=await api('/contracts'); const tb=$('rows'); tb.replaceChildren();
-  if(!list.length){const tr=document.createElement('tr');const td=document.createElement('td');td.colSpan=5;td.textContent='لا توجد عقود';td.style.textAlign='center';tr.append(td);tb.append(tr);return;}
-  for(const c of list){const tr=document.createElement('tr');[c.id,c.companyName,c.contractNumber,`ش${c.coveragePercent||0}/م${c.hospitalSharePercent||0}/ض${c.patientSharePercent!=null?c.patientSharePercent:''}`,c.active?'نشط':'موقوف'].forEach(v=>{const td=document.createElement('td');td.textContent=v;tr.append(td);});tb.append(tr);}
+  if(!list.length){const tr=document.createElement('tr');const td=document.createElement('td');td.colSpan=6;td.textContent='لا توجد عقود';td.style.textAlign='center';tr.append(td);tb.append(tr);return;}
+  for(const c of list){const tr=document.createElement('tr');[c.id,c.companyName,c.contractNumber,`ش${c.coveragePercent||0}/م${c.hospitalSharePercent||0}/ض${c.patientSharePercent!=null?c.patientSharePercent:''}`,c.active?'نشط':'موقوف'].forEach(v=>{const td=document.createElement('td');td.textContent=v;tr.append(td);});
+    const tdA=document.createElement('td');const ed=document.createElement('button');ed.className='btn';ed.type='button';ed.textContent='تعديل';
+    ed.onclick=async()=>{try{const r=await Edit.open({title:'تعديل التعاقد '+c.contractNumber,values:c,fields:[
+      {key:'companyName',label:'اسم الشركة',required:true,maxLength:200},
+      {key:'startDate',label:'بداية العقد',type:'date',required:true},
+      {key:'endDate',label:'نهاية العقد',type:'date',required:true},
+      {key:'coveragePercent',label:'تحمل الشركة %',type:'number',min:0,max:100},
+      {key:'hospitalSharePercent',label:'تحمل المستشفى %',type:'number',min:0,max:100},
+      {key:'maxCoverageAmount',label:'سقف التغطية',type:'number',min:0},
+      {key:'requiresApprovalAbove',label:'يحتاج موافقة فوق مبلغ',type:'number',min:0},
+      {key:'active',label:'العقد نشط',type:'checkbox',wide:true}],
+      save:(payload)=>Edit.patch('/contracts/'+c.id,payload)});
+      if(r){msg('تم تعديل التعاقد');await loadAll();}}catch(e){msg(e.message,true);}};
+    tdA.append(ed);tr.append(tdA);tb.append(tr);}
 }
 function syncShares(){
   const c=Number($('coveragePercent')?.value||0);

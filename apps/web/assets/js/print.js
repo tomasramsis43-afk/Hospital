@@ -13,10 +13,10 @@
     return Number.isFinite(n) ? n.toFixed(2) : '0.00';
   }
 
+  // Prints through a hidden iframe: works after an async fetch (no popup blocker)
+  // and on mobile. Falls back to a popup only if the iframe cannot print.
   function openPrintWindow(title, bodyHtml) {
-    const win = window.open('', '_blank', 'width=800,height=900');
-    if (!win) throw new Error('المتصفح منع النافذة المنبثقة — اسمح بالنوافذ للطباعة');
-    win.document.write(`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
+    const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
 <title>${esc(title)}</title>
 <style>
   @page { size: A4; margin: 12mm; }
@@ -43,15 +43,46 @@
     body { padding: 0; }
   }
 </style></head><body>
-<div class="actions-print">
-  <button onclick="window.print()">طباعة</button>
-  <button onclick="window.close()">إغلاق</button>
-</div>
 <div class="sheet">${bodyHtml}</div>
-<script>window.onload=function(){setTimeout(function(){window.print()},250)}<\/script>
-</body></html>`);
-    win.document.close();
-    return win;
+</body></html>`;
+    const frame = document.createElement('iframe');
+    frame.setAttribute('aria-hidden', 'true');
+    frame.style.cssText = 'position:fixed;inset-inline-end:0;bottom:0;width:0;height:0;border:0';
+    document.body.appendChild(frame);
+    const w = frame.contentWindow;
+    const cleanup = () => setTimeout(() => frame.remove(), 60000);
+    const fallback = () => {
+      const win = window.open('', '_blank', 'width=800,height=900');
+      if (!win) throw new Error('تعذرت الطباعة — اسمح بالنوافذ المنبثقة ثم أعد المحاولة');
+      win.document.write(html);
+      win.document.close();
+      setTimeout(() => { try { win.focus(); win.print(); } catch (_) { /* user can print manually */ } }, 300);
+    };
+    try {
+      w.document.open();
+      w.document.write(html);
+      w.document.close();
+      const go = () => { try { w.focus(); w.print(); } catch (_) { fallback(); } finally { cleanup(); } };
+      if (w.document.readyState === 'complete') setTimeout(go, 200);
+      else frame.addEventListener('load', () => setTimeout(go, 200), { once: true });
+    } catch (_) {
+      frame.remove();
+      fallback();
+    }
+    return w;
+  }
+
+  // Print any DOM block (a list, a report table, a card) with the shared letterhead
+  function printElement(el, title, subtitle) {
+    const node = typeof el === 'string' ? document.querySelector(el) : el;
+    if (!node) throw new Error('لا يوجد محتوى للطباعة');
+    const clone = node.cloneNode(true);
+    clone.querySelectorAll('button, input, select, textarea, .no-print, [hidden]').forEach((n) => n.remove());
+    const body = `<div class="head"><div><div class="brand">المستشفى التخصصي</div><div class="sub">${esc(subtitle || title)}</div></div>
+      <div class="meta"><div>${new Date().toLocaleString('ar-EG')}</div></div></div>
+      <h2>${esc(title)}</h2>${clone.innerHTML}
+      <div class="foot">تمت الطباعة من نظام المستشفى</div>`;
+    return openPrintWindow(title, body);
   }
 
   function statusAr(s) {
@@ -285,7 +316,7 @@
       <div class="foot">${esc(footerNote || 'تمت الطباعة من نظام المستشفى')}</div>`;
     return openPrintWindow(title, body);
   }
-  global.HospitalPrint = { printInvoice, printPaymentReceipt, printPatientFile, printPharmacyInvoice, printLabResult, printRadiologyReport, printEncounter, printGenericReport, openPrintWindow, money, esc };
+  global.HospitalPrint = { printElement, printInvoice, printPaymentReceipt, printPatientFile, printPharmacyInvoice, printLabResult, printRadiologyReport, printEncounter, printGenericReport, openPrintWindow, money, esc };
 
 
 })(typeof window !== 'undefined' ? window : globalThis);

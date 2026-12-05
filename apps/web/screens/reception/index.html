@@ -109,6 +109,7 @@
                   <div class="tags" id="pTags"></div>
                 </div>
                 <button class="btn" type="button" id="clearPatient">تغيير</button>
+                <button class="btn" type="button" id="editPatient">تعديل</button>
                 <a class="btn" id="openFile" href="#">ملف المريض</a>
               </div>
               <form id="newPatient" hidden>
@@ -236,6 +237,7 @@
 
   <script src="../../assets/js/i18n.js"></script>
   <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/edit.js"></script>
   <script src="../../assets/js/print.js"></script>
   <script>
     const $ = (id) => document.getElementById(id);
@@ -663,7 +665,29 @@
             notify('تم إلغاء الموعد');
             await loadAppts();
           }));
-          actions.append(cin, cancel);
+          const edit = document.createElement('button');
+          edit.className = 'btn';
+          edit.type = 'button';
+          edit.textContent = 'تعديل';
+          edit.addEventListener('click', () => run(edit, async () => {
+            const d = new Date(a.scheduledAt);
+            const pad = (n) => String(n).padStart(2, '0');
+            const local = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+            const r = await Edit.open({
+              title: `تعديل موعد ${a.patientName || ''}`,
+              values: { scheduledAt: local, notes: a.notes || '' },
+              fields: [
+                { key: 'scheduledAt', label: 'موعد الحجز', type: 'datetime-local', required: true },
+                { key: 'notes', label: 'ملاحظات', wide: true, maxLength: 500 }
+              ],
+              save: (payload) => {
+                if (payload.scheduledAt) payload.scheduledAt = new Date(payload.scheduledAt).toISOString();
+                return Edit.patch(`/appointments/${a.id}`, payload);
+              }
+            });
+            if (r) { notify('تم تعديل الموعد'); await loadAppts(); }
+          }));
+          actions.append(cin, edit, cancel);
           div.append(actions);
         }
         box.append(div);
@@ -726,6 +750,11 @@
       }), 280);
     });
     $('clearPatient').addEventListener('click', () => setPatient(null));
+    $('editPatient').addEventListener('click', () => run($('editPatient'), async () => {
+      if (!patient) return;
+      const r = await Edit.patient(patient);
+      if (r) { await setPatient({ ...patient, ...r }); notify('تم تعديل بيانات المريض'); }
+    }));
     $('toggleNew').addEventListener('click', () => { $('newPatient').hidden = !$('newPatient').hidden; });
     $('cancelNew').addEventListener('click', () => { $('newPatient').reset(); $('newPatient').hidden = true; });
     $('newPatient').addEventListener('submit', (e) => {

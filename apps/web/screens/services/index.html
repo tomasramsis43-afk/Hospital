@@ -156,6 +156,7 @@
   <script src="../../assets/js/i18n.js"></script>
   <script>document.getElementById('printPageBtn')?.addEventListener('click',()=>window.print());</script>
   <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/edit.js"></script>
   <script src="../../assets/js/print.js"></script>
   <script>
     const $ = (id) => document.getElementById(id);
@@ -235,7 +236,28 @@
             alert(history.map((v) => (String(v.old_price ?? '—') + ' ← ' + v.new_price + ' | ' + (v.reason || ''))).join('\\n'));
           } catch (e) { msg(e.message || 'فشل جلب السجل', true); }
         });
-        actions.append(btnPrice, btnHist);
+        const btnEdit = document.createElement('button');
+        btnEdit.type = 'button';
+        btnEdit.className = 'btn';
+        btnEdit.textContent = 'تعديل';
+        btnEdit.addEventListener('click', async () => {
+          try {
+            const r = await Edit.open({
+              title: 'تعديل الخدمة ' + (x.code || ''),
+              values: x,
+              fields: [
+                { key: 'nameAr', label: 'الاسم بالعربية', required: true, maxLength: 160 },
+                { key: 'nameEn', label: 'الاسم بالإنجليزية', maxLength: 160 },
+                { key: 'category', label: 'التصنيف', type: 'select', options: Object.entries(cats) },
+                { key: 'specialty', label: 'التخصص', maxLength: 50 },
+                { key: 'isActive', label: 'الخدمة فعّالة', type: 'checkbox', wide: true }
+              ],
+              save: (payload) => Edit.patch('/services/' + x.id, payload)
+            });
+            if (r) { msg('تم تعديل الخدمة'); await load(); }
+          } catch (e) { msg(e.message || 'فشل التعديل', true); }
+        });
+        actions.append(btnPrice, btnHist, btnEdit);
         tdAct.append(actions);
         tr.append(tdCat, tdName, tdCode, tdPrice, tdAct);
         tbody.append(tr);

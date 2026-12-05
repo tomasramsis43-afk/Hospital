@@ -138,6 +138,7 @@
   <script src="../../assets/js/i18n.js"></script>
   <script>document.getElementById('printPageBtn')?.addEventListener('click',()=>window.print());</script>
   <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/edit.js"></script>
   <script src="../../assets/js/print.js"></script>
   <script src="../../assets/js/nav.js"></script>
   <script>
@@ -158,7 +159,7 @@
         }).join('');
         setTable('itemsTable', rows || '<tr><td colspan="8">لا توجد أصناف</td></tr>');
         $('itemsTable').querySelectorAll('[data-sku]').forEach((btn) => {
-          btn.onclick = () => editItem(list.find((i) => i.sku === btn.dataset.sku));
+          btn.onclick = () => editItemModal(list.find((i) => i.sku === btn.dataset.sku));
         });
       } catch (e) { msg(e.message, true); }
     }
@@ -211,6 +212,24 @@
       $('iName').value = name; $('iCategory').value = category; $('iUnit').value = unit;
       $('iMinStock').value = minStock; $('iUnitCost').value = unitCost;
       $('itemForm').classList.add('open'); $('moveForm').classList.remove('open');
+    };
+    const editItemModal = async (it) => {
+      try {
+        const r = await Edit.open({
+          title: 'تعديل الصنف ' + it.sku,
+          values: it,
+          fields: [
+            { key: 'name', label: 'الاسم', required: true, maxLength: 200 },
+            { key: 'category', label: 'التصنيف', maxLength: 30 },
+            { key: 'unit', label: 'الوحدة', required: true, maxLength: 30 },
+            { key: 'minStock', label: 'حد إعادة الطلب', type: 'number', min: 0 },
+            { key: 'unitCost', label: 'تكلفة الوحدة', type: 'number', min: 0 },
+            { key: 'isActive', label: 'الصنف فعّال', type: 'checkbox', wide: true }
+          ],
+          save: (payload) => Edit.patch('/inventory/items/' + it.id, payload)
+        });
+        if (r) { msg('تم تعديل الصنف'); await loadItems(); }
+      } catch (e) { msg(e.message, true); }
     };
     $('refresh').addEventListener('click', () => loadAll());
     $('lowOnly').addEventListener('change', () => loadItems());

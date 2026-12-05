@@ -97,6 +97,7 @@
   <script src="../../assets/js/i18n.js"></script>
   <script>document.getElementById('printPageBtn')?.addEventListener('click',()=>window.print());</script>
   <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/edit.js"></script>
   <script src="../../assets/js/theme.js"></script>
   <script src="../../assets/js/print.js"></script>
   <script>
@@ -112,8 +113,18 @@
         const tdAct=document.createElement('td');
         const del=document.createElement('button');
         del.className='btn';del.type='button';del.textContent='حذف';del.style.fontSize='.75rem';del.style.padding='4px 10px';
-        del.onclick=async()=>{if(!confirm(`تأكيد حذف الجهاز ${a.code}؟`))return;try{await api(`/equipment/${a.id}`,{method:'DELETE'});msg('تم الحذف');await loadAll();await loadMaint();}catch(e){msg(e.message,true);}};
-        tdAct.append(del);tr.append(tdAct);tb.append(tr);
+        del.onclick=async()=>{if(!confirm(`تأكيد حذف الجهاز ${a.code}؟`))return;try{await api(`/equipment/${a.id}`,null,{method:'DELETE'});msg('تم الحذف');await loadAll();await loadMaint();}catch(e){msg(e.message,true);}};
+        const ed=document.createElement('button');
+        ed.className='btn';ed.type='button';ed.textContent='تعديل';ed.style.fontSize='.75rem';ed.style.padding='4px 10px';
+        ed.onclick=async()=>{try{const r=await Edit.open({title:'تعديل الجهاز '+a.code,values:a,fields:[
+          {key:'name',label:'الاسم',required:true,maxLength:200},
+          {key:'category',label:'التصنيف',required:true,maxLength:40},
+          {key:'location',label:'الموقع',maxLength:200},
+          {key:'status',label:'الحالة',type:'select',options:[['active','يعمل'],['maintenance','صيانة'],['retired','خارج الخدمة']]},
+          {key:'nextMaintenanceDate',label:'الصيانة القادمة',type:'date'}],
+          save:(payload)=>Edit.patch('/equipment/'+a.id,payload)});
+          if(r){msg('تم تعديل الجهاز');await loadAll();}}catch(e){msg(e.message,true);}};
+        tdAct.append(ed,del);tr.append(tdAct);tb.append(tr);
       }
     }
 

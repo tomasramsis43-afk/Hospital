@@ -85,6 +85,7 @@
   </div>
   <script src="../../assets/js/i18n.js"></script>
   <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/edit.js"></script>
   <script src="../../assets/js/print.js"></script>
   <script src="../../assets/js/theme.js"></script>
   <script>
@@ -112,7 +113,27 @@
         const abs = document.createElement('button');
         abs.className = 'btn'; abs.type = 'button'; abs.textContent = 'غياب';
         abs.onclick = async () => { try { await api('/hr/attendance/absent', { employeeId: e.id }); msg('تم تسجيل غياب'); await loadAttendance(); } catch (err) { msg(err.message, true); } };
-        td.append(cin, cout, abs);
+        const ed = document.createElement('button');
+        ed.className = 'btn'; ed.type = 'button'; ed.textContent = 'تعديل';
+        ed.onclick = async () => {
+          try {
+            const r = await Edit.open({
+              title: 'تعديل الموظف ' + e.employeeCode,
+              values: e,
+              fields: [
+                { key: 'fullName', label: 'الاسم', required: true, maxLength: 200 },
+                { key: 'department', label: 'القسم', required: true, maxLength: 80 },
+                { key: 'jobTitle', label: 'الوظيفة', maxLength: 120 },
+                { key: 'phone', label: 'الهاتف', type: 'tel', maxLength: 30 },
+                { key: 'hireDate', label: 'تاريخ التعيين', type: 'date' },
+                { key: 'isActive', label: 'على رأس العمل', type: 'checkbox', wide: true }
+              ],
+              save: (payload) => Edit.patch('/hr/employees/' + e.id, payload)
+            });
+            if (r) { msg('تم تعديل بيانات الموظف'); await loadEmployees(); }
+          } catch (err) { msg(err.message, true); }
+        };
+        td.append(cin, cout, abs, ed);
         tr.append(td);
         tb.append(tr);
       }
