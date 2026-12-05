@@ -52,8 +52,35 @@ async function getCurrentShift(user) {
   requireDb();
   const { rows } = await getPool().query("SELECT * FROM shifts WHERE user_id = $1 AND status = 'open'", [user.id]);
   if (!rows[0]) return null;
-  const { rows: [{ expected }] } = await getPool().query(EXPECTED_SQL, [rows[0].id]);
-  return { ...rowToShift(rows[0]), expectedBalance: expected };
+  const shiftId = rows[0].id;
+  const { rows: [{ expected }] } = await getPool().query(EXPECTED_SQL, [shiftId]);
+  const { rows: movements } = await getPool().query(
+    `SELECT method, kind, COALESCE(SUM(amount),0) AS amount, COUNT(*)::int AS n
+       FROM payments WHERE shift_id = $1
+       GROUP BY method, kind`, [shiftId]);
+  const collected = { cash: 0, card: 0, transfer: 0, total: 0, refunds: 0, paymentsCount: 0 };
+  for (const m of movements) {
+    const amt = Number(m.amount);
+    if (m.kind === 'payment') {
+      collected[m.method] = (collected[m.method] || 0) + amt;
+      collected.total += amt;
+      collected.paymentsCount += m.n;
+    } else if (m.kind === 'refund') {
+      collected.refunds += amt;
+    }
+  }
+  return {
+    ...rowToShift(rows[0]),
+    expectedBalance: expected,
+    collected: {
+      cash: collected.cash.toFixed(2),
+      card: collected.card.toFixed(2),
+      transfer: collected.transfer.toFixed(2),
+      total: collected.total.toFixed(2),
+      refunds: collected.refunds.toFixed(2),
+      paymentsCount: collected.paymentsCount
+    }
+  };
 }
 
 // Supervisors need to see other cashiers' drawers to count and close them.

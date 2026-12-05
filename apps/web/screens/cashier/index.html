@@ -221,6 +221,9 @@
           kv('الحالة', 'مفتوحة'),
           kv('رصيد الافتتاح', `${money(shift.openingBalance)} ج.م`),
           kv('المتوقع في الدرج', `${money(shift.expectedBalance)} ج.م`, true),
+          kv('محصّل هذه الوردية', `${money(shift.collected?.total)} ج.م · ${shift.collected?.paymentsCount || 0} عملية`, true),
+          kv('نقدي / بطاقة / تحويل', `${money(shift.collected?.cash)} / ${money(shift.collected?.card)} / ${money(shift.collected?.transfer)}`),
+          kv('استردادات', `${money(shift.collected?.refunds)} ج.م`),
           kv('بدأت', new Date(shift.openedAt).toLocaleString('ar-EG'))
         );
         const actions = document.createElement('div');
@@ -445,6 +448,7 @@
       lastPayment = result.payment;
       try { HospitalPrint.printPaymentReceipt({ ...selected, ...result.invoice }, result.payment); } catch (_) {}
       await openInvoice(selected.id);
+      await loadShift();
     }
 
     function validAmount() {

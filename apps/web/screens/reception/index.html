@@ -399,6 +399,23 @@
         m.textContent = meta;
         left.append(title, m);
         row.append(left, statusBadge(inv.status));
+        if (inv.status === 'sent') {
+          const cancelReq = document.createElement('button');
+          cancelReq.className = 'btn';
+          cancelReq.type = 'button';
+          cancelReq.textContent = 'طلب إلغاء';
+          cancelReq.title = 'يصل للخزنة للموافقة';
+          cancelReq.addEventListener('click', () => run(cancelReq, async () => {
+            const reason = window.prompt('سبب طلب الإلغاء');
+            if (!reason || !reason.trim()) return;
+            await api(`/invoices/${inv.id}/cancel-request`, { reason: reason.trim() }, {
+              idempotencyKey: crypto.randomUUID ? crypto.randomUUID() : String(Date.now())
+            });
+            notify('تم إرسال طلب الإلغاء للخزنة');
+            await loadInvoices();
+          }));
+          row.append(cancelReq);
+        }
         if (inv.status === 'returned') {
           const resend = document.createElement('button');
           resend.className = 'btn btn-primary';

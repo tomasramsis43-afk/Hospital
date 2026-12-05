@@ -1,26 +1,31 @@
 # IMPLEMENTATION_ROADMAP (execution order)
 
-## Phase A — Audit ✅ (this folder)
-## Phase B/C — Core infra (ongoing)
-- RLS session on reads ✅
-- Role-based nav ✅
-- Mandatory seed ✅
+## Phase A — Audit ✅
+## Phase B/C — Core infra ✅
+- RLS session on reads, role nav, mandatory seed, branch context, billing pipeline debug
 
-## Phase D — Reception ✅ partial
-- Unified desk + patientId billing ✅
+## Phase D — Reception ✅
+- Unified desk, patientId billing, check-in/cancel appointments, resend returned, cancel-request
 
-## Phase E — Financial (priority now)
-1. Wire dashboard to live reports API
-2. E2E test: invoice 1000, pay 400, pay 600
-3. Verify ledger lines and shift totals
-4. Formal AR on issue (optional enhancement)
+## Phase E — Financial ✅ (core path live)
+1. Invoice appears in cashier sent ✅ (confirmed by user 2026-12-05)
+2. Dashboard live reports API ✅
+3. E2E test scaffold 1000/400/600 ✅
+4. Shift collection totals on cashier UI ✅
+5. Overpay rejection test ✅
+6. Formal AR on issue — deferred (cash-basis on payment remains)
 
-## Phase F — Clinical linkage
-- Verify lab lists paid auto-orders
-- Doctor queue after clinic payment
+## Phase F — Clinical linkage 🔄
+- routeAfterPayment → clinic queue + lab/radiology orders ✅ code
+- Lab worklist paid filter ✅
+- Doctor waiting sort ✅
+- Live verification after full payment — next manual check
 
-## Phase G+ — Insurance, HR, equipment depth
-- Incremental; do not block financial core
+## Phase G+ — Insurance, HR, equipment
+- Incremental after F verified live
 
-## Definition of done for core
-Automated test green for financial scenario + manual checklist on deployed instance
+## Next concrete steps
+1. User: approve + partial pay + full pay on live Render
+2. Confirm doctor/lab after full pay
+3. Insurance claim settlement UI depth
+4. Button audit pass on remaining screens
