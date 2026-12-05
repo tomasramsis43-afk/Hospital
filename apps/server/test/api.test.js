@@ -96,8 +96,15 @@ test('public online appointment requests are validated before persistence', asyn
     fullName: 'Test Request', phone: 'not-a-phone', specialty: 'باطنة'
   });
   assert.strictEqual(invalid.status, 400);
-  const after = await getPool().query('SELECT COUNT(*)::int AS n FROM online_appointment_requests');
-  assert.strictEqual(after.rows[0].n, before.rows[0].n);
+  const afterInvalid = await getPool().query('SELECT COUNT(*)::int AS n FROM online_appointment_requests');
+  assert.strictEqual(afterInvalid.rows[0].n, before.rows[0].n);
+
+  const valid = await call('/api/appointments/online', {
+    fullName: 'Valid Online Booking', phone: '+201022223333', specialty: 'باطنة'
+  });
+  assert.strictEqual(valid.status, 201);
+  const afterValid = await getPool().query('SELECT COUNT(*)::int AS n FROM online_appointment_requests');
+  assert.strictEqual(afterValid.rows[0].n, before.rows[0].n + 1);
 });
 
 test('patient records cannot be read across branches', async () => {
