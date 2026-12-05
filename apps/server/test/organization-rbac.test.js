@@ -18,3 +18,18 @@ test('system administrator bypass remains explicit and limited to the named supe
   assert.equal(hasPermission([Roles.SUPER_ADMIN], 'approval:manage'), true);
   assert.equal(hasPermission([Roles.IT_ADMIN], 'approval:manage'), false);
 });
+
+test('non-clinical management and diagnostic technicians cannot write or read the full EMR', () => {
+  assert.equal(hasPermission([Roles.GENERAL_MANAGER], 'emr:read'), false);
+  assert.equal(hasPermission([Roles.LAB_TECH], 'emr:read'), false);
+  assert.equal(hasPermission([Roles.RADIOLOGY_TECH], 'emr:read'), false);
+  assert.equal(hasPermission([Roles.LAB_TECH], 'order:create'), false);
+  assert.equal(hasPermission([Roles.RADIOLOGY_TECH], 'order:create'), false);
+});
+
+test('diagnostic technicians retain only their result-entry permissions', () => {
+  assert.equal(hasPermission([Roles.LAB_TECH], 'lab:result'), true);
+  assert.equal(hasPermission([Roles.LAB_TECH], 'radiology:report'), false);
+  assert.equal(hasPermission([Roles.RADIOLOGY_TECH], 'radiology:report'), true);
+  assert.equal(hasPermission([Roles.RADIOLOGY_TECH], 'lab:result'), false);
+});

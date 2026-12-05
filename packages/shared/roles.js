@@ -135,7 +135,7 @@ const RolePermissions = {
   [Roles.GENERAL_MANAGER]: [
     'surgery:read', 'cssd:read',
     'patient:read', 'visit:read', 'invoice:read', 'invoice:pay', 'discount:approve',
-    'emr:read', 'user:manage', 'role:assign', 'settings:prices',
+    'user:manage', 'role:assign', 'settings:prices',
     'audit:read', 'report:financial', 'patient:export',
     'bed:read', 'admission:read', 'admission:discharge',
     'er:read', 'er:create', 'er:triage', 'er:manage',
@@ -199,10 +199,10 @@ const RolePermissions = {
     'er:read', 'er:create', 'er:triage'
   ],
   [Roles.LAB_TECH]: [
-    'patient:read', 'order:create', 'lab:result'
+    'patient:read', 'lab:result'
   ],
   [Roles.RADIOLOGY_TECH]: [
-    'patient:read', 'order:create', 'radiology:report'
+    'patient:read', 'radiology:report'
   ],
   [Roles.PHARMACIST]: [
     'patient:read', 'inventory:read', 'inventory:manage', 'blood:read', 'blood:manage'

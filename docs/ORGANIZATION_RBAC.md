@@ -37,7 +37,9 @@ Additional routes are available under `/api/approvals/*`, `/api/patients/:id/bre
 
 ## Verification
 
-JavaScript syntax checks and `git diff --check` pass. Full integration tests still require a PostgreSQL database with migrations applied; this environment did not have PostgreSQL or Docker available, so no database test result is claimed here.
+The EMR service now applies record-level clinical scope to notes, encounters, orders, and attachments. Doctors are limited to patients linked to their assigned visits; nurses are limited to active inpatient care; laboratory and radiology technicians can view only their own order type through the worklist/order endpoint; and active, unexpired break-glass events are the only exception. General management and diagnostic technicians do not receive full-EMR read permission.
+
+JavaScript syntax checks, `git diff --check`, and the focused RBAC suite pass (5 tests). Full integration tests still require a PostgreSQL database with migrations applied; this environment did not have PostgreSQL or Docker available, so no database test result is claimed here.
 
 ## Remaining work
 
