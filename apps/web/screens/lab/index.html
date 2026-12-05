@@ -285,7 +285,16 @@
         head.style.gap = '8px';
         head.append(el('span', 'muted', `${new Date(r.enteredAt).toLocaleString('ar-EG')} · نسخة ${r.version}${r.critical ? ' · ⚠ نتيجة حرجة' : ''}`));
         const right = el('span');
+        const printBtn = document.createElement('button');
+        printBtn.className = 'mini';
+        printBtn.type = 'button';
+        printBtn.textContent = 'طباعة';
+        printBtn.style.marginInlineStart = '8px';
+        printBtn.addEventListener('click', () => {
+          try { HospitalPrint.printLabResult({ sample: { barcode: '', id: r.sampleId }, result: r }, selected || { id: r.orderId, patientName:'', patientMrn:'' }, null); } catch (e) { notify(e.message, true); }
+        });
         right.append(el('span', `badge badge-${r.status}`, r.status === 'verified' ? 'معتمدة' : 'نهائية'));
+        right.append(printBtn);
         if (r.status === 'final' && canWork) {
           const verify = el('button', 'mini', 'اعتماد');
           verify.type = 'button';
