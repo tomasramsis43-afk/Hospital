@@ -152,34 +152,43 @@ function rowToPatient(r) {
 
 async function registerPatientDb(data, user) {
   const { fullName, phone, nationalId, dateOfBirth, gender, address, bloodType,
-    allergies = [], branchId = user?.branchId || 1 } = data;
+    allergies = [] } = data;
+  const isSuperAdmin = (user?.roles || []).includes('super_admin');
+  const branchId = isSuperAdmin
+    ? (Number(data.branchId || user?.branchId) || 1)
+    : (Number(user?.branchId) || 1);
 
   if (!fullName || !phone) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'الاسم ورقم الهاتف مطلوبان', 400);
   }
-  const pool = getPool();
   const nationalIdBidx = nationalId ? blindIndex(nationalId) : null;
-  if (nationalId) {
-    const dup = await pool.query(
-      `SELECT id, mrn FROM patients
-        WHERE (national_id_bidx = $1 OR national_id = $2) AND is_active = true LIMIT 1`,
-      [nationalIdBidx, nationalId]);
-    if (dup.rows[0]) {
-      throw new AppError(ErrorCodes.CONFLICT, 'يوجد مريض مسجل بنفس الرقم القومي', 409,
-        { existingId: dup.rows[0].id, existingMRN: dup.rows[0].mrn });
-    }
-  }
-  if (!data.confirmNotDuplicate) {
-    // Same phone is common inside one family, so only a similar name on that phone counts
-    const similar = await pool.query(
+  const duplicates = await withUserContext(user, async (client) => {
+    const scope = isSuperAdmin ? '' : 'AND branch_id = $3';
+    const nationalParams = isSuperAdmin
+      ? [nationalIdBidx, nationalId]
+      : [nationalIdBidx, nationalId, branchId];
+    const national = nationalId
+      ? await client.query(
+        `SELECT id, mrn FROM patients
+          WHERE (national_id_bidx = $1 OR national_id = $2) AND is_active = true ${scope} LIMIT 1`,
+        nationalParams)
+      : { rows: [] };
+    const similar = data.confirmNotDuplicate ? { rows: [] } : await client.query(
       `SELECT id, mrn, full_name FROM patients
        WHERE phone = $1 AND is_active = true
          AND (search_name = $2 OR similarity(search_name, $2) >= 0.45)
-       ORDER BY (search_name = $2) DESC, similarity(search_name, $2) DESC LIMIT 5`, [phone, normalizeArabic(fullName)]);
-    if (similar.rows.length) {
-      throw new AppError(ErrorCodes.CONFLICT, 'يوجد مريض بنفس الهاتف واسم مشابه، راجع الملف قبل التسجيل', 409,
-        { possibleDuplicates: similar.rows.map((r) => ({ id: r.id, mrn: r.mrn, fullName: r.full_name })) });
-    }
+         ${isSuperAdmin ? '' : 'AND branch_id = $3'}
+       ORDER BY (search_name = $2) DESC, similarity(search_name, $2) DESC LIMIT 5`,
+      isSuperAdmin ? [phone, normalizeArabic(fullName)] : [phone, normalizeArabic(fullName), branchId]);
+    return { national: national.rows[0] || null, similar: similar.rows };
+  });
+  if (duplicates.national) {
+    throw new AppError(ErrorCodes.CONFLICT, 'يوجد مريض مسجل بنفس الرقم القومي', 409,
+      { existingId: duplicates.national.id, existingMRN: duplicates.national.mrn });
+  }
+  if (duplicates.similar.length) {
+    throw new AppError(ErrorCodes.CONFLICT, 'يوجد مريض بنفس الهاتف واسم مشابه، راجع الملف قبل التسجيل', 409,
+      { possibleDuplicates: duplicates.similar.map((r) => ({ id: r.id, mrn: r.mrn, fullName: r.full_name })) });
   }
   const patient = await withTransaction(async (client) => {
     const res = await client.query(
@@ -370,33 +379,32 @@ async function getTimeline(id, user) {
   if (isDatabaseMock()) return { patient: await getPatientByIdMem(id), events: [] };
   const patient = await getPatientByIdDb(id, user);
   await audit.recordAccess(user, [patient.id], 'patient.timeline');
-  const pool = getPool();
   const pid = patient.id;
   const branch = user?.branchId || 1;
 
-  const [visits, notes, labs, rads, invoices, admissions, attachments] = await Promise.all([
-    pool.query(
+  const [visits, notes, labs, rads, invoices, admissions, attachments] = await withUserContext(user, async (client) => Promise.all([
+    client.query(
       `SELECT id, visit_number, specialty, status, opened_at, closed_at, queue_number
          FROM visits WHERE patient_id = $1 ORDER BY opened_at DESC LIMIT 50`, [pid]),
-    pool.query(
+    client.query(
       `SELECT id, visit_id, note_type, content, created_at, doctor_id
          FROM emr_notes WHERE patient_id = $1 AND is_active = true ORDER BY created_at DESC LIMIT 40`, [pid]).catch(() => ({ rows: [] })),
-    pool.query(
+    client.query(
       `SELECT id, visit_id, tests, status, critical, entered_at, verified_at
          FROM lab_results WHERE patient_id = $1 ORDER BY entered_at DESC LIMIT 40`, [pid]).catch(() => ({ rows: [] })),
-    pool.query(
+    client.query(
       `SELECT id, visit_id, modality, body_part, impression, status, reported_at
          FROM radiology_reports WHERE patient_id = $1 ORDER BY reported_at DESC LIMIT 40`, [pid]).catch(() => ({ rows: [] })),
-    pool.query(
+    client.query(
       `SELECT id, invoice_number, total, paid_amount, status, created_at, company_share, patient_share
          FROM invoices WHERE patient_id = $1 AND branch_id = $2 ORDER BY created_at DESC LIMIT 40`, [pid, branch]).catch(() => ({ rows: [] })),
-    pool.query(
+    client.query(
       `SELECT id, bed_id, admitted_at, discharged_at, status
          FROM admissions WHERE patient_id = $1 ORDER BY admitted_at DESC LIMIT 20`, [pid]).catch(() => ({ rows: [] })),
-    pool.query(
+    client.query(
       `SELECT id, file_name, content_type, description, created_at
          FROM emr_attachments WHERE patient_id = $1 ORDER BY created_at DESC LIMIT 30`, [pid]).catch(() => ({ rows: [] }))
-  ]);
+  ]));
 
   const events = [];
   for (const v of visits.rows) {
