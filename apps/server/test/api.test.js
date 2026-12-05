@@ -612,8 +612,15 @@ test('EMR: notes persist, allergies travel with the encounter, orders follow the
     fullName: 'مريض العيادة', phone: '01077770000', allergies: ['بنسلين']
   }, admin);
   assert.strictEqual(patient.status, 201);
-  const visit = await call('/api/visits', { patientId: patient.body.id, specialty: 'باطنة' }, admin);
+  const { rows: [docRow] } = await getPool().query("SELECT id FROM users WHERE username = 'doctor'");
+  const visit = await call('/api/visits', { patientId: patient.body.id, specialty: 'باطنة', doctorId: docRow.id }, admin);
   assert.strictEqual(visit.status, 201);
+
+  // A doctor who is not assigned to the visit cannot write to this patient's record.
+  await auth.createUser({ username: 'doctor_other', password, fullName: 'Other Doctor', roles: ['doctor'] });
+  const otherDoctor = (await login('doctor_other')).body.token;
+  const outOfScope = await call('/api/emr/notes', { visitId: visit.body.id, chiefComplaint: 'خارج النطاق' }, otherDoctor);
+  assert.strictEqual(outOfScope.status, 403);
 
   // Reception cannot write clinical notes.
   const forbidden = await call('/api/emr/notes', {
@@ -677,7 +684,8 @@ test('lab and radiology: payment first, sample, critical results, report verific
   const radTech = (await login('rad1')).body.token;
 
   const patient = await call('/api/patients', { fullName: 'مريض تحاليل', phone: '01066660000' }, admin);
-  const visit = await call('/api/visits', { patientId: patient.body.id }, admin);
+  const { rows: [docRow2] } = await getPool().query("SELECT id FROM users WHERE username = 'doctor'");
+  const visit = await call('/api/visits', { patientId: patient.body.id, doctorId: docRow2.id }, admin);
 
   const labOrder = await call('/api/emr/orders', {
     visitId: visit.body.id, orderType: 'lab', items: [{ name: 'CBC' }]
