@@ -12,7 +12,7 @@
 const { AppError, ErrorCodes } = require('../../core/errors/AppError');
 const { logger } = require('../../core/logger/logger');
 const { eventBus, DomainEvents } = require('../../core/events/EventBus');
-const { isDatabaseMock, getPool, withTransaction } = require('../../core/db/pool');
+const { isDatabaseMock, withTransaction, withUserContext } = require('../../core/db/pool');
 const audit = require('../../core/audit/audit');
 const outbox = require('../../jobs/outbox-relay');
 const { normalizeArabic } = require('../../core/arabic/normalize');
