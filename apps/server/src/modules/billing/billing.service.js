@@ -389,6 +389,10 @@ async function pay(invoiceId, { amount, method, bookReceiptNumber = null }, user
  * lab/radiology items become paid clinical_orders the departments can pick up.
  */
 async function routeAfterPayment(client, { invoiceId, visitId, patientId, branchId, user }) {
+  // An inpatient's orders were opened when each charge was added
+  const stay = await client.query('SELECT 1 FROM admissions WHERE final_invoice_id = $1', [invoiceId]);
+  if (stay.rows[0]) return { visitId, clinicQueued: false, orders: [] };
+
   const items = await client.query(
     `SELECT ii.description, ii.quantity, ii.service_id, s.category, s.code, s.name_ar, s.specialty
      FROM invoice_items ii

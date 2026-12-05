@@ -4,7 +4,8 @@
  * - A charge names a catalog service and a quantity; the price is read from the
  *   catalog (and contract) when the invoice is built, never from the client
  * - Charges are append-only; once invoiced they are locked to that invoice
- * - Room charges accrue once per calendar day, idempotently
+ * - Room and nursing charges accrue once per calendar day, idempotently
+ * - Inpatients settle at discharge, so their lab/radiology charges reach the department at once
  * - The invoice is created in 'sent' status = the payment request the cashier sees
  */
 const { AppError, ErrorCodes } = require('../../core/errors/AppError');
@@ -40,7 +41,7 @@ async function loadScope(client, scope, user, forUpdate = false) {
     return { ...rows[0], kind: 'er', invoiceId: rows[0].invoice_id };
   }
   const { rows } = await client.query(
-    `SELECT id, patient_id, visit_id, status, final_invoice_id, room_service_id, admitted_at, discharged_at, branch_id
+    `SELECT id, patient_id, visit_id, status, final_invoice_id, room_service_id, nursing_service_id, admitted_at, discharged_at, branch_id
        FROM admissions WHERE id = $1 AND branch_id = $2${lock}`, [scope.admissionId, branchOf(user)]);
   if (!rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'الإقامة غير موجودة', 404);
   return { ...rows[0], kind: 'adm', invoiceId: rows[0].final_invoice_id };
@@ -59,7 +60,7 @@ async function addCharge(scope, { serviceId, quantity = 1, chargeType = 'service
     const target = await loadScope(client, scope, user, true);
     if (target.invoiceId) throw new AppError(ErrorCodes.CONFLICT, 'تم إرسال طلب السداد، لا يمكن إضافة رسوم', 409);
     const svc = await client.query(
-      'SELECT id FROM services WHERE id = $1 AND branch_id = $2 AND is_active = true', [serviceId, branchOf(user)]);
+      'SELECT id, code, name_ar, category FROM services WHERE id = $1 AND branch_id = $2 AND is_active = true', [serviceId, branchOf(user)]);
     if (!svc.rows[0]) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'الخدمة غير متاحة لهذا الفرع', 400, { fields: ['serviceId'] });
     const { rows } = await client.query(
       `INSERT INTO encounter_charges (branch_id, patient_id, er_ticket_id, admission_id, service_id, quantity,
@@ -67,6 +68,14 @@ async function addCharge(scope, { serviceId, quantity = 1, chargeType = 'service
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
       [branchOf(user), target.patient_id, scope.erTicketId || null, scope.admissionId || null,
         serviceId, qty, chargeType, note, userId(user)]);
+    const { category, code, name_ar: name } = svc.rows[0];
+    if (scope.admissionId && ['lab', 'radiology'].includes(category)) {
+      await client.query(
+        `INSERT INTO clinical_orders (visit_id, patient_id, order_type, items, priority, notes, ordered_by, branch_id, status)
+         VALUES ($1,$2,$3,$4::jsonb,'normal',$5,$6,$7,'paid')`,
+        [target.visit_id, target.patient_id, category, JSON.stringify([{ code, name, serviceId, quantity: qty }]),
+          `inpatient charge:${rows[0].id}`, userId(user), branchOf(user)]);
+    }
     await audit.record(client, {
       user, action: 'charge.add', entity: scope.erTicketId ? 'er_ticket' : 'admission', entityId: scopeId(scope),
       after: { serviceId, quantity: qty, chargeType }
@@ -89,21 +98,26 @@ async function listCharges(scope, user) {
   return { charges: rows.map(rowToCharge), runningTotal: total.toFixed(2) };
 }
 
-/** One room-day charge for every calendar day from admission up to today (or discharge). */
-async function accrueRoom(admissionId, user) {
+/** One room and one nursing charge for every calendar day from admission up to today (or discharge). */
+async function accrueDaily(admissionId, user) {
   requireDb();
   return withTransaction(async (client) => {
     const adm = await loadScope(client, { admissionId }, user, true);
-    if (!adm.room_service_id) return { accrued: 0, skipped: 'no_room_service' };
     if (adm.invoiceId) return { accrued: 0, skipped: 'invoiced' };
-    const { rowCount } = await client.query(
-      `INSERT INTO encounter_charges (branch_id, patient_id, admission_id, service_id, quantity, charge_type,
-         charge_date, note, created_by)
-       SELECT $1, $2, $3, $4, 1, 'room', d::date, 'إقامة يومية', $5
-         FROM generate_series($6::timestamptz::date, LEAST(COALESCE($7::timestamptz, NOW()), NOW())::date, '1 day') AS d
-       ON CONFLICT DO NOTHING`,
-      [adm.branch_id, adm.patient_id, admissionId, adm.room_service_id, userId(user), adm.admitted_at, adm.discharged_at]);
-    return { accrued: rowCount };
+    let accrued = 0;
+    for (const [serviceId, type, note] of [
+      [adm.room_service_id, 'room', 'إقامة يومية'], [adm.nursing_service_id, 'nursing', 'تمريض يومي']]) {
+      if (!serviceId) continue;
+      const { rowCount } = await client.query(
+        `INSERT INTO encounter_charges (branch_id, patient_id, admission_id, service_id, quantity, charge_type,
+           charge_date, note, created_by)
+         SELECT $1, $2, $3, $4, 1, $8, d::date, $9, $5
+           FROM generate_series($6::timestamptz::date, LEAST(COALESCE($7::timestamptz, NOW()), NOW())::date, '1 day') AS d
+         ON CONFLICT DO NOTHING`,
+        [adm.branch_id, adm.patient_id, admissionId, serviceId, userId(user), adm.admitted_at, adm.discharged_at, type, note]);
+      accrued += rowCount;
+    }
+    return { accrued };
   }, user);
 }
 
@@ -114,7 +128,7 @@ async function requestPayment(scope, user) {
   const col = scope.erTicketId ? 'er_tickets' : 'admissions';
   const flag = scope.erTicketId ? 'payment_requested_at' : 'final_invoice_requested_at';
   const link = scope.erTicketId ? 'invoice_id' : 'final_invoice_id';
-  if (scope.admissionId) await accrueRoom(scope.admissionId, user);
+  if (scope.admissionId) await accrueDaily(scope.admissionId, user);
 
   // claim: only one request can pass
   const claim = await pool.query(
@@ -154,4 +168,4 @@ async function requestPayment(scope, user) {
   }
 }
 
-module.exports = { addCharge, listCharges, accrueRoom, requestPayment };
+module.exports = { addCharge, listCharges, accrueDaily, requestPayment };

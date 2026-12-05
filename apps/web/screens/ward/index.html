@@ -69,6 +69,11 @@
               <div id="admissionsList"><div class="muted">—</div></div>
             </section>
 
+            <section class="panel" id="unbilledPanel" hidden>
+              <div class="panel-title"><span>خرجوا ولم يرسل حسابهم</span></div>
+              <div id="unbilledList"></div>
+            </section>
+
             <section class="panel">
               <div class="panel-title"><span>إدخال مريض</span></div>
               <div class="field">
@@ -77,10 +82,29 @@
               </div>
               <div id="patientResults" class="muted"></div>
               <div class="row2">
+                <div class="field"><label for="source">مصدر الدخول</label>
+                  <select id="source">
+                    <option value="clinic">العيادات الخارجية</option><option value="emergency">الطوارئ</option>
+                    <option value="transfer">تحويل</option><option value="direct">دخول مباشر</option>
+                  </select>
+                </div>
+                <div class="field"><label for="unitSelect">القسم</label>
+                  <select id="unitSelect">
+                    <option value="inpatient">جناح داخلي</option><option value="icu">عناية مركزة</option>
+                    <option value="intermediate">عناية متوسطة</option><option value="nursery">حضانة</option>
+                    <option value="dialysis">غسيل كلى</option>
+                  </select>
+                </div>
+              </div>
+              <div class="field"><label for="doctorSelect">الطبيب المعالج</label><select id="doctorSelect"></select></div>
+              <div class="row2">
                 <div class="field"><label for="bedSelect">السرير</label><select id="bedSelect"></select></div>
                 <div class="field"><label for="diagnosis">التشخيص</label><input id="diagnosis" /></div>
               </div>
-              <div class="field"><label for="roomSvc">نوع الإقامة (رسم يومي)</label><select id="roomSvc"></select></div>
+              <div class="row2">
+                <div class="field"><label for="roomSvc">رسم الغرفة اليومي</label><select id="roomSvc"></select></div>
+                <div class="field"><label for="nursingSvc">رسم التمريض اليومي</label><select id="nursingSvc"></select></div>
+              </div>
               <div class="actions"><button class="btn btn-primary" id="admitBtn" type="button">تسجيل الإدخال</button></div>
             </section>
           </div>
@@ -91,14 +115,25 @@
               <div id="detailMeta" class="muted"></div>
               <div id="detailAllergy"></div>
               <div class="actions">
-                <button class="btn" id="dischargeBtn" type="button">اعتماد الخروج</button>
+                <select id="dischargeType" aria-label="نوع القرار">
+                  <option value="discharge">خروج</option><option value="transfer">طلب تحويل</option>
+                </select>
+                <button class="btn" id="dischargeBtn" type="button">اعتماد وإرسال الحساب للخزنة</button>
               </div>
             </section>
 
             <section class="panel" id="chargesPanel" hidden>
               <div class="panel-title"><span>الرسوم التراكمية</span></div>
               <div class="row3">
-                <div class="field" style="grid-column: span 2"><label for="svcSelect">خدمة/دواء/مستهلك</label><select id="svcSelect"></select></div>
+                <div class="field"><label for="chargeType">نوع الرسم</label>
+                  <select id="chargeType">
+                    <option value="service">خدمة</option><option value="doctor_visit">زيارة طبيب</option>
+                    <option value="nursing">تمريض</option><option value="medication">دواء</option>
+                    <option value="supply">مستهلكات</option><option value="lab">مختبر</option>
+                    <option value="radiology">أشعة</option><option value="surgery">عملية أو إجراء</option>
+                  </select>
+                </div>
+                <div class="field"><label for="svcSelect">خدمة/دواء/مستهلك</label><select id="svcSelect"></select></div>
                 <div class="field"><label for="svcQty">الكمية</label><input id="svcQty" inputmode="numeric" value="1" /></div>
               </div>
               <div class="actions"><button class="btn" id="addChargeBtn" type="button">إضافة رسم</button></div>
@@ -171,7 +206,10 @@
       const opt = (sv) => { const o = document.createElement('option'); o.value = sv.id; o.textContent = `${sv.nameAr} — ${sv.price}`; return o; };
       const none = document.createElement('option'); none.value = ''; none.textContent = 'بدون رسم يومي';
       $('roomSvc').replaceChildren(none, ...svcCatalog.filter((x) => x.category === 'room').map(opt));
+      $('nursingSvc').replaceChildren(none.cloneNode(true), ...svcCatalog.filter((x) => x.category === 'nursing').map(opt));
       $('svcSelect').replaceChildren(...svcCatalog.filter((x) => x.category !== 'room').map(opt));
+      const doctors = await api('/users/doctors').catch(() => []);
+      $('doctorSelect').replaceChildren(new Option('— اختر الطبيب —', ''), ...doctors.map((d) => new Option(d.fullName, d.id)));
     }
 
     async function loadCharges() {
@@ -186,15 +224,39 @@
       const quantity = Number($('svcQty').value);
       if (!Number.isInteger(quantity) || quantity < 1) throw new Error('الكمية غير صحيحة');
       const serviceId = Number($('svcSelect').value);
-      const svc = svcCatalog.find((x) => x.id === serviceId);
-      const type = svc && ['lab', 'radiology'].includes(svc.category) ? svc.category
-        : svc && svc.category === 'pharmacy' ? 'medication' : svc && svc.category === 'nursing' ? 'nursing' : 'service';
-      await api(`/admissions/${current.id}/charges`, { serviceId, quantity, chargeType: type });
+      await api(`/admissions/${current.id}/charges`, { serviceId, quantity, chargeType: $('chargeType').value });
       await loadCharges();
+    }
+
+    async function loadUnbilled() {
+      if (!canDischarge) return;
+      const done = await api('/admissions?status=discharged');
+      const pending = done.filter((a) => !a.finalInvoiceId);
+      $('unbilledPanel').hidden = !pending.length;
+      $('unbilledList').replaceChildren(...pending.map((a) => {
+        const row = el('div', 'adm', `${a.patientName} · ${a.mrn}`);
+        const send = el('button', 'btn', 'إرسال للخزنة');
+        send.type = 'button';
+        send.addEventListener('click', () => run(send, async () => {
+          const invoice = await api(`/admissions/${a.id}/final-invoice`, {});
+          notify(`أُرسلت الفاتورة ${invoice.invoiceNumber} (${invoice.total}) للخزنة`);
+          await loadUnbilled();
+        }));
+        row.append(send);
+        return row;
+      }));
+    }
+
+    // Choosing the service picks the matching charge type; the user can still change it
+    function suggestChargeType() {
+      const svc = svcCatalog.find((x) => String(x.id) === $('svcSelect').value);
+      const byCategory = { lab: 'lab', radiology: 'radiology', pharmacy: 'medication', nursing: 'nursing', procedure: 'surgery', clinic: 'doctor_visit' };
+      $('chargeType').value = byCategory[svc?.category] || 'service';
     }
 
     async function load() {
       await loadCatalog();
+      await loadUnbilled();
       [beds, admissions] = await Promise.all([api('/beds'), api('/admissions?status=active')]);
       renderBeds();
       renderAdmissions();
@@ -271,7 +333,7 @@
       const select = $('bedSelect');
       const currentValue = select.value;
       select.replaceChildren(new Option('— اختر سريراً —', ''));
-      for (const bed of beds.filter((b) => ['available', 'reserved'].includes(b.status))) {
+      for (const bed of beds.filter((b) => ['available', 'reserved'].includes(b.status) && (b.unitType || 'inpatient') === $('unitSelect').value)) {
         select.append(new Option(`${bed.code} · ${bed.building || 'المبنى الرئيسي'} / ${bed.floor || 'غير محدد'} / ${bed.room || 'غير محددة'}`, bed.id));
       }
       if (currentValue) select.value = currentValue;
@@ -336,11 +398,15 @@
       if (!selectedPatient) throw new Error('اختر المريض أولاً');
       const bedId = Number($('bedSelect').value);
       if (!bedId) throw new Error('اختر السرير');
+      if (!$('doctorSelect').value) throw new Error('اختر الطبيب المعالج');
       await api('/admissions', {
         patientId: selectedPatient.id,
         bedId,
         diagnosis: $('diagnosis').value.trim(),
-        roomServiceId: $('roomSvc').value ? Number($('roomSvc').value) : undefined
+        roomServiceId: $('roomSvc').value ? Number($('roomSvc').value) : undefined,
+        nursingServiceId: $('nursingSvc').value ? Number($('nursingSvc').value) : undefined,
+        admissionSource: $('source').value,
+        attendingDoctorId: Number($('doctorSelect').value)
       });
       notify('تم تسجيل الإدخال');
       selectedPatient = null;
@@ -354,7 +420,7 @@
       if (!current) throw new Error('اختر إقامة أولاً');
       const reason = window.prompt('سبب/ملخص الخروج', 'تحسن الحالة');
       if (reason == null) return;
-      const out = await api(`/admissions/${current.id}/discharge`, { reason: reason.trim() });
+      const out = await api(`/admissions/${current.id}/discharge`, { reason: reason.trim(), type: $('dischargeType').value });
       notify(out.finalInvoice
         ? `تم اعتماد الخروج وإرسال الفاتورة النهائية ${out.finalInvoice.invoiceNumber} (${out.finalInvoice.total}) للخزنة`
         : `تم اعتماد الخروج وتحويل السرير للتنظيف — ${out.billingWarning || 'لا توجد رسوم'}`);
@@ -385,6 +451,8 @@
       renderNotes(notes);
     }
 
+    $('unitSelect').addEventListener('change', renderBedSelect);
+    $('svcSelect').addEventListener('change', suggestChargeType);
     $('refreshBeds').addEventListener('click', (e) => run(e.currentTarget, load));
     $('admitBtn').addEventListener('click', (e) => run(e.currentTarget, admit));
     $('dischargeBtn').addEventListener('click', (e) => run(e.currentTarget, discharge));
@@ -404,7 +472,7 @@
       initTheme($('themeToggle'));
       i18n.initToggle($('langToggle'));
       document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
-      return load();
+      return load().then(suggestChargeType);
     }).catch((err) => notify(err.message, true));
   </script>
 </body>

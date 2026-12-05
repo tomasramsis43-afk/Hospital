@@ -147,7 +147,9 @@ const schemas = {
     bedId: id,
     diagnosis: optional(text(2000)),
     attendingDoctorId: optional(id),
-    roomServiceId: optional(id)
+    roomServiceId: optional(id),
+    nursingServiceId: optional(id),
+    admissionSource: optional(z.enum(['clinic', 'emergency', 'transfer', 'direct']))
   }),
   charge: z.object({
     serviceId: id,
@@ -155,7 +157,7 @@ const schemas = {
     chargeType: z.enum(['service', 'nursing', 'doctor_visit', 'medication', 'supply', 'lab', 'radiology', 'surgery']).default('service'),
     note: optional(text(300))
   }),
-  discharge: z.object({ reason: optional(text(500)) }),
+  discharge: z.object({ reason: optional(text(500)), type: optional(z.enum(['discharge', 'transfer'])) }),
   nursingNote: z.object({
     note: text(4000),
     vitals: z.record(z.string(), z.union([z.string().max(50), z.number()])).default({})

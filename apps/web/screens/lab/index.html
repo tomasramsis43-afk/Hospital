@@ -148,7 +148,7 @@
         row.append(el('div', 'name', `${o.patientName || ''} · ${o.mrn || ''}`));
         const names = (o.items || []).map((i) => i.name).filter(Boolean).join('، ');
         row.append(el('div', 'meta', `${names || 'تحليل'} · ${o.visitNumber || ''}`));
-        const badge = el('span', `badge badge-${o.status}`, o.status === 'paid' ? 'مدفوع' : 'جارٍ');
+        const badge = el('span', `badge badge-${o.status}`, o.status === 'paid' ? (o.notes?.startsWith('inpatient') ? 'تنويم' : 'مدفوع') : 'جارٍ');
         row.append(badge);
         row.addEventListener('click', () => run(null, () => selectOrder(o)));
         return row;
@@ -174,7 +174,7 @@
       $('activeTitle').textContent = `${order.patientName} · ${order.visitNumber}`;
       const badge = $('activeBadge');
       badge.className = `badge badge-${order.status}`;
-      badge.textContent = order.status === 'paid' ? 'مدفوع' : 'جارٍ';
+      badge.textContent = order.status === 'paid' ? (order.notes?.startsWith('inpatient') ? 'تنويم' : 'مدفوع') : 'جارٍ';
       $('patientMeta').textContent = (order.items || []).map((i) => i.name).filter(Boolean).join('، ');
 
       const sampleBox = $('sampleBox');

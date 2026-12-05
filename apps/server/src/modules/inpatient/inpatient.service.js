@@ -35,7 +35,8 @@ const rowToAdmission = (r) => ({
   ward: r.ward, diagnosis: r.diagnosis, status: r.status,
   attendingDoctorId: r.attending_doctor_id, admittedAt: r.admitted_at,
   admittedBy: r.admitted_by, dischargedAt: r.discharged_at,
-  roomServiceId: r.room_service_id, finalInvoiceId: r.final_invoice_id,
+  roomServiceId: r.room_service_id, nursingServiceId: r.nursing_service_id,
+  admissionSource: r.admission_source, dischargeType: r.discharge_type, finalInvoiceId: r.final_invoice_id,
   dischargeApprovedBy: r.discharge_approved_by, dischargeReason: r.discharge_reason,
   branchId: r.branch_id,
   patientName: r.patient_name, mrn: r.mrn, bedCode: r.bed_code, doctorName: r.doctor_name
@@ -93,7 +94,8 @@ async function setBedStatus(bedId, status, user) {
 
 async function admitPatient(data, user) {
   requireDb();
-  const { patientId, bedId, diagnosis = '', attendingDoctorId = null, roomServiceId = null } = data;
+  const { patientId, bedId, diagnosis = '', attendingDoctorId = null, roomServiceId = null,
+    nursingServiceId = null, admissionSource = null } = data;
   let { visitId = null } = data;
   if (!patientId || !bedId) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'المريض والسرير مطلوبان', 400, {
@@ -128,6 +130,14 @@ async function admitPatient(data, user) {
         throw new AppError(ErrorCodes.VALIDATION_ERROR, 'خدمة الإقامة غير صحيحة', 400, { fields: ['roomServiceId'] });
       }
     }
+    if (nursingServiceId) {
+      const nursing = await client.query(
+        "SELECT id FROM services WHERE id = $1 AND branch_id = $2 AND is_active = true AND category = 'nursing'",
+        [nursingServiceId, branchOf(user)]);
+      if (!nursing.rows[0]) {
+        throw new AppError(ErrorCodes.VALIDATION_ERROR, 'خدمة التمريض اليومية غير صحيحة', 400, { fields: ['nursingServiceId'] });
+      }
+    }
     if (!visitId) {
       const v = await client.query(
         `INSERT INTO visits (visit_number, patient_id, specialty, visit_type, queue_status, branch_id, opened_by)
@@ -137,10 +147,10 @@ async function admitPatient(data, user) {
     }
     const { rows } = await client.query(
       `INSERT INTO admissions (patient_id, visit_id, bed_id, ward, diagnosis, attending_doctor_id,
-         admitted_by, branch_id, room_service_id)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+         admitted_by, branch_id, room_service_id, nursing_service_id, admission_source)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
       [patientId, visitId, bedId, bed.ward, diagnosis, attendingDoctorId, userId(user), branchOf(user),
-        roomServiceId]);
+        roomServiceId, nursingServiceId, admissionSource]);
     await client.query(
       "UPDATE beds SET status = 'occupied', current_admission_id = $2, updated_at = NOW() WHERE id = $1",
       [bedId, rows[0].id]);
@@ -191,7 +201,7 @@ async function getAdmission(admissionId, user) {
   return { ...rowToAdmission(rows[0]), allergies: rows[0].allergies || [] };
 }
 
-async function approveDischarge(admissionId, user, reason = null) {
+async function approveDischarge(admissionId, user, reason = null, type = 'discharge') {
   requireDb();
   const admission = await withTransaction(async (client) => {
     const { rows } = await client.query(
@@ -202,8 +212,8 @@ async function approveDischarge(admissionId, user, reason = null) {
     if (row.status !== 'active') throw new AppError(ErrorCodes.CONFLICT, 'تم تسجيل الخروج بالفعل', 409);
     const updated = await client.query(
       `UPDATE admissions SET status = 'discharged', discharged_at = NOW(),
-         discharge_approved_by = $2, discharge_reason = $3
-       WHERE id = $1 RETURNING *`, [admissionId, userId(user), reason]);
+         discharge_approved_by = $2, discharge_reason = $3, discharge_type = $4
+       WHERE id = $1 RETURNING *`, [admissionId, userId(user), reason, type]);
     await client.query(
       "UPDATE beds SET status = 'cleaning', current_admission_id = NULL, updated_at = NOW() WHERE id = $1",
       [row.bed_id]);

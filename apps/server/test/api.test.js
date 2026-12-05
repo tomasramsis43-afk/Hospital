@@ -507,6 +507,29 @@ test('nurse registers the patient and opens a manual ticket; reception completes
   assert.strictEqual(body.complaint, 'إغماء');
 });
 
+test('inpatient stay: source, daily fees, lab order during the stay, transfer sends the account once', async () => {
+  const admin = (await login('admin')).body.token;
+  const svc = async (code, category, price) => (await call('/api/services', { code, nameAr: code, category, price }, admin)).body.id;
+  const room = await svc('T-ROOM', 'room', '300');
+  const nursing = await svc('T-NURSE', 'nursing', '50');
+  const cbc = await svc('T-CBC', 'lab', '70');
+  const p = await call('/api/patients', { fullName: 'مريض التنويم', phone: '01055551234' }, admin);
+  const { rows } = await getPool().query(
+    "INSERT INTO beds (code, ward, status, branch_id) VALUES ('T-BED','باطنة','available',1) RETURNING id");
+  const adm = await call('/api/admissions', { patientId: p.body.id, bedId: rows[0].id, roomServiceId: room, nursingServiceId: nursing, admissionSource: 'emergency' }, admin);
+  assert.strictEqual(adm.status, 201);
+  assert.strictEqual(adm.body.admissionSource, 'emergency');
+  const first = await call(`/api/admissions/${adm.body.id}/charges`, null, admin);
+  assert.strictEqual(first.body.runningTotal, '350.00');
+  assert.strictEqual((await call(`/api/admissions/${adm.body.id}/charges`, null, admin)).body.runningTotal, '350.00', 'accrues once a day');
+  assert.strictEqual((await call(`/api/admissions/${adm.body.id}/charges`, { serviceId: cbc, chargeType: 'lab' }, admin)).status, 201);
+  const worklist = await call('/api/orders/worklist/lab', null, admin);
+  assert.ok(JSON.stringify(worklist.body).includes('T-CBC'), 'the lab sees the order before discharge');
+  const out = await call(`/api/admissions/${adm.body.id}/discharge`, { reason: 'تحويل لمستشفى آخر', type: 'transfer' }, admin);
+  assert.strictEqual(out.body.dischargeType, 'transfer');
+  assert.strictEqual(Number(out.body.finalInvoice.total), 420);
+});
+
 test('two identical payment requests at the same moment charge once', async () => {
   const admin = (await login('admin')).body.token;
   const rec = (await login('desk')).body.token;

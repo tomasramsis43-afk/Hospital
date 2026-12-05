@@ -286,11 +286,11 @@ function buildApiRouter() {
     res.json(await inpatient.getAdmission(req.params.id, req.user));
   }));
   r.post('/admissions/:id/discharge', authenticate, requirePermission('admission:discharge'), intParam, validate('discharge'), wrap(async (req, res) => {
-    res.json(await inpatient.approveDischarge(req.params.id, req.user, req.body.reason));
+    res.json(await inpatient.approveDischarge(req.params.id, req.user, req.body.reason, req.body.type));
   }));
   r.get('/admissions/:id/charges', authenticate, requirePermission('admission:read'), intParam, wrap(async (req, res) => {
-    await charges.accrueRoom(Number(req.params.id), req.user);
-    res.json(await charges.listCharges({ admissionId: Number(req.params.id) }, req.user));
+    await charges.accrueDaily(req.params.id, req.user);
+    res.json(await charges.listCharges({ admissionId: req.params.id }, req.user));
   }));
   r.post('/admissions/:id/charges', authenticate, requirePermission('nursing:write'), intParam, validate('charge'), wrap(async (req, res) => {
     res.status(201).json(await charges.addCharge({ admissionId: Number(req.params.id) }, req.body, req.user));
