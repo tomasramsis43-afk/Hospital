@@ -161,7 +161,7 @@
   <script>
     const $ = (id) => document.getElementById(id);
     const roles = session.user?.roles || [];
-    const canWrite = roles.some((r) => ['super_admin', 'doctor', 'general_manager', 'resident'].includes(r));
+    const canWrite = roles.some((r) => ['super_admin', 'doctor', 'general_manager'].includes(r));
     const canOrder = canWrite;
     let visits = [];
     let current = null;

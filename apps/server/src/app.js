@@ -66,6 +66,11 @@ function wrap(fn) {
 
 const limitOf = (value, def, max) => Math.min(Math.max(parseInt(value, 10) || def, 1), max);
 
+// Helper to send a clean JSON success response (avoids ReferenceError on undefined helpers)
+function ok(data) {
+  return data;
+}
+
 function buildApiRouter() {
   const r = express.Router();
 
@@ -771,9 +776,9 @@ function createApp() {
     res.setHeader('Cache-Control', 'no-store');
     next();
   });
-  const limited = (req, res, next) => next(new AppError(ErrorCodes.FORBIDDEN, 'محاولات كثيرة، حاول لاحقاً', 429));
   // Per-IP; a hospital LAN usually shares one public IP, so the default must cover a whole floor of staff (override with API_RATE_LIMIT)
-  app.use('/api', rateLimit({ windowMs: 60000, limit: Number(process.env.API_RATE_LIMIT) || 1500, handler: limited, standardHeaders: true, legacyHeaders: false }));
+  const apiLimited = (req, res, next) => next(new AppError(ErrorCodes.FORBIDDEN, 'محاولات كثيرة، حاول لاحقاً', 429));
+  app.use('/api', rateLimit({ windowMs: 60000, limit: Number(process.env.API_RATE_LIMIT) || 1500, handler: apiLimited, standardHeaders: true, legacyHeaders: false }));
   app.use(express.json({ limit: '1mb' }));
 
   // Health

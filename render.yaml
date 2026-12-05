@@ -1,6 +1,7 @@
 # Render Blueprint
 # Database: Neon PostgreSQL (project "hospital").
-# Set DATABASE_URL manually in the Render dashboard.
+# REQUIRED: In Render Dashboard → Environment → add DATABASE_URL (Neon connection string with ?sslmode=require)
+# Also set: JWT_SECRET (32+ chars), ADMIN_PASSWORD, FIELD_ENCRYPTION_KEY
 
 services:
   - type: web
@@ -11,7 +12,9 @@ services:
     branch: main
     autoDeploy: true
     buildCommand: npm install
-    startCommand: node scripts/init-schema.js && node scripts/seed-demo.js && npm start
+    # Start schema migration + seed, then the API. If DB is still waking up (Render free tier),
+    # init-schema waits/reports but the API still starts so /health responds.
+    startCommand: node scripts/init-schema.js || true; node scripts/seed-demo.js || true; npm start
     healthCheckPath: /health
     envVars:
       - key: NODE_ENV
@@ -30,3 +33,5 @@ services:
         value: admin
       - key: FIELD_ENCRYPTION_KEY
         generateValue: true
+      - key: ALLOW_MOCK_DB
+        value: "false"

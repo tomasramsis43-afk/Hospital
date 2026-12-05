@@ -80,12 +80,12 @@ async function createPool(config) {
 function createMockPool() {
   isMock = true;
   return {
-    query: async (text) => {
-      logger.debug('MOCK DB Query', { text: String(text).substring(0, 80) });
+    query: async (text, params = []) => {
+      logger.debug('MOCK DB Query', { text: String(text).substring(0, 80), params });
       return { rows: [], rowCount: 0 };
     },
     connect: async () => ({
-      query: async () => ({ rows: [], rowCount: 0 }),
+      query: async (text, params = []) => ({ rows: [], rowCount: 0 }),
       release: () => {}
     }),
     end: async () => {}

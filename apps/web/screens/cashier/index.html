@@ -137,6 +137,7 @@
     const canCloseShift = (session.user?.roles || []).some((r) => ['super_admin', 'cashier_supervisor', 'financial_director', 'accountant'].includes(r));
     let shift = null;
     let selected = null;
+    let lastPayment = null;
 
     function notify(text, isError = false) {
       $('message').textContent = text || '';
@@ -595,7 +596,6 @@
     if (!session.token) session.logout();
 
     
-    let lastPayment = null;
     $('printInvoiceBtn')?.addEventListener('click', () => {
       if (!selected) return notify('اختر فاتورة أولاً', true);
       try { HospitalPrint.printInvoice(selected); } catch (e) { notify(e.message, true); }

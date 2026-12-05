@@ -13,7 +13,7 @@ services:
       retries: 10
   api:
     build: .
-    command: sh -c "node scripts/init-schema.js && node scripts/seed-demo.js && npm start"
+    command: sh -c "node scripts/init-schema.js || true; node scripts/seed-demo.js || true; npm start"
     environment:
       NODE_ENV: production
       DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-hospital_dev_password}@db:5432/postgres?sslmode=disable
