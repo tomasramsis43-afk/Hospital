@@ -372,6 +372,7 @@ test('cancelling: reception asks, the treasury decides, no approval means no can
   const rec = (await login('desk')).body.token;
   const cash = (await login('cash1')).body.token;
   const sup = (await login('sup1')).body.token;
+  const fin = (await login('fin1')).body.token;
   const p = await call('/api/patients', { fullName: 'مريض الإلغاء', phone: '01088880000' }, admin);
   const visit = await call('/api/visits', { patientId: p.body.id }, admin);
   const send = (amount = '200') => callMoney('/api/invoices',
@@ -442,7 +443,7 @@ test('cancelling: reception asks, the treasury decides, no approval means no can
   assert.strictEqual(askE.status, 201, 'paid invoice can be requested for cancellation/refund');
   // approval is blocked while money is still on the invoice (treasury must refund first)
   assert.strictEqual((await decide(askE, 'approve', {})).status, 409, 'refund required before approval');
-  const refund = await callMoney(`/api/invoices/${e.body.id}/refund`, { amount: '10', method: 'cash', reason: 'إلغاء بعد الدفع' }, cash, newKey());
+  const refund = await callMoney(`/api/invoices/${e.body.id}/refund`, { amount: '10', method: 'cash', reason: 'إلغاء بعد الدفع' }, fin, newKey());
   assert.strictEqual(refund.status, 200);
   const approvedAfterRefund = await decide(askE, 'approve', { note: 'تم الاسترداد ثم الإلغاء' });
   assert.strictEqual(approvedAfterRefund.status, 200);
