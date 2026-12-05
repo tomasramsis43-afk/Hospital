@@ -104,6 +104,40 @@ async function main() {
     );
     console.log(`Services: +${inserted} new, ${updated} refreshed, active total=${count.rows[0].n}`);
 
+
+    // Inpatient beds (idempotent)
+    const bedDefs = [
+      ['M-01', 'الباطنة', 'المبنى الرئيسي', 'الدور 1', 'غرفة 101', 'inpatient'],
+      ['M-02', 'الباطنة', 'المبنى الرئيسي', 'الدور 1', 'غرفة 101', 'inpatient'],
+      ['M-03', 'الباطنة', 'المبنى الرئيسي', 'الدور 1', 'غرفة 102', 'inpatient'],
+      ['M-04', 'الباطنة', 'المبنى الرئيسي', 'الدور 1', 'غرفة 102', 'inpatient'],
+      ['S-01', 'الجراحة', 'المبنى الرئيسي', 'الدور 2', 'غرفة 201', 'inpatient'],
+      ['S-02', 'الجراحة', 'المبنى الرئيسي', 'الدور 2', 'غرفة 201', 'inpatient'],
+      ['S-03', 'الجراحة', 'المبنى الرئيسي', 'الدور 2', 'غرفة 202', 'inpatient'],
+      ['S-04', 'الجراحة', 'المبنى الرئيسي', 'الدور 2', 'غرفة 202', 'inpatient'],
+      ['ICU-01', 'العناية المركزة', 'المبنى الرئيسي', 'الدور 3', 'ICU', 'icu'],
+      ['ICU-02', 'العناية المركزة', 'المبنى الرئيسي', 'الدور 3', 'ICU', 'icu'],
+      ['P-01', 'الأطفال', 'المبنى الرئيسي', 'الدور 1', 'غرفة 110', 'inpatient'],
+      ['P-02', 'الأطفال', 'المبنى الرئيسي', 'الدور 1', 'غرفة 110', 'inpatient']
+    ];
+    let bedsNew = 0;
+    for (const [code, ward, building, floor, room, unitType] of bedDefs) {
+      const ex = await client.query('SELECT id FROM beds WHERE code = $1 AND branch_id = 1', [code]);
+      if (ex.rows[0]) {
+        await client.query(
+          `UPDATE beds SET ward = $2, building_name = $3, floor_name = $4, room_name = $5, unit_type = $6
+           WHERE id = $1`,
+          [ex.rows[0].id, ward, building, floor, room, unitType]);
+      } else {
+        await client.query(
+          `INSERT INTO beds (code, ward, status, branch_id, building_name, floor_name, room_name, unit_type)
+           VALUES ($1,$2,'available',1,$3,$4,$5,$6)`,
+          [code, ward, building, floor, room, unitType]);
+        bedsNew += 1;
+      }
+    }
+    console.log(`Beds seeded (new=${bedsNew})`);
+
     // Sample pharmacy stock so POS is usable after deploy
     const drugs = [
       ['PARA500', 'باراسيتامول 500 مجم', 'paracetamol', 100, 5, 2.5, 8, '6224001001001'],

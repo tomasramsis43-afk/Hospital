@@ -159,7 +159,7 @@
     function renderBeds() {
       const board = $('bedsBoard');
       board.replaceChildren();
-      if (!beds.length) { board.append(el('div', 'muted', 'لا توجد أسرّة')); return; }
+      if (!beds.length) { board.append(el('div', 'muted', 'لا توجد أسرّة — أعد نشر النظام لتشغيل seed الأسرة، أو أضفها من قاعدة البيانات')); return; }
       const buildings = [...new Set(beds.map((b) => b.building || 'المبنى الرئيسي'))];
       for (const building of buildings) {
         board.append(el('div', 'ward-title', building));

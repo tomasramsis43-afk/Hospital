@@ -10,7 +10,7 @@
 const { AppError, ErrorCodes } = require('../../core/errors/AppError');
 const { logger } = require('../../core/logger/logger');
 const { DomainEvents } = require('../../core/events/EventBus');
-const { isDatabaseMock, getPool, withTransaction } = require('../../core/db/pool');
+const { isDatabaseMock, getPool, withTransaction, withUserContext } = require('../../core/db/pool');
 const audit = require('../../core/audit/audit');
 const outbox = require('../../jobs/outbox-relay');
 
@@ -47,14 +47,16 @@ const rowToNote = (r) => ({
 
 async function getBeds(ward, user) {
   requireDb();
-  const { rows } = await getPool().query(
-    `SELECT b.*, a.patient_id, p.full_name AS patient_name, p.mrn
-       FROM beds b
-       LEFT JOIN admissions a ON a.id = b.current_admission_id AND a.status = 'active'
-       LEFT JOIN patients p ON p.id = a.patient_id
-      WHERE b.branch_id = $1 AND ($2::text IS NULL OR b.ward = $2)
-      ORDER BY b.building_name, b.floor_name, b.room_name, b.ward, b.code`, [branchOf(user), ward || null]);
-  return rows.map(rowToBed);
+  return withUserContext(user, async (client) => {
+    const { rows } = await client.query(
+      `SELECT b.*, a.patient_id, p.full_name AS patient_name, p.mrn
+         FROM beds b
+         LEFT JOIN admissions a ON a.id = b.current_admission_id AND a.status = 'active'
+         LEFT JOIN patients p ON p.id = a.patient_id
+        WHERE b.branch_id = $1 AND ($2::text IS NULL OR b.ward = $2)
+        ORDER BY b.building_name, b.floor_name, b.room_name, b.ward, b.code`, [branchOf(user), ward || null]);
+    return rows.map(rowToBed);
+  });
 }
 
 /**
@@ -142,15 +144,17 @@ async function admitPatient(data, user) {
 
 async function listAdmissions(user, status = 'active') {
   requireDb();
-  const { rows } = await getPool().query(
-    `SELECT a.*, p.full_name AS patient_name, p.mrn, b.code AS bed_code, u.full_name AS doctor_name
-       FROM admissions a
-       JOIN patients p ON p.id = a.patient_id
-       LEFT JOIN beds b ON b.id = a.bed_id
-       LEFT JOIN users u ON u.id = a.attending_doctor_id
-      WHERE a.branch_id = $1 AND ($2::text IS NULL OR a.status = $2)
-      ORDER BY a.admitted_at DESC`, [branchOf(user), status || null]);
-  return rows.map(rowToAdmission);
+  return withUserContext(user, async (client) => {
+    const { rows } = await client.query(
+      `SELECT a.*, p.full_name AS patient_name, p.mrn, b.code AS bed_code, u.full_name AS doctor_name
+         FROM admissions a
+         JOIN patients p ON p.id = a.patient_id
+         LEFT JOIN beds b ON b.id = a.bed_id
+         LEFT JOIN users u ON u.id = a.attending_doctor_id
+        WHERE a.branch_id = $1 AND ($2::text IS NULL OR a.status = $2)
+        ORDER BY a.admitted_at DESC`, [branchOf(user), status || null]);
+    return rows.map(rowToAdmission);
+  });
 }
 
 async function getAdmission(admissionId, user) {
