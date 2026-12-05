@@ -471,6 +471,23 @@ test('cancelling: reception asks, the treasury decides, no approval means no can
   assert.strictEqual((await decide(askD, 'approve', {}, admin)).status, 403);
 });
 
+test('reception sends a consultation for a chosen doctor; the visit carries that doctor', async () => {
+  const admin = (await login('admin')).body.token;
+  const rec = (await login('desk')).body.token;
+  const doc = await call('/api/users', { username: 'dr_kind', password: 'Str0ng-Passw0rd!x', fullName: 'د. باطنة', roles: ['doctor'], specialties: ['باطنة'] }, admin);
+  assert.strictEqual(doc.status, 201);
+  const svc = await call('/api/services', { code: 'CLINIC-INT-F', nameAr: 'استشارة باطنة', category: 'clinic', price: '90', specialty: 'باطنة', visitKind: 'consultation' }, admin);
+  assert.strictEqual(svc.body.visitKind, 'consultation');
+  const p = await call('/api/patients', { fullName: 'مريض الاستشارة', phone: '01077771234' }, admin);
+  const inv = await callMoney('/api/invoices', { patientId: p.body.id, doctorId: doc.body.id, specialty: 'باطنة', items: [{ serviceId: svc.body.id }] }, rec, newKey());
+  assert.strictEqual(inv.status, 201);
+  assert.strictEqual(Number(inv.body.total), 90);
+  const visit = await call(`/api/visits/${inv.body.visitId}`, null, admin);
+  assert.strictEqual(visit.body.doctorId, doc.body.id);
+  const bad = await callMoney('/api/invoices', { patientId: p.body.id, doctorId: 999999, items: [{ serviceId: svc.body.id }] }, rec, newKey());
+  assert.strictEqual(bad.status, 400);
+});
+
 test('two identical payment requests at the same moment charge once', async () => {
   const admin = (await login('admin')).body.token;
   const rec = (await login('desk')).body.token;

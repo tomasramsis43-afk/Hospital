@@ -106,10 +106,25 @@
               </form>
             </div>
 
-            <div class="box-section">
-              <div class="panel-title"><span>2) الخدمات والفاتورة</span>
-                <span class="muted">عيادة / معمل / أشعة — بدون اشتراط زيارة مسبقة</span>
+            <form class="box-section" id="consultForm">
+              <div class="panel-title"><span>2) الكشف والاستشارة</span></div>
+              <div class="field-row">
+                <div class="field"><label for="visitDoctor">الطبيب</label><select id="visitDoctor"></select></div>
+                <div class="field"><label for="visitSpecialty">التخصص</label><select id="visitSpecialty" disabled></select></div>
               </div>
+              <div class="field-row">
+                <div class="field"><label for="visitDate">التاريخ</label><input id="visitDate" type="date" readonly /></div>
+                <div class="field"><label for="visitKind">نوع الخدمة</label>
+                  <select id="visitKind"><option value="exam">كشف</option><option value="consultation">استشارة</option></select>
+                </div>
+                <div class="field"><label for="visitPrice">القيمة</label><input id="visitPrice" readonly /></div>
+              </div>
+              <div class="actions"><button class="btn btn-primary" type="submit">إرسال للخزنة (Enter)</button></div>
+            </form>
+
+            <div class="box-section">
+              <div class="panel-title"><span>3) خدمات أخرى</span>
+                              </div>
               <div class="chips" id="catChips" role="group" aria-label="تصنيف الخدمة"></div>
               <div class="field">
                 <label for="svcFilter">بحث خدمة</label>
@@ -138,7 +153,7 @@
             </div>
 
             <div class="box-section">
-              <div class="panel-title"><span>3) مواعيد اليوم</span>
+              <div class="panel-title"><span>4) مواعيد اليوم</span>
                 <div class="actions" style="margin:0">
                   <input id="apptDate" type="date" />
                   <button class="btn" type="button" id="refreshAppt">تحديث</button>
@@ -373,6 +388,50 @@
     async function loadServices() {
       services = await api('/services').catch(() => []);
       renderServices();
+      showVisitPrice();
+    }
+
+    let visitDoctors = [];
+    function visitService() {
+      const specialty = $('visitSpecialty').value;
+      if (!specialty) return null;
+      return services.find((s) => s.category === 'clinic' && s.visitKind === $('visitKind').value && s.specialty === specialty) || null;
+    }
+    function showVisitPrice() {
+      const service = visitService();
+      $('visitPrice').value = service ? money(service.price) : '';
+      $('visitPrice').placeholder = $('visitDoctor').value && !service ? 'لا يوجد سعر لهذا التخصص' : '';
+    }
+    function showDoctorDetails() {
+      const doctor = visitDoctors.find((d) => String(d.id) === $('visitDoctor').value);
+      const specialties = doctor?.specialties || [];
+      $('visitSpecialty').replaceChildren(...specialties.map((s) => new Option(s, s)));
+      $('visitSpecialty').disabled = specialties.length < 2;
+      $('visitDate').value = doctor ? new Date().toLocaleDateString('en-CA') : '';
+      showVisitPrice();
+    }
+    async function loadVisitDoctors() {
+      visitDoctors = await api('/users/doctors').catch(() => []);
+      $('visitDoctor').replaceChildren(new Option('— اختر الطبيب —', ''), ...visitDoctors.map((d) => new Option(d.fullName, d.id)));
+    }
+    async function sendVisit() {
+      if (!patient) throw new Error('اختر المريض أولاً');
+      if (!$('visitDoctor').value) throw new Error('اختر الطبيب');
+      const service = visitService();
+      if (!service) throw new Error('لا يوجد سعر لهذا التخصص ونوع الخدمة، أضفه من إدارة الخدمات والأسعار');
+      const inv = await api('/invoices', {
+        patientId: patient.id,
+        doctorId: Number($('visitDoctor').value),
+        specialty: $('visitSpecialty').value,
+        items: [{ serviceId: service.id, quantity: 1 }]
+      }, { idempotencyKey: newKey() });
+      notify(`تم إرسال ${inv.invoiceNumber} للخزنة · ${patient.fullName} · ${money(inv.total)}`);
+      await setPatient(null);
+      $('visitDoctor').value = '';
+      $('visitKind').value = 'exam';
+      showDoctorDetails();
+      $('searchQ').focus();
+      await loadInvoices();
     }
 
     async function loadInvoices() {
@@ -572,6 +631,18 @@
       });
     });
     $('svcFilter').addEventListener('input', renderServices);
+    $('visitDoctor').addEventListener('change', showDoctorDetails);
+    $('visitSpecialty').addEventListener('change', showVisitPrice);
+    $('visitKind').addEventListener('change', showVisitPrice);
+    $('consultForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const button = e.target.querySelector('[type=submit]');
+      if (!button.disabled) run(button, sendVisit);
+    });
+    // Selects do not submit on Enter by themselves
+    $('consultForm').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') { e.preventDefault(); e.currentTarget.requestSubmit(); }
+    });
     $('specialty').addEventListener('change', () => loadDoctors().catch(() => {}));
     $('clearDraft').addEventListener('click', () => { draft = []; renderDraft(); });
     $('sendBill').addEventListener('click', (e) => run(e.currentTarget, async () => {
@@ -635,7 +706,7 @@
       document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
       $('apptDate').value = new Date().toLocaleDateString('en-CA');
       renderChips();
-      return Promise.all([loadServices(), loadInvoices(), loadAppts(), loadDoctors(), loadOnline()]);
+      return Promise.all([loadServices(), loadInvoices(), loadAppts(), loadDoctors(), loadVisitDoctors(), loadOnline()]);
     }).catch((e) => notify(e.message, true));
     setInterval(() => { if (!document.hidden) loadInvoices().catch(() => {}); }, 12000);
   </script>

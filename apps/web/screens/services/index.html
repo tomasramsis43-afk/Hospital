@@ -101,6 +101,13 @@
                     <input id="price" required inputmode="decimal" placeholder="0.00" />
                   </div>
                 </div>
+                <div class="field" id="visitKindField">
+                  <label for="visitKind">نوع خدمة العيادة</label>
+                  <select id="visitKind">
+                    <option value="exam">كشف</option>
+                    <option value="consultation">استشارة</option>
+                  </select>
+                </div>
                 <div class="field-row">
                   <div class="field">
                     <label for="nameEn">الاسم بالإنجليزية</label>
@@ -241,6 +248,7 @@
           nameAr: $('nameAr').value.trim(),
           nameEn: $('nameEn').value.trim() || undefined,
           category: $('category').value,
+          visitKind: $('category').value === 'clinic' ? $('visitKind').value : undefined,
           price: $('price').value,
           specialty: $('specialty').value.trim() || undefined
         });
@@ -249,6 +257,7 @@
         await load();
       } catch (err) { msg(err.message || 'فشل الحفظ', true); }
     });
+    $('category').addEventListener('change', () => { $('visitKindField').hidden = $('category').value !== 'clinic'; });
     $('refreshBtn').addEventListener('click', () => load().catch((e) => msg(e.message, true)));
     i18n.initToggle($('langToggle'));
     if (typeof session !== 'undefined' && session.user) {

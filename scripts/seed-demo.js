@@ -109,6 +109,7 @@ async function main() {
         inserted += 1;
       }
     }
+    await client.query("UPDATE services SET visit_kind = 'exam' WHERE category = 'clinic' AND visit_kind IS NULL");
     const count = await client.query(
       `SELECT COUNT(*)::int AS n FROM services WHERE branch_id = 1 AND is_active = true`
     );

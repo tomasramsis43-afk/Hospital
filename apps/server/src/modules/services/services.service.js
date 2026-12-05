@@ -3,19 +3,19 @@ const { isDatabaseMock, getPool, withTransaction, withUserContext } = require('.
 const audit = require('../../core/audit/audit');
 const branchOf = (user) => user?.branchId || 1;
 function requireDb(){if(isDatabaseMock())throw new AppError(ErrorCodes.INTERNAL_ERROR,'إدارة الخدمات تحتاج قاعدة بيانات',503)}
-const mapService=s=>({id:s.id,code:s.code,nameAr:s.name_ar,nameEn:s.name_en,category:s.category,price:s.price,specialty:s.specialty,effectiveFrom:s.effective_from,isActive:s.is_active});
+const mapService=s=>({id:s.id,code:s.code,nameAr:s.name_ar,nameEn:s.name_en,category:s.category,price:s.price,specialty:s.specialty,visitKind:s.visit_kind,effectiveFrom:s.effective_from,isActive:s.is_active});
 async function listServices(category,user){
  if(isDatabaseMock())return [];
  const p=[branchOf(user)];let c='';if(category){p.push(category);c='AND category = $2'}
  return withUserContext(user, async (client) => {
-  const {rows}=await client.query(`SELECT id,code,name_ar,name_en,category,price,specialty,effective_from,is_active FROM services WHERE branch_id=$1 AND is_active=true ${c} ORDER BY category,name_ar`,p);
+  const {rows}=await client.query(`SELECT id,code,name_ar,name_en,category,price,specialty,visit_kind,effective_from,is_active FROM services WHERE branch_id=$1 AND is_active=true ${c} ORDER BY category,name_ar`,p);
   return rows.map(mapService);
  });
 }
 async function createService(data,user){
  requireDb();
  return withTransaction(async client=>{
-  const {rows}=await client.query(`INSERT INTO services(code,name_ar,name_en,category,price,specialty,branch_id,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,[data.code,data.nameAr,data.nameEn||null,data.category,data.price,data.specialty||null,branchOf(user),user.id]);
+  const {rows}=await client.query(`INSERT INTO services(code,name_ar,name_en,category,price,specialty,branch_id,created_by,visit_kind) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,[data.code,data.nameAr,data.nameEn||null,data.category,data.price,data.specialty||null,branchOf(user),user.id,data.category==='clinic'?(data.visitKind||'exam'):null]);
   const s=rows[0];
   await client.query(`INSERT INTO service_price_history(service_id,branch_id,old_price,new_price,changed_by,reason) VALUES($1,$2,NULL,$3,$4,'إنشاء الخدمة')`,[s.id,branchOf(user),s.price,user.id]);
   await audit.record(client,{user,action:'service.create',entity:'service',entityId:s.id,after:{code:s.code,category:s.category,price:s.price}});

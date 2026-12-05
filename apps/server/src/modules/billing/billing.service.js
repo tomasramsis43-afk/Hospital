@@ -117,7 +117,7 @@ async function resolveDiscount(user, percent, reason, approvalUsername, approval
   return { percent: value, reason: String(reason).trim(), approvedBy: approver.id, approverName: approver.fullName };
 }
 
-async function createInvoice({ visitId = null, patientId = null, specialty = null, items,
+async function createInvoice({ visitId = null, patientId = null, specialty = null, doctorId = null, items,
   discountPercent = 0, discountReason = null,
   approvalUsername = null, approvalPassword = null }, user) {
   requireDb();
@@ -133,23 +133,30 @@ async function createInvoice({ visitId = null, patientId = null, specialty = nul
       if (!Number.isInteger(pid)) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'يجب تحديد المريض', 400, { fields: ['patientId'] });
       const pat = await client.query('SELECT id FROM patients WHERE id = $1 AND is_active = true', [pid]);
       if (!pat.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'المريض غير موجود', 404);
-      // Reuse today's open visit for same patient+branch, else open one (reception desk flow)
+      if (doctorId) {
+        const doctor = await client.query(
+          "SELECT id FROM users WHERE id = $1 AND is_active = true AND 'doctor' = ANY(roles)", [doctorId]);
+        if (!doctor.rows[0]) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'الطبيب غير موجود', 400, { fields: ['doctorId'] });
+      }
+      // Reuse an open visit for same patient+branch, else open one (reception desk flow).
+      // A chosen doctor only reuses today's visit with that same doctor.
       const open = await client.query(
         `SELECT id, patient_id, branch_id FROM visits
          WHERE patient_id = $1 AND branch_id = $2 AND status = 'open'
+           AND ($3::int IS NULL OR (doctor_id = $3 AND opened_at::date = CURRENT_DATE))
          ORDER BY opened_at DESC LIMIT 1 FOR UPDATE`,
-        [pid, branchOf(user)]);
+        [pid, branchOf(user), doctorId]);
       if (open.rows[0]) {
         visit = open.rows[0];
       } else {
         const spec = (specialty && String(specialty).trim()) || 'عام';
         const ins = await client.query(
-          `INSERT INTO visits (visit_number, patient_id, specialty, visit_type, branch_id, opened_by, queue_number)
-           VALUES ('VIS' || lpad(nextval('visit_seq')::text, 8, '0'), $1, $2::text, 'clinic', $3::int, $4,
+          `INSERT INTO visits (visit_number, patient_id, specialty, visit_type, branch_id, opened_by, doctor_id, queue_number)
+           VALUES ('VIS' || lpad(nextval('visit_seq')::text, 8, '0'), $1, $2::text, 'clinic', $3::int, $4, $5,
              COALESCE((SELECT COALESCE(MAX(queue_number),0)+1 FROM visits
                        WHERE branch_id = $3::int AND specialty = $2::text AND opened_at::date = CURRENT_DATE), 1))
            RETURNING id, patient_id, branch_id`,
-          [pid, spec, branchOf(user), userId(user)]);
+          [pid, spec, branchOf(user), userId(user), doctorId]);
         visit = ins.rows[0];
       }
     } else {

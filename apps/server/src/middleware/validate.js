@@ -65,6 +65,7 @@ const schemas = {
     visitId: optional(id),
     patientId: optional(id),
     specialty: optional(text(50)),
+    doctorId: optional(id),
     items: z.array(z.object({ serviceId: id, quantity: z.coerce.number().int().min(1).max(1000).default(1) })).min(1).max(100),
     discountPercent: z.coerce.number().min(0).max(100).default(0),
     discountReason: optional(text(300)),
@@ -74,7 +75,7 @@ const schemas = {
   serviceCreate: z.object({
     code: text(40).transform((v) => v.toUpperCase()), nameAr: text(160), nameEn: optional(text(160)),
     category: z.enum(['clinic','emergency','lab','radiology','pharmacy','inpatient','intermediate','icu','nursery','dialysis','procedure','other','room','nursing']),
-    price: moneyOrZero, specialty: optional(text(50))
+    price: moneyOrZero, specialty: optional(text(50)), visitKind: optional(z.enum(['exam', 'consultation']))
   }),
   servicePrice: z.object({ price: moneyOrZero, reason: text(300) }),
   payment: z.object({ amount: money, method, bookReceiptNumber: text(60) }),
