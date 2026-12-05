@@ -224,13 +224,20 @@
       finally { if (btn) btn.disabled = false; }
     }
 
-    function setPatient(p) {
+    async function setPatient(p) {
       patient = p;
       $('patientBar').hidden = !p;
       if (!p) return;
       $('pName').textContent = p.fullName;
       $('pMeta').textContent = `${p.mrn || ''} · ${p.phone || ''}`;
       $('openFile').href = `../patient-file/?id=${p.id}`;
+      try {
+        const cov = await api(`/patients/${p.id}/contract`);
+        if (cov && cov.contract) {
+          const c = cov.contract;
+          $('pMeta').textContent += ` · تأمين: ${c.companyName || ''} (${c.coveragePercent || 0}%)`;
+        }
+      } catch (_) { /* no contract */ }
     }
 
     function renderSearch(rows) {

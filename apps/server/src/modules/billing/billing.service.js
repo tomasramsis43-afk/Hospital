@@ -22,6 +22,19 @@ function requireDb() {
 }
 
 const userId = (user) => (Number.isInteger(user?.id) ? user.id : null);
+
+/** Amount the patient must pay at the desk (excludes company share when insurance applies). */
+function patientDueAmount(inv) {
+  const total = Number(inv.total) || 0;
+  if (inv.patient_share != null && inv.patient_share !== '') {
+    return Number(inv.patient_share);
+  }
+  return total;
+}
+function patientRemaining(inv) {
+  return Math.max(0, patientDueAmount(inv) - Number(inv.paid_amount || 0));
+}
+
 const branchOf = (user) => {
   const b = Number(user?.branchId ?? user?.branch_id ?? 1);
   return Number.isFinite(b) && b > 0 ? b : 1;
@@ -53,7 +66,7 @@ const rowToPayment = (p) => ({
 
 async function lockInvoice(client, id, user, ifMatch) {
   const { rows } = await client.query(
-    'SELECT *, total - paid_amount AS remaining FROM invoices WHERE id = $1 FOR UPDATE', [id]);
+    'SELECT *, GREATEST(0, COALESCE(patient_share, total) - paid_amount) AS remaining FROM invoices WHERE id = $1 FOR UPDATE', [id]);
   const inv = rows[0];
   if (!inv || inv.branch_id !== branchOf(user)) throw new AppError(ErrorCodes.NOT_FOUND, 'الفاتورة غير موجودة', 404);
   if (ifMatch != null && Number(ifMatch) !== inv.version) {
@@ -230,7 +243,7 @@ async function getInvoice(id, user) {
   requireDb();
   return withUserContext(user, async (client) => {
     const { rows } = await client.query(
-      `SELECT i.*, i.total - i.paid_amount AS remaining, p.full_name AS patient_name, p.mrn AS patient_mrn, cr.*
+      `SELECT i.*, GREATEST(0, COALESCE(i.patient_share, i.total) - i.paid_amount) AS remaining, p.full_name AS patient_name, p.mrn AS patient_mrn, cr.*
        FROM invoices i JOIN patients p ON p.id = i.patient_id
        LEFT JOIN LATERAL (
          SELECT status AS cancel_status, reason AS cancel_reason, decision_note AS cancel_note, requested_at AS cancel_requested_at
@@ -269,7 +282,7 @@ async function listInvoices({ visitId, patientId, status, limit = 50 }, user) {
   const order = String(status || '') === 'sent' ? 'i.sent_at ASC' : 'i.id DESC';
   return withUserContext(user, async (client) => {
     const { rows } = await client.query(
-      `SELECT i.*, i.total - i.paid_amount AS remaining, p.full_name AS patient_name, p.mrn AS patient_mrn, cr.*
+      `SELECT i.*, GREATEST(0, COALESCE(i.patient_share, i.total) - i.paid_amount) AS remaining, p.full_name AS patient_name, p.mrn AS patient_mrn, cr.*
        FROM invoices i JOIN patients p ON p.id = i.patient_id
        LEFT JOIN LATERAL (
          SELECT status AS cancel_status, reason AS cancel_reason, decision_note AS cancel_note, requested_at AS cancel_requested_at
@@ -309,16 +322,23 @@ async function pay(invoiceId, { amount, method }, user) {
     if (!['approved', 'partial'].includes(inv.status)) {
       throw new AppError(ErrorCodes.FINANCIAL_LOCK, 'الفاتورة لم تُعتمد من الخزنة بعد', 409, { status: inv.status });
     }
-    const over = await client.query('SELECT $1::numeric > $2::numeric AS over', [amount, inv.remaining]);
-    if (over.rows[0].over) {
-      throw new AppError(ErrorCodes.CONFLICT, 'المبلغ أكبر من المتبقي على الفاتورة', 409, { remaining: inv.remaining });
+    const dueRemain = patientRemaining(inv);
+    if (Number(amount) > dueRemain + 0.001) {
+      throw new AppError(ErrorCodes.CONFLICT, 'المبلغ أكبر من المتبقي على المريض', 409, {
+        remaining: dueRemain, patientDue: patientDueAmount(inv), companyShare: inv.company_share
+      });
     }
     const payment = await recordMovement(client, inv, { kind: 'payment', method, amount, shiftId: shift.rows[0].id }, user);
+    const due = patientDueAmount(inv);
     const upd = await client.query(
       `UPDATE invoices SET paid_amount = paid_amount + $2::numeric,
-         status = CASE WHEN paid_amount + $2::numeric = total THEN 'paid' ELSE 'partial' END,
+         status = CASE
+           WHEN paid_amount + $2::numeric >= $3::numeric THEN 'paid'
+           ELSE 'partial' END,
          version = version + 1
-       WHERE id = $1 RETURNING *, total - paid_amount AS remaining`, [invoiceId, amount]);
+       WHERE id = $1 RETURNING *,
+         GREATEST(0, COALESCE(patient_share, total) - paid_amount) AS remaining`,
+      [invoiceId, amount, due]);
     await audit.record(client, { user, action: 'invoice.pay', entity: 'invoice', entityId: invoiceId,
       before: { paidAmount: inv.paid_amount, status: inv.status },
       after: { paidAmount: upd.rows[0].paid_amount, status: upd.rows[0].status, receipt: payment.receipt_number, amount, method } });

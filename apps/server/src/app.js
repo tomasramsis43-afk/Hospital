@@ -582,7 +582,7 @@ function buildApiRouter() {
   r.post('/contracts/link-patient', authenticate, requirePermission('contracts:manage'), validate('contractLinkPatient'), wrap(async (req, res) => {
     res.json(await contracts.linkPatientToContract(req.body.patientId, req.body.contractId, req.body.membershipNumber, req.user));
   }));
-  r.get('/patients/:id/contract', authenticate, requirePermission('contracts:read'), intParam, wrap(async (req, res) => {
+  r.get('/patients/:id/contract', authenticate, requireAnyPermission('contracts:read', 'patient:read', 'invoice:create'), intParam, wrap(async (req, res) => {
     res.json(await contracts.getPatientContract(req.params.id, req.user));
   }));
 
