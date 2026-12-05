@@ -41,3 +41,18 @@ test('demo seed requires explicit opt-in in development', () => {
   assert.equal(result.status, 1);
   assert.match(result.stderr, /Demo seed is disabled/);
 });
+
+test('ledger posting propagates formal journal failures', async () => {
+  const { postEntry } = require('../src/modules/ledger/ledger.service');
+  const client = {
+    query: async (sql) => {
+      if (String(sql).includes('INSERT INTO ledger_entries')) return { rows: [{ id: 77 }] };
+      if (String(sql).includes('INSERT INTO journal_entries')) throw new Error('journal insert failed');
+      throw new Error('unexpected query');
+    }
+  };
+  await assert.rejects(postEntry(client, {
+    referenceType: 'test', referenceId: 1, debitAccount: '1100',
+    creditAccount: '4100', amount: 100, branchId: 1, createdBy: 1
+  }), /journal insert failed/);
+});
