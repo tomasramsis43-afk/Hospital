@@ -160,6 +160,16 @@ test('patient records cannot be read across branches', async () => {
     visitId: visit.body.id, orderType: 'lab', items: [{ name: 'CBC', code: 'CBC' }]
   }, branch2DoctorToken);
   assert.strictEqual(order.status, 201);
+  const crossBranchAttachment = await call('/api/emr/attachments', {
+    patientId: created.body.id, visitId: visit.body.id, noteId: note.body.id,
+    fileName: 'foreign.pdf', storageKey: 'branch-two/foreign.pdf'
+  }, branch1DoctorToken);
+  assert.strictEqual(crossBranchAttachment.status, 404);
+  const ownAttachment = await call('/api/emr/attachments', {
+    patientId: created.body.id, visitId: visit.body.id, noteId: note.body.id,
+    fileName: 'own.pdf', storageKey: 'branch-two/own.pdf'
+  }, branch2DoctorToken);
+  assert.strictEqual(ownAttachment.status, 201);
 
   assert.strictEqual((await call(`/api/visits/${visit.body.id}`, null, branch1Token)).status, 404);
   assert.strictEqual((await call(`/api/visits/${visit.body.id}/encounter`, null, branch1DoctorToken)).status, 404);
