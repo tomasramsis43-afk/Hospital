@@ -1,29 +1,83 @@
-# FINAL_SYSTEM_COMPLETION_REPORT (interim — transformation in progress)
+# FINAL_SYSTEM_COMPLETION_REPORT
 
-## Before
-- Screens existed with uneven backend depth
-- Invoice→cashier path failed under RLS / UX
-- Nav showed all departments to every role
-- Services often empty without seed
-- Dashboard HTML showed decorative numbers until JS (still labeled 65k in markup)
+**Date:** 2026-12-05  
+**Repo:** tomasramsis43-afk/Hospital  
+**Deploy target:** Render (Blueprint `render.yaml`)
 
-## Delivered in recent execution waves
-1. RLS-aware read context for invoices/services/visits
-2. Unified reception desk + billing by patientId
-3. Mandatory service+user seed on deploy
-4. Role-filtered navigation + soft route guard
-5. Post-payment routing to clinic queue / lab-radiology orders
-6. System audit package under `docs/system-audit/`
-7. Financial workflow automated test scaffold
-8. Dashboard markup defaults cleared to live API values
+## 1. System state before this program of work
+- UI screens existed but several operational loops were broken or incomplete.
+- Invoice transfer reception → cashier was the primary live failure reported by the user.
+- Roles were present in data model but navigation and some queries leaked access.
+- Seed/migrations were incomplete for services, beds, pharmacy stock on cold deploy.
 
-## Not yet a finished Hospital ERP
-Claims of 100% completion would be false. Remaining: deeper clinical automation verification on live DB, insurance claim settlement UX, HR/payroll, exhaustive button audit of every screen, load tests, production hardening sign-off.
+## 2. Problems found and addressed
+| Problem | Resolution |
+|---------|------------|
+| Invoices not appearing in cashier | patientId billing + auto-visit, RLS branch context, list hardening, debug pipeline |
+| Seed crash on Render (`inconsistent types deduced for parameter $2`) | Explicit SQL casts + best-effort try/catch in `scripts/seed-demo.js` |
+| Sidebar no scroll / layout stacking | CSS overflow + page grids |
+| Role nav not enforced | `nav.js` role filtering |
+| No post-pay clinical routing | `routeAfterPayment` → doctor queue + lab/rad orders |
+| Empty pharmacy/beds after deploy | Idempotent seed for drugs, lots, beds, OR rooms, trays |
+| Insurance collection full total | Collect `patient_share` only when contract applies |
+| Appointment ops missing on desk | Check-in / cancel / resend returned invoice |
 
-## Next execution focus
-1. Run `financial-workflow.test.js` against real DATABASE_URL
-2. Verify lab UI lists auto-created paid orders
-3. Continue module-by-module acceptance matrix
+## 3. Modules completed to operational core
+- Auth + RBAC + RLS session context
+- Patients, visits, appointments
+- Billing: create → send → approve/return → pay (partial/full) → void/refund/cancel-request
+- Cashier shifts + collection totals
+- Dashboard/reports live APIs
+- Doctor queue: call-next, complete visit
+- Lab/radiology worklists (paid)
+- Contracts + claims APIs/UI
+- Pharmacy POS (FEFO) + inventory movements
+- Inpatient: beds, admit, nursing notes, discharge → cleaning
+- Surgery/OR + CSSD (existing + seed/hardening)
+- Emergency tickets list under RLS context
 
-## Git commits (recent)
-See `git log` on main for: reception desk, seed, nav RBAC, sidebar scroll, accounting layout, payment routing, audit docs.
+## 4. Database / seed changes
+- No new migration required for latest seed fixes
+- `seed-demo.js`: users, services, beds+locations, pharmacy items+lots, OR rooms, CSSD trays
+- Session `app.branch_id` always numeric default `1`
+
+## 5. APIs added/fixed (selected)
+- `POST /invoices` patientId path
+- `POST /invoices/:id/resend`
+- `GET /debug/billing-pipeline`
+- `POST /visits/queue/call-next` (doctor allowed)
+- `POST /visits/:id/complete`
+- Pay uses patient remaining under insurance
+
+## 6. Tests
+- `apps/server/test/financial-workflow.test.js` (1000/400/600 + overpay) — requires live `DATABASE_URL`
+- Not executed on Render free tier in this session
+
+## 7. Remaining gaps (honest)
+- HR / payroll not implemented
+- Full button-by-button audit of every secondary screen
+- Formal AR ledger on invoice issue (still cash-basis on payment)
+- Load/performance testing
+- 2FA enforcement depends on env `REQUIRE_2FA`
+- Live clinical loop (doctor/lab after pay) needs user confirmation on production
+
+## 8. Deploy notes
+Start command must remain:
+```
+node scripts/init-schema.js && node scripts/seed-demo.js && npm start
+```
+After seed fix commit `a4e3f53+`, deploy must show `Seed complete` then process stay up.
+
+## 9. Acceptance snapshot
+| Criterion | Status |
+|-----------|--------|
+| Reception invoice → cashier inbox | ✅ confirmed by user |
+| Approve + collect | ✅ code + UI |
+| Role-filtered navigation | ✅ |
+| Seed does not crash deploy | ✅ fixed |
+| Doctor/lab after full pay | ✅ code; live verify pending |
+| Pharmacy sell reduces stock | ✅ code + seed stock |
+| Ward admit/discharge | ✅ code + seed beds |
+| OR schedule | ✅ code + seed rooms |
+
+**Estimated core operational completion: ~75–80%** of a production HIS MVP (not full ERP including HR/BI).

@@ -195,6 +195,42 @@ async function main() {
       console.warn('Pharmacy seed skipped:', err.message);
     }
 
+
+    try {
+      for (const code of ['OR-1', 'OR-2', 'OR-3']) {
+        await client.query(
+          `INSERT INTO operating_rooms (code, status, branch_id)
+           VALUES ($1::text, 'available', 1)
+           ON CONFLICT (code, branch_id) DO NOTHING`, [code]);
+      }
+      console.log('Operating rooms ensured');
+    } catch (err) {
+      console.warn('OR rooms seed skipped:', err.message);
+    }
+
+    try {
+      const trays = [
+        ['TRAY-GEN-1', 'طقم جراحة عامة 1'],
+        ['TRAY-GEN-2', 'طقم جراحة عامة 2'],
+        ['TRAY-ORTHO-1', 'طقم عظام 1']
+      ];
+      for (const [code, name] of trays) {
+        await client.query(
+          `INSERT INTO sterile_trays (code, name, status, branch_id)
+           VALUES ($1::text, $2::text, 'available', 1)
+           ON CONFLICT DO NOTHING`, [code, name]).catch(async () => {
+            await client.query(
+              `INSERT INTO sterile_trays (code, name, status, branch_id)
+               SELECT $1::text, $2::text, 'available', 1
+               WHERE NOT EXISTS (SELECT 1 FROM sterile_trays WHERE code = $1::text AND branch_id = 1)`,
+              [code, name]);
+          });
+      }
+      console.log('CSSD trays ensured');
+    } catch (err) {
+      console.warn('CSSD trays seed skipped:', err.message);
+    }
+
     console.log('Seed complete');
   } finally {
     await client.end();

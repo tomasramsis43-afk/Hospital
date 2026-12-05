@@ -5,7 +5,7 @@
  */
 const { AppError, ErrorCodes } = require('../../core/errors/AppError');
 const { DomainEvents } = require('../../core/events/EventBus');
-const { isDatabaseMock, getPool, withTransaction } = require('../../core/db/pool');
+const { isDatabaseMock, getPool, withTransaction, withUserContext } = require('../../core/db/pool');
 const audit = require('../../core/audit/audit');
 const outbox = require('../../jobs/outbox-relay');
 const cssd = require('../cssd/cssd.service');
@@ -17,6 +17,7 @@ const CHECKLIST = {
 };
 const STAGES = Object.keys(CHECKLIST);
 const TEAM_ROLES = ['surgeon', 'assistant', 'anesthetist', 'nurse'];
+const branchOf = (user) => user?.branchId || 1;
 
 function requireDb() {
   if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'العمليات تحتاج قاعدة بيانات', 503);
@@ -41,9 +42,12 @@ const SELECT = `SELECT s.*, p.full_name AS patient_name, p.mrn, p.allergies, r.c
 
 async function listRooms(user) {
   requireDb();
-  const { rows } = await getPool().query(
-    'SELECT id, code, status FROM operating_rooms WHERE branch_id = $1 ORDER BY code', [user.branchId]);
-  return rows;
+  const branchId = user?.branchId || 1;
+  return withUserContext(user, async (client) => {
+    const { rows } = await client.query(
+      'SELECT id, code, status FROM operating_rooms WHERE branch_id = $1 ORDER BY code', [branchId]);
+    return rows;
+  });
 }
 
 async function listStaff(user) {
@@ -51,7 +55,7 @@ async function listStaff(user) {
   const { rows } = await getPool().query(
     `SELECT id, full_name AS "fullName", roles FROM users
       WHERE is_active AND branch_id = $1 AND roles && ARRAY['doctor', 'nurse', 'medical_director'] ORDER BY full_name`,
-    [user.branchId]);
+    [branchOf(user)]);
   return rows;
 }
 
@@ -61,7 +65,7 @@ async function listSurgeries(user, { date } = {}) {
     `${SELECT} WHERE s.branch_id = $1
        AND (($2::date IS NULL AND s.status IN ('scheduled', 'in_progress'))
          OR (s.scheduled_at AT TIME ZONE 'Africa/Cairo')::date = $2::date)
-     ORDER BY s.scheduled_at LIMIT 200`, [user.branchId, date || null]);
+     ORDER BY s.scheduled_at LIMIT 200`, [branchOf(user), date || null]);
   await audit.recordAccess(user, [...new Set(rows.map((r) => r.patient_id))], 'surgery.list');
   return rows.map(rowToSurgery);
 }
@@ -69,7 +73,7 @@ async function listSurgeries(user, { date } = {}) {
 async function getSurgery(surgeryId, user) {
   requireDb();
   const pool = getPool();
-  const { rows } = await pool.query(`${SELECT} WHERE s.id = $1 AND s.branch_id = $2`, [surgeryId, user.branchId]);
+  const { rows } = await pool.query(`${SELECT} WHERE s.id = $1 AND s.branch_id = $2`, [surgeryId, branchOf(user)]);
   if (!rows[0]) throw notFound('العملية غير موجودة');
   const team = await pool.query(
     `SELECT t.user_id AS "userId", u.full_name AS "fullName", t.role, t.fee::text AS fee
@@ -97,14 +101,14 @@ async function schedule(data, user) {
   try {
     id = await withTransaction(async (client) => {
       const patient = await client.query(
-        'SELECT 1 FROM patients WHERE id = $1 AND is_active AND branch_id = $2', [patientId, user.branchId]);
+        'SELECT 1 FROM patients WHERE id = $1 AND is_active AND branch_id = $2', [patientId, branchOf(user)]);
       if (!patient.rows[0]) throw notFound('المريض غير موجود');
       const room = await client.query(
-        'SELECT status FROM operating_rooms WHERE id = $1 AND branch_id = $2', [roomId, user.branchId]);
+        'SELECT status FROM operating_rooms WHERE id = $1 AND branch_id = $2', [roomId, branchOf(user)]);
       if (!room.rows[0]) throw notFound('غرفة العمليات غير موجودة');
       if (room.rows[0].status !== 'available') throw conflict('الغرفة تحت الصيانة');
       const staff = await client.query(
-        'SELECT id, roles FROM users WHERE id = ANY($1::int[]) AND is_active AND branch_id = $2', [ids, user.branchId]);
+        'SELECT id, roles FROM users WHERE id = ANY($1::int[]) AND is_active AND branch_id = $2', [ids, branchOf(user)]);
       if (staff.rows.length !== ids.length) throw notFound('أحد أعضاء الفريق غير موجود');
       const surgeon = staff.rows.find((s) => s.id === surgeonId);
       if (!surgeon.roles.some((r) => r === 'doctor' || r === 'medical_director')) {
@@ -115,7 +119,7 @@ async function schedule(data, user) {
         `INSERT INTO surgeries (patient_id, room_id, surgeon_id, procedure_name, anesthesia_type,
            scheduled_at, ends_at, created_by, branch_id)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
-        [patientId, roomId, surgeonId, procedureName, anesthesiaType, start, end, user.id, user.branchId]);
+        [patientId, roomId, surgeonId, procedureName, anesthesiaType, start, end, user.id, branchOf(user)]);
       const fees = (await client.query("SELECT value FROM settings WHERE key = 'surgery_fees'")).rows[0]?.value || {};
       for (const member of members) {
         await client.query('INSERT INTO surgery_team (surgery_id, user_id, role, fee) VALUES ($1,$2,$3,$4)',
@@ -143,7 +147,7 @@ async function change(surgeryId, user, action, apply) {
   try {
     await withTransaction(async (client) => {
       const { rows } = await client.query(
-        'SELECT * FROM surgeries WHERE id = $1 AND branch_id = $2 FOR UPDATE', [surgeryId, user.branchId]);
+        'SELECT * FROM surgeries WHERE id = $1 AND branch_id = $2 FOR UPDATE', [surgeryId, branchOf(user)]);
       if (!rows[0]) throw notFound('العملية غير موجودة');
       const after = await apply(client, rows[0]);
       await audit.record(client, {
