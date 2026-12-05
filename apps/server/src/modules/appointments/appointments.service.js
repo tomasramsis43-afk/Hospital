@@ -8,7 +8,7 @@
 const { AppError, ErrorCodes } = require('../../core/errors/AppError');
 const { logger } = require('../../core/logger/logger');
 const { DomainEvents } = require('../../core/events/EventBus');
-const { isDatabaseMock, getPool, withTransaction } = require('../../core/db/pool');
+const { isDatabaseMock, getPool, withTransaction, withUserContext } = require('../../core/db/pool');
 const audit = require('../../core/audit/audit');
 const outbox = require('../../jobs/outbox-relay');
 const { nextQueueNumber } = require('../visits/visits.service');
@@ -79,12 +79,14 @@ async function list({ date, doctorId, specialty, status, patientId, limit = 100 
   if (status) { params.push(status); where.push(`a.status = $${params.length}`); }
   if (patientId) { params.push(patientId); where.push(`a.patient_id = $${params.length}`); }
   params.push(Math.min(Math.max(parseInt(limit, 10) || 100, 1), 300));
-  const { rows } = await getPool().query(
-    `SELECT a.*, p.full_name AS patient_name, p.mrn AS patient_mrn, u.full_name AS doctor_name
-     FROM appointments a JOIN patients p ON p.id = a.patient_id LEFT JOIN users u ON u.id = a.doctor_id
-     WHERE ${where.join(' AND ')} ORDER BY a.scheduled_at ASC LIMIT $${params.length}`, params);
-  await audit.recordAccess(user, [...new Set(rows.map((r) => r.patient_id))], 'appointment.list');
-  return rows.map(rowToAppointment);
+  return withUserContext(user, async (client) => {
+    const { rows } = await client.query(
+      `SELECT a.*, p.full_name AS patient_name, p.mrn AS patient_mrn, u.full_name AS doctor_name
+       FROM appointments a JOIN patients p ON p.id = a.patient_id LEFT JOIN users u ON u.id = a.doctor_id
+       WHERE ${where.join(' AND ')} ORDER BY a.scheduled_at ASC LIMIT $${params.length}`, params);
+    await audit.recordAccess(user, [...new Set(rows.map((r) => r.patient_id))], 'appointment.list');
+    return rows.map(rowToAppointment);
+  });
 }
 
 async function setStatus(id, from, to, { reason = null, event, action }, user) {

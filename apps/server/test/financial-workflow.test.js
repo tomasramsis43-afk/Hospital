@@ -144,3 +144,42 @@ test('financial path: create patient, invoice 1000, pay 400 then 600', async (t)
       (SELECT id FROM payments WHERE invoice_id = $1)`, [invoice.id]);
   assert.ok(ledger.rows.length >= 2, 'ledger entries for each payment');
 });
+
+test('reject collection above remaining balance', async (t) => {
+  if (isDatabaseMock() || !base) {
+    t.skip('requires real DATABASE_URL');
+    return;
+  }
+  const auth = require('../src/modules/auth/auth.service');
+  // Use cashier token path quick create invoice then overpay
+  const loginR = await call('/api/auth/login', { body: { username: 'wf_reception', password } });
+  const loginC = await call('/api/auth/login', { body: { username: 'wf_cashier', password } });
+  if (loginR.status !== 200 || loginC.status !== 200) {
+    t.skip('seed users missing');
+    return;
+  }
+  const rTok = loginR.body.token;
+  const cTok = loginC.body.token;
+  const patient = await call('/api/patients', {
+    body: { fullName: 'مريض تجاوز مبلغ', phone: `01${Date.now().toString().slice(-9)}` },
+    token: rTok
+  });
+  const patientId = patient.body.id;
+  const svc = await pool.query(`SELECT id FROM services WHERE branch_id=1 AND is_active ORDER BY id LIMIT 1`);
+  const serviceId = svc.rows[0].id;
+  const inv = await call('/api/invoices', {
+    body: { patientId, items: [{ serviceId, quantity: 1 }] },
+    token: rTok,
+    key: crypto.randomUUID()
+  });
+  assert.ok([200, 201].includes(inv.status));
+  await call('/api/shifts/open', { body: { openingBalance: 0 }, token: cTok, key: crypto.randomUUID() }).catch(() => {});
+  await call(`/api/invoices/${inv.body.id}/approve`, { body: {}, token: cTok, key: crypto.randomUUID() });
+  const total = Number(inv.body.total);
+  const over = await call(`/api/invoices/${inv.body.id}/pay`, {
+    body: { amount: total + 50, method: 'cash' },
+    token: cTok,
+    key: crypto.randomUUID()
+  });
+  assert.equal(over.status, 409, 'must reject overpayment');
+});

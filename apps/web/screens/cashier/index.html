@@ -76,6 +76,10 @@
                 <button class="btn" type="button" id="refreshInvoices">تحديث</button>
               </span>
             </div>
+            <div class="field" style="margin-bottom:10px">
+              <label for="invoiceSearch">بحث برقم الفاتورة أو اسم المريض أو الرقم الطبي</label>
+              <input id="invoiceSearch" type="search" placeholder="اكتب للتصفية…" autocomplete="off" />
+            </div>
             <div id="invoicesList"><div class="muted">جارٍ التحميل…</div></div>
           </div>
           </div>
@@ -266,13 +270,25 @@
       }
     }
 
+    let invoiceCache = [];
     async function loadInvoices() {
       const status = $('statusFilter').value;
-      const list = await api(`/invoices${status ? `?status=${encodeURIComponent(status)}` : ''}`);
-      const waiting = status === 'sent' ? list.length
+      const list = await api(`/invoices${status ? `?status=${encodeURIComponent(status)}&limit=100` : '?limit=100'}`);
+      invoiceCache = Array.isArray(list) ? list : [];
+      const waiting = status === 'sent' ? invoiceCache.length
         : (await api('/invoices?status=sent&limit=200').catch(() => [])).length;
       $('inboxCount').textContent = `${waiting} بانتظار الاعتماد`;
       $('inboxCount').hidden = waiting === 0;
+      renderInvoiceRows();
+    }
+
+    function renderInvoiceRows() {
+      const q = ($('invoiceSearch')?.value || '').trim().toLowerCase();
+      const list = !q ? invoiceCache : invoiceCache.filter((inv) =>
+        String(inv.invoiceNumber || '').toLowerCase().includes(q)
+        || String(inv.patientName || '').toLowerCase().includes(q)
+        || String(inv.patientMrn || '').toLowerCase().includes(q)
+        || String(inv.patientId || '').includes(q));
       const rows = list.map((inv) => {
         const row = document.createElement('div');
         row.className = 'invoice-row';
@@ -481,6 +497,7 @@
 
     $('refreshInvoices').addEventListener('click', (e) => run(e.currentTarget, loadInvoices));
     $('statusFilter').addEventListener('change', () => run(null, loadInvoices));
+    $('invoiceSearch')?.addEventListener('input', () => renderInvoiceRows());
     $('payBtn').addEventListener('click', (e) => run(e.currentTarget, pay));
     $('refundBtn').addEventListener('click', (e) => run(e.currentTarget, refund));
     $('voidBtn').addEventListener('click', (e) => run(e.currentTarget, voidInvoice));
