@@ -10,7 +10,6 @@
   "scripts": {
     "start": "node apps/server/src/main.js",
     "dev": "node apps/server/src/main.js",
-    "worker": "node apps/server/src/worker.js",
     "dev:web": "echo 'Open apps/web/screens/dashboard/index.html'",
     "db:migrate": "node scripts/init-schema.js",
     "db:encrypt-fields": "node scripts/encrypt-fields.js",

@@ -9,6 +9,7 @@ const { isDatabaseMock, getPool, withTransaction } = require('../../core/db/pool
 const audit = require('../../core/audit/audit');
 const outbox = require('../../jobs/outbox-relay');
 const cssd = require('../cssd/cssd.service');
+const ledger = require('../ledger/ledger.service');
 
 const CHECKLIST = {
   sign_in: ['identity', 'site', 'consent', 'anesthesia', 'allergies'],
@@ -203,7 +204,19 @@ function complete(surgeryId, user) {
     if (surgery.status !== 'in_progress') throw conflict('العملية لم تبدأ');
     if (!surgery.checklist.sign_out) throw conflict('وقّع مرحلة ما قبل مغادرة الغرفة أولاً');
     await client.query("UPDATE surgeries SET status = 'completed', completed_at = NOW() WHERE id = $1", [surgeryId]);
-    return { status: 'completed' };
+    // Team fees become an expense owed to the staff. Only completed surgeries are posted, once
+    // (the status check above stops a second completion).
+    const { rows: [sum] } = await client.query(
+      'SELECT COALESCE(SUM(fee), 0)::text AS total FROM surgery_team WHERE surgery_id = $1', [surgeryId]);
+    const journal = await ledger.postBalancedJournal(client, {
+      description: `أتعاب فريق عملية رقم ${surgeryId}`,
+      lines: [
+        { accountCode: '5500', debit: sum.total, memo: 'أتعاب فريق العمليات' },
+        { accountCode: '2400', credit: sum.total, memo: 'مستحقات الفريق الطبي' }
+      ],
+      branchId: user.branchId, createdBy: user.id, referenceType: 'surgery', referenceId: surgeryId
+    });
+    return { status: 'completed', feesTotal: sum.total, journal: journal?.entryNumber || null };
   });
 }
 
