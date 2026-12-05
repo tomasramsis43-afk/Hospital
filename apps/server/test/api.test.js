@@ -139,6 +139,41 @@ test('patient records cannot be read across branches', async () => {
     roles: ['reception_supervisor'], branchId: branch2Id
   });
   const branch2SupervisorToken = (await login('branch2-supervisor')).body.token;
+  await auth.createUser({
+    username: 'branch2-doctor', password, fullName: 'Branch 2 Doctor',
+    roles: ['doctor'], branchId: branch2Id
+  });
+  await auth.createUser({
+    username: 'branch1-doctor', password, fullName: 'Branch 1 Doctor',
+    roles: ['doctor'], branchId: 1
+  });
+  const branch2DoctorToken = (await login('branch2-doctor')).body.token;
+  const branch1DoctorToken = (await login('branch1-doctor')).body.token;
+
+  const visit = await call('/api/visits', { patientId: created.body.id, specialty: 'باطنة' }, branch2Token);
+  assert.strictEqual(visit.status, 201);
+  const note = await call('/api/emr/notes', {
+    visitId: visit.body.id, chiefComplaint: 'Confidential branch 2 note'
+  }, branch2DoctorToken);
+  assert.strictEqual(note.status, 201);
+  const order = await call('/api/emr/orders', {
+    visitId: visit.body.id, orderType: 'lab', items: [{ name: 'CBC', code: 'CBC' }]
+  }, branch2DoctorToken);
+  assert.strictEqual(order.status, 201);
+
+  assert.strictEqual((await call(`/api/visits/${visit.body.id}`, null, branch1Token)).status, 404);
+  assert.strictEqual((await call(`/api/visits/${visit.body.id}/encounter`, null, branch1DoctorToken)).status, 404);
+  const patientNotes = await call(`/api/patients/${created.body.id}/notes`, null, branch1DoctorToken);
+  assert.strictEqual(patientNotes.status, 200);
+  assert.strictEqual(patientNotes.body.length, 0);
+  const visitNotes = await call(`/api/visits/${visit.body.id}/notes`, null, branch1DoctorToken);
+  assert.strictEqual(visitNotes.status, 200);
+  assert.strictEqual(visitNotes.body.length, 0);
+  const visitOrders = await call(`/api/visits/${visit.body.id}/orders`, null, branch1DoctorToken);
+  assert.strictEqual(visitOrders.status, 200);
+  assert.strictEqual(visitOrders.body.length, 0);
+  assert.strictEqual((await call(`/api/orders/${order.body.id}`, null, branch1DoctorToken)).status, 404);
+
   const crossBranchMerge = await call('/api/patients/merge', {
     sourceId: created.body.id, targetId: branch1Patient.body.id, reason: 'cross-branch security test'
   }, branch2SupervisorToken);
