@@ -166,6 +166,21 @@ test('patient records cannot be read across branches', async () => {
   const branch2DoctorToken = (await login('branch2-doctor')).body.token;
   const branch1DoctorToken = (await login('branch1-doctor')).body.token;
 
+  const future = new Date(Date.now() + 86400e3).toISOString();
+  assert.strictEqual((await call('/api/appointments', {
+    patientId: created.body.id, specialty: 'باطنة', scheduledAt: future
+  }, branch1Token)).status, 404);
+  assert.strictEqual((await call('/api/appointments', {
+    patientId: branch1Patient.body.id, specialty: 'باطنة', doctorId: (await getPool().query("SELECT id FROM users WHERE username = 'branch2-doctor'")).rows[0].id,
+    scheduledAt: future
+  }, branch1Token)).status, 404);
+  assert.strictEqual((await call('/api/er/tickets', {
+    patientId: created.body.id, complaint: 'cross branch patient'
+  }, branch1Token)).status, 404);
+  assert.strictEqual((await call('/api/er/tickets', {
+    patientId: branch1Patient.body.id, visitId: 999999, complaint: 'cross branch visit'
+  }, branch1Token)).status, 404);
+
   const visit = await call('/api/visits', { patientId: created.body.id, specialty: 'باطنة' }, branch2Token);
   assert.strictEqual(visit.status, 201);
   const note = await call('/api/emr/notes', {
@@ -244,6 +259,13 @@ test('patient records cannot be read across branches', async () => {
     roles: ['pharmacist'], branchId: 1
   });
   const branch1PharmacistToken = (await login('branch1-pharmacist')).body.token;
+  const bloodUnit = await call('/api/blood/units', {
+    bloodType: 'O+', expiryDate: new Date(Date.now() + 30 * 86400e3).toISOString().slice(0, 10), volumeMl: 450
+  }, branch1PharmacistToken);
+  assert.strictEqual(bloodUnit.status, 201);
+  assert.strictEqual((await call('/api/blood/issue', {
+    unitId: bloodUnit.body.id, patientId: created.body.id
+  }, branch1PharmacistToken)).status, 404);
   const crossBranchPharmacySale = await call('/api/pharmacy/sales', {
     patientId: created.body.id, items: [{ itemId: 999999, quantity: 1 }]
   }, branch1PharmacistToken);
