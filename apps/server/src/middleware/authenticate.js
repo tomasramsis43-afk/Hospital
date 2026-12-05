@@ -28,6 +28,11 @@ async function authenticate(req, res, next) {
     // Enabling 2FA revokes every password-only session.
     if (row.totp_enabled && p.mfa !== true) return invalid();
     req.user.roles = row.roles || [];
+    // Time-boxed grants are re-read on every request, so expiry and revocation apply at once.
+    const temp = await getPool().query(
+      `SELECT p.code FROM temporary_permissions t JOIN permission_catalog p ON p.id = t.permission_id
+        WHERE t.user_id = $1 AND t.revoked_at IS NULL AND t.starts_at <= NOW() AND t.ends_at > NOW()`, [p.sub]);
+    req.user.tempPermissions = temp.rows.map((r) => r.code);
     req.user.branchId = row.branch_id || 1;
     req.user.twoFactorEnabled = Boolean(row.totp_enabled);
     if (config.security.require2fa && !row.totp_enabled

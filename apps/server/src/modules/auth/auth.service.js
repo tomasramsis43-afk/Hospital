@@ -444,7 +444,7 @@ async function ensureBootstrapAdmin() {
 }
 
 function checkPermission(user, permission) {
-  if (!hasPermission(user.roles || [], permission)) {
+  if (!hasPermission(user.roles || [], permission) && !(user.tempPermissions || []).includes(permission)) {
     throw new AppError(
       ErrorCodes.INSUFFICIENT_PERMISSION,
       'ليس لديك صلاحية لتنفيذ هذا الإجراء',

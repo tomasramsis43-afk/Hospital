@@ -50,6 +50,12 @@ async function bootstrap() {
   });
 
   if (!isDatabaseMock() && process.env.RUN_WORKER === 'true') outbox.startInProcess();
+  if (!isDatabaseMock()) {
+    const expire = () => require('./modules/organization/organization.service').expireDueAssignments()
+      .catch((e) => console.error('assignment expiry failed', e.message));
+    expire();
+    setInterval(expire, 15 * 60 * 1000).unref();
+  }
 
   logger.info('System ready');
   logger.info('Phases 0-10 foundation loaded + Neon connected');

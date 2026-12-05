@@ -1,6 +1,7 @@
 const { AppError, ErrorCodes } = require('../../core/errors/AppError');
 const { isDatabaseMock, withTransaction, withUserContext } = require('../../core/db/pool');
 const audit = require('../../core/audit/audit');
+const { RolePermissions, hasPermission } = require('../../../../../packages/shared/roles');
 
 const branchOf = (user) => Number(user?.branchId || user?.branch_id || 1);
 const allScopeRoles = new Set(['super_admin', 'general_manager', 'it_admin']);
@@ -141,9 +142,15 @@ async function assignUserRole(data, actor) {
   if (['super_admin', 'it_admin'].includes(roleCode) && !(actor.roles || []).includes('super_admin')) {
     throw new AppError(ErrorCodes.INSUFFICIENT_PERMISSION, 'لا يمكنك منح دور مسؤول النظام', 403);
   }
+  if (Number(userId) === Number(actor.id)) throw new AppError(ErrorCodes.FORBIDDEN, 'لا يمكنك منح نفسك أدواراً', 403);
   return withTransaction(async (client) => {
     const role = await client.query('SELECT * FROM role_catalog WHERE code=$1 AND is_active=true', [roleCode]);
     if (!role.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'الدور غير موجود', 404);
+    if (!(actor.roles || []).includes('super_admin')) {
+      // A grantor cannot hand out more than they hold themselves.
+      const missing = (RolePermissions[roleCode] || []).filter((perm) => !hasPermission(actor.roles || [], perm));
+      if (missing.length) throw new AppError(ErrorCodes.FORBIDDEN, 'لا يمكن منح دور يتجاوز صلاحيات مانحه', 403);
+    }
     const target = await client.query('SELECT * FROM users WHERE id=$1 AND branch_id=$2 FOR UPDATE', [userId, branchOf(actor)]);
     if (!target.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'المستخدم غير موجود في المستشفى', 404);
     const { rows } = await client.query(`INSERT INTO user_role_assignments (user_id,role_id,department_id,starts_at,ends_at,status,assigned_by,approved_by) VALUES ($1,$2,$3,COALESCE($4::date,CURRENT_DATE),$5::date,'active',$6,$6) RETURNING *`, [userId, role.rows[0].id, data.departmentId || null, data.startsAt || null, data.endsAt || null, actor.id]);
@@ -165,4 +172,81 @@ async function endRoleAssignment(id, actor) {
     return { id, userId: row.user_id, roleCode: row.role_code, status: 'ended' };
   }, actor);
 }
-module.exports = { listDepartments, upsertDepartment, listRoles, listAssignments, assignUserDepartment, endAssignment, assignUserRole, endRoleAssignment };
+
+// ---- Temporary permissions -------------------------------------------------
+const MAX_TEMP_DAYS = 30;
+async function grantTemporaryPermission(data, actor) {
+  requireDb();
+  const userId = Number(data.userId); const code = String(data.permissionCode || '').trim();
+  const endsAt = new Date(data.endsAt); const startsAt = data.startsAt ? new Date(data.startsAt) : new Date();
+  const reason = String(data.reason || '').trim();
+  if (!userId || !code || !reason || Number.isNaN(endsAt.getTime()) || Number.isNaN(startsAt.getTime())) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'المستخدم والصلاحية والسبب وتاريخ الانتهاء مطلوبة', 400);
+  if (endsAt <= startsAt) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'تاريخ الانتهاء يجب أن يكون بعد البداية', 400);
+  if (endsAt - startsAt > MAX_TEMP_DAYS * 86400000) throw new AppError(ErrorCodes.VALIDATION_ERROR, `أقصى مدة للصلاحية المؤقتة ${MAX_TEMP_DAYS} يوماً`, 400);
+  if (userId === Number(actor.id)) throw new AppError(ErrorCodes.FORBIDDEN, 'لا يمكنك منح نفسك صلاحية مؤقتة', 403);
+  return withTransaction(async (client) => {
+    const perm = await client.query('SELECT * FROM permission_catalog WHERE code=$1', [code]);
+    if (!perm.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'الصلاحية غير موجودة في الكتالوج', 404);
+    if (perm.rows[0].is_sensitive) throw new AppError(ErrorCodes.FORBIDDEN, 'الصلاحيات الحساسة لا تُمنح بشكل مؤقت', 403);
+    // Least privilege: only something the grantor holds, and only inside a department they manage.
+    if (!hasPermission(actor.roles || [], code)) throw new AppError(ErrorCodes.FORBIDDEN, 'لا يمكن منح صلاحية لا تملكها', 403);
+    const target = await client.query('SELECT id FROM users WHERE id=$1 AND branch_id=$2 AND is_active=true', [userId, branchOf(actor)]);
+    if (!target.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'المستخدم غير موجود في المستشفى', 404);
+    if (data.departmentId) {
+      if (!(await canManageDepartment(client, actor, Number(data.departmentId)))) throw new AppError(ErrorCodes.INSUFFICIENT_PERMISSION, 'لا تدير هذا القسم', 403);
+    } else if (!(await canManageAny(actor))) {
+      throw new AppError(ErrorCodes.INSUFFICIENT_PERMISSION, 'حدّد القسم الذي تديره', 403);
+    }
+    const { rows } = await client.query(`INSERT INTO temporary_permissions (user_id,permission_id,department_id,starts_at,ends_at,reason,granted_by) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+      [userId, perm.rows[0].id, data.departmentId || null, startsAt, endsAt, reason, actor.id]);
+    await client.query('UPDATE users SET token_version=token_version+1 WHERE id=$1', [userId]);
+    await audit.record(client, { user: actor, action: 'permission.temp.grant', entity: 'temporary_permission', entityId: rows[0].id, after: { userId, code, endsAt, reason } });
+    return { id: rows[0].id, userId, permissionCode: code, startsAt: rows[0].starts_at, endsAt: rows[0].ends_at, reason };
+  }, actor);
+}
+async function revokeTemporaryPermission(id, actor) {
+  requireDb();
+  return withTransaction(async (client) => {
+    const cur = await client.query('SELECT * FROM temporary_permissions WHERE id=$1 FOR UPDATE', [id]);
+    const row = cur.rows[0]; if (!row) throw new AppError(ErrorCodes.NOT_FOUND, 'الصلاحية المؤقتة غير موجودة', 404);
+    const allowed = row.department_id ? await canManageDepartment(client, actor, row.department_id) : await canManageAny(actor);
+    if (!allowed && Number(row.granted_by) !== Number(actor.id)) throw new AppError(ErrorCodes.INSUFFICIENT_PERMISSION, 'لا يمكنك سحب هذه الصلاحية', 403);
+    if (row.revoked_at) throw new AppError(ErrorCodes.CONFLICT, 'الصلاحية مسحوبة بالفعل', 409);
+    await client.query('UPDATE temporary_permissions SET revoked_at=NOW(), revoked_by=$2 WHERE id=$1', [id, actor.id]);
+    await client.query('UPDATE users SET token_version=token_version+1 WHERE id=$1', [row.user_id]);   // takes effect on the next request
+    await audit.record(client, { user: actor, action: 'permission.temp.revoke', entity: 'temporary_permission', entityId: id, after: { userId: row.user_id } });
+    return { id, status: 'revoked' };
+  }, actor);
+}
+async function listTemporaryPermissions(user, { userId, activeOnly = true } = {}) {
+  requireDb();
+  return withUserContext(user, async (client) => {
+    const params = [branchOf(user)]; const where = ['u.branch_id=$1'];
+    if (userId) { params.push(Number(userId)); where.push(`t.user_id=$${params.length}`); }
+    if (activeOnly) where.push('t.revoked_at IS NULL AND t.starts_at<=NOW() AND t.ends_at>NOW()');
+    const { rows } = await client.query(`SELECT t.*, p.code permission_code, u.username FROM temporary_permissions t JOIN permission_catalog p ON p.id=t.permission_id JOIN users u ON u.id=t.user_id WHERE ${where.join(' AND ')} ORDER BY t.ends_at LIMIT 300`, params);
+    return rows.map((r) => ({ id: r.id, userId: r.user_id, username: r.username, permissionCode: r.permission_code, departmentId: r.department_id, startsAt: r.starts_at, endsAt: r.ends_at, reason: r.reason, grantedBy: r.granted_by, revokedAt: r.revoked_at }));
+  });
+}
+
+// ---- Automatic expiry of assignments --------------------------------------
+// Ends role / department / employee assignments past their end date, takes the role off the
+// account when no other active assignment keeps it, and invalidates that user's sessions.
+async function expireDueAssignments() {
+  requireDb();
+  return withTransaction(async (client) => {
+    const due = await client.query(`SELECT ura.id, ura.user_id, r.code role_code FROM user_role_assignments ura JOIN role_catalog r ON r.id=ura.role_id
+      WHERE ura.status='active' AND ura.ends_at IS NOT NULL AND ura.ends_at < CURRENT_DATE FOR UPDATE OF ura`);
+    for (const row of due.rows) {
+      await client.query(`UPDATE user_role_assignments SET status='ended' WHERE id=$1`, [row.id]);
+      const still = await client.query(`SELECT 1 FROM user_role_assignments ura JOIN role_catalog r ON r.id=ura.role_id WHERE ura.user_id=$1 AND r.code=$2 AND ${activeDateClause('ura')} AND ura.id<>$3 LIMIT 1`, [row.user_id, row.role_code, row.id]);
+      if (!still.rows[0]) await client.query(`UPDATE users SET roles=array_remove(roles,$2), token_version=token_version+1 WHERE id=$1`, [row.user_id, row.role_code]);
+      await audit.record(client, { user: null, action: 'user.role.expire', entity: 'user_role_assignment', entityId: row.id, after: { userId: row.user_id, roleCode: row.role_code } });
+    }
+    const dept = await client.query(`UPDATE user_department_assignments SET status='ended' WHERE status='active' AND ends_at IS NOT NULL AND ends_at < CURRENT_DATE RETURNING id, user_id`);
+    for (const d of dept.rows) await audit.record(client, { user: null, action: 'user.department.expire', entity: 'user_department_assignment', entityId: d.id, after: { userId: d.user_id } });
+    return { rolesEnded: due.rows.length, departmentsEnded: dept.rows.length };
+  }, null);
+}
+
+module.exports = { listDepartments, upsertDepartment, listRoles, listAssignments, assignUserDepartment, endAssignment, assignUserRole, endRoleAssignment, grantTemporaryPermission, revokeTemporaryPermission, listTemporaryPermissions, expireDueAssignments };

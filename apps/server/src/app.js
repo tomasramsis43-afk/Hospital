@@ -536,6 +536,15 @@ function buildApiRouter() {
   r.post('/organization/role-assignments', authenticate, requireAnyPermission('user:manage', 'role:assign'), wrap(async (req, res) => {
     res.status(201).json(await organization.assignUserRole(req.body, req.user));
   }));
+  r.get('/organization/temporary-permissions', authenticate, requireAnyPermission('user:manage', 'role:assign', 'department:manage'), wrap(async (req, res) => {
+    res.json(await organization.listTemporaryPermissions(req.user, { userId: req.query.userId, activeOnly: req.query.all !== '1' }));
+  }));
+  r.post('/organization/temporary-permissions', authenticate, requireAnyPermission('user:manage', 'role:assign', 'department:manage'), wrap(async (req, res) => {
+    res.status(201).json(await organization.grantTemporaryPermission(req.body || {}, req.user));
+  }));
+  r.post('/organization/temporary-permissions/:id/revoke', authenticate, requireAnyPermission('user:manage', 'role:assign', 'department:manage'), intParam, wrap(async (req, res) => {
+    res.json(await organization.revokeTemporaryPermission(req.params.id, req.user));
+  }));
   r.post('/organization/role-assignments/:id/end', authenticate, requireAnyPermission('user:manage', 'role:assign'), intParam, wrap(async (req, res) => {
     res.json(await organization.endRoleAssignment(req.params.id, req.user));
   }));
