@@ -3,6 +3,11 @@ const { isDatabaseMock, withTransaction, withUserContext } = require('../../core
 const audit = require('../../core/audit/audit');
 const { checkPermission } = require('../auth/auth.service');
 
+// Effects run inside the approving transaction when the last step is approved.
+// A handler that throws rolls the approval back, so "approved" never means "not applied".
+const handlers = new Map();
+function registerHandler(entityType, fn) { handlers.set(String(entityType), fn); }
+
 const branchOf = (user) => Number(user?.branchId || user?.branch_id || 1);
 function requireDb() { if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'الاعتمادات تحتاج قاعدة بيانات', 503); }
 function mapWorkflow(r) { return { id: r.id, code: r.code, nameAr: r.name_ar, entityType: r.entity_type, isActive: r.is_active, steps: r.steps || [] }; }
@@ -53,6 +58,8 @@ async function createRequest(data, user) {
     if (!wf.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'مسار الاعتماد غير موجود', 404);
     const first = await client.query('SELECT step_no FROM approval_steps WHERE workflow_id=$1 ORDER BY step_no LIMIT 1', [wf.rows[0].id]);
     if (!first.rows[0]) throw new AppError(ErrorCodes.CONFLICT, 'مسار الاعتماد بلا مراحل', 409);
+    const dup = await client.query("SELECT id FROM approval_requests WHERE workflow_id=$1 AND entity_type=$2 AND entity_id=$3 AND status='pending'", [wf.rows[0].id, data.entityType, String(data.entityId)]);
+    if (dup.rows[0]) throw new AppError(ErrorCodes.CONFLICT, 'يوجد طلب اعتماد قيد المراجعة لنفس العملية', 409);
     const { rows } = await client.query('INSERT INTO approval_requests (workflow_id,entity_type,entity_id,requested_by,branch_id,amount,payload) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *', [wf.rows[0].id, data.entityType, String(data.entityId), user.id, branchOf(user), data.amount ?? null, JSON.stringify(data.payload || {})]);
     await audit.record(client, { user, action: 'approval.request.create', entity: 'approval_request', entityId: rows[0].id, after: { workflowCode: wf.rows[0].code, entityId: data.entityId } });
     return { ...mapRequest({ ...rows[0], workflow_code: wf.rows[0].code }), workflow: mapWorkflow(wf.rows[0]) };
@@ -76,13 +83,25 @@ async function listRequests(user, { status, limit = 100 } = {}) {
     return rows.filter((row) => canManage || isApprovalStepEligible(row, user)).map(mapRequest);
   });
 }
-async function act(id, action, note, user) {
+async function act(id, action, note, user, { ownerOnly = false } = {}) {
   requireDb(); if (!['approve','reject','return','cancel'].includes(action)) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'إجراء اعتماد غير صالح', 400);
   return withTransaction(async (client) => {
     const req = await client.query('SELECT r.*,w.code workflow_code FROM approval_requests r JOIN approval_workflows w ON w.id=r.workflow_id WHERE r.id=$1 AND r.branch_id=$2 FOR UPDATE', [id, branchOf(user)]);
     const request = req.rows[0]; if (!request) throw new AppError(ErrorCodes.NOT_FOUND, 'طلب الاعتماد غير موجود', 404);
     if (request.status !== 'pending') throw new AppError(ErrorCodes.CONFLICT, 'طلب الاعتماد ليس قيد المراجعة', 409);
-    if (Number(request.requested_by) === Number(user.id)) throw new AppError(ErrorCodes.FORBIDDEN, 'لا يمكن اعتماد الطلب بواسطة منشئه', 403);
+    if (ownerOnly && Number(request.requested_by) !== Number(user.id)) throw new AppError(ErrorCodes.FORBIDDEN, 'يلغي الطلب منشئه فقط', 403);
+    if (Number(request.requested_by) === Number(user.id)) {
+      if (action !== 'cancel') throw new AppError(ErrorCodes.FORBIDDEN, 'لا يمكن اعتماد الطلب بواسطة منشئه', 403);
+      await client.query('INSERT INTO approval_actions (request_id,step_no,actor_id,action,note) VALUES ($1,$2,$3,$4,$5)', [id, request.current_step_no, user.id, 'cancel', note || null]);
+      const { rows: own } = await client.query("UPDATE approval_requests SET status='cancelled',rejection_reason=$2,updated_at=NOW() WHERE id=$1 RETURNING *", [id, note || null]);
+      await audit.record(client, { user, action: 'approval.cancel', entity: 'approval_request', entityId: id, after: { status: 'cancelled', by: 'requester' } });
+      return mapRequest({ ...own[0], workflow_code: request.workflow_code, actions: [] });
+    }
+    const wfRow = await client.query('SELECT allow_same_actor_multiple_steps FROM approval_workflows WHERE id=$1', [request.workflow_id]);
+    if (!wfRow.rows[0]?.allow_same_actor_multiple_steps) {
+      const prior = await client.query("SELECT 1 FROM approval_actions WHERE request_id=$1 AND actor_id=$2 AND action='approve' LIMIT 1", [id, user.id]);
+      if (prior.rows[0]) throw new AppError(ErrorCodes.FORBIDDEN, 'لا يعتمد الشخص نفسه أكثر من مرحلة في الطلب الواحد', 403);
+    }
     const step = await client.query('SELECT * FROM approval_steps WHERE workflow_id=$1 AND step_no=$2', [request.workflow_id, request.current_step_no]);
     if (!step.rows[0]) throw new AppError(ErrorCodes.CONFLICT, 'مرحلة الاعتماد الحالية غير موجودة', 409);
     const s = step.rows[0];
@@ -95,10 +114,27 @@ async function act(id, action, note, user) {
     if (action === 'approve') {
       const next = await client.query('SELECT step_no FROM approval_steps WHERE workflow_id=$1 AND step_no>$2 ORDER BY step_no LIMIT 1', [request.workflow_id, request.current_step_no]);
       if (next.rows[0]) nextStep = next.rows[0].step_no; else status = 'approved';
+      if (status === 'approved') {
+        const handler = handlers.get(request.entity_type);
+        if (handler) await handler(client, { ...request, amount: request.amount, payload: request.payload }, user);
+      }
     } else { status = action === 'reject' ? 'rejected' : action === 'return' ? 'returned' : 'cancelled'; rejectionReason = note || null; }
-    const { rows } = await client.query('UPDATE approval_requests SET status=$2,current_step_no=$3,rejection_reason=$4,updated_at=NOW() WHERE id=$1 RETURNING *', [id, status, nextStep, rejectionReason]);
+    const { rows } = await client.query('UPDATE approval_requests SET status=$2::varchar,current_step_no=$3,rejection_reason=$4,executed_at=CASE WHEN $2::varchar=\'approved\' THEN NOW() ELSE executed_at END,updated_at=NOW() WHERE id=$1 RETURNING *', [id, status, nextStep, rejectionReason]);
     await audit.record(client, { user, action: `approval.${action}`, entity: 'approval_request', entityId: id, after: { status, currentStepNo: nextStep, note: note || null } });
     return mapRequest({ ...rows[0], workflow_code: request.workflow_code, actions: [] });
   }, user);
 }
-module.exports = { listWorkflows, createWorkflow, createRequest, listRequests, act, isApprovalStepEligible };
+async function resubmit(id, data, user) {
+  requireDb();
+  return withTransaction(async (client) => {
+    const req = await client.query('SELECT r.*,w.code workflow_code FROM approval_requests r JOIN approval_workflows w ON w.id=r.workflow_id WHERE r.id=$1 AND r.branch_id=$2 FOR UPDATE', [id, branchOf(user)]);
+    const request = req.rows[0]; if (!request) throw new AppError(ErrorCodes.NOT_FOUND, 'طلب الاعتماد غير موجود', 404);
+    if (Number(request.requested_by) !== Number(user.id)) throw new AppError(ErrorCodes.FORBIDDEN, 'يعيد تقديم الطلب منشئه فقط', 403);
+    if (request.status !== 'returned') throw new AppError(ErrorCodes.CONFLICT, 'يُعاد تقديم الطلبات المُعادة للتعديل فقط', 409);
+    const { rows } = await client.query("UPDATE approval_requests SET status='pending',current_step_no=1,rejection_reason=NULL,amount=COALESCE($2,amount),payload=COALESCE($3::jsonb,payload),resubmit_count=resubmit_count+1,updated_at=NOW() WHERE id=$1 RETURNING *", [id, data?.amount ?? null, data?.payload ? JSON.stringify(data.payload) : null]);
+    await client.query('DELETE FROM approval_actions WHERE request_id=$1 AND action=$2', [id, 'approve']);
+    await audit.record(client, { user, action: 'approval.resubmit', entity: 'approval_request', entityId: id, after: { resubmitCount: rows[0].resubmit_count } });
+    return mapRequest({ ...rows[0], workflow_code: request.workflow_code, actions: [] });
+  }, user);
+}
+module.exports = { listWorkflows, createWorkflow, createRequest, listRequests, act, resubmit, registerHandler, isApprovalStepEligible };

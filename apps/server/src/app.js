@@ -551,6 +551,12 @@ function buildApiRouter() {
   r.get('/approvals/requests', authenticate, requireAnyPermission('approval:act', 'approval:manage'), wrap(async (req, res) => {
     res.json(await approvals.listRequests(req.user, { status: req.query.status, limit: req.query.limit }));
   }));
+  r.post('/approvals/requests/:id/resubmit', authenticate, requirePermission('approval:request'), intParam, wrap(async (req, res) => {
+    res.json(await approvals.resubmit(req.params.id, req.body || {}, req.user));
+  }));
+  r.post('/approvals/requests/:id/cancel', authenticate, requirePermission('approval:request'), intParam, wrap(async (req, res) => {
+    res.json(await approvals.act(req.params.id, 'cancel', (req.body || {}).note, req.user, { ownerOnly: true }));
+  }));
   r.post('/approvals/requests/:id/action', authenticate, requirePermission('approval:act'), intParam, validate('approvalAction'), wrap(async (req, res) => {
     res.json(await approvals.act(req.params.id, req.body.action, req.body.note, req.user));
   }));
