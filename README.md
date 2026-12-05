@@ -40,7 +40,7 @@
 
 ## التشغيل على Render
 
-الإعدادات في `render.yaml`. المتغيرات السرية: `DATABASE_URL` و `JWT_SECRET` (32 حرفاً على الأقل) و `ADMIN_PASSWORD` (لإنشاء أول مدير).
+الإعدادات في `render.yaml`. عيّن الأسرار من لوحة Render فقط: `DATABASE_URL` و `JWT_SECRET` (32 حرفاً على الأقل) و `ADMIN_PASSWORD` (لإنشاء أول مدير عند خلو قاعدة البيانات) و `FIELD_ENCRYPTION_KEY`. لا توجد كلمات مرور إنتاج افتراضية، ولا يتم تشغيل بيانات العرض التجريبية تلقائياً.
 مسار فحص الصحة `/health`، وفحص القاعدة `/health/ready`.
 
 
@@ -61,10 +61,10 @@
 1. **Environment** يجب أن يحتوي على:
    - `DATABASE_URL` — رابط Neon (يفضّل مع `?sslmode=require`)
    - `JWT_SECRET` — 32 حرفاً على الأقل (وليس القيمة الافتراضية)
-   - `ADMIN_PASSWORD` — لكلمة مرور أول مدير
+   - `ADMIN_PASSWORD` — سر قوي لأول مدير، ولا تستخدم كلمة مرور افتراضية
    - `FIELD_ENCRYPTION_KEY` — مُستحسن للإنتاج
 2. **Build** = `npm install` فقط (بدون DB).
-3. **Start** = `node scripts/init-schema.js && npm start` (ترحيل ثم تشغيل).
+3. **Start** = `node scripts/init-schema.js && npm start` (أي فشل في الترحيل يوقف بدء التطبيق؛ لا يتم تشغيل seed تجريبي).
 4. Free tier: أول طلب بعد الخمول قد يستغرق دقيقة؛ افحص `/health`.
 5. لو فشل الترحيل: اقرأ سطر `001x_....sql: ...` في الـ logs وأعد الـ deploy بعد الإصلاح.
 
@@ -108,12 +108,7 @@ npm run start:local
 5. بعد **Live** افتح:
    - `https://hospital-system-api.onrender.com/health` → يجب `database: connected`
    - `https://hospital-system-api.onrender.com/screens/login/`
-6. دخول تجريبي:
-   - `admin` / `Admin12345678`
-   - `reception` / `Reception1234`
-   - `cashier` / `Cashier123456`
-   - `doctor` / `Doctor1234567`
+6. أنشئ حسابات الموظفين من داخل النظام بأدوار وصلاحيات منفصلة. لا تستخدم حسابات تجريبية أو كلمات مرور منشورة في بيئة الإنتاج.
 
-> غيّر `ADMIN_PASSWORD` من Environment بعد أول دخول.
 > خطة Free تنام بعد خمول؛ أول طلب قد يأخذ دقيقة.
 
