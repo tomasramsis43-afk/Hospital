@@ -147,8 +147,9 @@ async function withTransaction(fn, user) {
 }
 
 /**
- * Run read queries in a transaction so SET LOCAL context is active for every
- * statement and is cleared before a pooled connection is reused.
+ * Run scoped queries in a transaction so SET LOCAL context is active for every
+ * statement and is cleared before a pooled connection is reused. Some callbacks
+ * also append access-audit records, so this transaction must remain writable.
  */
 async function withUserContext(user, fn) {
   const p = getPool();
@@ -164,7 +165,7 @@ async function withUserContext(user, fn) {
   }
   const client = await p.connect();
   try {
-    await client.query('BEGIN READ ONLY');
+    await client.query('BEGIN');
     await applyUserContext(client, user);
     const result = await fn(client);
     await client.query('COMMIT');
