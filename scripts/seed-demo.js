@@ -4,7 +4,13 @@
  * Never run this script in production.
  */
 require('dotenv').config();
-if (process.env.NODE_ENV === 'production' || process.env.ENABLE_DEMO_SEED !== 'true') {
+if (process.env.NODE_ENV === 'production') {
+  // Render may still have a legacy start command that invokes this script.
+  // Never seed demo data in production, but exit successfully so the API can start.
+  console.log('Skipping demo seed in production.');
+  process.exit(0);
+}
+if (process.env.ENABLE_DEMO_SEED !== 'true') {
   console.error('Demo seed is disabled. Set ENABLE_DEMO_SEED=true in a non-production environment only.');
   process.exit(1);
 }
