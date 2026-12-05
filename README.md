@@ -43,6 +43,8 @@
 الإعدادات في `render.yaml`. عيّن الأسرار من لوحة Render فقط: `DATABASE_URL` و `JWT_SECRET` (32 حرفاً على الأقل) و `ADMIN_PASSWORD` (لإنشاء أول مدير عند خلو قاعدة البيانات) و `FIELD_ENCRYPTION_KEY`. لا توجد كلمات مرور إنتاج افتراضية، ولا يتم تشغيل بيانات العرض التجريبية تلقائياً.
 مسار فحص الصحة `/health`، وفحص القاعدة `/health/ready`.
 
+لإنشاء بيانات عرض محلية فقط، شغّل بعد الترحيلات: `ENABLE_DEMO_SEED=true node scripts/seed-demo.js` (في PowerShell: `$env:ENABLE_DEMO_SEED='true'; node scripts/seed-demo.js`). هذا السكربت يرفض العمل في بيئة production.
+
 
 ## الألوان الرسمية
 
