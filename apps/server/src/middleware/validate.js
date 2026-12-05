@@ -228,7 +228,7 @@ const schemas = {
     hospitalSharePercent: z.coerce.number().int().min(0).max(100).default(0),
     maxCoverageAmount: moneyOrZero.optional(),
     requiresApprovalAbove: moneyOrZero.default('5000'),
-    active: z.preprocess((v) => v === 'true' || v === true, z.boolean().default(true))
+    active: z.preprocess((v) => (v === undefined ? undefined : v === 'true' || v === true), z.boolean().default(true))
   }),
   contractLinkPatient: z.object({
     patientId: id,
