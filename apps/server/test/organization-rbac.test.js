@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { hasPermission, Roles } = require('../../../packages/shared/roles');
+const { isApprovalStepEligible } = require('../src/modules/approvals/approval.service');
 
 test('approval permissions follow least privilege', () => {
   assert.equal(hasPermission([Roles.GENERAL_MANAGER], 'approval:manage'), true);
@@ -32,4 +33,12 @@ test('diagnostic technicians retain only their result-entry permissions', () => 
   assert.equal(hasPermission([Roles.LAB_TECH], 'radiology:report'), false);
   assert.equal(hasPermission([Roles.RADIOLOGY_TECH], 'radiology:report'), true);
   assert.equal(hasPermission([Roles.RADIOLOGY_TECH], 'lab:result'), false);
+});
+
+test('approval inbox eligibility enforces role, permission, and amount bounds', () => {
+  const finance = { id: 20, roles: [Roles.FINANCIAL_DIRECTOR] };
+  assert.equal(isApprovalStepEligible({ required_role_code: undefined, required_permission_code: 'approval:act', amount: 100, min_amount: 50, max_amount: 500 }, finance), true);
+  assert.equal(isApprovalStepEligible({ required_role_code: Roles.ACCOUNTANT, amount: 100 }, finance), false);
+  assert.equal(isApprovalStepEligible({ required_permission_code: 'approval:act', amount: 1000, max_amount: 500 }, finance), false);
+  assert.equal(isApprovalStepEligible({ required_permission_code: 'accounting:manage', amount: 100 }, finance), true);
 });

@@ -9,6 +9,15 @@ function mapWorkflow(r) { return { id: r.id, code: r.code, nameAr: r.name_ar, en
 function mapRequest(r) { return { id: r.id, workflowId: r.workflow_id, workflowCode: r.workflow_code, entityType: r.entity_type, entityId: r.entity_id,
   requestedBy: r.requested_by, amount: r.amount, payload: r.payload, status: r.status, currentStepNo: r.current_step_no,
   rejectionReason: r.rejection_reason, createdAt: r.created_at, updatedAt: r.updated_at, actions: r.actions || [] }; }
+function isApprovalStepEligible(request, user) {
+  if (request.required_role_code && !(user.roles || []).includes(request.required_role_code)) return false;
+  if (request.required_permission_code) {
+    try { checkPermission(user, request.required_permission_code); } catch (_) { return false; }
+  }
+  if (request.min_amount != null && (request.amount == null || Number(request.amount) < Number(request.min_amount))) return false;
+  if (request.max_amount != null && request.amount != null && Number(request.amount) > Number(request.max_amount)) return false;
+  return true;
+}
 async function listWorkflows(user) {
   requireDb();
   return withUserContext(user, async (client) => {
@@ -54,8 +63,17 @@ async function listRequests(user, { status, limit = 100 } = {}) {
   return withUserContext(user, async (client) => {
     const params = [branchOf(user), Math.min(Math.max(Number(limit) || 100, 1), 300)]; const where = ['r.branch_id=$1'];
     if (status) { params.push(status); where.push(`r.status=$${params.length}`); }
-    const { rows } = await client.query(`SELECT r,w.code workflow_code, COALESCE(json_agg(json_build_object('stepNo',a.step_no,'actorId',a.actor_id,'action',a.action,'note',a.note,'createdAt',a.created_at) ORDER BY a.id) FILTER (WHERE a.id IS NOT NULL),'[]') actions FROM approval_requests r JOIN approval_workflows w ON w.id=r.workflow_id LEFT JOIN approval_actions a ON a.request_id=r.id WHERE ${where.join(' AND ')} GROUP BY r.id,w.code ORDER BY r.id DESC LIMIT $2`, params);
-    return rows.map(mapRequest);
+    const { rows } = await client.query(`SELECT r,w.code workflow_code,
+      (SELECT s.required_role_code FROM approval_steps s WHERE s.workflow_id=r.workflow_id AND s.step_no=r.current_step_no) required_role_code,
+      (SELECT s.required_permission_code FROM approval_steps s WHERE s.workflow_id=r.workflow_id AND s.step_no=r.current_step_no) required_permission_code,
+      (SELECT s.min_amount FROM approval_steps s WHERE s.workflow_id=r.workflow_id AND s.step_no=r.current_step_no) min_amount,
+      (SELECT s.max_amount FROM approval_steps s WHERE s.workflow_id=r.workflow_id AND s.step_no=r.current_step_no) max_amount,
+      COALESCE(json_agg(json_build_object('stepNo',a.step_no,'actorId',a.actor_id,'action',a.action,'note',a.note,'createdAt',a.created_at) ORDER BY a.id) FILTER (WHERE a.id IS NOT NULL),'[]') actions
+      FROM approval_requests r JOIN approval_workflows w ON w.id=r.workflow_id LEFT JOIN approval_actions a ON a.request_id=r.id
+      WHERE ${where.join(' AND ')} GROUP BY r.id,w.code ORDER BY r.id DESC LIMIT $2`, params);
+    let canManage = false;
+    try { checkPermission(user, 'approval:manage'); canManage = true; } catch (_) { /* act-only users are filtered below */ }
+    return rows.filter((row) => canManage || isApprovalStepEligible(row, user)).map(mapRequest);
   });
 }
 async function act(id, action, note, user) {
@@ -83,4 +101,4 @@ async function act(id, action, note, user) {
     return mapRequest({ ...rows[0], workflow_code: request.workflow_code, actions: [] });
   }, user);
 }
-module.exports = { listWorkflows, createWorkflow, createRequest, listRequests, act };
+module.exports = { listWorkflows, createWorkflow, createRequest, listRequests, act, isApprovalStepEligible };

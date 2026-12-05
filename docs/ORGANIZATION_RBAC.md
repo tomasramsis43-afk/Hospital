@@ -33,13 +33,15 @@ The service enforces department scope on the server. System-wide roles may manag
 
 Migration `0035_approval_and_break_glass.sql` adds configurable workflow definitions, ordered approval steps, requests, actions, and medical break-glass events. The approval API prevents self-approval, enforces the current step, checks role or permission requirements, and advances only to the next configured step. The break-glass API is restricted to clinical roles, requires a reason, records the patient and data scope in both access and audit logs, and supports later review by audit-authorized staff.
 
+The approval inbox also filters pending requests by the current step's required role/permission and amount bounds. Users with `approval:manage` can review the full branch queue; action-only users see only requests they are eligible to act on.
+
 Additional routes are available under `/api/approvals/*`, `/api/patients/:id/break-glass`, and `/api/break-glass/events`.
 
 ## Verification
 
 The EMR service now applies record-level clinical scope to notes, encounters, orders, and attachments. Doctors are limited to patients linked to their assigned visits; nurses are limited to active inpatient care; laboratory and radiology technicians can view only their own order type through the worklist/order endpoint; and active, unexpired break-glass events are the only exception. General management and diagnostic technicians do not receive full-EMR read permission.
 
-JavaScript syntax checks, `git diff --check`, and the focused RBAC suite pass (5 tests). Full integration tests still require a PostgreSQL database with migrations applied; this environment did not have PostgreSQL or Docker available, so no database test result is claimed here.
+JavaScript syntax checks, `git diff --check`, and the focused RBAC suite pass (6 tests). Full integration tests still require a PostgreSQL database with migrations applied; this environment did not have PostgreSQL or Docker available, so no database test result is claimed here.
 
 ## Remaining work
 
