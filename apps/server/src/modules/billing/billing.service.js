@@ -546,10 +546,7 @@ async function requestCancellation(invoiceId, reason, user) {
   const request = await withTransaction(async (client) => {
     const inv = await lockInvoice(client, invoiceId, user);
     if (inv.status === 'voided') throw new AppError(ErrorCodes.CONFLICT, 'الفاتورة ملغاة بالفعل', 409);
-    if (Number(inv.paid_amount) > 0) {
-      throw new AppError(ErrorCodes.CONFLICT, 'الفاتورة عليها مدفوعات، يجب استردادها أولاً قبل طلب الإلغاء', 409,
-        { paidAmount: inv.paid_amount });
-    }
+    // Paid/partially-paid invoices can be requested too; cashier refunds then approves.
     const pending = await client.query(
       "SELECT 1 FROM invoice_cancel_requests WHERE invoice_id = $1 AND status = 'pending'", [invoiceId]);
     if (pending.rows[0]) throw new AppError(ErrorCodes.CONFLICT, 'يوجد طلب إلغاء قيد المراجعة لهذه الفاتورة', 409);

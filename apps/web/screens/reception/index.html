@@ -377,13 +377,16 @@
     }
 
     async function loadInvoices() {
-      const [sent, returned, all] = await Promise.all([
+      const [sent, returned, paid, partial, approved, all] = await Promise.all([
         api('/invoices?status=sent&limit=40').catch(() => []),
         api('/invoices?status=returned&limit=40').catch(() => []),
+        api('/invoices?status=paid&limit=40').catch(() => []),
+        api('/invoices?status=partial&limit=40').catch(() => []),
+        api('/invoices?status=approved&limit=40').catch(() => []),
         api('/invoices?limit=40').catch(() => [])
       ]);
       const map = new Map();
-      [...returned, ...sent, ...all].forEach((i) => map.set(i.id, i));
+      [...returned, ...sent, ...partial, ...approved, ...paid, ...all].forEach((i) => map.set(i.id, i));
       const rank = (s) => (s === 'returned' ? 0 : s === 'sent' ? 1 : s === 'partial' ? 2 : 3);
       const list = [...map.values()].sort((a, b) => rank(a.status) - rank(b.status) || (b.id || 0) - (a.id || 0));
       const box = $('invList');
@@ -406,22 +409,32 @@
         m.textContent = meta;
         left.append(title, m);
         row.append(left, statusBadge(inv.status));
-        if (inv.status === 'sent') {
+                const canRequestCancel = ['sent', 'approved', 'partial', 'returned', 'paid'].includes(inv.status) && !(inv.cancelRequest && inv.cancelRequest.status === 'pending');
+        if (canRequestCancel) {
           const cancelReq = document.createElement('button');
           cancelReq.className = 'btn';
           cancelReq.type = 'button';
-          cancelReq.textContent = 'طلب إلغاء';
-          cancelReq.title = 'يصل للخزنة للموافقة';
+          cancelReq.textContent = (inv.status === 'paid' || Number(inv.paidAmount) > 0) ? 'طلب إلغاء/استرداد' : 'طلب إلغاء';
+          cancelReq.title = (inv.status === 'paid' || Number(inv.paidAmount) > 0) ? 'الفاتورة مدفوعة: يرسل طلب للخزنة للاسترداد ثم الإلغاء' : 'يرسل للخزنة للموافقة';
           cancelReq.addEventListener('click', () => run(cancelReq, async () => {
-            const reason = window.prompt('سبب طلب الإلغاء');
+            const isPaid = inv.status === 'paid' || Number(inv.paidAmount) > 0;
+            const reason = window.prompt(isPaid
+              ? 'سبب طلب الإلغاء/الاسترداد (الفاتورة مدفوعة وسيتم إرجاع المبلغ من الخزنة)'
+              : 'سبب طلب الإلغاء');
             if (!reason || !reason.trim()) return;
             await api(`/invoices/${inv.id}/cancel-request`, { reason: reason.trim() }, {
               idempotencyKey: crypto.randomUUID ? crypto.randomUUID() : String(Date.now())
             });
-            notify('تم إرسال طلب الإلغاء للخزنة');
+            notify(isPaid ? 'تم إرسال طلب الإلغاء/الاسترداد للخزنة' : 'تم إرسال طلب الإلغاء للخزنة');
             await loadInvoices();
           }));
           row.append(cancelReq);
+        }
+        if (inv.cancelRequest && inv.cancelRequest.status === 'pending') {
+          const pending = document.createElement('span');
+          pending.className = 'muted';
+          pending.textContent = 'بانتظار قرار الخزنة';
+          row.append(pending);
         }
         if (inv.status === 'returned') {
           const resend = document.createElement('button');
