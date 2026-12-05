@@ -111,22 +111,9 @@
                 <span class="muted">عيادة / معمل / أشعة — بدون اشتراط زيارة مسبقة</span>
               </div>
               <div class="chips" id="catChips" role="group" aria-label="تصنيف الخدمة"></div>
-              <div class="field-row">
-                <div class="field">
-                  <label for="svcFilter">بحث خدمة</label>
-                  <input id="svcFilter" placeholder="اسم الخدمة…" />
-                </div>
-                <div class="field">
-                  <label for="specialty">تخصص الزيارة (تلقائي)</label>
-                  <select id="specialty">
-                    <option value="عام">عام</option>
-                    <option value="باطنة">باطنة</option>
-                    <option value="أطفال">أطفال</option>
-                    <option value="جراحة">جراحة</option>
-                    <option value="عظام">عظام</option>
-                    <option value="نساء وتوليد">نساء وتوليد</option>
-                  </select>
-                </div>
+              <div class="field">
+                <label for="svcFilter">بحث خدمة</label>
+                <input id="svcFilter" placeholder="اسم الخدمة…" />
               </div>
               <div class="svc-list" id="svcList"><div class="muted">جاري تحميل الخدمات…</div></div>
 
@@ -159,6 +146,18 @@
               </div>
               <div id="apptList" class="muted">—</div>
               <div class="field-row" style="margin-top:12px">
+                <div class="field">
+                  <label for="specialty">التخصص</label>
+                  <select id="specialty">
+                    <option value="عام">عام</option>
+                    <option value="باطنة">باطنة</option>
+                    <option value="أطفال">أطفال</option>
+                    <option value="جراحة">جراحة</option>
+                    <option value="عظام">عظام</option>
+                    <option value="نساء وتوليد">نساء وتوليد</option>
+                    <option value="جلدية">جلدية</option>
+                  </select>
+                </div>
                 <div class="field"><label>وقت الحجز</label><input id="bookTime" type="time" value="09:00" /></div>
                 <div class="field"><label>طبيب (اختياري)</label><select id="bookDoctor"><option value="">بدون</option></select></div>
               </div>
@@ -329,7 +328,7 @@
     function addDraft(s) {
       const existing = draft.find((d) => d.serviceId === s.id);
       if (existing) existing.quantity += 1;
-      else draft.push({ serviceId: s.id, nameAr: s.nameAr, price: Number(s.price), quantity: 1 });
+      else draft.push({ serviceId: s.id, nameAr: s.nameAr, price: Number(s.price), quantity: 1, specialty: s.specialty || null });
       renderDraft();
     }
 
@@ -582,7 +581,7 @@
       const percent = Number($('discount').value || 0);
       const payload = {
         patientId: patient.id,
-        specialty: $('specialty').value || 'عام',
+        specialty: (draft.find((d) => d.specialty) || {}).specialty || 'عام',
         items: draft.map((d) => ({ serviceId: d.serviceId, quantity: d.quantity }))
       };
       if (percent > 0) {
