@@ -28,9 +28,9 @@ async function createContract(data, user) {
   const {
     companyName, contractNumber, startDate, endDate,
     coveragePercent = 80, hospitalSharePercent = 0, maxCoverageAmount = null,
-    requiresApprovalAbove = 5000, active = true,
-    branchId = branchOf(user)
+    requiresApprovalAbove = 5000, active = true
   } = data;
+  const branchId = branchOf(user);
   if (!companyName || !contractNumber) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'اسم الشركة ورقم العقد مطلوبان', 400);
   }
@@ -61,6 +61,10 @@ async function linkPatientToContract(patientId, contractId, membershipNumber = n
       'SELECT id FROM contracts WHERE id = $1 AND branch_id = $2 AND active = true',
       [contractId, branchOf(user)]);
     if (!contracts[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'العقد غير موجود', 404);
+    const patient = await client.query(
+      'SELECT id FROM patients WHERE id = $1 AND branch_id = $2 AND is_active = true',
+      [patientId, branchOf(user)]);
+    if (!patient.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'المريض غير موجود', 404);
     const { rows: existing } = await client.query('SELECT id FROM patient_contracts WHERE patient_id = $1', [patientId]);
     if (existing[0]) {
       await client.query(
