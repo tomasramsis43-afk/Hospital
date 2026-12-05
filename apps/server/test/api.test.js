@@ -239,6 +239,27 @@ test('patient records cannot be read across branches', async () => {
   assert.strictEqual(crossBranchRadiologyReports.status, 200);
   assert.strictEqual(crossBranchRadiologyReports.body.length, 0);
 
+  await auth.createUser({
+    username: 'branch1-pharmacist', password, fullName: 'Branch 1 Pharmacist',
+    roles: ['pharmacist'], branchId: 1
+  });
+  const branch1PharmacistToken = (await login('branch1-pharmacist')).body.token;
+  const crossBranchPharmacySale = await call('/api/pharmacy/sales', {
+    patientId: created.body.id, items: [{ itemId: 999999, quantity: 1 }]
+  }, branch1PharmacistToken);
+  assert.strictEqual(crossBranchPharmacySale.status, 404);
+
+  await auth.createUser({
+    username: 'branch2-storekeeper', password, fullName: 'Branch 2 Storekeeper',
+    roles: ['storekeeper'], branchId: branch2Id
+  });
+  const branch2StorekeeperToken = (await login('branch2-storekeeper')).body.token;
+  const branch2Item = await call('/api/inventory/items', {
+    sku: 'SEC-BRANCH-SPOOF', name: 'Branch scoped item', branchId: 1
+  }, branch2StorekeeperToken);
+  assert.strictEqual(branch2Item.status, 201);
+  assert.strictEqual(branch2Item.body.branchId, branch2Id);
+
   const crossBranchMerge = await call('/api/patients/merge', {
     sourceId: created.body.id, targetId: branch1Patient.body.id, reason: 'cross-branch security test'
   }, branch2SupervisorToken);
