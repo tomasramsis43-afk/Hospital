@@ -20,6 +20,33 @@ function requireDb() {
 const branchOf = (user) => user?.branchId || 1;
 const userId = (user) => (Number.isInteger(user?.id) ? user.id : null);
 
+function clinicalScope(alias, user, params, patientExpr = `${alias}.patient_id`) {
+  const branchParam = params.push(branchOf(user));
+  const idParam = params.push(userId(user));
+  const roles = user?.roles || [];
+  if (roles.includes('super_admin') || roles.includes('medical_director')) {
+    return `EXISTS (SELECT 1 FROM patients scope_branch_patient WHERE scope_branch_patient.id = ${patientExpr} AND scope_branch_patient.branch_id = $${branchParam})`;
+  }
+  const carePredicate = roles.includes('doctor')
+    ? `EXISTS (SELECT 1 FROM visits scope_v WHERE scope_v.patient_id = ${patientExpr} AND scope_v.branch_id = $${branchParam} AND scope_v.doctor_id = $${idParam})`
+    : roles.includes('nurse')
+      ? `EXISTS (SELECT 1 FROM admissions scope_a WHERE scope_a.patient_id = ${patientExpr} AND scope_a.branch_id = $${branchParam} AND scope_a.status = 'active')`
+      : 'FALSE';
+  return `(${carePredicate} OR EXISTS (
+    SELECT 1 FROM break_glass_events scope_bg
+     WHERE scope_bg.user_id = $${idParam} AND scope_bg.patient_id = ${patientExpr}
+       AND scope_bg.branch_id = $${branchParam} AND scope_bg.ended_at IS NULL
+       AND scope_bg.started_at >= NOW() - INTERVAL '1 hour'
+  ))`;
+}
+
+async function ensureClinicalAccess(client, patientId, user) {
+  const params = [];
+  const scope = clinicalScope('scope_patient', user, params, 'scope_patient.id');
+  const result = await client.query(`SELECT 1 FROM patients scope_patient WHERE scope_patient.id = $${params.push(patientId)} AND ${scope}`, params);
+  if (!result.rows[0]) throw new AppError(ErrorCodes.FORBIDDEN, 'لا يوجد تكليف علاجي يسمح بالوصول إلى هذا الملف', 403);
+}
+
 const rowToNote = (r) => ({
   id: r.id,
   visitId: r.visit_id,
@@ -77,6 +104,7 @@ async function createNote(data, user) {
 
   const note = await withTransaction(async (client) => {
     const visit = await loadVisit(client, visitId, user, true);
+    await ensureClinicalAccess(client, visit.patient_id, user);
     const { rows } = await client.query(
       `INSERT INTO emr_notes (visit_id, patient_id, chief_complaint, history, examination,
          diagnosis, plan, specialty, doctor_id)
@@ -114,6 +142,7 @@ async function createOrder(data, user) {
 
   const order = await withTransaction(async (client) => {
     const visit = await loadVisit(client, visitId, user, true);
+    await ensureClinicalAccess(client, visit.patient_id, user);
     const { rows } = await client.query(
       `INSERT INTO clinical_orders (visit_id, patient_id, order_type, items, priority, notes, ordered_by, branch_id)
        VALUES ($1,$2,$3,$4::jsonb,$5,$6,$7,$8) RETURNING *`,
@@ -138,11 +167,13 @@ async function createOrder(data, user) {
  */
 async function getPatientNotes(patientId, limit = 20, user) {
   requireDb();
+  const params = [patientId, Math.min(Number(limit) || 20, 100)];
+  const scope = clinicalScope('n', user, params);
   const { rows } = await getPool().query(
     `SELECT n.*, u.full_name AS doctor_name
        FROM emr_notes n LEFT JOIN users u ON u.id = n.doctor_id
-      WHERE n.patient_id = $1 AND n.is_active = true
-      ORDER BY n.created_at DESC LIMIT $2`, [patientId, Math.min(Number(limit) || 20, 100)]);
+      WHERE n.patient_id = $1 AND n.is_active = true AND ${scope}
+      ORDER BY n.created_at DESC LIMIT $2`, params);
   if (user) await audit.recordAccess(user, [patientId], 'emr.view');
   return rows.map(rowToNote);
 }
@@ -152,11 +183,13 @@ async function getPatientNotes(patientId, limit = 20, user) {
  */
 async function getVisitNotes(visitId, user) {
   requireDb();
+  const params = [visitId];
+  const scope = clinicalScope('n', user, params);
   const { rows } = await getPool().query(
     `SELECT n.*, u.full_name AS doctor_name
        FROM emr_notes n LEFT JOIN users u ON u.id = n.doctor_id
-      WHERE n.visit_id = $1 AND n.is_active = true
-      ORDER BY n.created_at ASC`, [visitId]);
+      WHERE n.visit_id = $1 AND n.is_active = true AND ${scope}
+      ORDER BY n.created_at ASC`, params);
   if (user && rows[0]) await audit.recordAccess(user, [rows[0].patient_id], 'emr.view');
   return rows.map(rowToNote);
 }
@@ -166,11 +199,13 @@ async function getVisitNotes(visitId, user) {
  */
 async function getVisitOrders(visitId, user) {
   requireDb();
+  const params = [visitId];
+  const scope = clinicalScope('o', user, params);
   const { rows } = await getPool().query(
     `SELECT o.*, u.full_name AS ordered_by_name
        FROM clinical_orders o LEFT JOIN users u ON u.id = o.ordered_by
-      WHERE o.visit_id = $1
-      ORDER BY o.ordered_at ASC`, [visitId]);
+      WHERE o.visit_id = $1 AND ${scope}
+      ORDER BY o.ordered_at ASC`, params);
   if (user && rows[0]) await audit.recordAccess(user, [rows[0].patient_id], 'order.view');
   return rows.map(rowToOrder);
 }
@@ -181,6 +216,8 @@ async function getVisitOrders(visitId, user) {
 async function getEncounter(visitId, user) {
   requireDb();
   const pool = getPool();
+  const params = [visitId];
+  const scope = clinicalScope('v', user, params);
   const { rows } = await pool.query(
     `SELECT v.id, v.visit_number, v.patient_id, v.specialty, v.status, v.queue_status,
             v.opened_at, v.branch_id,
@@ -189,7 +226,7 @@ async function getEncounter(visitId, user) {
        FROM visits v
        JOIN patients p ON p.id = v.patient_id
        LEFT JOIN users u ON u.id = v.doctor_id
-      WHERE v.id = $1`, [visitId]);
+      WHERE v.id = $1 AND ${scope}`, params);
   const visit = rows[0];
   if (!visit || visit.branch_id !== branchOf(user)) {
     throw new AppError(ErrorCodes.NOT_FOUND, 'الزيارة غير موجودة', 404);
@@ -247,6 +284,7 @@ async function addAttachment(data, user) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'المريض واسم الملف ومفتاح التخزين مطلوبة', 400);
   }
   return withTransaction(async (client) => {
+    await ensureClinicalAccess(client, patientId, user);
     const { rows } = await client.query(
       `INSERT INTO emr_attachments
          (patient_id, visit_id, note_id, file_name, content_type, size_bytes, storage_key, description, uploaded_by, branch_id)
@@ -265,9 +303,11 @@ async function addAttachment(data, user) {
 
 async function listAttachments(patientId, user) {
   requireDb();
+  const params = [patientId];
+  const scope = clinicalScope('a', user, params);
+  const branchParam = params.push(branchOf(user));
   const { rows } = await getPool().query(
-    `SELECT * FROM emr_attachments WHERE patient_id = $1 AND branch_id = $2 ORDER BY created_at DESC LIMIT 100`,
-    [patientId, user?.branchId || 1]);
+    `SELECT * FROM emr_attachments a WHERE a.patient_id = $1 AND a.branch_id = $${branchParam} AND ${scope} ORDER BY a.created_at DESC LIMIT 100`, params);
   if (user) await audit.recordAccess(user, [patientId], 'emr.attachments');
   return rows.map((a) => ({
     id: a.id, patientId: a.patient_id, visitId: a.visit_id, noteId: a.note_id,

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>الاعتمادات | المستشفى التخصصي</title>
+  <link rel="stylesheet" href="../../assets/css/tokens.css" /><link rel="stylesheet" href="../../assets/css/dashboard.css" /><link rel="stylesheet" href="../../assets/css/forms.css" /><link rel="stylesheet" href="../../assets/css/theme.css" />
+  <style>
+    .approval-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}.approval-card{background:var(--surface,#fff);border:1px solid var(--border,#dfe6df);border-radius:16px;padding:18px}.approval-card h2{margin-top:0}.approval-list{display:grid;gap:10px}.approval-item{border:1px solid var(--border,#edf0ed);border-radius:12px;padding:12px}.approval-item header{display:flex;justify-content:space-between;gap:12px;align-items:center}.approval-item small{color:var(--muted,#66756b)}.approval-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.approval-actions button{font-size:.86rem}.muted{color:var(--muted,#66756b)}.error{color:#9d2d2d}.success{color:#276542}
+  </style>
+</head>
+<body data-page="approvals"><div id="app-shell"></div><main class="app-main">
+  <div class="page-header"><div><p class="eyebrow">الحوكمة</p><h1>إدارة الاعتمادات</h1><p class="muted">الطلبات تمر بالمراحل المحددة ولا يمكن اعتماد الطلب بواسطة منشئه.</p></div><button id="refresh" class="btn btn-secondary">تحديث</button></div>
+  <div id="message" role="status"></div>
+  <section class="approval-grid"><article class="approval-card"><h2>مسارات الاعتماد</h2><div id="workflows" class="approval-list"><div>جارٍ التحميل…</div></div></article><article class="approval-card"><h2>الطلبات قيد المراجعة</h2><div id="requests" class="approval-list"><div>جارٍ التحميل…</div></div></article></section>
+</main>
+<script src="../../assets/js/i18n.js"></script><script src="../../assets/js/api.js"></script><script src="../../assets/js/nav.js"></script>
+<script>
+  const $ = (id) => document.getElementById(id); const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const say = (text, kind='success') => { $('message').className=kind; $('message').textContent=text; setTimeout(()=>{$('message').textContent='';},4000); };
+  async function load(){ try { const [workflows, requests] = await Promise.all([api('/approvals/workflows'), api('/approvals/requests?status=pending')]);
+    $('workflows').innerHTML = workflows.map((w)=>`<div class="approval-item"><header><strong>${esc(w.nameAr)}</strong><small>${esc(w.code)}</small></header><p class="muted">${esc(w.entityType)} · ${(w.steps||[]).length} مراحل</p>${(w.steps||[]).map((s)=>`<small>المرحلة ${s.stepNo}: ${esc(s.nameAr)} — ${esc(s.requiredRoleCode||s.requiredPermissionCode)}</small>`).join('<br>')}</div>`).join('') || '<div>لا توجد مسارات</div>';
+    $('requests').innerHTML = requests.map((r)=>`<div class="approval-item"><header><strong>#${esc(r.id)} · ${esc(r.workflowCode)}</strong><small>${esc(r.status)}</small></header><p>الكيان: ${esc(r.entityType)} / ${esc(r.entityId)}<br>المرحلة الحالية: ${esc(r.currentStepNo)}${r.amount ? `<br>المبلغ: ${esc(r.amount)}` : ''}</p><div class="approval-actions"><button class="btn btn-primary" data-action="approve" data-id="${r.id}">اعتماد</button><button class="btn btn-secondary" data-action="return" data-id="${r.id}">إرجاع للتعديل</button><button class="btn btn-danger" data-action="reject" data-id="${r.id}">رفض</button></div></div>`).join('') || '<div>لا توجد طلبات معلقة</div>';
+    document.querySelectorAll('[data-action]').forEach((button)=>button.addEventListener('click',async()=>{const note=prompt('ملاحظة الإجراء (اختياري)')||undefined;try{await api(`/approvals/requests/${button.dataset.id}/action`,{action:button.dataset.action,note},{method:'POST'});say('تم تسجيل الإجراء');load();}catch(e){say(e.message||'تعذر تنفيذ الإجراء','error');}}));
+  } catch(e){say(e.message||'تعذر تحميل الاعتمادات','error');} }
+  $('refresh').addEventListener('click',load); load();
+</script></body></html>
