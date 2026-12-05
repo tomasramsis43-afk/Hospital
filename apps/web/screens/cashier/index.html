@@ -107,6 +107,13 @@
                 <label for="payAmount">المبلغ المدفوع</label>
                 <input id="payAmount" inputmode="decimal" />
               </div>
+              <div class="actions" id="quickAmts" style="margin-top:6px">
+                <button class="btn" type="button" data-q="full">الكل</button>
+                <button class="btn" type="button" data-q="half">النصف</button>
+                <button class="btn" type="button" data-q="100">100</button>
+                <button class="btn" type="button" data-q="200">200</button>
+                <button class="btn" type="button" data-q="500">500</button>
+              </div>
               <div class="field">
                 <label for="bookReceipt">رقم سند القبض الدفتري (إجباري)</label>
                 <input id="bookReceipt" maxlength="60" autocomplete="off" required />
@@ -600,6 +607,22 @@
       box.replaceChildren(table);
     }
 
+    $('quickAmts').addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-q]');
+      if (!b || !selected) return;
+      const rem = Number(selected.remaining ?? selected.total) || 0;
+      const v = b.dataset.q === 'full' ? rem : b.dataset.q === 'half' ? rem / 2 : Math.min(Number(b.dataset.q), rem);
+      $('payAmount').value = money(v);
+    });
+    document.addEventListener('keydown', (e) => {
+      const tg = (e.target.tagName || '').toLowerCase();
+      if (e.key === 'F2') { e.preventDefault(); $('invoiceSearch')?.focus(); }
+      else if (e.key === 'Enter' && e.ctrlKey) {
+        e.preventDefault();
+        const btn = [$('approvePayBtn'), $('payBtn')].find((x) => x && !x.hidden && !x.disabled);
+        if (btn) btn.click();
+      } else if (e.key === 'Escape' && tg !== 'input' && tg !== 'select') { selected = null; $('invoicePanel').hidden = true; }
+    });
     $('payBtn').addEventListener('click', (e) => run(e.currentTarget, pay));
     // Enter in the book-receipt box confirms the payment and prints the receipt
     $('bookReceipt').addEventListener('keydown', (e) => {

@@ -50,6 +50,23 @@
       display: flex; justify-content: space-between; align-items: center;
       padding: 12px 0 4px; font-weight: 700; font-size: 1.05rem;
     }
+    .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin-bottom:var(--space-4)}
+    .kpi{background:var(--color-surface);border:1px solid var(--color-border);border-radius:14px;padding:10px 12px}
+    .kpi b{display:block;font-size:1.3rem}
+    .tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+    .tag{font-size:.72rem;padding:2px 10px;border-radius:999px;font-weight:600;border:1px solid}
+    .tag.er{color:#a84a43;border-color:#a84a43}.tag.ok{color:#4f735c;border-color:#4f735c}.tag.wr{color:#92400e;border-color:#92400e}
+    .step{display:flex;align-items:center;gap:4px}
+    .step button{width:28px;height:28px;border-radius:8px;border:1px solid var(--color-border);background:var(--color-surface);cursor:pointer;color:inherit}
+    .sumbox{background:var(--color-surface-soft);border-radius:12px;padding:10px;margin-top:8px}
+    .sumbox div{display:flex;justify-content:space-between;padding:3px 0}
+    .sumbox .tot{font-weight:700;border-top:1px dashed var(--color-border);margin-top:4px;padding-top:6px}
+    .hint{display:flex;flex-wrap:wrap;gap:10px;font-size:.78rem;color:var(--color-text-muted);margin-top:6px}
+    kbd{border:1px solid var(--color-border);border-radius:6px;padding:0 6px;font-size:.72rem}
+    .qboard{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+    .qboard h4{margin:0 0 6px;font-size:.78rem;color:var(--color-text-muted)}
+    .qcard{border:1px solid var(--color-border);border-radius:10px;padding:6px 8px;margin-bottom:6px;font-size:.8rem;background:var(--color-surface)}
+    .retbar{background:rgba(168,74,67,.12);border:1px solid #a84a43;color:#a84a43;border-radius:12px;padding:8px 12px;display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:var(--space-4);cursor:pointer}
     #message.error { color: #a84a43; }
     #message.ok { color: #4f735c; }
   </style>
@@ -70,6 +87,8 @@
 
       <div class="page-content">
         <p class="message" id="message" role="status"></p>
+        <div class="kpis" id="kpis"></div>
+        <div class="retbar" id="retBar" hidden></div>
 
         <div class="desk">
           <section class="panel" id="mainBox">
@@ -81,11 +100,13 @@
                 <label for="searchQ">بحث بالاسم / الهاتف / الرقم الطبي</label>
                 <input id="searchQ" type="search" autocomplete="off" placeholder="اكتب للبحث…" />
               </div>
+              <div class="hint"><span><kbd>F2</kbd> بحث</span><span><kbd>F4</kbd> مريض جديد</span><span><kbd>Enter</kbd> اختيار أول نتيجة</span><span><kbd>Ctrl</kbd>+<kbd>Enter</kbd> إرسال للخزنة</span><span><kbd>Esc</kbd> تفريغ</span></div>
               <div id="searchResults"></div>
               <div class="patient-bar" id="patientBar" hidden>
                 <div>
                   <strong id="pName"></strong>
                   <div class="muted" id="pMeta"></div>
+                  <div class="tags" id="pTags"></div>
                 </div>
                 <button class="btn" type="button" id="clearPatient">تغيير</button>
                 <a class="btn" id="openFile" href="#">ملف المريض</a>
@@ -135,6 +156,7 @@
               <h3 style="margin:16px 0 8px;font-size:0.95rem">بنود الفاتورة</h3>
               <div class="draft-list" id="draftList"><div class="muted">أضف خدمة من القائمة أعلاه</div></div>
               <div class="totals"><span>الإجمالي قبل الخصم</span><span id="draftTotal">0.00</span></div>
+              <div class="sumbox" id="sumBox" hidden></div>
               <div class="field-row">
                 <div class="field"><label>خصم %</label><input id="discount" type="number" min="0" max="100" step="0.01" value="0" /></div>
                 <div class="field"><label>سبب الخصم</label><input id="discountReason" maxlength="200" /></div>
@@ -180,6 +202,15 @@
             </div>
           </section>
 
+          <section class="panel" id="qPanel">
+            <div class="box-section">
+              <div class="panel-title"><span>لوحة الانتظار المباشرة</span>
+                <button class="btn" type="button" id="refreshQueue">تحديث</button>
+              </div>
+              <div class="qboard" id="qBoard"><div class="muted">—</div></div>
+            </div>
+          </section>
+
           <section class="panel" id="queueBox">
             <div class="box-section">
               <div class="panel-title"><span>صندوق الصادر للخزنة</span>
@@ -214,6 +245,10 @@
     let services = [];
     let category = 'all';
     let draft = [];
+    let coverPct = 0;
+    let openVisits = [];
+    window.__invs = [];
+    window.__apptCount = 0;
     const cats = [
       { id: 'all', label: 'الكل' },
       { id: 'clinic', label: 'عيادات' },
@@ -241,17 +276,25 @@
     async function setPatient(p) {
       patient = p;
       $('patientBar').hidden = !p;
-      if (!p) return;
+      $('pTags').replaceChildren();
+      coverPct = 0;
+      if (!p) { renderDraft(); return; }
       $('pName').textContent = p.fullName;
       $('pMeta').textContent = `${p.mrn || ''} · ${p.phone || ''}`;
       $('openFile').href = `../patient-file/?id=${p.id}`;
+      const tag = (cls, text) => { const t = document.createElement('span'); t.className = 'tag ' + cls; t.textContent = text; $('pTags').append(t); };
+      if (Array.isArray(p.allergies) && p.allergies.length) tag('er', '⚠ حساسية: ' + p.allergies.join('، '));
+      if (openVisits.some((v) => v.patientId === p.id)) tag('ok', 'زيارة مفتوحة اليوم');
       try {
         const cov = await api(`/patients/${p.id}/contract`);
         if (cov && cov.contract) {
           const c = cov.contract;
+          coverPct = Number(c.coveragePercent || 0);
           $('pMeta').textContent += ` · تأمين: ${c.companyName || ''} (${c.coveragePercent || 0}%)`;
+          tag('ok', `تأمين ${c.companyName || ''} · ${coverPct}%`);
         }
       } catch (_) { /* no contract */ }
+      renderDraft();
     }
 
     function renderSearch(rows) {
@@ -350,9 +393,11 @@
     function renderDraft() {
       const box = $('draftList');
       box.replaceChildren();
+      const sum = $('sumBox');
       if (!draft.length) {
         box.append(Object.assign(document.createElement('div'), { className: 'muted', textContent: 'أضف خدمة من القائمة أعلاه' }));
         $('draftTotal').textContent = '0.00';
+        sum.hidden = true;
         return;
       }
       let total = 0;
@@ -363,7 +408,15 @@
         row.className = 'draft-item';
         const left = document.createElement('div');
         left.dir = 'auto';
-        left.textContent = `${d.nameAr} × ${d.quantity}`;
+        left.textContent = d.nameAr;
+        const step = document.createElement('div');
+        step.className = 'step';
+        const minus = document.createElement('button'); minus.type = 'button'; minus.textContent = '−'; minus.setAttribute('aria-label', 'إنقاص');
+        const qty = document.createElement('b'); qty.textContent = d.quantity;
+        const plus = document.createElement('button'); plus.type = 'button'; plus.textContent = '+'; plus.setAttribute('aria-label', 'زيادة');
+        minus.addEventListener('click', () => { d.quantity -= 1; if (d.quantity < 1) draft.splice(i, 1); renderDraft(); });
+        plus.addEventListener('click', () => { d.quantity += 1; renderDraft(); });
+        step.append(minus, qty, plus);
         const amount = document.createElement('div');
         amount.textContent = money(line);
         const rm = document.createElement('button');
@@ -371,10 +424,63 @@
         rm.type = 'button';
         rm.textContent = 'حذف';
         rm.addEventListener('click', () => { draft.splice(i, 1); renderDraft(); });
-        row.append(left, amount, rm);
+        row.append(left, step, amount, rm);
         box.append(row);
       });
       $('draftTotal').textContent = money(total);
+      const pct = Math.min(100, Math.max(0, Number($('discount').value || 0)));
+      const disc = total * pct / 100;
+      const net = total - disc;
+      const co = coverPct ? net * coverPct / 100 : 0;
+      sum.replaceChildren();
+      const line = (label, val, cls) => { const r = document.createElement('div'); if (cls) r.className = cls; const a = document.createElement('span'); a.textContent = label; const b = document.createElement('span'); b.textContent = val; r.append(a, b); sum.append(r); };
+      if (disc) line(`خصم ${pct}%`, '−' + money(disc));
+      if (co) line(`حصة شركة التأمين (${coverPct}%)`, '−' + money(co));
+      line('المستحق على المريض', money(net - co), 'tot');
+      sum.hidden = false;
+    }
+
+    function renderKpis() {
+      const inv = window.__invs || [];
+      const waiting = openVisits.filter((v) => v.queueStatus === 'waiting').length;
+      const items = [
+        [openVisits.length, 'زيارات مفتوحة'],
+        [waiting, 'في الانتظار'],
+        [inv.filter((i) => i.status === 'sent').length, 'بانتظار الخزنة'],
+        [inv.filter((i) => i.status === 'returned').length, 'فواتير مرتجعة'],
+        [window.__apptCount || 0, 'مواعيد اليوم']
+      ];
+      const box = $('kpis');
+      box.replaceChildren();
+      for (const [n, label] of items) {
+        const d = document.createElement('div'); d.className = 'kpi';
+        const b = document.createElement('b'); b.textContent = n;
+        const sp = document.createElement('span'); sp.className = 'muted'; sp.textContent = label;
+        d.append(b, sp); box.append(d);
+      }
+      const ret = inv.filter((i) => i.status === 'returned');
+      const bar = $('retBar');
+      bar.hidden = !ret.length;
+      if (ret.length) bar.textContent = `⚠ ${ret.length} فاتورة مرتجعة من الخزنة تحتاج تعديلاً وإعادة إرسال`;
+    }
+
+    async function loadQueue() {
+      openVisits = await api('/visits/open?limit=100').catch(() => []);
+      const cols = [['waiting', 'ينتظر'], ['called', 'في العيادة'], ['in_service', 'قيد الخدمة']];
+      const box = $('qBoard');
+      box.replaceChildren();
+      for (const [key, label] of cols) {
+        const col = document.createElement('div');
+        const h = document.createElement('h4'); h.textContent = label; col.append(h);
+        openVisits.filter((v) => (key === 'in_service' ? ['in_service'].includes(v.queueStatus) : v.queueStatus === key)).slice(0, 8).forEach((v) => {
+          const c = document.createElement('div'); c.className = 'qcard';
+          const n = document.createElement('b'); n.dir = 'auto'; n.textContent = v.patientName || '';
+          const m = document.createElement('div'); m.className = 'muted'; m.textContent = `${v.specialty || ''}${v.queueNumber ? ' · دور ' + v.queueNumber : ''}`;
+          c.append(n, m); col.append(c);
+        });
+        box.append(col);
+      }
+      renderKpis();
     }
 
     function statusBadge(st) {
@@ -447,6 +553,7 @@
       [...returned, ...sent, ...partial, ...approved, ...paid, ...all].forEach((i) => map.set(i.id, i));
       const rank = (s) => (s === 'returned' ? 0 : s === 'sent' ? 1 : s === 'partial' ? 2 : 3);
       const list = [...map.values()].sort((a, b) => rank(a.status) - rank(b.status) || (b.id || 0) - (a.id || 0));
+      window.__invs = list; renderKpis();
       const box = $('invList');
       box.replaceChildren();
       if (!list.length) {
@@ -516,6 +623,7 @@
     async function loadAppts() {
       const date = $('apptDate').value || new Date().toLocaleDateString('en-CA');
       const list = await api(`/appointments?date=${encodeURIComponent(date)}`).catch(() => []);
+      window.__apptCount = list.length; renderKpis();
       const box = $('apptList');
       if (!list.length) { box.textContent = 'لا مواعيد لهذا اليوم'; box.className = 'muted'; return; }
       box.className = '';
@@ -631,6 +739,19 @@
       });
     });
     $('svcFilter').addEventListener('input', renderServices);
+    $('discount').addEventListener('input', renderDraft);
+    $('refreshQueue').addEventListener('click', (e) => run(e.currentTarget, loadQueue));
+    $('retBar').addEventListener('click', () => $('invList').scrollIntoView({ behavior: 'smooth' }));
+    $('searchQ').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); const first = $('searchResults').querySelector('button'); if (first) first.click(); }
+    });
+    document.addEventListener('keydown', (e) => {
+      const tg = (e.target.tagName || '').toLowerCase();
+      if (e.key === 'F2') { e.preventDefault(); $('searchQ').focus(); }
+      else if (e.key === 'F4') { e.preventDefault(); $('newPatient').hidden = false; const f = $('newPatient').querySelector('input'); if (f) f.focus(); }
+      else if (e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); $('sendBill').click(); }
+      else if (e.key === 'Escape' && tg !== 'input' && tg !== 'select' && tg !== 'textarea') { draft = []; renderDraft(); }
+    });
     $('visitDoctor').addEventListener('change', showDoctorDetails);
     $('visitSpecialty').addEventListener('change', showVisitPrice);
     $('visitKind').addEventListener('change', showVisitPrice);
@@ -706,9 +827,9 @@
       document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
       $('apptDate').value = new Date().toLocaleDateString('en-CA');
       renderChips();
-      return Promise.all([loadServices(), loadInvoices(), loadAppts(), loadDoctors(), loadVisitDoctors(), loadOnline()]);
+      return Promise.all([loadQueue(), loadServices(), loadInvoices(), loadAppts(), loadDoctors(), loadVisitDoctors(), loadOnline()]);
     }).catch((e) => notify(e.message, true));
-    setInterval(() => { if (!document.hidden) loadInvoices().catch(() => {}); }, 12000);
+    setInterval(() => { if (!document.hidden) { loadInvoices().catch(() => {}); loadQueue().catch(() => {}); } }, 12000);
   </script>
 </body>
 </html>
