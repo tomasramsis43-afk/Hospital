@@ -8,13 +8,13 @@ Statuses: NOT_STARTED, IN_PROGRESS, BLOCKED, IMPLEMENTED, TESTING, VERIFIED.
 | ID | Priority | Module | Description | Acceptance criteria | Status |
 |---|---|---|---|---|---|
 | AUD-001 | P0 | Audit | Enumerate repository tree and inspect platform foundations | 211 blobs enumerated; recursive tree not truncated | IMPLEMENTED |
-| OPS-001 | P0 | Deployment | Remove demo seeding from production startup | No demo accounts/data created on production boot | NOT_STARTED |
-| SEC-001 | P0 | Secrets | Remove literal ADMIN_PASSWORD from Render Blueprint | No predictable production admin credential | NOT_STARTED |
-| DB-001 | P0 | Migrations | Stop ignoring migration failures in production | Failed migration prevents app start | NOT_STARTED |
-| FIN-001 | P0 | Accounting | Remove silent catch around required journal posting | Journal failure rolls back originating transaction | NOT_STARTED |
+| OPS-001 | P0 | Deployment | Remove demo seeding from production startup | Render and Docker image no longer seed on boot; demo script is guarded; CI passes | IMPLEMENTED |
+| SEC-001 | P0 | Secrets | Remove literal ADMIN_PASSWORD from Render Blueprint | Render requires external secret; empty DB bootstrap fails without it | IMPLEMENTED |
+| DB-001 | P0 | Migrations | Stop ignoring migration failures in production | Render and Docker startup chain migration with &&; CI migration passes | IMPLEMENTED |
+| FIN-001 | P0 | Accounting | Remove silent catch around required journal posting | Journal failure propagates; regression test passes in CI | VERIFIED |
 | DB-002 | P1 | Database | Reconcile duplicate migration prefix and stale docs | No applied migration renamed; future prefix unique | IN_PROGRESS |
 | DB-003 | P1 | Database | Audit constraints, indexes, RLS and schema drift | Evidence-backed schema report and tests | NOT_STARTED |
-| QA-001 | P1 | CI | Require real PostgreSQL acceptance workflows | Financial and clinical tests cannot silently skip | NOT_STARTED |
+| QA-001 | P1 | CI | Run current PostgreSQL-backed CI workflow | npm ci, npm audit, migrations and npm test passed on PR #13 | VERIFIED |
 | SEC-002 | P1 | Security | Complete route-level RBAC/IDOR audit | Negative tests across roles and branches | NOT_STARTED |
 | CLN-001 | P1 | Clinical | Verify patient-to-visit-to-order-to-result | End-to-end clinical scenario passes | NOT_STARTED |
 | FIN-002 | P1 | Finance | Verify invoice/payment/refund/journal | Balanced immutable journal and reversal invariants | NOT_STARTED |
@@ -24,11 +24,12 @@ Statuses: NOT_STARTED, IN_PROGRESS, BLOCKED, IMPLEMENTED, TESTING, VERIFIED.
 | PROD-001 | P0 | Release | Production migration/deployment | All gates pass and user explicitly approves | BLOCKED |
 
 ## Verified progress
-- Initial source inspection and evidence capture completed.
-- Audit documents are being added on a separate working branch.
-- No application code has changed yet.
-- No tests were executed in this session.
-- No production database operation or deployment was performed.
+- Initial source inspection and evidence capture completed; 211 tracked files enumerated.
+- 186 API route declarations and 24 screen entry points counted.
+- P0 production seeding, secret, mock database, field encryption and ledger failure-handling changes implemented on the working branch.
+- New regression tests added for production demo/mock DB guards and journal failure propagation.
+- GitHub Actions run 47513631741 completed successfully: npm ci, npm audit --audit-level=high, PostgreSQL migrations and npm test all passed.
+- PR #13 is open; no merge, production migration or production deployment performed.
 
 ## Next action
-Complete detailed route/schema/ledger/deployment analysis, implement P0 fixes in isolated commits, then run tests against disposable PostgreSQL.
+Complete route-level permission and schema/RLS audit, validate PostgreSQL TLS against the actual hosting provider, and implement remaining clinical/financial E2E tests. Production release remains blocked pending explicit approval.
