@@ -394,6 +394,7 @@ async function routeAfterPayment(client, { invoiceId, visitId, patientId, branch
     if (cat === 'lab') byType.lab.push(row);
     else if (cat === 'radiology') byType.radiology.push(row);
     else if (cat === 'procedure') byType.procedure.push(row);
+    else if (['room', 'nursing', 'inpatient', 'emergency', 'intermediate', 'icu', 'nursery', 'dialysis'].includes(cat)) continue; // ER/inpatient lines never queue a clinic
     else byType.clinic.push(row);
   }
 

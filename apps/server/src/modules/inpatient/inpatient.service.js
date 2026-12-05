@@ -13,6 +13,7 @@ const { DomainEvents } = require('../../core/events/EventBus');
 const { isDatabaseMock, getPool, withTransaction, withUserContext } = require('../../core/db/pool');
 const audit = require('../../core/audit/audit');
 const outbox = require('../../jobs/outbox-relay');
+const charges = require('../charges/charges.service');
 
 const branchOf = (user) => user?.branchId || 1;
 const userId = (user) => (Number.isInteger(user?.id) ? user.id : null);
@@ -34,6 +35,7 @@ const rowToAdmission = (r) => ({
   ward: r.ward, diagnosis: r.diagnosis, status: r.status,
   attendingDoctorId: r.attending_doctor_id, admittedAt: r.admitted_at,
   admittedBy: r.admitted_by, dischargedAt: r.discharged_at,
+  roomServiceId: r.room_service_id, finalInvoiceId: r.final_invoice_id,
   dischargeApprovedBy: r.discharge_approved_by, dischargeReason: r.discharge_reason,
   branchId: r.branch_id,
   patientName: r.patient_name, mrn: r.mrn, bedCode: r.bed_code, doctorName: r.doctor_name
@@ -91,7 +93,8 @@ async function setBedStatus(bedId, status, user) {
 
 async function admitPatient(data, user) {
   requireDb();
-  const { patientId, visitId = null, bedId, diagnosis = '', attendingDoctorId = null } = data;
+  const { patientId, bedId, diagnosis = '', attendingDoctorId = null, roomServiceId = null } = data;
+  let { visitId = null } = data;
   if (!patientId || !bedId) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'المريض والسرير مطلوبان', 400, {
       fields: ['patientId', 'bedId']
@@ -117,11 +120,27 @@ async function admitPatient(data, user) {
     if (!['available', 'reserved'].includes(bed.status)) {
       throw new AppError(ErrorCodes.CONFLICT, 'السرير غير متاح', 409, { bedStatus: bed.status });
     }
+    if (roomServiceId) {
+      const room = await client.query(
+        "SELECT id FROM services WHERE id = $1 AND branch_id = $2 AND is_active = true AND category = 'room'",
+        [roomServiceId, branchOf(user)]);
+      if (!room.rows[0]) {
+        throw new AppError(ErrorCodes.VALIDATION_ERROR, 'خدمة الإقامة غير صحيحة', 400, { fields: ['roomServiceId'] });
+      }
+    }
+    if (!visitId) {
+      const v = await client.query(
+        `INSERT INTO visits (visit_number, patient_id, specialty, visit_type, queue_status, branch_id, opened_by)
+         VALUES ('VIS' || lpad(nextval('visit_seq')::text, 8, '0'), $1, 'تنويم', 'inpatient', 'in_service', $2, $3)
+         RETURNING id`, [patientId, branchOf(user), userId(user)]);
+      visitId = v.rows[0].id;
+    }
     const { rows } = await client.query(
       `INSERT INTO admissions (patient_id, visit_id, bed_id, ward, diagnosis, attending_doctor_id,
-         admitted_by, branch_id)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
-      [patientId, visitId, bedId, bed.ward, diagnosis, attendingDoctorId, userId(user), branchOf(user)]);
+         admitted_by, branch_id, room_service_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+      [patientId, visitId, bedId, bed.ward, diagnosis, attendingDoctorId, userId(user), branchOf(user),
+        roomServiceId]);
     await client.query(
       "UPDATE beds SET status = 'occupied', current_admission_id = $2, updated_at = NOW() WHERE id = $1",
       [bedId, rows[0].id]);
@@ -202,7 +221,17 @@ async function approveDischarge(admissionId, user, reason = null) {
   }, user);
   outbox.notify();
   logger.info('Discharge approved', { admissionId });
-  return admission;
+  // Discharge decision closes the account: accrue room days and send the payment request to the cashier.
+  // The discharge itself must never fail because of billing, so a billing problem is reported instead.
+  let finalInvoice = null;
+  let billingWarning = null;
+  try {
+    finalInvoice = await charges.requestPayment({ admissionId }, user);
+  } catch (err) {
+    billingWarning = err.message;
+    logger.warn('Final invoice not created at discharge', { admissionId, message: err.message });
+  }
+  return { ...admission, finalInvoice, billingWarning };
 }
 
 async function addNursingNote(admissionId, data, user) {

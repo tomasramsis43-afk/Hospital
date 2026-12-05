@@ -72,6 +72,14 @@
                   </select>
                 </div>
               </div>
+              <div class="row2">
+                <div class="field"><label for="companionName">اسم المرافق</label><input id="companionName" /></div>
+                <div class="field"><label for="companionPhone">هاتف المرافق</label><input id="companionPhone" inputmode="tel" /></div>
+              </div>
+              <div class="row2">
+                <div class="field"><label for="companionRelation">صلة القرابة</label><input id="companionRelation" /></div>
+                <div class="field"><label for="manualRef">رقم التذكرة اليدوية (تمريض)</label><input id="manualRef" /></div>
+              </div>
               <div class="actions"><button class="btn btn-primary" id="openBtn" type="button">فتح التذكرة</button></div>
             </section>
           </div>
@@ -101,6 +109,18 @@
             <div class="actions">
               <button class="btn" id="startBtn" type="button">بدء العلاج</button>
             </div>
+
+            <div class="panel-title" style="margin-top:10px">الخدمات وطلبات المعمل والأشعة</div>
+            <div id="companionBox" class="muted"></div>
+            <div class="row3">
+              <div class="field" style="grid-column: span 2"><label for="svcSelect">الخدمة</label><select id="svcSelect"></select></div>
+              <div class="field"><label for="svcQty">الكمية</label><input id="svcQty" inputmode="numeric" value="1" /></div>
+            </div>
+            <div class="actions">
+              <button class="btn" id="addChargeBtn" type="button">إضافة</button>
+              <button class="btn btn-primary" id="payReqBtn" type="button">إرسال طلب السداد للخزنة</button>
+            </div>
+            <div id="chargeList" class="muted"></div>
 
             <div class="panel-title" style="margin-top:10px">إغلاق التذكرة</div>
             <div class="row2">
@@ -180,6 +200,44 @@
       }) : [el('div', 'muted', 'لا توجد حالات نشطة')]));
     }
 
+    let svcCatalog = [];
+    async function loadCharges() {
+      if (!svcCatalog.length) {
+        svcCatalog = await api('/services').catch(() => []);
+        $('svcSelect').replaceChildren(...svcCatalog.map((sv) => {
+          const o = document.createElement('option');
+          o.value = sv.id; o.textContent = `${sv.nameAr} — ${sv.price} (${sv.category})`;
+          return o;
+        }));
+      }
+      const data = await api(`/er/tickets/${current.id}/charges`);
+      const box = $('chargeList');
+      box.replaceChildren(...data.charges.map((c) => el('div', null,
+        `${c.serviceName} × ${c.quantity} = ${c.lineTotal}${c.invoiceId ? ' ✓ أُرسلت للخزنة' : ''}`)),
+        el('strong', null, `الإجمالي: ${data.runningTotal}`));
+      const sent = Boolean(current.invoiceId);
+      $('addChargeBtn').disabled = sent;
+      $('payReqBtn').disabled = sent || !data.charges.length;
+    }
+
+    async function addCharge() {
+      const quantity = Number($('svcQty').value);
+      if (!Number.isInteger(quantity) || quantity < 1) throw new Error('الكمية غير صحيحة');
+      const serviceId = Number($('svcSelect').value);
+      const svc = svcCatalog.find((x) => x.id === serviceId);
+      await api(`/er/tickets/${current.id}/charges`, {
+        serviceId, quantity, chargeType: svc && ['lab', 'radiology'].includes(svc.category) ? svc.category : 'service'
+      });
+      await loadCharges();
+    }
+
+    async function sendPaymentRequest() {
+      const inv = await api(`/er/tickets/${current.id}/payment-request`, {});
+      current.invoiceId = inv.id;
+      notify(`أُرسل طلب السداد للخزنة — فاتورة ${inv.invoiceNumber} بإجمالي ${inv.total}`);
+      await loadCharges();
+    }
+
     async function open(ticket) {
       current = await api(`/er/tickets/${ticket.id}`);
       $('detailPanel').hidden = false;
@@ -199,6 +257,10 @@
       if (current.vitals.pulse) parts.push(`نبض ${current.vitals.pulse}`);
       if (current.vitals.spo2) parts.push(`أكسجين ${current.vitals.spo2}%`);
       $('vitalsBox').textContent = parts.join(' · ') || 'لا توجد علامات حيوية مسجلة';
+      const comp = current.companion || {};
+      $('companionBox').textContent = comp.name
+        ? `المرافق: ${comp.name} · ${comp.relation || ''} · ${comp.phone || ''}${current.isManual ? ` · تذكرة يدوية ${current.manualTicketRef || ''}` : ''}` : '';
+      await loadCharges();
       render();
     }
 
@@ -229,7 +291,12 @@
       const ticket = await api('/er/tickets', {
         patientId: selectedPatient.id,
         complaint: $('complaint').value.trim(),
-        triageLevel: level
+        triageLevel: level,
+        isManual: Boolean($('manualRef').value.trim()) || undefined,
+        manualTicketRef: $('manualRef').value.trim() || undefined,
+        companionName: $('companionName').value.trim() || undefined,
+        companionPhone: $('companionPhone').value.trim() || undefined,
+        companionRelation: $('companionRelation').value.trim() || undefined
       });
       notify(`تم فتح تذكرة ${ticket.ticketNumber}`);
       selectedPatient = null;
@@ -237,6 +304,7 @@
       $('patientResults').textContent = '';
       $('complaint').value = '';
       $('newLevel').value = '';
+      ['companionName', 'companionPhone', 'companionRelation', 'manualRef'].forEach((id) => { $(id).value = ''; });
       await load();
       await open(ticket);
     }
@@ -281,6 +349,8 @@
     $('triageBtn').addEventListener('click', (e) => run(e.currentTarget, saveTriage));
     $('startBtn').addEventListener('click', (e) => run(e.currentTarget, startTreatment));
     $('closeBtn').addEventListener('click', (e) => run(e.currentTarget, closeTicket));
+    $('addChargeBtn').addEventListener('click', (e) => run(e.currentTarget, addCharge));
+    $('payReqBtn').addEventListener('click', (e) => run(e.currentTarget, sendPaymentRequest));
     $('patientSearch').addEventListener('input', () => {
       clearTimeout(window.__erSearch);
       window.__erSearch = setTimeout(() => run(null, searchPatients), 350);
