@@ -49,7 +49,7 @@
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>
               </div>
             </div>
-            <div class="metric-value" id="kpi-patients">08</div>
+            <div class="metric-value" id="kpi-patients">—</div>
             <span class="metric-trend" id="kpi-trend-patients">—</span>
             <svg class="metric-spark" viewBox="0 0 100 34" aria-hidden="true"><path d="M2 26 L14 22 L26 24 L38 15 L50 18 L62 10 L74 13 L86 6 L98 9" /></svg>
           </div>
@@ -61,7 +61,7 @@
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M16 4h2a2 2 0 012 2v14a2 2 0 01-2 2H6a2 2 0 01-2-2V6a2 2 0 012-2h2"/><path d="M15 2H9a1 1 0 00-1 1v2a1 1 0 001 1h6a1 1 0 001-1V3a1 1 0 00-1-1z"/></svg>
               </div>
             </div>
-            <div class="metric-value" id="kpi-visits">248</div>
+            <div class="metric-value" id="kpi-visits">—</div>
             <span class="metric-trend" id="kpi-trend-visits">—</span>
             <svg class="metric-spark" viewBox="0 0 100 34" aria-hidden="true"><path d="M2 24 L14 26 L26 18 L38 21 L50 12 L62 16 L74 8 L86 12 L98 5" /></svg>
           </div>
@@ -73,7 +73,7 @@
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg>
               </div>
             </div>
-            <div class="metric-value" id="kpi-occupancy">342</div>
+            <div class="metric-value" id="kpi-occupancy">—</div>
             <span class="metric-trend" id="kpi-trend-occupancy">—</span>
             <svg class="metric-spark" viewBox="0 0 100 34" aria-hidden="true"><path d="M2 10 L14 13 L26 9 L38 16 L50 14 L62 21 L74 18 L86 25 L98 23" /></svg>
           </div>
@@ -85,7 +85,7 @@
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 1v22"/><path d="M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/></svg>
               </div>
             </div>
-            <div class="metric-value" id="kpi-revenue">65k</div>
+            <div class="metric-value" id="kpi-revenue">—</div>
             <span class="metric-trend" id="kpi-trend-revenue">—</span>
             <svg class="metric-spark" viewBox="0 0 100 34" aria-hidden="true"><path d="M2 28 L14 20 L26 23 L38 14 L50 17 L62 8 L74 12 L86 4 L98 7" /></svg>
           </div>
@@ -102,7 +102,7 @@
               <span class="hero-pill">↑ 8.2%</span>
             </div>
             <div class="hero-amount">
-              <span id="hero-revenue">65,240</span>
+              <span id="hero-revenue">—</span>
               <small>ر.س — إجمالي اليوم</small>
             </div>
             <svg class="hero-spark" viewBox="0 0 560 120" preserveAspectRatio="none" aria-hidden="true">
@@ -176,7 +176,9 @@
         set('kpi-patients', data.newPatients);
         set('kpi-visits', data.visitsToday);
         set('kpi-occupancy', `${data.occupancyRate}%`);
-        set('kpi-revenue', Number(data.todayRevenue || 0).toFixed(0));
+        const rev = Number(data.todayRevenue || 0);
+        set('kpi-revenue', rev.toLocaleString('ar-EG', { maximumFractionDigits: 0 }));
+        set('hero-revenue', rev.toLocaleString('ar-EG', { maximumFractionDigits: 2 }));
         set('kpi-beds-total', data.bedsTotal);
         set('kpi-beds-occupied', data.bedsOccupied);
         set('kpi-beds-available', data.bedsAvailable);
