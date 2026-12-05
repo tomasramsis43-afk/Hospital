@@ -62,4 +62,46 @@ async function recordMaintenance(data, user) {
   }, user);
 }
 
-module.exports = { upsertAsset, listAssets, recordMaintenance };
+async function getAsset(id, user) {
+  requireDb();
+  const { rows } = await getPool().query(
+    `SELECT * FROM equipment_assets WHERE id = $1 AND branch_id = $2`,
+    [id, branchOf(user)]
+  );
+  if (!rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'الجهاز غير موجود', 404);
+  const a = rows[0];
+  return {
+    id: a.id, code: a.code, name: a.name, category: a.category, location: a.location,
+    status: a.status, nextMaintenanceDate: a.next_maintenance_date
+  };
+}
+
+async function deleteAsset(id, user) {
+  requireDb();
+  const { rows } = await getPool().query(
+    `DELETE FROM equipment_assets WHERE id = $1 AND branch_id = $2 RETURNING id`,
+    [id, branchOf(user)]
+  );
+  if (!rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'الجهاز غير موجود', 404);
+  await audit.record(getPool(), { user, action: 'equipment.delete', entity: 'equipment_asset', entityId: id });
+  return { id };
+}
+
+async function listMaintenance(user) {
+  requireDb();
+  const { rows } = await getPool().query(
+    `SELECT m.*, a.code AS asset_code, a.name AS asset_name
+       FROM equipment_maintenance m
+       JOIN equipment_assets a ON a.id = m.asset_id
+      WHERE m.branch_id = $1
+      ORDER BY m.performed_at DESC LIMIT 100`,
+    [branchOf(user)]
+  );
+  return rows.map((m) => ({
+    id: m.id, assetId: m.asset_id, assetCode: m.asset_code, assetName: m.asset_name,
+    maintenanceType: m.maintenance_type, notes: m.notes, nextDue: m.next_due,
+    performedBy: m.performed_by, performedAt: m.performed_at
+  }));
+}
+
+module.exports = { upsertAsset, listAssets, getAsset, deleteAsset, recordMaintenance, listMaintenance };

@@ -218,6 +218,21 @@ const schemas = {
     lowStockOnly: z.preprocess((v) => v === 'true' || v === true, z.boolean().default(false))
   }),
 
+  // Equipment (Phase 8)
+  equipmentUpsert: z.object({
+    code: z.string().trim().min(1).max(40).transform((v) => v.toUpperCase()),
+    name: z.string().trim().min(1).max(200),
+    category: z.enum(['general', 'medical', 'it', 'laboratory', 'radiology', 'surgical', 'other']).default('general'),
+    location: optional(z.string().max(200)),
+    nextMaintenanceDate: optional(z.string().regex(/^\d{4}-\d{2}-\d{2}$/))
+  }),
+  maintenanceRecord: z.object({
+    assetId: id,
+    maintenanceType: z.enum(['routine', 'repair', 'calibration', 'inspection']).default('routine'),
+    notes: optional(z.string().max(1000)),
+    nextDue: optional(z.string().regex(/^\d{4}-\d{2}-\d{2}$/))
+  }),
+
   // Contracts (Phase 9)
   contractCreate: z.object({
     companyName: text(200),

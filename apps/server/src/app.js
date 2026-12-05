@@ -649,11 +649,20 @@ function buildApiRouter() {
   r.get('/equipment', authenticate, requirePermission('inventory:read'), wrap(async (req, res) => {
     res.json(await equipment.listAssets(req.user));
   }));
-  r.post('/equipment', authenticate, requirePermission('inventory:manage'), wrap(async (req, res) => {
+  r.get('/equipment/:id', authenticate, requirePermission('inventory:read'), intParam, wrap(async (req, res) => {
+    res.json(await equipment.getAsset(req.params.id, req.user));
+  }));
+  r.delete('/equipment/:id', authenticate, requirePermission('inventory:manage'), intParam, wrap(async (req, res) => {
+    res.json(await equipment.deleteAsset(req.params.id, req.user));
+  }));
+  r.post('/equipment', authenticate, requirePermission('inventory:manage'), validate('equipmentUpsert'), wrap(async (req, res) => {
     res.status(201).json(await equipment.upsertAsset(req.body, req.user));
   }));
-  r.post('/equipment/maintenance', authenticate, requirePermission('inventory:manage'), wrap(async (req, res) => {
+  r.post('/equipment/maintenance', authenticate, requirePermission('inventory:manage'), validate('maintenanceRecord'), wrap(async (req, res) => {
     res.status(201).json(await equipment.recordMaintenance(req.body, req.user));
+  }));
+  r.get('/equipment/maintenance', authenticate, requirePermission('inventory:read'), wrap(async (req, res) => {
+    res.json(await equipment.listMaintenance(req.user));
   }));
 
   // ---------- Quality & Accreditation (Phase 10) ----------
