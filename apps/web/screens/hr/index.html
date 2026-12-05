@@ -198,11 +198,17 @@
     }
 
     $('genPay').addEventListener('click', async () => {
+      const year = Number($('py').value);
+      const month = Number($('pm').value);
+      const workingDays = Number($('pwd').value || 30);
+
+      if (!year || year < 2020 || year > 2100) return msg('سنغ غير صحيحة', true);
+      if (!month || month < 1 || month > 12) return msg('شهر غير صحيحة', true);
+      if (!workingDays || workingDays < 1 || workingDays > 31) return msg('أيام العمل غير صحيحة', true);
+
       try {
-        const r = await api('/hr/payroll/generate', {
-          year: Number($('py').value), month: Number($('pm').value), workingDays: Number($('pwd').value || 30)
-        });
-        msg('تم توليد مسير ' + r.year + '-' + r.month + ' · صافي ' + Number(r.totalNet).toFixed(2));
+        const r = await api('/hr/payroll/generate', { year, month, workingDays });
+        msg('تم توليد مسير ' + r.year + '-' + r.month + ' · صافي ' + Number(r.totalNet).toFixed(2), true);
         await loadPayroll();
       } catch (e) { msg(e.message, true); }
     });
