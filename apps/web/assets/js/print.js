@@ -14,7 +14,7 @@
   }
 
   function openPrintWindow(title, bodyHtml) {
-    const win = window.open('', '_blank', 'noopener,noreferrer,width=800,height=900');
+    const win = window.open('', '_blank', 'width=800,height=900');
     if (!win) throw new Error('المتصفح منع النافذة المنبثقة — اسمح بالنوافذ للطباعة');
     win.document.write(`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
 <title>${esc(title)}</title>
@@ -134,6 +134,7 @@
         </div>
       </div>
       <table>
+        <tr><th>رقم السند الدفتري</th><td><strong>${esc(payment.bookReceiptNumber || '—')}</strong></td></tr>
         <tr><th>الفاتورة</th><td>${esc(inv.invoiceNumber || '')}</td></tr>
         <tr><th>المريض</th><td>${esc(inv.patientName || '')} — ${esc(inv.patientMrn || '')}</td></tr>
         <tr><th>المبلغ</th><td><strong>${money(payment.amount)} ج.م</strong></td></tr>

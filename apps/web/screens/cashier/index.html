@@ -66,7 +66,8 @@
               <span>الفواتير الواردة من الاستقبال <span id="inboxCount" class="status-badge status-sent" hidden></span></span>
               <span>
                 <select id="statusFilter" style="padding:6px;border-radius:8px;border:1px solid var(--color-border);font:inherit">
-                  <option value="sent" selected>بانتظار الاعتماد</option>
+                  <option value="sent,approved,partial" selected>المعلقين للدفع</option>
+                  <option value="sent">بانتظار الاعتماد</option>
                   <option value="approved,partial">معتمدة — تحصيل</option>
                   <option value="paid">مسددة</option>
                   <option value="returned">مرتجعة للاستقبال</option>
@@ -307,10 +308,10 @@
         const info = document.createElement('div');
         const title = document.createElement('div');
         title.style.fontWeight = '500';
-        title.textContent = inv.invoiceNumber;
+        title.textContent = inv.patientName || `مريض #${inv.patientId}`;
         const meta = document.createElement('div');
         meta.className = 'muted';
-        meta.textContent = `${inv.patientName || `مريض #${inv.patientId}`} · ${new Date(inv.sentAt || inv.createdAt).toLocaleString('ar-EG')}`;
+        meta.textContent = `${inv.invoiceNumber} · ${inv.patientMrn || ''} · ${new Date(inv.sentAt || inv.createdAt).toLocaleString('ar-EG')}`;
         info.append(title, meta);
         const right = document.createElement('div');
         right.style.textAlign = 'left';
@@ -405,6 +406,7 @@
       $('invoicePanel').hidden = false;
       $('invoiceNumber').textContent = inv.invoiceNumber;
       $('payAmount').value = money(inv.remaining ?? inv.total);
+      $('bookReceipt').value = '';
       const details = $('invoiceDetails');
       details.replaceChildren();
       details.append(kv('المريض', `${inv.patientName || ''} · ${inv.patientMrn || ''}`));
@@ -447,13 +449,24 @@
       $('refundBtn').hidden = !(canRefund && Number(inv.paidAmount) > 0);
       $('voidBtn').hidden = !(canVoid && inv.status === 'approved' && Number(inv.paidAmount) === 0);
       await loadInvoices();
+      if (!$('payFields').hidden) $('bookReceipt').focus();
+    }
+
+    function requireBookReceipt() {
+      const book = $('bookReceipt').value.trim();
+      if (!book) { $('bookReceipt').focus(); throw new Error('أدخل رقم سند القبض الدفتري لتأكيد السداد'); }
+      return book;
+    }
+
+    function printReceipt(invoice, payment) {
+      try { HospitalPrint.printPaymentReceipt(invoice, payment); }
+      catch (e) { notify(`${$('message').textContent} · ${e.message}`, true); }
     }
 
     async function pay() {
       if (!shift) throw new Error('افتح وردية أولاً قبل استلام أي مبلغ');
       const amount = validAmount();
-      const book = ($('bookReceipt')?.value || '').trim();
-      if (!book) { $('bookReceipt')?.focus(); throw new Error('أدخل رقم سند القبض الدفتري لتأكيد السداد'); }
+      const book = requireBookReceipt();
       const result = await api(`/invoices/${selected.id}/pay`, {
         amount, method: $('payMethod').value, bookReceiptNumber: book
       }, { idempotencyKey: newKey() });
@@ -464,8 +477,7 @@
       if (result.payment?.bookReceiptNumber) extra += ' · دفتري ' + result.payment.bookReceiptNumber;
       notify(`تم السداد — إيصال ${result.payment.receiptNumber}${extra}`);
       lastPayment = result.payment;
-      if ($('bookReceipt')) $('bookReceipt').value = '';
-      try { HospitalPrint.printPaymentReceipt({ ...selected, ...result.invoice }, result.payment); } catch (_) {}
+      printReceipt({ ...selected, ...result.invoice }, result.payment);
       await openInvoice(selected.id);
       await loadShift();
       await loadOps();
@@ -481,11 +493,10 @@
     async function approveAndPay() {
       if (!shift) throw new Error('افتح وردية أولاً قبل اعتماد وتحصيل أي فاتورة');
       const amount = validAmount();
+      const book = requireBookReceipt();
       const id = selected.id;
       await api(`/invoices/${id}/approve`, {}, { idempotencyKey: newKey(), ifMatch: selected.version });
       try {
-        const book = ($('bookReceipt')?.value || '').trim();
-      if (!book) { $('bookReceipt')?.focus(); throw new Error('أدخل رقم سند القبض الدفتري لتأكيد السداد'); }
         const result = await api(`/invoices/${id}/pay`, {
           amount, method: $('payMethod').value, bookReceiptNumber: book
         }, { idempotencyKey: newKey() });
@@ -495,7 +506,8 @@
         if (route?.orders?.length) extra += ' · ' + route.orders.map((o) => o.orderType).join(',');
         if (result.payment?.bookReceiptNumber) extra += ' · دفتري ' + result.payment.bookReceiptNumber;
         notify(`تم الاعتماد والتحصيل — إيصال ${result.payment.receiptNumber}${extra}`);
-        if ($('bookReceipt')) $('bookReceipt').value = '';
+        lastPayment = result.payment;
+        printReceipt({ ...selected, ...result.invoice }, result.payment);
       } catch (err) {
         notify(`تم الاعتماد لكن التحصيل لم يتم: ${err.message}`, true);
       }
@@ -591,9 +603,12 @@
     }
 
     $('payBtn').addEventListener('click', (e) => run(e.currentTarget, pay));
-    // Enter in the book-receipt box confirms the payment
+    // Enter in the book-receipt box confirms the payment and prints the receipt
     $('bookReceipt').addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && !$('payBtn').hidden) { e.preventDefault(); run($('payBtn'), pay); }
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      const [button, task] = $('payBtn').hidden ? [$('approvePayBtn'), approveAndPay] : [$('payBtn'), pay];
+      if (!button.hidden && !button.disabled) run(button, task);
     });
 
     $('refundBtn').addEventListener('click', (e) => run(e.currentTarget, refund));
@@ -623,7 +638,7 @@
       setInterval(() => {
         if (document.hidden) return;
         loadCancelRequests().catch(() => {});
-        if ($('statusFilter').value === 'sent') loadInvoices().catch(() => {});
+        if ($('statusFilter').value.startsWith('sent')) loadInvoices().catch(() => {});
       }, 10000);
       return Promise.all([loadShift(), loadInvoices(), loadCancelRequests(), loadOps().catch(() => {})]);
     }).catch((err) => notify(err.message, true));
