@@ -133,6 +133,22 @@ test('patient records cannot be read across branches', async () => {
     fullName: 'Branch One Patient', phone: '01022223334'
   }, branch1Token);
   assert.strictEqual(branch1Patient.status, 201);
+  const branch1Visit = await call('/api/visits', { patientId: branch1Patient.body.id, specialty: 'باطنة' }, branch1Token);
+  assert.strictEqual(branch1Visit.status, 201);
+  await getPool().query(
+    "INSERT INTO beds (code, ward, status, branch_id) VALUES ('TEST-B2-01', 'Test Ward', 'available', $1) ON CONFLICT (code) DO UPDATE SET branch_id = EXCLUDED.branch_id, status = 'available'",
+    [branch2Id]);
+  const branch2Bed = await getPool().query("SELECT id FROM beds WHERE code = 'TEST-B2-01'");
+  await auth.createUser({
+    username: 'branch2-admin', password, fullName: 'Branch 2 Admin',
+    roles: ['admin'], branchId: branch2Id
+  });
+  const branch2AdminToken = (await login('branch2-admin')).body.token;
+  const crossBranchAdmission = await call('/api/admissions', {
+    patientId: created.body.id, visitId: branch1Visit.body.id,
+    bedId: branch2Bed.rows[0].id, diagnosis: 'isolation test'
+  }, branch2AdminToken);
+  assert.strictEqual(crossBranchAdmission.status, 404);
 
   await auth.createUser({
     username: 'branch2-supervisor', password, fullName: 'Branch 2 Supervisor',
