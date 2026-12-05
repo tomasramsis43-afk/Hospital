@@ -16,6 +16,7 @@ const organization = require('../src/modules/organization/organization.service')
 const password = 'Test-password-123';
 let server; let base;
 const ids = {};
+const suffix = crypto.randomBytes(3).toString('hex');
 
 async function call(path, body, token) {
   const res = await fetch(base + path, {
@@ -25,14 +26,14 @@ async function call(path, body, token) {
   });
   return { status: res.status, body: await res.json() };
 }
-const login = async (u) => (await call('/api/auth/login', { username: u, password })).body.token;
+const login = async (u) => (await call('/api/auth/login', { username: `${u}_${suffix}`, password })).body.token;
 const hours = (h) => new Date(Date.now() + h * 3600000).toISOString();
 
 test.before(async () => {
   await initDb({});
   assert.ok(!isDatabaseMock(), 'tests need a real database');
   const users = [['boss', 'super_admin'], ['gm', 'general_manager'], ['rec', 'reception'], ['rec2', 'reception'], ['doc', 'doctor']];
-  for (const [username, role] of users) ids[username] = (await auth.createUser({ username, password, fullName: username, roles: [role] })).id;
+  for (const [username, role] of users) ids[username] = (await auth.createUser({ username: `${username}_${suffix}`, password, fullName: username, roles: [role] })).id;
   server = createApp().listen(0);
   base = `http://127.0.0.1:${server.address().port}`;
 });

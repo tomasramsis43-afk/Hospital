@@ -57,3 +57,19 @@ test('ledger posting propagates formal journal failures', async () => {
     creditAccount: '4100', amount: 100, branchId: 1, createdBy: 1
   }), /journal insert failed/);
 });
+
+test('migrations still run when an earlier deploy left its session lock behind', async () => {
+  const { Client } = require('pg');
+  const holder = new Client({ connectionString: process.env.DATABASE_URL });
+  await holder.connect();
+  try {
+    await holder.query('SELECT pg_advisory_lock(727001)');
+    const result = spawnSync(process.execPath, [path.join(__dirname, '../../../scripts/init-schema.js')], {
+      encoding: 'utf8', timeout: 20000, env: process.env
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /Schema up to date/);
+  } finally {
+    await holder.end();
+  }
+});
