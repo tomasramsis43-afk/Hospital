@@ -8,7 +8,7 @@
 const { AppError, ErrorCodes } = require('../../core/errors/AppError');
 const { logger } = require('../../core/logger/logger');
 const { DomainEvents } = require('../../core/events/EventBus');
-const { isDatabaseMock, getPool, withTransaction } = require('../../core/db/pool');
+const { isDatabaseMock, getPool, withTransaction, withUserContext } = require('../../core/db/pool');
 const audit = require('../../core/audit/audit');
 const outbox = require('../../jobs/outbox-relay');
 
@@ -146,17 +146,19 @@ async function closeTicket(ticketId, data, user) {
 async function listTickets(user, status = 'active') {
   requireDb();
   const active = status === 'active';
-  const { rows } = await getPool().query(
-    `SELECT t.*, p.full_name AS patient_name, p.mrn, p.allergies, u.full_name AS doctor_name
-       FROM er_tickets t
-       JOIN patients p ON p.id = t.patient_id
-       LEFT JOIN users u ON u.id = t.doctor_id
-      WHERE t.branch_id = $1
-        AND (CASE WHEN $2::boolean THEN t.status NOT IN ('discharged','admitted','left')
-                  ELSE t.status = $3 END)
-      ORDER BY CASE WHEN $2::boolean THEN COALESCE(t.triage_level, 6) END,
-               t.created_at`, [branchOf(user), active, status]);
-  return rows.map(rowToTicket);
+  return withUserContext(user, async (client) => {
+    const { rows } = await client.query(
+      `SELECT t.*, p.full_name AS patient_name, p.mrn, p.allergies, u.full_name AS doctor_name
+         FROM er_tickets t
+         JOIN patients p ON p.id = t.patient_id
+         LEFT JOIN users u ON u.id = t.doctor_id
+        WHERE t.branch_id = $1
+          AND (CASE WHEN $2::boolean THEN t.status NOT IN ('discharged','admitted','left')
+                    ELSE t.status = $3 END)
+        ORDER BY CASE WHEN $2::boolean THEN COALESCE(t.triage_level, 6) END,
+                 t.created_at`, [branchOf(user), active, status]);
+    return rows.map(rowToTicket);
+  });
 }
 
 async function getTicket(ticketId, user) {

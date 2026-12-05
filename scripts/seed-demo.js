@@ -103,6 +103,45 @@ async function main() {
       `SELECT COUNT(*)::int AS n FROM services WHERE branch_id = 1 AND is_active = true`
     );
     console.log(`Services: +${inserted} new, ${updated} refreshed, active total=${count.rows[0].n}`);
+
+    // Sample pharmacy stock so POS is usable after deploy
+    const drugs = [
+      ['PARA500', 'باراسيتامول 500 مجم', 'paracetamol', 100, 5, 2.5, 8, '6224001001001'],
+      ['IBU400', 'إيبوبروفين 400 مجم', 'ibuprofen', 80, 5, 3.0, 12, '6224001001002'],
+      ['AMOX500', 'أموكسيسيلين 500 مجم', 'amoxicillin', 60, 5, 4.5, 18, '6224001001003'],
+      ['OMEP20', 'أوميبرازول 20 مجم', 'omeprazole', 50, 5, 6.0, 22, '6224001001004'],
+      ['ORS', 'محلول معالجة الجفاف', 'ors', 120, 10, 1.5, 6, '6224001001005']
+    ];
+    let drugNew = 0;
+    for (const [sku, name, generic, qty, minStock, cost, sell, barcode] of drugs) {
+      const ex = await client.query(
+        `SELECT id FROM inventory_items WHERE branch_id = 1 AND sku = $1`, [sku]);
+      if (ex.rows[0]) {
+        await client.query(
+          `UPDATE inventory_items SET is_active = true, name = $2, quantity = GREATEST(quantity, $3),
+             sell_price = $4, unit_cost = $5, barcode = $6, category = 'drug'
+           WHERE id = $1`,
+          [ex.rows[0].id, name, qty, sell, cost, barcode]);
+        continue;
+      }
+      const ins = await client.query(
+        `INSERT INTO inventory_items
+           (sku, name, generic_name, category, unit, quantity, min_stock, unit_cost, sell_price, barcode, branch_id, is_active)
+         VALUES ($1,$2,$3,'drug','شريط',$4,$5,$6,$7,$8,1,true)
+         RETURNING id`,
+        [sku, name, generic, qty, minStock, cost, sell, barcode]);
+      const itemId = ins.rows[0].id;
+      await client.query(
+        `INSERT INTO inventory_lots (item_id, lot_number, expiry_date, received_quantity, quantity, unit_cost)
+         SELECT $1, $2, CURRENT_DATE + INTERVAL '18 months', $3, $3, $4
+         WHERE NOT EXISTS (
+           SELECT 1 FROM inventory_lots WHERE item_id = $1 AND lot_number = $2
+         )`,
+        [itemId, `LOT-${sku}`, qty, cost]);
+      drugNew += 1;
+    }
+    console.log(`Pharmacy drugs seeded (new=${drugNew})`);
+
     console.log('Seed complete');
   } finally {
     await client.end();
