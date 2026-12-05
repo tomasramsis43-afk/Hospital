@@ -64,6 +64,9 @@ const Permissions = {
   'employee:manage': 'إدارة بيانات الموظفين',
   'department:manage': 'إدارة الأقسام والتكليفات',
   'permission:manage': 'إدارة الصلاحيات',
+  'approval:request': 'إنشاء طلب اعتماد',
+  'approval:act': 'اتخاذ إجراء اعتماد',
+  'approval:manage': 'إدارة مسارات الاعتماد',
   'shift:open': 'فتح وردية',
   'shift:close': 'قفل وردية',
   'discount:request': 'طلب خصم',
@@ -138,7 +141,7 @@ const RolePermissions = {
     'er:read', 'er:create', 'er:triage', 'er:manage',
     'inventory:read', 'contracts:read', 'contracts:manage',
     'quality:read', 'quality:record', 'blood:read', 'report:operational',
-    'hr:read', 'hr:manage'
+    'hr:read', 'hr:manage', 'approval:request', 'approval:act', 'approval:manage'
   ],
   [Roles.MEDICAL_DIRECTOR]: [
     'surgery:read', 'surgery:schedule', 'surgery:checklist', 'surgery:manage', 'cssd:read',
@@ -147,19 +150,19 @@ const RolePermissions = {
     'nursing:read', 'report:financial', 'audit:read',
     'er:read', 'er:create', 'er:triage', 'er:manage',
     'quality:read', 'quality:record', 'blood:read', 'blood:manage', 'report:operational',
-    'employee:read', 'employee:manage', 'department:manage'
+    'employee:read', 'employee:manage', 'department:manage', 'approval:request', 'approval:act'
   ],
   [Roles.FINANCIAL_DIRECTOR]: [
     'accounting:manage',
     'invoice:read', 'invoice:cancel_decide', 'invoice:pay', 'invoice:void', 'invoice:refund', 'discount:approve',
     'shift:close', 'report:financial', 'audit:read', 'settings:prices',
     'contracts:read', 'contracts:manage', 'inventory:read',
-    'hr:read'
+    'hr:read', 'approval:request', 'approval:act', 'approval:manage'
   ],
   [Roles.ACCOUNTANT]: [
     'accounting:manage', 'report:financial', 'invoice:read', 'invoice:pay',
     'discount:approve', 'audit:read', 'contracts:read', 'patient:read',
-    'hr:read'
+    'hr:read', 'approval:request', 'approval:act'
   ],
   [Roles.CASHIER]: [
     'patient:read', 'invoice:read', 'invoice:approve', 'invoice:cancel_decide', 'invoice:pay', 'shift:open',
@@ -181,7 +184,7 @@ const RolePermissions = {
     'appointment:create', 'appointment:read', 'appointment:manage',
     'invoice:create', 'invoice:read', 'invoice:cancel_request', 'discount:request', 'discount:approve',
     'bed:read', 'admission:read',
-    'er:create', 'er:read', 'employee:read', 'employee:manage', 'department:manage'
+    'er:create', 'er:read', 'employee:read', 'employee:manage', 'department:manage', 'approval:request'
   ],
   [Roles.DOCTOR]: [
     'surgery:read', 'surgery:schedule', 'surgery:checklist', 'surgery:manage', 'cssd:read',

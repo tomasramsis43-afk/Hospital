@@ -162,6 +162,9 @@ VALUES
   ('employee:read','employee','read','عرض الموظفين',false),
   ('employee:manage','employee','manage','إدارة الموظفين',true),
   ('permission:manage','permission','manage','إدارة الصلاحيات',true),
+  ('approval:request','approval','request','إنشاء طلب اعتماد',true),
+  ('approval:act','approval','act','اتخاذ إجراء اعتماد',true),
+  ('approval:manage','approval','manage','إدارة مسارات الاعتماد',true),
   ('audit:read','audit','read','مراجعة سجل التدقيق',true),
   ('medical:break_glass','medical','break_glass','الوصول الاستثنائي للملف الطبي',true)
 ON CONFLICT (code) DO NOTHING;

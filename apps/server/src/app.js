@@ -27,6 +27,7 @@ const ledger = require('./modules/ledger/ledger.service');
 const contracts = require('./modules/contracts/contracts.service');
 const hr = require('./modules/hr/hr.service');
 const organization = require('./modules/organization/organization.service');
+const approvals = require('./modules/approvals/approval.service');
 const quality = require('./modules/quality/quality.service');
 const bloodBank = require('./modules/blood-bank/blood-bank.service');
 const equipment = require('./modules/equipment/equipment.service');
@@ -34,6 +35,7 @@ const waitingReceipt = require('./modules/billing/waiting-receipt.service');
 const cashier = require('./modules/cashier/cashier.service');
 const reports = require('./modules/reports/reports.service');
 const emr = require('./modules/emr/emr.service');
+const breakGlass = require('./modules/emr/break-glass.service');
 const orders = require('./modules/emr/orders.service');
 const lab = require('./modules/lab/lab.service');
 const radiology = require('./modules/radiology/radiology.service');
@@ -531,6 +533,27 @@ function buildApiRouter() {
   r.post('/organization/assignments/:id/end', authenticate, orgAccess, intParam, wrap(async (req, res) => {
     res.json(await organization.endAssignment(req.params.id, req.user));
   }));
+  r.post('/organization/role-assignments', authenticate, requireAnyPermission('user:manage', 'role:assign'), wrap(async (req, res) => {
+    res.status(201).json(await organization.assignUserRole(req.body, req.user));
+  }));
+  r.post('/organization/role-assignments/:id/end', authenticate, requireAnyPermission('user:manage', 'role:assign'), intParam, wrap(async (req, res) => {
+    res.json(await organization.endRoleAssignment(req.params.id, req.user));
+  }));
+  r.get('/approvals/workflows', authenticate, requireAnyPermission('approval:manage', 'approval:request', 'approval:act'), wrap(async (req, res) => {
+    res.json(await approvals.listWorkflows(req.user));
+  }));
+  r.post('/approvals/workflows', authenticate, requirePermission('approval:manage'), validate('approvalWorkflow'), wrap(async (req, res) => {
+    res.status(201).json(await approvals.createWorkflow(req.body, req.user));
+  }));
+  r.post('/approvals/requests', authenticate, requirePermission('approval:request'), validate('approvalRequest'), wrap(async (req, res) => {
+    res.status(201).json(await approvals.createRequest(req.body, req.user));
+  }));
+  r.get('/approvals/requests', authenticate, requireAnyPermission('approval:act', 'approval:manage'), wrap(async (req, res) => {
+    res.json(await approvals.listRequests(req.user, { status: req.query.status, limit: req.query.limit }));
+  }));
+  r.post('/approvals/requests/:id/action', authenticate, requirePermission('approval:act'), intParam, validate('approvalAction'), wrap(async (req, res) => {
+    res.json(await approvals.act(req.params.id, req.body.action, req.body.note, req.user));
+  }));
 
   r.get('/hr/employees', authenticate, requirePermission('hr:read'), wrap(async (req, res) => {
     res.json(await hr.listEmployees(req.user, { activeOnly: req.query.all !== '1' }));
@@ -782,6 +805,15 @@ function buildApiRouter() {
   }));
   r.post('/emr/drug-interactions', authenticate, requireAnyPermission('emr:write', 'order:create'), wrap(async (req, res) => {
     res.json(await emr.checkDrugInteractions(req.body.drugs || []));
+  }));
+  r.post('/patients/:id/break-glass', authenticate, requireAnyPermission('emr:read', 'emr:write'), intParam, validate('breakGlass'), wrap(async (req, res) => {
+    res.status(201).json(await breakGlass.open(req.params.id, req.body, req.user));
+  }));
+  r.get('/break-glass/events', authenticate, requirePermission('audit:read'), wrap(async (req, res) => {
+    res.json(await breakGlass.list(req.user, { pendingOnly: req.query.pending === '1', limit: req.query.limit }));
+  }));
+  r.post('/break-glass/events/:id/review', authenticate, requirePermission('audit:read'), intParam, validate('breakGlassReview'), wrap(async (req, res) => {
+    res.json(await breakGlass.review(req.params.id, req.body, req.user));
   }));
 
 

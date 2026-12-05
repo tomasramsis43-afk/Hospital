@@ -29,10 +29,16 @@ All routes require authentication and one of `user:manage`, `hr:manage`, or `dep
 
 The service enforces department scope on the server. System-wide roles may manage the organization; department supervisors may manage only users assigned to the same active department. Department creation is restricted to system-wide roles.
 
+## Approvals and break-glass
+
+Migration `0035_approval_and_break_glass.sql` adds configurable workflow definitions, ordered approval steps, requests, actions, and medical break-glass events. The approval API prevents self-approval, enforces the current step, checks role or permission requirements, and advances only to the next configured step. The break-glass API is restricted to clinical roles, requires a reason, records the patient and data scope in both access and audit logs, and supports later review by audit-authorized staff.
+
+Additional routes are available under `/api/approvals/*`, `/api/patients/:id/break-glass`, and `/api/break-glass/events`.
+
 ## Verification
 
 JavaScript syntax checks and `git diff --check` pass. Full integration tests still require a PostgreSQL database with migrations applied; this environment did not have PostgreSQL or Docker available, so no database test result is claimed here.
 
 ## Remaining work
 
-This slice does not yet migrate every existing route to record-level medical scope, implement the full configurable approval workflow, add break-glass workflow UI, or replace the legacy role array. Those should be implemented as subsequent migrations with real PostgreSQL and browser E2E coverage.
+This slice does not yet migrate every existing clinical route to record-level medical scope, connect every billing and procurement operation to a configured workflow, or replace the legacy role array. Those should be implemented as subsequent migrations with real PostgreSQL and browser E2E coverage.

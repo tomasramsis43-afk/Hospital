@@ -32,6 +32,19 @@ const schemas = {
     branchId: optional(id),
     specialties: optional(z.array(text(50)).max(20))
   }),
+  breakGlass: z.object({
+    reason: text(1000).refine((v) => v.length >= 10, 'سبب الوصول يجب أن يكون واضحاً'),
+    dataScope: optional(text(120))
+  }),
+  breakGlassReview: z.object({ note: optional(text(1000)) }),
+  approvalWorkflow: z.object({
+    code: text(80).transform((v) => v.toUpperCase()), nameAr: text(180), entityType: text(80),
+    steps: z.array(z.object({ nameAr: text(180), requiredRoleCode: optional(text(60)), requiredPermissionCode: optional(text(100)),
+      minAmount: optional(moneyOrZero), maxAmount: optional(moneyOrZero) })).min(1).max(20)
+  }),
+  approvalRequest: z.object({ workflowCode: text(80), entityType: text(80), entityId: z.union([z.string().min(1).max(80), z.number().int().positive()]),
+    amount: optional(moneyOrZero), payload: z.record(z.string(), z.unknown()).default({}) }),
+  approvalAction: z.object({ action: z.enum(['approve', 'reject', 'return', 'cancel']), note: optional(text(1000)) }),
   patient: z.object({
     fullName: text(200),
     phone: z.preprocess(latinDigits, z.string().regex(/^\+?[0-9]{7,19}$/)),
