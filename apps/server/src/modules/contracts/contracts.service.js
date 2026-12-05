@@ -5,6 +5,7 @@ const { AppError, ErrorCodes } = require('../../core/errors/AppError');
 const { logger } = require('../../core/logger/logger');
 const { Money } = require('../../core/money/Money');
 const { isDatabaseMock, getPool, withTransaction } = require('../../core/db/pool');
+const ledger = require('../ledger/ledger.service');
 const audit = require('../../core/audit/audit');
 
 const branchOf = (user) => user?.branchId || 1;
@@ -250,13 +251,38 @@ async function updateClaimStatus(id, status, user) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'حالة مطالبة غير صالحة', 400);
   }
   return withTransaction(async (client) => {
+    const cur = await client.query(
+      'SELECT * FROM insurance_claims WHERE id = $1 AND branch_id = $2 FOR UPDATE',
+      [id, branchOf(user)]);
+    const prev = cur.rows[0];
+    if (!prev) throw new AppError(ErrorCodes.NOT_FOUND, 'المطالبة غير موجودة', 404);
+    if (prev.status === status) {
+      return { id: prev.id, status: prev.status, journalId: null };
+    }
     const { rows } = await client.query(
       `UPDATE insurance_claims SET status = $2 WHERE id = $1 AND branch_id = $3 RETURNING *`,
       [id, status, branchOf(user)]);
-    if (!rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'المطالبة غير موجودة', 404);
+    let journalId = null;
+    // Settlement: company pays hospital → Bank Dr / Revenue Cr for company share
+    if (status === 'paid' && prev.status !== 'paid') {
+      const amount = Number(prev.total_company_share || 0);
+      if (amount > 0) {
+        const entry = await ledger.postEntry(client, {
+          referenceType: 'insurance_claim',
+          referenceId: id,
+          debitAccount: ledger.Accounts.BANK,
+          creditAccount: ledger.Accounts.REVENUE,
+          amount,
+          branchId: branchOf(user),
+          createdBy: user?.id ?? null,
+          description: `تحصيل مطالبة تأمين #${id} — حصة الشركة`
+        });
+        journalId = entry?.id || entry?.journalId || null;
+      }
+    }
     await audit.record(client, { user, action: 'contracts.claim_status', entity: 'insurance_claim',
-      entityId: id, after: { status } });
-    return { id: rows[0].id, status: rows[0].status };
+      entityId: id, before: { status: prev.status }, after: { status, journalId } });
+    return { id: rows[0].id, status: rows[0].status, journalId, companyShare: prev.total_company_share };
   }, user);
 }
 

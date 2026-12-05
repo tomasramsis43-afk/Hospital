@@ -68,6 +68,9 @@ node scripts/init-schema.js && node scripts/seed-demo.js && npm start
 ```
 After seed fix commit `a4e3f53+`, deploy must show `Seed complete` then process stay up.
 
+## 8b. Insurance claim settlement (added)
+When claim status → `paid`, system posts Bank Dr / Revenue Cr for `total_company_share` and mirrors journal voucher when chart tables exist.
+
 ## 9. Acceptance snapshot
 | Criterion | Status |
 |-----------|--------|
