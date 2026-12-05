@@ -28,8 +28,9 @@ async function upsertItem(data, user) {
   requireDb();
   const {
     sku, name, category = 'general', unit = 'piece', minStock = 10,
-    quantity = 0, expiryDate = null, unitCost = 0, branchId = branchOf(user)
+    quantity = 0, expiryDate = null, unitCost = 0
   } = data;
+  const branchId = branchOf(user);
   if (!sku || !name) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'الكود والاسم مطلوبان', 400);
   return withTransaction(async (client) => {
     const existing = await client.query('SELECT id FROM inventory_items WHERE branch_id = $1 AND sku = $2', [branchId, sku]);
