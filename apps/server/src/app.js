@@ -23,6 +23,7 @@ const serviceCatalog = require('./modules/services/services.service');
 const inventory = require('./modules/inventory/inventory.service');
 const pharmacy = require('./modules/pharmacy/pharmacy.service');
 const ledger = require('./modules/ledger/ledger.service');
+const finance = require('./modules/ledger/finance.service');
 const contracts = require('./modules/contracts/contracts.service');
 const quality = require('./modules/quality/quality.service');
 const bloodBank = require('./modules/blood-bank/blood-bank.service');
@@ -468,6 +469,32 @@ function buildApiRouter() {
   }));
   r.get('/accounting/accounts/:code/statement', authenticate, requireAnyPermission('report:financial', 'accounting:manage'), wrap(async (req, res) => {
     res.json(await ledger.accountStatement(req.params.code, { from: req.query.from, to: req.query.to }, req.user));
+  }));
+
+  // Finance: balance sheet, cash flow, period closing, team fees, revenue breakdown
+  r.get('/accounting/balance-sheet', authenticate, requireAnyPermission('report:financial', 'accounting:manage'), wrap(async (req, res) => {
+    res.json(await finance.balanceSheet({ asOf: req.query.asOf }, req.user));
+  }));
+  r.get('/accounting/cash-flow', authenticate, requireAnyPermission('report:financial', 'accounting:manage'), wrap(async (req, res) => {
+    res.json(await finance.cashFlow({ from: req.query.from, to: req.query.to }, req.user));
+  }));
+  r.get('/accounting/revenue-breakdown', authenticate, requireAnyPermission('report:financial', 'accounting:manage'), wrap(async (req, res) => {
+    res.json(await finance.revenueBreakdown({ by: req.query.by, from: req.query.from, to: req.query.to }, req.user));
+  }));
+  r.get('/accounting/periods', authenticate, requireAnyPermission('report:financial', 'accounting:manage'), wrap(async (req, res) => {
+    res.json(await finance.listPeriods(req.user));
+  }));
+  r.post('/accounting/periods/close', authenticate, requirePermission('accounting:manage'), wrap(async (req, res) => {
+    res.json(await finance.closePeriod(req.body, req.user));
+  }));
+  r.post('/accounting/periods/reopen', authenticate, requirePermission('accounting:manage'), wrap(async (req, res) => {
+    res.json(await finance.reopenPeriod(req.body, req.user));
+  }));
+  r.get('/accounting/team-fees', authenticate, requireAnyPermission('report:financial', 'accounting:manage'), wrap(async (req, res) => {
+    res.json(await finance.teamFeeBalances(req.user));
+  }));
+  r.post('/accounting/team-fees/pay', authenticate, requirePermission('accounting:manage'), wrap(async (req, res) => {
+    res.status(201).json(await finance.payTeamFee(req.body, req.user));
   }));
 
 // ---------- Pharmacy ----------

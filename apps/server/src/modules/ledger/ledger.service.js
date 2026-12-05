@@ -93,6 +93,20 @@ async function upsertAccount(data, user) {
  * Post balanced multi-line journal inside an existing transaction client.
  * lines: [{ accountCode, debit?, credit?, memo? }]
  */
+/** Refuses entries dated inside a closed accounting period (null date = today). */
+async function assertPeriodOpen(client, branchId, entryDate) {
+  const { rows } = await client.query(
+    `SELECT period_year, period_month FROM accounting_periods
+      WHERE branch_id = $1 AND status = 'closed'
+        AND period_year = EXTRACT(YEAR FROM COALESCE($2::date, CURRENT_DATE))::int
+        AND period_month = EXTRACT(MONTH FROM COALESCE($2::date, CURRENT_DATE))::int`,
+    [branchId, entryDate || null]);
+  if (rows[0]) {
+    throw new AppError(ErrorCodes.CONFLICT,
+      `الفترة المحاسبية ${rows[0].period_year}/${rows[0].period_month} مقفلة`, 409);
+  }
+}
+
 async function postBalancedJournal(client, {
   description, lines, branchId, createdBy, referenceType = null, referenceId = null, entryDate = null
 }) {
@@ -117,6 +131,7 @@ async function postBalancedJournal(client, {
     throw new AppError(ErrorCodes.VALIDATION_ERROR,
       `قيد غير متوازن: مدين ${totalDebit} ≠ دائن ${totalCredit}`, 400);
   }
+  await assertPeriodOpen(client, branchId, entryDate);
   try {
     const { rows: je } = await client.query(
       `INSERT INTO journal_entries (entry_number, entry_date, description, reference_type, reference_id, status, branch_id, created_by)
@@ -163,6 +178,7 @@ async function postJournal(data, user) {
   }
 
   return withTransaction(async (client) => {
+    await assertPeriodOpen(client, branchOf(user), entryDate);
     const { rows: je } = await client.query(
       `INSERT INTO journal_entries (entry_number, entry_date, description, reference_type, reference_id, status, branch_id, created_by)
        VALUES ('JV' || lpad(nextval('journal_entry_seq')::text, 8, '0'), COALESCE($1::date, CURRENT_DATE), $2, $3, $4, 'posted', $5, $6)
@@ -229,12 +245,17 @@ async function trialBalance({ from, to } = {}, user) {
   if (from) { params.push(from); dateFilter += ` AND e.entry_date >= $${params.length}::date`; }
   if (to) { params.push(to); dateFilter += ` AND e.entry_date <= $${params.length}::date`; }
 
+  // The entry filters (branch, status, dates) restrict the lines themselves; putting them in the
+  // join condition would still sum lines of other branches, voided entries and other periods.
   const { rows } = await getPool().query(
     `SELECT coa.code, coa.name_ar, coa.account_type,
             COALESCE(SUM(jl.debit),0) AS debit, COALESCE(SUM(jl.credit),0) AS credit
        FROM chart_of_accounts coa
-       LEFT JOIN journal_lines jl ON jl.account_code = coa.code
-       LEFT JOIN journal_entries e ON e.id = jl.entry_id AND e.status = 'posted' AND e.branch_id = $1 ${dateFilter}
+       LEFT JOIN (
+         SELECT l.account_code, l.debit, l.credit
+           FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id
+          WHERE e.status = 'posted' AND e.branch_id = $1 ${dateFilter}
+       ) jl ON jl.account_code = coa.code
       WHERE coa.is_postable = true AND coa.active = true
       GROUP BY coa.code, coa.name_ar, coa.account_type
       HAVING COALESCE(SUM(jl.debit),0) <> 0 OR COALESCE(SUM(jl.credit),0) <> 0
@@ -330,5 +351,5 @@ async function dashboard(user) {
 module.exports = {
   Accounts, accountForMethod, postEntry, postBalancedJournal, getEntriesByReference,
   listAccounts, upsertAccount, postJournal, getJournal, listJournals,
-  trialBalance, incomeStatement, accountStatement, dashboard
+  trialBalance, incomeStatement, accountStatement, dashboard, assertPeriodOpen
 };
