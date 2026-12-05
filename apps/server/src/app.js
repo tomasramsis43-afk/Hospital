@@ -78,6 +78,7 @@ function buildApiRouter() {
   const limited = (req, res, next) => next(new AppError(ErrorCodes.FORBIDDEN, 'محاولات كثيرة، حاول لاحقاً', 429));
   const loginLimit = rateLimit({ windowMs: 15 * 60000, limit: 30, skipSuccessfulRequests: true, handler: limited, standardHeaders: true, legacyHeaders: false });
   const mfaLimit = rateLimit({ windowMs: 15 * 60000, limit: 20, skipSuccessfulRequests: true, handler: limited, standardHeaders: true, legacyHeaders: false });
+  const onlineBookingLimit = rateLimit({ windowMs: 15 * 60000, limit: 5, handler: limited, standardHeaders: true, legacyHeaders: false });
 
   r.post('/auth/login', loginLimit, validate('login'), wrap(async (req, res) => {
     res.json(await auth.login(req.body.username, req.body.password, req.requestId));
@@ -612,7 +613,7 @@ function buildApiRouter() {
   }));
   r.get('/inventory/expiring', authenticate, requirePermission('inventory:read'), wrap(async (req, res) => {
     const withinDays = req.query.days ? parseInt(req.query.days, 10) : 90;
-    res.json(await inventory.getExpiringItems(withinDays));
+    res.json(await inventory.getExpiringItems(withinDays, req.user));
   }));
 
   // ---------- Contracts & Insurance (Phase 9) ----------
@@ -736,7 +737,7 @@ function buildApiRouter() {
 
 
   // Online booking requests (public create; staff list/decide)
-  r.post('/appointments/online', wrap(async (req, res) => {
+  r.post('/appointments/online', onlineBookingLimit, validate('onlineAppointment'), wrap(async (req, res) => {
     res.status(201).json(await appointments.requestOnline(req.body));
   }));
   r.get('/appointments/online', authenticate, requirePermission('appointment:read'), wrap(async (req, res) => {

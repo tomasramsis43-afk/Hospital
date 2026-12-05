@@ -131,7 +131,7 @@ async function createInvoice({ visitId = null, patientId = null, specialty = nul
     } else if (patientId) {
       const pid = parseInt(patientId, 10);
       if (!Number.isInteger(pid)) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'يجب تحديد المريض', 400, { fields: ['patientId'] });
-      const pat = await client.query('SELECT id FROM patients WHERE id = $1 AND is_active = true', [pid]);
+      const pat = await client.query('SELECT id FROM patients WHERE id = $1 AND branch_id = $2 AND is_active = true', [pid, branchOf(user)]);
       if (!pat.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'المريض غير موجود', 404);
       // Reuse today's open visit for same patient+branch, else open one (reception desk flow)
       const open = await client.query(

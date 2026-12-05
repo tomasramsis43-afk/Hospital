@@ -59,6 +59,15 @@ const schemas = {
     durationMin: z.coerce.number().int().min(5).max(240).default(15),
     notes: optional(text(1000))
   }),
+  onlineAppointment: z.object({
+    fullName: text(200),
+    phone: z.preprocess(latinDigits, z.string().regex(/^\+?[0-9]{7,19}$/)),
+    nationalId: optional(text(20)),
+    specialty: text(80),
+    preferredAt: optional(z.iso.datetime({ offset: true })),
+    notes: optional(text(1000)),
+    branchId: id.default(1)
+  }),
   appointmentCancel: z.object({ reason: text(300) }),
   patientMerge: z.object({ sourceId: id, targetId: id, reason: text(500) }),
   invoice: z.object({

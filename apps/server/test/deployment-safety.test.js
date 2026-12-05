@@ -22,14 +22,15 @@ test('production cannot enable the mock database', async () => {
   }
 });
 
-test('demo seed refuses production even when explicitly enabled', () => {
+test('demo seed safely skips production even when legacy startup invokes it', () => {
   const script = path.join(__dirname, '../../../scripts/seed-demo.js');
   const result = spawnSync(process.execPath, [script], {
     encoding: 'utf8',
     env: { ...process.env, NODE_ENV: 'production', ENABLE_DEMO_SEED: 'true' }
   });
-  assert.equal(result.status, 1);
-  assert.match(result.stderr, /Demo seed is disabled/);
+  assert.equal(result.status, 0);
+  assert.match(result.stdout, /Skipping demo seed in production/);
+  assert.doesNotMatch(result.stdout, /Seed complete|Created user|Services:/);
 });
 
 test('demo seed requires explicit opt-in in development', () => {

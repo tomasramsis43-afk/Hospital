@@ -12,7 +12,7 @@
 const { AppError, ErrorCodes } = require('../../core/errors/AppError');
 const { logger } = require('../../core/logger/logger');
 const { eventBus, DomainEvents } = require('../../core/events/EventBus');
-const { isDatabaseMock, getPool, withTransaction } = require('../../core/db/pool');
+const { isDatabaseMock, withTransaction, withUserContext } = require('../../core/db/pool');
 const audit = require('../../core/audit/audit');
 const outbox = require('../../jobs/outbox-relay');
 const { normalizeArabic } = require('../../core/arabic/normalize');
@@ -152,34 +152,43 @@ function rowToPatient(r) {
 
 async function registerPatientDb(data, user) {
   const { fullName, phone, nationalId, dateOfBirth, gender, address, bloodType,
-    allergies = [], branchId = user?.branchId || 1 } = data;
+    allergies = [] } = data;
+  const isSuperAdmin = (user?.roles || []).includes('super_admin');
+  const branchId = isSuperAdmin
+    ? (Number(data.branchId || user?.branchId) || 1)
+    : (Number(user?.branchId) || 1);
 
   if (!fullName || !phone) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'الاسم ورقم الهاتف مطلوبان', 400);
   }
-  const pool = getPool();
   const nationalIdBidx = nationalId ? blindIndex(nationalId) : null;
-  if (nationalId) {
-    const dup = await pool.query(
-      `SELECT id, mrn FROM patients
-        WHERE (national_id_bidx = $1 OR national_id = $2) AND is_active = true LIMIT 1`,
-      [nationalIdBidx, nationalId]);
-    if (dup.rows[0]) {
-      throw new AppError(ErrorCodes.CONFLICT, 'يوجد مريض مسجل بنفس الرقم القومي', 409,
-        { existingId: dup.rows[0].id, existingMRN: dup.rows[0].mrn });
-    }
-  }
-  if (!data.confirmNotDuplicate) {
-    // Same phone is common inside one family, so only a similar name on that phone counts
-    const similar = await pool.query(
+  const duplicates = await withUserContext(user, async (client) => {
+    const scope = isSuperAdmin ? '' : 'AND branch_id = $3';
+    const nationalParams = isSuperAdmin
+      ? [nationalIdBidx, nationalId]
+      : [nationalIdBidx, nationalId, branchId];
+    const national = nationalId
+      ? await client.query(
+        `SELECT id, mrn FROM patients
+          WHERE (national_id_bidx = $1 OR national_id = $2) AND is_active = true ${scope} LIMIT 1`,
+        nationalParams)
+      : { rows: [] };
+    const similar = data.confirmNotDuplicate ? { rows: [] } : await client.query(
       `SELECT id, mrn, full_name FROM patients
        WHERE phone = $1 AND is_active = true
          AND (search_name = $2 OR similarity(search_name, $2) >= 0.45)
-       ORDER BY (search_name = $2) DESC, similarity(search_name, $2) DESC LIMIT 5`, [phone, normalizeArabic(fullName)]);
-    if (similar.rows.length) {
-      throw new AppError(ErrorCodes.CONFLICT, 'يوجد مريض بنفس الهاتف واسم مشابه، راجع الملف قبل التسجيل', 409,
-        { possibleDuplicates: similar.rows.map((r) => ({ id: r.id, mrn: r.mrn, fullName: r.full_name })) });
-    }
+         ${isSuperAdmin ? '' : 'AND branch_id = $3'}
+       ORDER BY (search_name = $2) DESC, similarity(search_name, $2) DESC LIMIT 5`,
+      isSuperAdmin ? [phone, normalizeArabic(fullName)] : [phone, normalizeArabic(fullName), branchId]);
+    return { national: national.rows[0] || null, similar: similar.rows };
+  });
+  if (duplicates.national) {
+    throw new AppError(ErrorCodes.CONFLICT, 'يوجد مريض مسجل بنفس الرقم القومي', 409,
+      { existingId: duplicates.national.id, existingMRN: duplicates.national.mrn });
+  }
+  if (duplicates.similar.length) {
+    throw new AppError(ErrorCodes.CONFLICT, 'يوجد مريض بنفس الهاتف واسم مشابه، راجع الملف قبل التسجيل', 409,
+      { possibleDuplicates: duplicates.similar.map((r) => ({ id: r.id, mrn: r.mrn, fullName: r.full_name })) });
   }
   const patient = await withTransaction(async (client) => {
     const res = await client.query(
@@ -202,13 +211,16 @@ async function registerPatientDb(data, user) {
   return { id: patient.id, mrn: patient.mrn, fullName: patient.fullName, phone: patient.phone, allergies: patient.allergies };
 }
 
-async function findPatientsDb({ q, mrn, phone, limit = 20 }) {
+async function findPatientsDb({ q, mrn, phone, limit = 20 }, user) {
   const lim = Math.min(Math.max(parseInt(limit, 10) || 20, 1), 100);
   const where = ['p.is_active = true'];
   const params = [];
+  if (!(user?.roles || []).includes('super_admin')) {
+    params.push(Number(user?.branchId) || 1);
+    where.push(`p.branch_id = $${params.length}`);
+  }
   let order = 'p.created_at DESC';
   if (mrn) {
-    // A scanned old MRN lands on the file it was merged into
     params.push(String(mrn).trim().toUpperCase());
     where.push(`p.mrn = $${params.length}`);
   } else if (phone) {
@@ -231,27 +243,37 @@ async function findPatientsDb({ q, mrn, phone, limit = 20 }) {
     order = `similarity(p.search_name, $${params.length}) DESC, p.created_at DESC`;
   }
   params.push(lim);
-  const res = await getPool().query(
-    `SELECT p.* FROM patients p WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT $${params.length}`, params);
-  if (!res.rows.length && mrn) {
-    const moved = await getPool().query(
-      `SELECT t.* FROM patients s JOIN patients t ON t.id = s.merged_into
-       WHERE s.mrn = $1 AND t.is_active = true`, [String(mrn).trim().toUpperCase()]);
-    res.rows.push(...moved.rows);
-  }
-  return res.rows.map(r => {
+  const rows = await withUserContext(user, async (client) => {
+    const res = await client.query(
+      `SELECT p.* FROM patients p WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT $${params.length}`, params);
+    if (!res.rows.length && mrn) {
+      const moved = await client.query(
+        `SELECT t.* FROM patients s JOIN patients t ON t.id = s.merged_into
+         WHERE s.mrn = $1 AND t.is_active = true
+           AND ($2::boolean OR t.branch_id = $3)`,
+        [String(mrn).trim().toUpperCase(), (user?.roles || []).includes('super_admin'), Number(user?.branchId) || 1]);
+      res.rows.push(...moved.rows);
+    }
+    return res.rows;
+  });
+  return rows.map((r) => {
     const p = rowToPatient(r);
-    return { id: p.id, mrn: p.mrn, fullName: p.fullName, phone: p.phone, gender: p.gender, allergies: p.allergies, bloodType: p.bloodType };
+    return { id: p.id, mrn: p.mrn, fullName: p.fullName, phone: p.phone,
+      gender: p.gender, allergies: p.allergies, bloodType: p.bloodType };
   });
 }
 
-async function getPatientByIdDb(id) {
+async function getPatientByIdDb(id, user) {
   const n = parseInt(id, 10);
   if (!Number.isInteger(n) || String(n) !== String(id)) {
     throw new AppError(ErrorCodes.NOT_FOUND, 'المريض غير موجود', 404);
   }
-  const res = await getPool().query('SELECT * FROM patients WHERE id = $1', [n]);
-  const row = res.rows[0];
+  const row = await withUserContext(user, async (client) => {
+    const { rows } = await client.query(
+      'SELECT * FROM patients WHERE id = $1 AND ($2::boolean OR branch_id = $3)',
+      [n, (user?.roles || []).includes('super_admin'), Number(user?.branchId) || 1]);
+    return rows[0];
+  });
   if (!row) throw new AppError(ErrorCodes.NOT_FOUND, 'المريض غير موجود', 404);
   if (row.merged_into) {
     throw new AppError(ErrorCodes.NOT_FOUND, 'تم دمج هذا الملف في ملف آخر', 404, { mergedInto: row.merged_into });
@@ -265,14 +287,14 @@ async function getPatientByIdDb(id) {
 const registerPatient = (data, user) => isDatabaseMock() ? registerPatientMem(data, user) : registerPatientDb(data, user);
 async function findPatients(query, user) {
   if (isDatabaseMock()) return findPatientsMem(query);
-  const results = await findPatientsDb(query);
+  const results = await findPatientsDb(query, user);
   await audit.recordAccess(user, results.map((p) => p.id), 'patient.search');
   return results;
 }
 
 async function getPatientById(id, user) {
   if (isDatabaseMock()) return getPatientByIdMem(id);
-  const patient = await getPatientByIdDb(id);
+  const patient = await getPatientByIdDb(id, user);
   await audit.recordAccess(user, [patient.id], 'patient.view');
   return patient;
 }
@@ -290,8 +312,12 @@ async function mergePatients({ sourceId, targetId, reason }, user) {
   }
   const result = await withTransaction(async (client) => {
     // Lock in id order so two merges touching the same files cannot deadlock
+    const isSuperAdmin = (user?.roles || []).includes('super_admin');
     const { rows } = await client.query(
-      'SELECT * FROM patients WHERE id = ANY($1::int[]) ORDER BY id FOR UPDATE', [[sourceId, targetId]]);
+      `SELECT * FROM patients
+        WHERE id = ANY($1::int[]) AND ($2::boolean OR branch_id = $3)
+        ORDER BY id FOR UPDATE`,
+      [[sourceId, targetId], isSuperAdmin, Number(user?.branchId) || 1]);
     const source = rows.find((r) => r.id === sourceId);
     const target = rows.find((r) => r.id === targetId);
     if (!source || !target) throw new AppError(ErrorCodes.NOT_FOUND, 'المريض غير موجود', 404);
@@ -339,7 +365,7 @@ async function mergePatients({ sourceId, targetId, reason }, user) {
 async function getPatientCard(id, user) {
   if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'الباركود يحتاج قاعدة بيانات', 503);
   const bwip = require('bwip-js');
-  const patient = await getPatientByIdDb(id);
+  const patient = await getPatientByIdDb(id, user);
   await audit.recordAccess(user, [patient.id], 'patient.card');
   return {
     mrn: patient.mrn,
@@ -355,35 +381,34 @@ async function getPatientCard(id, user) {
  */
 async function getTimeline(id, user) {
   if (isDatabaseMock()) return { patient: await getPatientByIdMem(id), events: [] };
-  const patient = await getPatientByIdDb(id);
+  const patient = await getPatientByIdDb(id, user);
   await audit.recordAccess(user, [patient.id], 'patient.timeline');
-  const pool = getPool();
   const pid = patient.id;
   const branch = user?.branchId || 1;
 
-  const [visits, notes, labs, rads, invoices, admissions, attachments] = await Promise.all([
-    pool.query(
+  const [visits, notes, labs, rads, invoices, admissions, attachments] = await withUserContext(user, async (client) => Promise.all([
+    client.query(
       `SELECT id, visit_number, specialty, status, opened_at, closed_at, queue_number
          FROM visits WHERE patient_id = $1 ORDER BY opened_at DESC LIMIT 50`, [pid]),
-    pool.query(
+    client.query(
       `SELECT id, visit_id, note_type, content, created_at, doctor_id
          FROM emr_notes WHERE patient_id = $1 AND is_active = true ORDER BY created_at DESC LIMIT 40`, [pid]).catch(() => ({ rows: [] })),
-    pool.query(
+    client.query(
       `SELECT id, visit_id, tests, status, critical, entered_at, verified_at
          FROM lab_results WHERE patient_id = $1 ORDER BY entered_at DESC LIMIT 40`, [pid]).catch(() => ({ rows: [] })),
-    pool.query(
+    client.query(
       `SELECT id, visit_id, modality, body_part, impression, status, reported_at
          FROM radiology_reports WHERE patient_id = $1 ORDER BY reported_at DESC LIMIT 40`, [pid]).catch(() => ({ rows: [] })),
-    pool.query(
+    client.query(
       `SELECT id, invoice_number, total, paid_amount, status, created_at, company_share, patient_share
          FROM invoices WHERE patient_id = $1 AND branch_id = $2 ORDER BY created_at DESC LIMIT 40`, [pid, branch]).catch(() => ({ rows: [] })),
-    pool.query(
+    client.query(
       `SELECT id, bed_id, admitted_at, discharged_at, status
          FROM admissions WHERE patient_id = $1 ORDER BY admitted_at DESC LIMIT 20`, [pid]).catch(() => ({ rows: [] })),
-    pool.query(
+    client.query(
       `SELECT id, file_name, content_type, description, created_at
          FROM emr_attachments WHERE patient_id = $1 ORDER BY created_at DESC LIMIT 30`, [pid]).catch(() => ({ rows: [] }))
-  ]);
+  ]));
 
   const events = [];
   for (const v of visits.rows) {

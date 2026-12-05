@@ -79,7 +79,8 @@ async function setBedStatus(bedId, status, user) {
     throw new AppError(ErrorCodes.CONFLICT, 'السرير يُشغل من خلال تسجيل إدخال مريض', 409);
   }
   const updated = await pool.query(
-    'UPDATE beds SET status = $2, updated_at = NOW() WHERE id = $1 RETURNING *', [bedId, status]);
+    'UPDATE beds SET status = $2, updated_at = NOW() WHERE id = $1 AND branch_id = $3 RETURNING *', [bedId, status, branchOf(user)]);
+  if (!updated.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'السرير غير موجود', 404);
   await audit.record(pool, {
     user, action: 'bed.status', entity: 'bed', entityId: bedId,
     before: { status: bed.status }, after: { status }
@@ -105,8 +106,19 @@ async function admitPatient(data, user) {
     if (patient.rows[0].branch_id !== branchOf(user)) {
       throw new AppError(ErrorCodes.NOT_FOUND, 'المريض غير موجود', 404);
     }
+    if (visitId) {
+      const visit = await client.query(
+        'SELECT id FROM visits WHERE id = $1 AND patient_id = $2 AND branch_id = $3',
+        [visitId, patientId, branchOf(user)]);
+      if (!visit.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'الزيارة غير موجودة', 404);
+    }
+    if (attendingDoctorId) {
+      const doctor = await client.query(
+        'SELECT id FROM users WHERE id = $1 AND branch_id = $2', [attendingDoctorId, branchOf(user)]);
+      if (!doctor.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'الطبيب غير موجود', 404);
+    }
     const active = await client.query(
-      "SELECT id FROM admissions WHERE patient_id = $1 AND status = 'active'", [patientId]);
+      "SELECT id FROM admissions WHERE patient_id = $1 AND branch_id = $2 AND status = 'active'", [patientId, branchOf(user)]);
     if (active.rows[0]) {
       throw new AppError(ErrorCodes.CONFLICT, 'المريض مقيم بالفعل', 409, { admissionId: active.rows[0].id });
     }
@@ -123,8 +135,8 @@ async function admitPatient(data, user) {
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
       [patientId, visitId, bedId, bed.ward, diagnosis, attendingDoctorId, userId(user), branchOf(user)]);
     await client.query(
-      "UPDATE beds SET status = 'occupied', current_admission_id = $2, updated_at = NOW() WHERE id = $1",
-      [bedId, rows[0].id]);
+      "UPDATE beds SET status = 'occupied', current_admission_id = $2, updated_at = NOW() WHERE id = $1 AND branch_id = $3",
+      [bedId, rows[0].id, branchOf(user)]);
     await audit.record(client, {
       user, action: 'admission.create', entity: 'admission', entityId: rows[0].id,
       after: { patientId, bedId, ward: bed.ward, diagnosis }
@@ -184,10 +196,10 @@ async function approveDischarge(admissionId, user, reason = null) {
     const updated = await client.query(
       `UPDATE admissions SET status = 'discharged', discharged_at = NOW(),
          discharge_approved_by = $2, discharge_reason = $3
-       WHERE id = $1 RETURNING *`, [admissionId, userId(user), reason]);
+       WHERE id = $1 AND branch_id = $4 RETURNING *`, [admissionId, userId(user), reason, branchOf(user)]);
     await client.query(
-      "UPDATE beds SET status = 'cleaning', current_admission_id = NULL, updated_at = NOW() WHERE id = $1",
-      [row.bed_id]);
+      "UPDATE beds SET status = 'cleaning', current_admission_id = NULL, updated_at = NOW() WHERE id = $1 AND branch_id = $2",
+      [row.bed_id, branchOf(user)]);
     await audit.record(client, {
       user, action: 'admission.discharge', entity: 'admission', entityId: admissionId,
       before: { status: 'active' }, after: { status: 'discharged', reason }
