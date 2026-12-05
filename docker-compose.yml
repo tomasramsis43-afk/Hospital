@@ -20,7 +20,6 @@ services:
       JWT_SECRET: ${JWT_SECRET:-local-dev-jwt-secret-min-32-characters!!}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-Admin12345678}
       FIELD_ENCRYPTION_KEY: ${FIELD_ENCRYPTION_KEY:-0123456789abcdef0123456789abcdef}
-      RUN_WORKER: "false"
       PORT: "3000"
     ports: ["3000:3000"]
     depends_on:

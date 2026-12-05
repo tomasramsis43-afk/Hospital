@@ -36,5 +36,3 @@ services:
         value: admin
       - key: FIELD_ENCRYPTION_KEY
         generateValue: true
-      - key: RUN_WORKER
-        value: "false"

@@ -833,6 +833,14 @@ test('surgery: overlaps, sterile trays, checklist gating and fees', async () => 
   assert.strictEqual((await call(`${base}/complete`, {}, doctor)).status, 409);
   assert.strictEqual((await sign('sign_out', ['counts', 'specimens', 'equipment'])).status, 200);
   assert.strictEqual((await call(`${base}/complete`, {}, doctor)).body.status, 'completed');
+  // Completing posts one balanced journal: team fees (500 + 50.50) expensed against fees payable
+  const fees = await getPool().query(
+    `SELECT l.account_code, l.debit::text AS debit, l.credit::text AS credit
+       FROM journal_entries e JOIN journal_lines l ON l.entry_id = e.id
+      WHERE e.reference_type = 'surgery' AND e.reference_id = $1 ORDER BY l.account_code`, [String(created.body.id)]);
+  assert.deepStrictEqual(fees.rows.map((r) => [r.account_code, r.debit, r.credit]),
+    [['2400', '0.00', '550.50'], ['5500', '550.50', '0.00']]);
+  assert.strictEqual((await call(`${base}/complete`, {}, doctor)).status, 409, 'no second journal');
 
   // A used tray cannot go into the next case until it is sterilized again
   const next = await call('/api/surgeries', { ...request, scheduledAt: new Date(Date.now() + 86400e3).toISOString() }, doctor);

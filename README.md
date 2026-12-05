@@ -43,7 +43,6 @@
 الإعدادات في `render.yaml`. المتغيرات السرية: `DATABASE_URL` و `JWT_SECRET` (32 حرفاً على الأقل) و `ADMIN_PASSWORD` (لإنشاء أول مدير).
 مسار فحص الصحة `/health`، وفحص القاعدة `/health/ready`.
 
-الوركر يرحّل أحداث جدول `outbox` ويعمل داخل خدمة الـ API. لفصله: خدمة Background Worker بأمر `npm run worker`، مع `RUN_WORKER=false` على خدمة الـ API.
 
 ## الألوان الرسمية
 
