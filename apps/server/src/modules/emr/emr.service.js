@@ -138,11 +138,13 @@ async function createOrder(data, user) {
  */
 async function getPatientNotes(patientId, limit = 20, user) {
   requireDb();
-  const { rows } = await getPool().query(
+  const { rows } = await withUserContext(user, (client) => client.query(
     `SELECT n.*, u.full_name AS doctor_name
-       FROM emr_notes n LEFT JOIN users u ON u.id = n.doctor_id
-      WHERE n.patient_id = $1 AND n.is_active = true
-      ORDER BY n.created_at DESC LIMIT $2`, [patientId, Math.min(Number(limit) || 20, 100)]);
+       FROM emr_notes n
+       JOIN visits v ON v.id = n.visit_id
+       LEFT JOIN users u ON u.id = n.doctor_id
+      WHERE n.patient_id = $1 AND v.branch_id = $3 AND n.is_active = true
+      ORDER BY n.created_at DESC LIMIT $2`, [patientId, Math.min(Number(limit) || 20, 100), branchOf(user)]));
   if (user) await audit.recordAccess(user, [patientId], 'emr.view');
   return rows.map(rowToNote);
 }
@@ -152,11 +154,13 @@ async function getPatientNotes(patientId, limit = 20, user) {
  */
 async function getVisitNotes(visitId, user) {
   requireDb();
-  const { rows } = await getPool().query(
+  const { rows } = await withUserContext(user, (client) => client.query(
     `SELECT n.*, u.full_name AS doctor_name
-       FROM emr_notes n LEFT JOIN users u ON u.id = n.doctor_id
-      WHERE n.visit_id = $1 AND n.is_active = true
-      ORDER BY n.created_at ASC`, [visitId]);
+       FROM emr_notes n
+       JOIN visits v ON v.id = n.visit_id
+       LEFT JOIN users u ON u.id = n.doctor_id
+      WHERE n.visit_id = $1 AND v.branch_id = $2 AND n.is_active = true
+      ORDER BY n.created_at ASC`, [visitId, branchOf(user)]));
   if (user && rows[0]) await audit.recordAccess(user, [rows[0].patient_id], 'emr.view');
   return rows.map(rowToNote);
 }
@@ -166,11 +170,13 @@ async function getVisitNotes(visitId, user) {
  */
 async function getVisitOrders(visitId, user) {
   requireDb();
-  const { rows } = await getPool().query(
+  const { rows } = await withUserContext(user, (client) => client.query(
     `SELECT o.*, u.full_name AS ordered_by_name
-       FROM clinical_orders o LEFT JOIN users u ON u.id = o.ordered_by
-      WHERE o.visit_id = $1
-      ORDER BY o.ordered_at ASC`, [visitId]);
+       FROM clinical_orders o
+       JOIN visits v ON v.id = o.visit_id
+       LEFT JOIN users u ON u.id = o.ordered_by
+      WHERE o.visit_id = $1 AND v.branch_id = $2
+      ORDER BY o.ordered_at ASC`, [visitId, branchOf(user)]));
   if (user && rows[0]) await audit.recordAccess(user, [rows[0].patient_id], 'order.view');
   return rows.map(rowToOrder);
 }
@@ -180,16 +186,15 @@ async function getVisitOrders(visitId, user) {
  */
 async function getEncounter(visitId, user) {
   requireDb();
-  const pool = getPool();
-  const { rows } = await pool.query(
+  const { rows } = await withUserContext(user, (client) => client.query(
     `SELECT v.id, v.visit_number, v.patient_id, v.specialty, v.status, v.queue_status,
             v.opened_at, v.branch_id,
             p.mrn, p.full_name, p.phone, p.date_of_birth, p.gender, p.blood_type, p.allergies,
             u.full_name AS doctor_name
        FROM visits v
-       JOIN patients p ON p.id = v.patient_id
+       JOIN patients p ON p.id = v.patient_id AND p.branch_id = v.branch_id
        LEFT JOIN users u ON u.id = v.doctor_id
-      WHERE v.id = $1`, [visitId]);
+      WHERE v.id = $1 AND v.branch_id = $2`, [visitId, branchOf(user)]));
   const visit = rows[0];
   if (!visit || visit.branch_id !== branchOf(user)) {
     throw new AppError(ErrorCodes.NOT_FOUND, 'الزيارة غير موجودة', 404);
