@@ -85,6 +85,7 @@ textarea {
   width: var(--sidebar-width);
   flex-shrink: 0;
   height: 100vh;
+  max-height: 100dvh;
   position: sticky;
   top: 0;
   display: flex;
@@ -95,7 +96,8 @@ textarea {
     radial-gradient(340px 200px at 50% 0%, rgba(255, 255, 255, 0.08), transparent 70%),
     linear-gradient(180deg, var(--sidebar-bg), var(--sidebar-bg-deep));
   color: var(--sidebar-text);
-  overflow: hidden;
+  overflow: hidden; /* brand/footer fixed; .sidebar-nav scrolls */
+  min-height: 0;
 }
 
 .app-sidebar::after {
@@ -200,12 +202,33 @@ textarea {
   text-overflow: ellipsis;
 }
 
-/* Navigation */
+/* Navigation — scrolls when the menu is longer than the viewport */
 .sidebar-nav {
   display: flex;
   flex-direction: column;
   gap: 3px;
   margin-top: 4px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding-inline-end: 4px;
+  scrollbar-gutter: stable;
+}
+
+.sidebar-nav::-webkit-scrollbar {
+  width: 6px;
+}
+
+.sidebar-nav::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.28);
+  border-radius: 8px;
+}
+
+.sidebar-nav::-webkit-scrollbar-track {
+  background: transparent;
 }
 
 .sidebar-label {
@@ -267,8 +290,14 @@ textarea {
 
 .sidebar-footer {
   margin-top: auto;
+  flex-shrink: 0;
   display: grid;
   gap: 10px;
+}
+
+.sidebar-brand,
+.sidebar-profile {
+  flex-shrink: 0;
 }
 
 .sidebar-tip {
@@ -1335,6 +1364,9 @@ tbody tr:last-child td {
     flex-direction: column;
     gap: 2px;
     margin-top: 2px;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
   }
 
   .app-nav {
