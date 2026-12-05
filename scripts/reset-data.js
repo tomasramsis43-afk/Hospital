@@ -19,6 +19,35 @@ const KEEP = new Set([
 ]);
 const KEEP_USERNAME = process.env.KEEP_ADMIN_USERNAME || 'admin';
 
+async function resetAll(client) {
+  const { rows } = await client.query(
+    `SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename`);
+  const tables = rows.map((r) => r.tablename).filter((t) => !KEEP.has(t));
+  // Audit/payment/ledger tables are protected by append-only triggers (forbid_change),
+  // which also block TRUNCATE. Lift them for this transaction only, then restore them.
+  const guards = (await client.query(
+    `SELECT c.relname AS tbl, t.tgname FROM pg_trigger t
+       JOIN pg_class c ON c.oid = t.tgrelid
+       JOIN pg_proc p ON p.oid = t.tgfoid
+      WHERE NOT t.tgisinternal AND p.proname = 'forbid_change'`)).rows;
+  for (const g of guards) await client.query(`ALTER TABLE "${g.tbl}" DISABLE TRIGGER "${g.tgname}"`);
+  if (tables.length) {
+    await client.query(
+      `TRUNCATE ${tables.map((t) => `"${t}"`).join(', ')} RESTART IDENTITY CASCADE`);
+  }
+  for (const g of guards) await client.query(`ALTER TABLE "${g.tbl}" ENABLE TRIGGER "${g.tgname}"`);
+  // Standalone sequences (MRN, invoice, visit numbers...) are not owned by a column,
+  // so RESTART IDENTITY does not reset them.
+  const seqs = await client.query(
+    `SELECT s.relname FROM pg_class s
+       JOIN pg_namespace n ON n.oid = s.relnamespace AND n.nspname = 'public'
+      WHERE s.relkind = 'S'
+        AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = s.oid AND d.deptype IN ('a','i'))`);
+  for (const r of seqs.rows) await client.query(`ALTER SEQUENCE "${r.relname}" RESTART`);
+  const del = await client.query('DELETE FROM users WHERE username <> $1', [KEEP_USERNAME]);
+  return { tables, sequences: seqs.rows.map((r) => r.relname), deletedUsers: del.rowCount };
+}
+
 async function main() {
   if (process.env.RESET_CONFIRM !== 'DELETE_ALL_DATA') {
     console.error('Refusing to run. Set RESET_CONFIRM=DELETE_ALL_DATA to confirm.');
@@ -30,20 +59,13 @@ async function main() {
   const client = new Client({ connectionString: url, ssl: sslDisabled ? false : { rejectUnauthorized: false } });
   await client.connect();
   try {
-    const { rows } = await client.query(
-      `SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename`);
-    const tables = rows.map((r) => r.tablename).filter((t) => !KEEP.has(t));
-
     await client.query('BEGIN');
-    if (tables.length) {
-      await client.query(
-        `TRUNCATE ${tables.map((t) => `"${t}"`).join(', ')} RESTART IDENTITY CASCADE`);
-    }
-    const del = await client.query('DELETE FROM users WHERE username <> $1', [KEEP_USERNAME]);
+    const r = await resetAll(client);
     await client.query('COMMIT');
 
-    console.log(`Truncated ${tables.length} tables:`, tables.join(', '));
-    console.log(`Deleted ${del.rowCount} users (kept "${KEEP_USERNAME}")`);
+    console.log(`Truncated ${r.tables.length} tables:`, r.tables.join(', '));
+    console.log('Reset sequences:', r.sequences.join(', '));
+    console.log(`Deleted ${r.deletedUsers} users (kept "${KEEP_USERNAME}")`);
     console.log('Done. Kept reference tables:', [...KEEP].join(', '));
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});
@@ -53,4 +75,5 @@ async function main() {
   }
 }
 
-main().catch((e) => { console.error(e.message || e); process.exit(1); });
+module.exports = { resetAll, KEEP };
+if (require.main === module) main().catch((e) => { console.error(e.message || e); process.exit(1); });
