@@ -231,6 +231,25 @@ async function main() {
       console.warn('CSSD trays seed skipped:', err.message);
     }
 
+
+    try {
+      const staffEmp = [
+        ['EMP-REC-01', 'موظف استقبال', 'الاستقبال', 'موظف استقبال'],
+        ['EMP-CASH-01', 'موظف خزنة', 'المالية', 'أمين خزنة'],
+        ['EMP-NUR-01', 'ممرض/ة', 'التمريض', 'تمريض']
+      ];
+      for (const [code, name, dept, title] of staffEmp) {
+        await client.query(
+          `INSERT INTO employees (employee_code, full_name, department, job_title, branch_id, is_active)
+           VALUES ($1::text, $2::text, $3::text, $4::text, 1, true)
+           ON CONFLICT (branch_id, employee_code) DO UPDATE SET full_name = EXCLUDED.full_name, is_active = true`,
+          [code, name, dept, title]);
+      }
+      console.log('HR employees ensured');
+    } catch (err) {
+      console.warn('HR seed skipped:', err.message);
+    }
+
     console.log('Seed complete');
   } finally {
     await client.end();

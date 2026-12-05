@@ -57,6 +57,9 @@ const Permissions = {
   'invoice:pay': 'تأكيد السداد',
   'invoice:void': 'إلغاء إيصال',
   'invoice:refund': 'استرداد',
+
+  'hr:read': 'عرض الموارد البشرية',
+  'hr:manage': 'إدارة الموظفين والحضور',
   'shift:open': 'فتح وردية',
   'shift:close': 'قفل وردية',
   'discount:request': 'طلب خصم',
@@ -130,7 +133,8 @@ const RolePermissions = {
     'bed:read', 'admission:read', 'admission:discharge',
     'er:read', 'er:create', 'er:triage', 'er:manage',
     'inventory:read', 'contracts:read', 'contracts:manage',
-    'quality:read', 'quality:record', 'blood:read', 'report:operational'
+    'quality:read', 'quality:record', 'blood:read', 'report:operational',
+    'hr:read', 'hr:manage'
   ],
   [Roles.MEDICAL_DIRECTOR]: [
     'surgery:read', 'surgery:schedule', 'surgery:checklist', 'surgery:manage', 'cssd:read',
@@ -200,7 +204,7 @@ const RolePermissions = {
     'patient:read', 'quality:read', 'quality:record', 'report:operational', 'blood:read'
   ],
   [Roles.IT_ADMIN]: [
-    'user:manage', 'role:assign', 'audit:read'
+    'user:manage', 'role:assign', 'audit:read', 'hr:read', 'hr:manage'
   ],
   [Roles.DATA_PROTECTION_OFFICER]: [
     'patient:read', 'patient:export', 'audit:read', 'report:operational'

@@ -25,6 +25,7 @@ const inventory = require('./modules/inventory/inventory.service');
 const pharmacy = require('./modules/pharmacy/pharmacy.service');
 const ledger = require('./modules/ledger/ledger.service');
 const contracts = require('./modules/contracts/contracts.service');
+const hr = require('./modules/hr/hr.service');
 const quality = require('./modules/quality/quality.service');
 const bloodBank = require('./modules/blood-bank/blood-bank.service');
 const equipment = require('./modules/equipment/equipment.service');
@@ -473,6 +474,27 @@ function buildApiRouter() {
 
   
   // ---------- Accounting ----------
+
+  // ---------- HR ----------
+  r.get('/hr/employees', authenticate, requirePermission('hr:read'), wrap(async (req, res) => {
+    res.json(await hr.listEmployees(req.user, { activeOnly: req.query.all !== '1' }));
+  }));
+  r.post('/hr/employees', authenticate, requirePermission('hr:manage'), wrap(async (req, res) => {
+    res.status(201).json(await hr.upsertEmployee(req.body, req.user));
+  }));
+  r.get('/hr/attendance', authenticate, requirePermission('hr:read'), wrap(async (req, res) => {
+    res.json(await hr.listAttendance(req.user, { date: req.query.date }));
+  }));
+  r.post('/hr/attendance/check-in', authenticate, requirePermission('hr:manage'), wrap(async (req, res) => {
+    res.json(await hr.checkIn(Number(req.body.employeeId), req.user));
+  }));
+  r.post('/hr/attendance/check-out', authenticate, requirePermission('hr:manage'), wrap(async (req, res) => {
+    res.json(await hr.checkOut(Number(req.body.employeeId), req.user));
+  }));
+  r.post('/hr/attendance/absent', authenticate, requirePermission('hr:manage'), wrap(async (req, res) => {
+    res.json(await hr.markAbsent(Number(req.body.employeeId), req.user, req.body.notes));
+  }));
+
   r.get('/accounting/dashboard', authenticate, requireAnyPermission('report:financial', 'accounting:manage'), wrap(async (req, res) => {
     res.json(await ledger.dashboard(req.user));
   }));

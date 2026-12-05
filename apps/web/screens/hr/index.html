@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>الموارد البشرية | HR</title>
+  <link href="https://fonts.googleapis.com/css2?family=Readex+Pro:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../assets/css/tokens.css" />
+  <link rel="stylesheet" href="../../assets/css/dashboard.css" />
+  <link rel="stylesheet" href="../../assets/css/forms.css" />
+  <link rel="stylesheet" href="../../assets/css/theme.css" />
+  <style>
+    .hr-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4); }
+    @media (max-width: 900px) { .hr-grid { grid-template-columns: 1fr; } }
+    .panel { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--card-radius); padding: var(--space-5); margin-bottom: var(--space-4); }
+    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+    th, td { text-align: right; padding: 8px; border-bottom: 1px solid var(--color-border); }
+    .muted { color: var(--color-text-muted); }
+    .msg { min-height: 22px; color: #4f735c; }
+    .msg.error { color: #a84a43; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; }
+    .field { margin: 0; }
+    .field label { display: block; font-size: 0.78rem; color: var(--color-text-muted); margin-bottom: 4px; }
+    .field input, .field select { padding: 8px; border: 1px solid var(--color-border); border-radius: 8px; font: inherit; background: var(--color-bg); color: var(--color-text-primary); }
+  </style>
+</head>
+<body>
+  <div class="app-layout">
+    <main class="main-content">
+      <header class="top-header">
+        <div><strong style="font-size:1.15rem">الموارد البشرية</strong>
+          <span class="muted" style="margin-right:10px">الموظفون والحضور</span></div>
+        <div class="header-actions">
+          <button class="btn" id="langToggle" type="button"></button>
+          <button class="btn" id="themeToggle" type="button"></button>
+        </div>
+      </header>
+      <div class="page-content">
+        <p class="msg" id="msg" role="status"></p>
+        <div class="hr-grid">
+          <section class="panel">
+            <h2>موظف جديد</h2>
+            <form id="empForm" class="stack">
+              <div class="row">
+                <div class="field"><label>الكود *</label><input id="code" required maxlength="40" /></div>
+                <div class="field"><label>الاسم *</label><input id="name" required maxlength="200" /></div>
+              </div>
+              <div class="row">
+                <div class="field"><label>القسم</label><input id="dept" value="عام" maxlength="80" /></div>
+                <div class="field"><label>المسمى</label><input id="title" maxlength="120" /></div>
+                <div class="field"><label>الهاتف</label><input id="phone" maxlength="30" /></div>
+              </div>
+              <button class="btn btn-primary" type="submit">حفظ الموظف</button>
+            </form>
+            <h3 style="margin-top:20px">قائمة الموظفين</h3>
+            <div id="empList" class="muted">جارٍ التحميل…</div>
+          </section>
+          <section class="panel">
+            <div class="row" style="justify-content:space-between;margin-bottom:12px">
+              <h2 style="margin:0">حضور اليوم</h2>
+              <input type="date" id="attDate" />
+            </div>
+            <div id="attList" class="muted">جارٍ التحميل…</div>
+          </section>
+        </div>
+      </div>
+    </main>
+  </div>
+  <script src="../../assets/js/i18n.js"></script>
+  <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/theme.js"></script>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const msg = (t, err) => { $('msg').textContent = t || ''; $('msg').className = 'msg' + (err ? ' error' : ''); };
+    let employees = [];
+
+    async function loadEmployees() {
+      employees = await api('/hr/employees');
+      const box = $('empList');
+      if (!employees.length) { box.textContent = 'لا يوجد موظفون — أضف من النموذج'; return; }
+      const table = document.createElement('table');
+      table.innerHTML = '<thead><tr><th>الكود</th><th>الاسم</th><th>القسم</th><th>حضور</th></tr></thead>';
+      const tb = document.createElement('tbody');
+      for (const e of employees) {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `<td>${e.employeeCode}</td><td>${e.fullName}</td><td>${e.department || ''}</td>`;
+        const td = document.createElement('td');
+        const cin = document.createElement('button');
+        cin.className = 'btn'; cin.type = 'button'; cin.textContent = 'حضور';
+        cin.onclick = async () => { try { await api('/hr/attendance/check-in', { employeeId: e.id }); msg('تم تسجيل الحضور: ' + e.fullName); await loadAttendance(); } catch (err) { msg(err.message, true); } };
+        const cout = document.createElement('button');
+        cout.className = 'btn'; cout.type = 'button'; cout.textContent = 'انصراف';
+        cout.onclick = async () => { try { await api('/hr/attendance/check-out', { employeeId: e.id }); msg('تم تسجيل الانصراف: ' + e.fullName); await loadAttendance(); } catch (err) { msg(err.message, true); } };
+        const abs = document.createElement('button');
+        abs.className = 'btn'; abs.type = 'button'; abs.textContent = 'غياب';
+        abs.onclick = async () => { try { await api('/hr/attendance/absent', { employeeId: e.id }); msg('تم تسجيل غياب'); await loadAttendance(); } catch (err) { msg(err.message, true); } };
+        td.append(cin, cout, abs);
+        tr.append(td);
+        tb.append(tr);
+      }
+      table.append(tb);
+      box.replaceChildren(table);
+    }
+
+    async function loadAttendance() {
+      const d = $('attDate').value;
+      const list = await api('/hr/attendance' + (d ? ('?date=' + encodeURIComponent(d)) : ''));
+      const box = $('attList');
+      if (!list.length) { box.textContent = 'لا سجلات لهذا اليوم'; return; }
+      const table = document.createElement('table');
+      table.innerHTML = '<thead><tr><th>الموظف</th><th>القسم</th><th>حضور</th><th>انصراف</th><th>الحالة</th></tr></thead>';
+      const tb = document.createElement('tbody');
+      for (const a of list) {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `<td>${a.fullName}</td><td>${a.department || ''}</td>
+          <td>${a.checkInAt ? new Date(a.checkInAt).toLocaleTimeString('ar-EG') : '—'}</td>
+          <td>${a.checkOutAt ? new Date(a.checkOutAt).toLocaleTimeString('ar-EG') : '—'}</td>
+          <td>${a.status}</td>`;
+        tb.append(tr);
+      }
+      table.append(tb);
+      box.replaceChildren(table);
+    }
+
+    $('empForm').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      try {
+        await api('/hr/employees', {
+          employeeCode: $('code').value.trim(),
+          fullName: $('name').value.trim(),
+          department: $('dept').value.trim() || 'عام',
+          jobTitle: $('title').value.trim() || undefined,
+          phone: $('phone').value.trim() || undefined
+        });
+        msg('تم حفظ الموظف');
+        ev.target.reset();
+        $('dept').value = 'عام';
+        await loadEmployees();
+      } catch (e) { msg(e.message, true); }
+    });
+    $('attDate').addEventListener('change', () => loadAttendance().catch((e) => msg(e.message, true)));
+
+    i18n.initToggle($('langToggle'));
+    i18n.ready.then(() => {
+      if (typeof initTheme === 'function') initTheme($('themeToggle'));
+      document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
+      $('attDate').value = new Date().toLocaleDateString('en-CA');
+      return Promise.all([loadEmployees(), loadAttendance()]);
+    }).catch((e) => msg(e.message, true));
+  </script>
+</body>
+</html>
