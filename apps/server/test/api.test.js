@@ -129,6 +129,20 @@ test('patient records cannot be read across branches', async () => {
     fullName: 'Branch Two Confidential Patient', phone: '01022223333'
   }, branch2Token);
   assert.strictEqual(created.status, 201);
+  const branch1Patient = await call('/api/patients', {
+    fullName: 'Branch One Patient', phone: '01022223334'
+  }, branch1Token);
+  assert.strictEqual(branch1Patient.status, 201);
+
+  await auth.createUser({
+    username: 'branch2-supervisor', password, fullName: 'Branch 2 Supervisor',
+    roles: ['reception_supervisor'], branchId: branch2Id
+  });
+  const branch2SupervisorToken = (await login('branch2-supervisor')).body.token;
+  const crossBranchMerge = await call('/api/patients/merge', {
+    sourceId: created.body.id, targetId: branch1Patient.body.id, reason: 'cross-branch security test'
+  }, branch2SupervisorToken);
+  assert.strictEqual(crossBranchMerge.status, 404);
 
   assert.strictEqual((await call(`/api/patients/${created.body.id}`, null, branch1Token)).status, 404);
   assert.strictEqual((await call(`/api/patients/${created.body.id}/timeline`, null, branch1Token)).status, 404);
