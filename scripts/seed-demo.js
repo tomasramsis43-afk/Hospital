@@ -4,6 +4,10 @@
  * Also invoked from docker-compose / Render startCommand.
  */
 require('dotenv').config();
+if (process.env.NODE_ENV === 'production' || process.env.ENABLE_DEMO_SEED !== 'true') {
+  console.error('Demo seed is disabled. Set ENABLE_DEMO_SEED=true in a non-production environment only.');
+  process.exit(1);
+}
 const { Client } = require('pg');
 const { hashPassword } = require('../apps/server/src/core/auth/password');
 
