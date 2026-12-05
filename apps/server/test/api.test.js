@@ -90,6 +90,16 @@ test('patient flow writes audit and access logs', async () => {
   assert.strictEqual(rows.length, 1);
 });
 
+test('public online appointment requests are validated before persistence', async () => {
+  const before = await getPool().query('SELECT COUNT(*)::int AS n FROM online_appointment_requests');
+  const invalid = await call('/api/appointments/online', {
+    fullName: 'Test Request', phone: 'not-a-phone', specialty: 'باطنة'
+  });
+  assert.strictEqual(invalid.status, 400);
+  const after = await getPool().query('SELECT COUNT(*)::int AS n FROM online_appointment_requests');
+  assert.strictEqual(after.rows[0].n, before.rows[0].n);
+});
+
 test('patient records cannot be read across branches', async () => {
   const branchResult = await getPool().query(
     `INSERT INTO branches (name, code) VALUES ('Test Branch 2', 'TEST-BRANCH-2')
