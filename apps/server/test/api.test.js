@@ -184,6 +184,45 @@ test('patient records cannot be read across branches', async () => {
   assert.strictEqual(visitOrders.body.length, 0);
   assert.strictEqual((await call(`/api/orders/${order.body.id}`, null, branch1DoctorToken)).status, 404);
 
+  await auth.createUser({
+    username: 'branch2-lab-tech', password, fullName: 'Branch 2 Lab',
+    roles: ['lab_tech'], branchId: branch2Id
+  });
+  await auth.createUser({
+    username: 'branch2-rad-tech', password, fullName: 'Branch 2 Radiology',
+    roles: ['radiology_tech'], branchId: branch2Id
+  });
+  const branch2LabToken = (await login('branch2-lab-tech')).body.token;
+  const branch2RadToken = (await login('branch2-rad-tech')).body.token;
+  const labOrder = await call('/api/emr/orders', {
+    visitId: visit.body.id, orderType: 'lab', items: [{ name: 'CBC', code: 'CBC' }]
+  }, branch2DoctorToken);
+  assert.strictEqual(labOrder.status, 201);
+  await call(`/api/orders/${labOrder.body.id}/status`, { status: 'paid' }, branch2DoctorToken);
+  const sample = await call('/api/lab/samples', { orderId: labOrder.body.id }, branch2LabToken);
+  assert.strictEqual(sample.status, 201);
+  const labResult = await call('/api/lab/results', {
+    orderId: labOrder.body.id, tests: [{ name: 'Hemoglobin', value: '13', unit: 'g/dL' }]
+  }, branch2LabToken);
+  assert.strictEqual(labResult.status, 201);
+
+  const radiologyOrder = await call('/api/emr/orders', {
+    visitId: visit.body.id, orderType: 'radiology', items: [{ name: 'Chest X-ray' }]
+  }, branch2DoctorToken);
+  assert.strictEqual(radiologyOrder.status, 201);
+  await call(`/api/orders/${radiologyOrder.body.id}/status`, { status: 'paid' }, branch2DoctorToken);
+  const radiologyReport = await call('/api/radiology/reports', {
+    orderId: radiologyOrder.body.id, modality: 'XRAY', impression: 'Normal'
+  }, branch2RadToken);
+  assert.strictEqual(radiologyReport.status, 201);
+
+  const crossBranchLabResults = await call(`/api/patients/${created.body.id}/lab-results`, null, branch1DoctorToken);
+  assert.strictEqual(crossBranchLabResults.status, 200);
+  assert.strictEqual(crossBranchLabResults.body.length, 0);
+  const crossBranchRadiologyReports = await call(`/api/patients/${created.body.id}/radiology-reports`, null, branch1DoctorToken);
+  assert.strictEqual(crossBranchRadiologyReports.status, 200);
+  assert.strictEqual(crossBranchRadiologyReports.body.length, 0);
+
   const crossBranchMerge = await call('/api/patients/merge', {
     sourceId: created.body.id, targetId: branch1Patient.body.id, reason: 'cross-branch security test'
   }, branch2SupervisorToken);
