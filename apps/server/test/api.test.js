@@ -90,6 +90,37 @@ test('patient flow writes audit and access logs', async () => {
   assert.strictEqual(rows.length, 1);
 });
 
+test('patient records cannot be read across branches', async () => {
+  const branchResult = await getPool().query(
+    `INSERT INTO branches (name, code) VALUES ('Test Branch 2', 'TEST-BRANCH-2')
+     ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name RETURNING id`);
+  const branch2Id = branchResult.rows[0].id;
+  await auth.createUser({
+    username: 'branch2-reception', password, fullName: 'Branch 2 Reception',
+    roles: ['reception'], branchId: branch2Id
+  });
+  await auth.createUser({
+    username: 'branch1-reception', password, fullName: 'Branch 1 Reception',
+    roles: ['reception'], branchId: 1
+  });
+  const branch2Token = (await login('branch2-reception')).body.token;
+  const branch1Token = (await login('branch1-reception')).body.token;
+  assert.ok(branch2Token);
+  assert.ok(branch1Token);
+
+  const created = await call('/api/patients', {
+    fullName: 'Branch Two Confidential Patient', phone: '01022223333'
+  }, branch2Token);
+  assert.strictEqual(created.status, 201);
+
+  assert.strictEqual((await call(`/api/patients/${created.body.id}`, null, branch1Token)).status, 404);
+  assert.strictEqual((await call(`/api/patients/${created.body.id}/timeline`, null, branch1Token)).status, 404);
+  assert.strictEqual((await call(`/api/patients/${created.body.id}/card`, null, branch1Token)).status, 404);
+  const search = await call('/api/patients?q=' + encodeURIComponent('Branch Two Confidential Patient'), null, branch1Token);
+  assert.strictEqual(search.status, 200);
+  assert.ok(!search.body.some((patient) => patient.id === created.body.id));
+});
+
 test('audit and access logs cannot be changed', async () => {
   await assert.rejects(getPool().query('DELETE FROM audit_log'), /append-only/);
   await assert.rejects(getPool().query("UPDATE access_log SET context = 'x'"), /append-only/);
