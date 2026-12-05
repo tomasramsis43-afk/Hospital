@@ -345,10 +345,10 @@
         meta.className = 'muted';
         meta.textContent = `${money(r.total)} ج.م — السبب: ${r.reason}${r.requestedByName ? ` — طلبه ${r.requestedByName}` : ''}`;
         info.append(title, meta);
-        if (Number(r.paidAmount) > 0) {
+                if (Number(r.paidAmount) > 0) {
           const warn = document.createElement('div');
           warn.className = 'muted';
-          warn.textContent = 'عليها مدفوعات: لا يمكن اعتماد الإلغاء قبل استردادها.';
+          warn.textContent = 'الفاتورة مدفوعة: سيتم الاسترداد ثم الإلغاء عند الاعتماد.';
           info.append(warn);
         }
         const actions = document.createElement('div');
@@ -357,12 +357,22 @@
         const yes = document.createElement('button');
         yes.className = 'btn btn-primary';
         yes.type = 'button';
-        yes.textContent = 'اعتماد الإلغاء';
-        yes.disabled = Number(r.paidAmount) > 0;
+        yes.textContent = Number(r.paidAmount) > 0 ? 'استرداد ثم إلغاء' : 'اعتماد الإلغاء';
         yes.addEventListener('click', () => run(yes, async () => {
-          if (!window.confirm(`تأكيد إلغاء الفاتورة ${r.invoiceNumber}؟`)) return;
-          await api(`/invoices/cancel-requests/${r.id}/approve`, {}, { idempotencyKey: newKey() });
-          notify(`تم إلغاء الفاتورة ${r.invoiceNumber}`);
+          if (Number(r.paidAmount) > 0) {
+            if (!window.confirm(`سيتم استرداد ${money(r.paidAmount)} ج.م ثم إلغاء الفاتورة ${r.invoiceNumber}. متابعة؟`)) return;
+            const method = window.prompt('طريقة الاسترداد: cash / card / transfer', 'cash');
+            if (!method) return;
+            const reason = window.prompt('سبب الاسترداد/الإلغاء', r.reason || 'إلغاء بطلب الاستقبال');
+            if (!reason || !reason.trim()) return;
+            await api(`/invoices/${r.invoiceId}/refund`, { amount: String(r.paidAmount), method: method.trim(), reason: reason.trim() }, { idempotencyKey: newKey() });
+            await api(`/invoices/cancel-requests/${r.id}/approve`, { note: 'تم الاسترداد ثم الإلغاء' }, { idempotencyKey: newKey() });
+            notify(`تم استرداد وإلغاء الفاتورة ${r.invoiceNumber}`);
+          } else {
+            if (!window.confirm(`تأكيد إلغاء الفاتورة ${r.invoiceNumber}؟`)) return;
+            await api(`/invoices/cancel-requests/${r.id}/approve`, {}, { idempotencyKey: newKey() });
+            notify(`تم إلغاء الفاتورة ${r.invoiceNumber}`);
+          }
           await Promise.all([loadCancelRequests(), loadInvoices()]);
           if (selected?.id === r.invoiceId) await openInvoice(r.invoiceId);
         }));

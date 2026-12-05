@@ -434,15 +434,19 @@ test('cancelling: reception asks, the treasury decides, no approval means no can
   assert.strictEqual(askC2.status, 201);
   assert.strictEqual((await decide(askC2, 'approve', {})).body.invoice.status, 'voided');
 
-  // money on the invoice: no request while paid; payment after a request blocks the approval
+  // paid/partially-paid invoice: reception can request cancellation/refund; treasury refunds then approves
   const e = await send('100');
   assert.strictEqual((await approve(e)).status, 200);
-  const askE = await ask(e);
-  assert.strictEqual(askE.status, 201);
   assert.strictEqual((await callMoney(`/api/invoices/${e.body.id}/pay`, { amount: '10', method: 'cash' }, cash, newKey())).status, 200);
-  assert.strictEqual((await decide(askE, 'approve', {})).status, 409, 'paid since the request was filed');
-  assert.strictEqual((await decide(askE, 'reject', { note: 'تم تحصيل جزء' })).status, 200);
-  assert.strictEqual((await ask(e)).status, 409, 'paid invoices are refunded first');
+  const askE = await ask(e, 'المريض لم يستلم الخدمة');
+  assert.strictEqual(askE.status, 201, 'paid invoice can be requested for cancellation/refund');
+  // approval is blocked while money is still on the invoice (treasury must refund first)
+  assert.strictEqual((await decide(askE, 'approve', {})).status, 409, 'refund required before approval');
+  const refund = await callMoney(`/api/invoices/${e.body.id}/refund`, { amount: '10', method: 'cash', reason: 'إلغاء بعد الدفع' }, cash, newKey());
+  assert.strictEqual(refund.status, 200);
+  const approvedAfterRefund = await decide(askE, 'approve', { note: 'تم الاسترداد ثم الإلغاء' });
+  assert.strictEqual(approvedAfterRefund.status, 200);
+  assert.strictEqual(approvedAfterRefund.body.invoice.status, 'voided');
 
   // segregation of duties: nobody decides their own request or approves their own invoice
   const d = await callMoney('/api/invoices', { visitId: visit.body.id, items: [{ description: 'كشف', amount: '50' }] }, admin, newKey());
