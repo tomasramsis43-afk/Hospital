@@ -38,14 +38,14 @@ async function issueUnit(unitId, patientId, user) {
   requireDb();
   const id = Number(unitId); const pid = Number(patientId);
   if (!id || !pid) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'معرّف الوحدة والمريض مطلوبان', 400);
-  return withTransaction(async (client) => {
+  const result = await withTransaction(async (client) => {
     const { rows } = await client.query(`SELECT * FROM blood_units WHERE id = $1 AND branch_id = $2 FOR UPDATE`, [id, branchOf(user)]);
     const row = rows[0];
     if (!row) throw new AppError(ErrorCodes.NOT_FOUND, 'وحدة الدم غير موجودة', 404);
     if (row.status !== 'available') throw new AppError(ErrorCodes.CONFLICT, 'الوحدة غير متاحة', 409);
     if (row.expiry_date && new Date(row.expiry_date) < new Date(new Date().toDateString())) {
       await client.query(`UPDATE blood_units SET status = 'expired', updated_at = NOW() WHERE id = $1`, [id]);
-      throw new AppError(ErrorCodes.CONFLICT, 'الوحدة منتهية الصلاحية', 409);
+      return { expired: true };
     }
     const { rows: updated } = await client.query(
       `UPDATE blood_units SET status = 'issued', issued_to = $1, issued_at = NOW(), issued_by = $2, updated_at = NOW() WHERE id = $3 RETURNING *`,
@@ -54,6 +54,9 @@ async function issueUnit(unitId, patientId, user) {
     await audit.record(client, { user, action: 'blood.issue_unit', entity: 'blood_unit', entityId: unit.id, after: { patientId: pid } });
     return unit;
   }, user);
+  // Thrown after commit so the 'expired' mark is saved instead of rolled back.
+  if (result.expired) throw new AppError(ErrorCodes.CONFLICT, 'الوحدة منتهية الصلاحية', 409);
+  return result;
 }
 
 async function getAvailableByType(bloodType, user) {
