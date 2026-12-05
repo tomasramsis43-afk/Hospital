@@ -429,12 +429,11 @@ async function ensureBootstrapAdmin() {
     }
     return;
   }
-  if (!password) {
-    logger.warn('ADMIN_PASSWORD not set — skip bootstrap admin');
-    return;
-  }
   const { rows } = await getPool().query('SELECT COUNT(*)::int AS n FROM users');
   if (rows[0].n > 0) return;
+  if (!password) {
+    throw new Error('ADMIN_PASSWORD is required to initialize the first administrator on an empty database');
+  }
   await createUser({
     username,
     password,
