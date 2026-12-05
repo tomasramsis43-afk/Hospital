@@ -36,6 +36,7 @@
 <body>
   <div class="app-layout">
     <main class="main-content">
+      <div style="display:flex;justify-content:flex-end;padding:8px 16px 0"><button class="btn" type="button" id="printPageBtn">طباعة</button></div>
       <header class="top-header">
         <div>
           <strong style="font-size:1.15rem">الطوارئ</strong>
@@ -119,8 +120,11 @@
     </main>
   </div>
 
-  <script src="../../assets/js/i18n.js"></script>
+  <script src="../../assets/js/i18n.js">
+    document.getElementById('printPageBtn')?.addEventListener('click',()=>window.print());
+  </script>
   <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/print.js"></script>
   <script>
     const $ = (id) => document.getElementById(id);
     const roles = session.user?.roles || [];

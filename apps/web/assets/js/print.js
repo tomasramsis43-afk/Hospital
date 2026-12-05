@@ -209,7 +209,82 @@
       <div class="foot">نظام إدارة صيدلية المستشفى — يُرجى مراجعة تاريخ الصلاحية قبل الاستخدام</div>`;
     return openPrintWindow(sale.invoiceNumber || 'صيدلية', body);
   }
-  global.HospitalPrint = { printInvoice, printPaymentReceipt, printPatientFile, printPharmacyInvoice, openPrintWindow, money, esc };
+
+  function printLabResult(result, order, patient) {
+    const r = (result && result.result && result.result.tests) ? result.result : (result || {});
+    const tests = r.tests || result.tests || [];
+    const rows = (tests||[]).map((t) => `<tr>
+      <td>${esc(t.name || '')}</td><td>${esc(t.value ?? '')}</td><td>${esc(t.unit || '')}</td>
+      <td>${esc(t.referenceRange || t.normalRange || '')}</td><td>${esc(t.flag || '')}</td>
+    </tr>`).join('') || '<tr><td colspan="5">لا توجد نتائج</td></tr>';
+    const body = `
+      <div class="head">
+        <div><div class="brand">المستشفى التخصصي</div><div class="sub">تقرير نتيجة معمل</div></div>
+        <div class="meta"><div><strong>${esc((result.sample && result.sample.barcode) || ('#' + ((result.sample && result.sample.id) || r.sampleId || '')))}</strong></div>
+        <div>${esc(((r.reportedAt || r.enteredAt || (result.result && result.result.reportedAt) || '')+'').slice(0,19).replace('T',' '))}</div></div>
+      </div>
+      <table>
+        <tr><th>المريض</th><td>${esc((order && order.patientName) || (patient && patient.fullName) || '')}</td><th>الرقم الطبي</th><td>${esc((order && order.patientMrn) || (patient && patient.mrn) || '')}</td></tr>
+        <tr><th>رقم الطلب</th><td>#${esc((order && order.id) || r.orderId || '')}</td><th>الحالة</th><td><span class="badge">${esc((r.status === 'verified' || (result.result && result.result.status==='verified')) ? 'معتمد' : 'مسودة')}</span></td></tr>
+      </table>
+      <h2>النتائج</h2>
+      <table><thead><tr><th>الفحص</th><th>النتيجة</th><th>الوحدة</th><th>المرجع</th><th>ملاحظة</th></tr></thead><tbody>${rows}</tbody></table>
+      <div class="foot">تمت الطباعة من نظام المستشفى — ${new Date().toLocaleString('ar-EG')}</div>`;
+    return openPrintWindow('نتيجة معمل', body);
+  }
+
+  function printRadiologyReport(report, order, patient) {
+    const body = `
+      <div class="head">
+        <div><div class="brand">المستشفى التخصصي</div><div class="sub">تقرير أشعة</div></div>
+        <div class="meta"><div><strong>تقرير #${esc(report.id || '')}</strong></div>
+        <div>${esc(((report.reportedAt || report.createdAt || '')+'').slice(0,19).replace('T',' '))}</div></div>
+      </div>
+      <table>
+        <tr><th>المريض</th><td>${esc((order && order.patientName) || (patient && patient.fullName) || '')}</td><th>الرقم الطبي</th><td>${esc((order && order.patientMrn) || (patient && patient.mrn) || '')}</td></tr>
+        <tr><th>الفحص</th><td>${esc((order && order.items && order.items[0] && order.items[0].name) || report.modality || '')}</td><th>الحالة</th><td><span class="badge">${esc(report.status === 'verified' ? 'معتمد' : report.status === 'final' ? 'نهائي' : 'مسودة')}</span></td></tr>
+      </table>
+      <h2>الاستنتاج</h2><p style="white-space:pre-wrap">${esc(report.impression || '-')}</p>
+      <h2>التفاصيل</h2><p style="white-space:pre-wrap">${esc(report.findings || '-')}</p>
+      <div class="foot">تمت الطباعة من نظام المستشفى — ${new Date().toLocaleString('ar-EG')}</div>`;
+    return openPrintWindow('تقرير أشعة', body);
+  }
+
+  function printEncounter(encounter) {
+    const p = encounter.patient || {}; const v = encounter.visit || {};
+    const notes = (encounter.notes || []).map((n) => `<tr>
+      <td>${esc(((n.createdAt || '')+'').slice(0,19).replace('T',' '))}</td>
+      <td>${esc(n.chiefComplaint || '')}</td><td>${esc((n.diagnosis || []).join ? (n.diagnosis || []).join(', ') : (n.diagnosis || ''))}</td><td>${esc(n.plan || '')}</td>
+    </tr>`).join('') || '<tr><td colspan="4">لا توجد ملاحظات</td></tr>';
+    const orders = (encounter.orders || []).map((o) => `<tr><td>${esc(o.type || '')}</td><td>${esc((o.items || []).map(i => i.name || i).join(', '))}</td><td>${esc(o.status || '')}</td></tr>`).join('') || '<tr><td colspan="3">لا توجد طلبات</td></tr>';
+    const body = `
+      <div class="head"><div><div class="brand">المستشفى التخصصي</div><div class="sub">ملخص زيارة</div></div>
+      <div class="meta"><div><strong>زيارة #${esc(v.id || '')}</strong></div><div>${esc(((v.createdAt || '')+'').slice(0,19).replace('T',' '))}</div></div></div>
+      <table><tr><th>المريض</th><td>${esc(p.fullName || '')}</td><th>MRN</th><td>${esc(p.mrn || '')}</td></tr>
+      <tr><th>التخصص</th><td>${esc(v.specialty || '')}</td><th>الحالة</th><td>${esc(v.status || '')}</td></tr>
+      <tr><th>الهاتف</th><td>${esc(p.phone || '-')}</td><th>الطبيب</th><td>${esc(v.doctorName || '-')}</td></tr></table>
+      <h2>الملاحظات السريرية</h2>
+      <table><thead><tr><th>الوقت</th><th>الشكوى</th><th>التشخيص</th><th>الخطة</th></tr></thead><tbody>${notes}</tbody></table>
+      <h2>الطلبات</h2>
+      <table><thead><tr><th>النوع</th><th>العناصر</th><th>الحالة</th></tr></thead><tbody>${orders}</tbody></table>
+      <div class="foot">تمت الطباعة من نظام المستشفى — ${new Date().toLocaleString('ar-EG')}</div>`;
+    return openPrintWindow('ملخص زيارة', body);
+  }
+
+  function printGenericReport(title, subtitle, metaRows, tableHeaders, tableRows, footerNote) {
+    const meta = (metaRows || []).map(r => `<tr><th>${esc(r[0])}</th><td>${esc(r[1])}</td><th>${esc(r[2] || '')}</th><td>${esc(r[3] || '')}</td></tr>`).join('');
+    const head = (tableHeaders || []).map(h => `<th>${esc(h)}</th>`).join('');
+    const rows = (tableRows || []).map(r => `<tr>${r.map(c => `<td>${esc(c ?? '')}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${(tableHeaders || []).length || 1}">لا توجد بيانات</td></tr>`;
+    const body = `
+      <div class="head"><div><div class="brand">المستشفى التخصصي</div><div class="sub">${esc(subtitle || title)}</div></div>
+      <div class="meta"><div>${new Date().toLocaleString('ar-EG')}</div></div></div>
+      ${meta ? `<table>${meta}</table>` : ''}
+      <h2>${esc(title)}</h2>
+      <table><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table>
+      <div class="foot">${esc(footerNote || 'تمت الطباعة من نظام المستشفى')}</div>`;
+    return openPrintWindow(title, body);
+  }
+  global.HospitalPrint = { printInvoice, printPaymentReceipt, printPatientFile, printPharmacyInvoice, printLabResult, printRadiologyReport, printEncounter, printGenericReport, openPrintWindow, money, esc };
 
 
 })(typeof window !== 'undefined' ? window : globalThis);

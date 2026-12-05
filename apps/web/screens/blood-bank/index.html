@@ -23,7 +23,8 @@
 <body>
   <div class="app-layout"><main class="main-content">
     <header class="top-header">
-      <div><h1>بنك الدم</h1><span class="list-meta" id="userName"></span></div>
+      <div><h1>بنك الدم</h1>
+          <button class="btn" type="button" id="printPageBtn" style="margin-inline-start:auto">طباعة</button><span class="list-meta" id="userName"></span></div>
       <div class="header-actions">
         <button class="btn" type="button" id="langToggle"></button>
         <button class="btn" type="button" id="themeToggle"></button>
@@ -68,8 +69,11 @@
 
     </div>
   </main></div>
-  <script src="../../assets/js/i18n.js"></script>
+  <script src="../../assets/js/i18n.js">
+    document.getElementById('printPageBtn')?.addEventListener('click',()=>window.print());
+  </script>
   <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/print.js"></script>
   <script>
     const $=id=>document.getElementById(id);
     function msg(t,err=false){const el=$('msg');el.textContent=t||'';el.classList.toggle('error',!!err);el.classList.toggle('ok',!!t&&!err);}

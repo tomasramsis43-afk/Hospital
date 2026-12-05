@@ -530,13 +530,22 @@
         m.className = 'muted';
         m.textContent = `${r.phone || ''} · ${r.specialty || ''}`;
         left.append(n, m);
+        const actions = document.createElement('div'); actions.style.display='flex'; actions.style.gap='6px';
         const ok = document.createElement('button');
         ok.className = 'btn btn-primary'; ok.type = 'button'; ok.textContent = 'قبول';
         ok.addEventListener('click', () => run(ok, async () => {
           await api(`/appointments/online/${r.id}/decide`, { decision: 'accepted' });
-          notify('تم القبول'); await loadOnline(); await loadAppts();
+          notify('تم قبول الطلب'); await loadOnline(); await loadAppts();
         }));
-        row.append(left, ok);
+        const no = document.createElement('button');
+        no.className = 'btn'; no.type = 'button'; no.textContent = 'رفض';
+        no.addEventListener('click', () => run(no, async () => {
+          const note = window.prompt('سبب الرفض (اختياري)') || '';
+          await api(`/appointments/online/${r.id}/decide`, { decision: 'rejected', note });
+          notify('تم رفض الطلب'); await loadOnline();
+        }));
+        actions.append(ok,no);
+        row.append(left, actions);
         box.append(row);
       }
     }

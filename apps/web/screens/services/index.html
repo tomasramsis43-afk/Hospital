@@ -53,6 +53,7 @@
       <header class="top-header">
         <div>
           <h1>إدارة الخدمات والأسعار</h1>
+          <button class="btn" type="button" id="printPageBtn" style="margin-inline-start:auto">طباعة</button>
           <span class="list-meta" id="userName"></span>
         </div>
         <div class="header-actions">
@@ -143,8 +144,11 @@
       </div>
     </main>
   </div>
-  <script src="../../assets/js/i18n.js"></script>
+  <script src="../../assets/js/i18n.js">
+    document.getElementById('printPageBtn')?.addEventListener('click',()=>window.print());
+  </script>
   <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/print.js"></script>
   <script>
     const $ = (id) => document.getElementById(id);
     const cats = {

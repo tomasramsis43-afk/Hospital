@@ -156,6 +156,7 @@
 
   <script src="../../assets/js/i18n.js"></script>
   <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/print.js"></script>
   <script>
     // Theme toggle
     const toggle = document.getElementById('themeToggle');
@@ -232,6 +233,17 @@
       return pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
     }
 
+    document.getElementById('printDashBtn')?.addEventListener('click', () => {
+      try {
+        const rows = [
+          ['مرضى جدد', document.getElementById('kpi-patients').textContent],
+          ['الزيارات اليوم', document.getElementById('kpi-visits').textContent],
+          ['إيراد اليوم', document.getElementById('kpi-revenue').textContent],
+          ['إشغال الأسرة', document.getElementById('bed-occ-value').textContent],
+        ];
+        HospitalPrint.printGenericReport('لوحة القيادة', 'ملخص يومي', [['التاريخ', new Date().toLocaleDateString('ar-EG'), '', '']], ['المؤشر','القيمة'], rows);
+      } catch(e){ alert(e.message); }
+    });
     async function loadDashboard() {
       try {
         const d = await api('/reports/dashboard');

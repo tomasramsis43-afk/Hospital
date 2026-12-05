@@ -34,6 +34,7 @@
     <main class="main-content">
       <header class="top-header">
         <h1 data-i18n="nav.or"></h1>
+          <button class="btn" type="button" id="printPageBtn" style="margin-inline-start:auto">طباعة</button>
         <div class="header-actions">
           <span class="list-meta" id="userName"></span>
           <button class="btn" id="langToggle" type="button"></button>
@@ -135,8 +136,11 @@
     </main>
   </div>
 
-  <script src="../../assets/js/i18n.js"></script>
+  <script src="../../assets/js/i18n.js">
+    document.getElementById('printPageBtn')?.addEventListener('click',()=>window.print());
+  </script>
   <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/print.js"></script>
   <script>
     const $ = (id) => document.getElementById(id);
     const t = (key, vars) => i18n.t(key, vars);
