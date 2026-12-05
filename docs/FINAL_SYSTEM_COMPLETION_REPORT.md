@@ -50,11 +50,14 @@
 - Pay uses patient remaining under insurance
 
 ## 6. Tests
-- `apps/server/test/financial-workflow.test.js` (1000/400/600 + overpay) — requires live `DATABASE_URL`
-- Not executed on Render free tier in this session
+- Verified 2026-12-05 on a fresh local PostgreSQL 16: all 29 migrations apply; `npm test` = **40 / 40 pass** (auth, RBAC, audit, patients, booking, billing, concurrent double-pay, discounts, EMR, lab/rad, inpatient, ER, surgery, 2FA, waiting receipt, 1000/400/600 workflow, overpay rejection, pharmacy, accounting balance, field encryption)
+- Bug found and fixed by this run: `createInvoice` (patientId path, no open visit) failed with `inconsistent types deduced for parameter $2` — now explicit casts in `billing.service.js`
+- Seed bug fixed: CSSD trays insert used a non-existent `status` column and was silently skipped
+- Test script now runs files serially (`--test-concurrency=1`) because test files share one database
+- Not covered yet: load test (20 concurrent users), browser E2E
 
 ## 7. Remaining gaps (honest)
-- HR / payroll not implemented
+- HR / payroll: migrations 0027–0028 and `hr.service.js` exist; end-to-end payroll → accounting → treasury posting not verified
 - Full button-by-button audit of every secondary screen
 - Formal AR ledger on invoice issue (still cash-basis on payment)
 - Load/performance testing

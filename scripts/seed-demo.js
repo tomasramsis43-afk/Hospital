@@ -216,12 +216,12 @@ async function main() {
       ];
       for (const [code, name] of trays) {
         await client.query(
-          `INSERT INTO sterile_trays (code, name, status, branch_id)
-           VALUES ($1::text, $2::text, 'available', 1)
+          `INSERT INTO sterile_trays (code, name, branch_id)
+           VALUES ($1::text, $2::text, 1)
            ON CONFLICT DO NOTHING`, [code, name]).catch(async () => {
             await client.query(
-              `INSERT INTO sterile_trays (code, name, status, branch_id)
-               SELECT $1::text, $2::text, 'available', 1
+              `INSERT INTO sterile_trays (code, name, branch_id)
+               SELECT $1::text, $2::text, 1
                WHERE NOT EXISTS (SELECT 1 FROM sterile_trays WHERE code = $1::text AND branch_id = 1)`,
               [code, name]);
           });

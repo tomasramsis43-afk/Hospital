@@ -14,7 +14,7 @@
     "dev:web": "echo 'Open apps/web/screens/dashboard/index.html'",
     "db:migrate": "node scripts/init-schema.js",
     "db:encrypt-fields": "node scripts/encrypt-fields.js",
-    "test": "node --test apps/server/test/*.test.js",
+    "test": "node --test --test-concurrency=1 apps/server/test/*.test.js",
     "db:init": "node scripts/init-schema.js",
     "start:prod": "node scripts/init-schema.js && node scripts/seed-demo.js && node apps/server/src/main.js",
     "db:seed": "node scripts/seed-demo.js",

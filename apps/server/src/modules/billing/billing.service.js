@@ -145,9 +145,9 @@ async function createInvoice({ visitId = null, patientId = null, specialty = nul
         const spec = (specialty && String(specialty).trim()) || 'عام';
         const ins = await client.query(
           `INSERT INTO visits (visit_number, patient_id, specialty, visit_type, branch_id, opened_by, queue_number)
-           VALUES ('VIS' || lpad(nextval('visit_seq')::text, 8, '0'), $1, $2, 'clinic', $3, $4,
+           VALUES ('VIS' || lpad(nextval('visit_seq')::text, 8, '0'), $1, $2::text, 'clinic', $3::int, $4,
              COALESCE((SELECT COALESCE(MAX(queue_number),0)+1 FROM visits
-                       WHERE branch_id = $3 AND specialty = $2 AND opened_at::date = CURRENT_DATE), 1))
+                       WHERE branch_id = $3::int AND specialty = $2::text AND opened_at::date = CURRENT_DATE), 1))
            RETURNING id, patient_id, branch_id`,
           [pid, spec, branchOf(user), userId(user)]);
         visit = ins.rows[0];
