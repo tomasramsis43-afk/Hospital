@@ -59,8 +59,9 @@ async function upsertDrug(data, user) {
     sku, name, genericName = null, manufacturer = null, barcode = null,
     unit = 'علبة', minStock = 10, reorderLevel = null,
     unitCost = 0, sellPrice = 0, isControlled = false,
-    scheduleClass = 'none', vatRate = 14, branchId = branchOf(user)
+    scheduleClass = 'none', vatRate = 14
   } = data;
+  const branchId = branchOf(user);
   if (!sku || !name) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'الكود والاسم مطلوبان', 400);
   const allowed = ['none', 'table1', 'table2', 'table3', 'narcotic'];
   const sched = allowed.includes(scheduleClass) ? scheduleClass : 'none';
@@ -168,6 +169,12 @@ async function createSale(data, user) {
   if (!items.length) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'أضف صنفاً واحداً على الأقل', 400);
 
   return withTransaction(async (client) => {
+    if (patientId) {
+      const patient = await client.query(
+        'SELECT id FROM patients WHERE id = $1 AND branch_id = $2 AND is_active = true',
+        [patientId, branchOf(user)]);
+      if (!patient.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'المريض غير موجود', 404);
+    }
     const lineRows = [];
     let subtotal = 0;
     for (const line of items) {
@@ -465,6 +472,12 @@ async function createPurchase(data, user) {
   if (!items.length) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'أضف بنود شراء', 400);
 
   return withTransaction(async (client) => {
+    if (supplierId) {
+      const supplier = await client.query(
+        'SELECT id FROM pharmacy_suppliers WHERE id = $1 AND branch_id = $2 AND active = true',
+        [supplierId, branchOf(user)]);
+      if (!supplier.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'المورد غير موجود', 404);
+    }
     let subtotal = 0;
     let vatAmount = 0;
     const prepared = [];
