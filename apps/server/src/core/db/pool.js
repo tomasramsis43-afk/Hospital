@@ -147,8 +147,8 @@ async function withTransaction(fn, user) {
 }
 
 /**
- * Read queries with RLS session vars (no transaction). Prevents invoices/services
- * from vanishing when the DB role enforces row-level security.
+ * Run read queries inside a transaction so SET LOCAL context remains active
+ * for every statement and is cleared before the pooled connection is reused.
  */
 async function withUserContext(user, fn) {
   const p = getPool();
@@ -161,8 +161,14 @@ async function withUserContext(user, fn) {
   }
   const client = await p.connect();
   try {
+    await client.query('BEGIN READ ONLY');
     await applyUserContext(client, user);
-    return await fn(client);
+    const result = await fn(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (err) {
+    try { await client.query('ROLLBACK'); } catch (_) {}
+    throw err;
   } finally {
     client.release();
   }
