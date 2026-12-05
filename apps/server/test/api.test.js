@@ -183,6 +183,9 @@ test('patient records cannot be read across branches', async () => {
 
   const visit = await call('/api/visits', { patientId: created.body.id, specialty: 'باطنة' }, branch2Token);
   assert.strictEqual(visit.status, 201);
+  assert.strictEqual((await call('/api/er/tickets', {
+    patientId: branch1Patient.body.id, visitId: visit.body.id, complaint: 'visit belongs to another branch'
+  }, branch1Token)).status, 404);
   const note = await call('/api/emr/notes', {
     visitId: visit.body.id, chiefComplaint: 'Confidential branch 2 note'
   }, branch2DoctorToken);
