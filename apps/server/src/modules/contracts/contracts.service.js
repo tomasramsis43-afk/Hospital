@@ -109,9 +109,10 @@ function calculateCoverage(contract, totalAmount) {
   };
 }
 
-async function getPatientContract(patientId, user) {
+async function getPatientContract(patientId, user, client = null) {
   requireDb();
-  const { rows } = await getPool().query(
+  // Inside a transaction callers must pass their client: a second pool connection per request deadlocks the pool under load
+  const { rows } = await (client || getPool()).query(
     `SELECT pc.id, pc.membership_number, pc.linked_at,
             c.id AS contract_id, c.company_name, c.contract_number, c.start_date, c.end_date,
             c.coverage_percent, c.hospital_share_percent, c.max_coverage_amount, c.requires_approval_above, c.active

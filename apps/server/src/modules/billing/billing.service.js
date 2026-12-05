@@ -172,7 +172,7 @@ async function createInvoice({ visitId = null, patientId = null, specialty = nul
     // Patient contract (coverage + optional negotiated prices) — never block billing if contracts fail
     let linked = null;
     try {
-      linked = await contracts.getPatientContract(visit.patient_id, user);
+      linked = await contracts.getPatientContract(visit.patient_id, user, client);
     } catch (err) {
       logger.warn('contract lookup skipped during invoice create', { message: err.message, patientId: visit.patient_id });
     }

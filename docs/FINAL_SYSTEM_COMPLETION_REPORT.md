@@ -54,12 +54,11 @@
 - Bug found and fixed by this run: `createInvoice` (patientId path, no open visit) failed with `inconsistent types deduced for parameter $2` — now explicit casts in `billing.service.js`
 - Seed bug fixed: CSSD trays insert used a non-existent `status` column and was silently skipped
 - Test script now runs files serially (`--test-concurrency=1`) because test files share one database
-- Not covered yet: load test (20 concurrent users), browser E2E
+- Not covered yet: browser E2E
 
 ## 7. Remaining gaps (honest)
 - HR / payroll: migrations 0027–0028 and `hr.service.js` exist; end-to-end payroll → accounting → treasury posting not verified
 - Full button-by-button audit of every secondary screen
-- Load/performance testing
 - 2FA enforcement depends on env `REQUIRE_2FA`
 - Live clinical loop (doctor/lab after pay) needs user confirmation on production
 
@@ -69,6 +68,15 @@ Start command must remain:
 node scripts/init-schema.js && node scripts/seed-demo.js && npm start
 ```
 After seed fix commit `a4e3f53+`, deploy must show `Seed complete` then process stay up.
+
+## 8c. Load test (added 2026-12-05) — `node scripts/load-test.js 20 10`
+20 concurrent users × 10 rounds (search, create patient, invoice, approve, 2 partial collections), local PostgreSQL 16, single Node process:
+- 1,203 requests in 7.0 s (~172 req/s), 0 errors, 0 non-2xx
+- p95 latency: search 193 ms, invoice create 338 ms, collection 184–204 ms
+- Integrity: collected 30,000.00 = expected 30,000.00; no overpaid invoices; journal debit = credit
+- **Production bug found by this test and fixed:** with ≥10 concurrent invoice creations the API froze (deadlock: `createInvoice` held a pool connection and `getPatientContract` requested a second one; pool max = 10). Now the transaction client is passed through.
+- API rate limit raised from 600 to 1500 req/min per IP (hospital staff share one public IP behind NAT); override with `API_RATE_LIMIT`.
+- Not measured: Neon/Render network latency, CPU/memory profile, browser E2E.
 
 ## 8a. Accrual accounting for invoices (added 2026-12-05)
 - Issuing an invoice posts Dr 1300 Receivables / Cr 4100 Revenue (once, marker entry `invoice_issue`); no cash is recorded before collection.
