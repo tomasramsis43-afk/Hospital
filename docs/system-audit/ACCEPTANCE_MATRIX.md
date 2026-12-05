@@ -17,3 +17,6 @@
 
 | Lab worklist after pay | ✅ code | getWorklist + routeAfterPayment |
 | Doctor queue after clinic pay | ✅ code | visits.queue_status=waiting |
+
+| Call next from doctor | ✅ code | POST /visits/queue/call-next |
+| Complete visit | ✅ code | POST /visits/:id/complete |

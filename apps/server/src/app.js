@@ -184,8 +184,11 @@ function buildApiRouter() {
     const { specialty, limit } = req.query;
     res.json(await visits.listOpenVisits({ branchId: req.user.branchId, specialty, limit }, req.user));
   }));
-  r.post('/visits/queue/call-next', authenticate, requirePermission('queue:manage'), validate('callNext'), wrap(async (req, res) => {
+  r.post('/visits/queue/call-next', authenticate, requireAnyPermission('queue:manage', 'emr:write'), validate('callNext'), wrap(async (req, res) => {
     res.json(await visits.callNext(req.body.specialty, req.user));
+  }));
+  r.post('/visits/:id/complete', authenticate, requireAnyPermission('emr:write', 'visit:create'), intParam, wrap(async (req, res) => {
+    res.json(await visits.completeVisit(req.params.id, req.user));
   }));
   r.get('/visits/:id', authenticate, requirePermission('visit:read'), intParam, wrap(async (req, res) => {
     res.json(await visits.getVisitById(req.params.id, req.user));

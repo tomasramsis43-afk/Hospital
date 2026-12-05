@@ -62,7 +62,18 @@
         <p class="message" id="message" role="status"></p>
         <div class="doctor-grid">
           <section class="panel">
-            <div class="panel-title"><span>قائمة الانتظار</span><button class="mini" id="refreshVisits" type="button">تحديث</button></div>
+            <div class="panel-title"><span>قائمة الانتظار</span>
+              <span style="display:flex;gap:6px">
+                <button class="mini" id="callNextBtn" type="button">نداء التالي</button>
+                <button class="mini" id="refreshVisits" type="button">تحديث</button>
+              </span>
+            </div>
+            <div class="field"><label>تخصص النداء</label>
+              <select id="callSpecialty"><option value="عام">عام</option><option value="باطنة">باطنة</option>
+              <option value="أطفال">أطفال</option><option value="عظام">عظام</option>
+              <option value="نساء وتوليد">نساء وتوليد</option><option value="جراحة">جراحة</option>
+              <option value="جلدية">جلدية</option></select>
+            </div>
             <div class="field"><input id="visitFilter" placeholder="بحث بالاسم أو رقم الزيارة" /></div>
             <div id="visitList"><div class="muted">جارٍ التحميل…</div></div>
           </section>
@@ -77,6 +88,9 @@
                 <div class="muted" id="visitMeta"></div>
               </div>
               <div id="allergyBox"></div>
+              <div class="actions" style="margin:8px 0">
+                <button class="btn btn-primary" type="button" id="completeVisitBtn">إنهاء الزيارة</button>
+              </div>
 
               <details style="margin:10px 0">
                 <summary class="muted" style="cursor:pointer">التاريخ المرضي السابق (<span id="historyCount">0</span>)</summary>
@@ -343,6 +357,23 @@
     }
 
     $('refreshVisits').addEventListener('click', (e) => run(e.currentTarget, loadVisits));
+    $('callNextBtn')?.addEventListener('click', (e) => run(e.currentTarget, async () => {
+      const specialty = $('callSpecialty').value || 'عام';
+      const v = await api('/visits/queue/call-next', { specialty });
+      notify(`نداء: ${v.patientName || v.visitNumber || ''} · دور ${v.queueNumber || ''}`);
+      await loadVisits();
+      if (v.id) await openEncounter(v.id);
+    }));
+    $('completeVisitBtn')?.addEventListener('click', (e) => run(e.currentTarget, async () => {
+      if (!current?.visit?.id) throw new Error('اختر زيارة أولاً');
+      await api(`/visits/${current.visit.id}/complete`, {});
+      notify('تم إنهاء الزيارة');
+      current = null;
+      $('encounterPanel').hidden = true;
+      $('ordersPanel').hidden = true;
+      $('emptyPanel').hidden = false;
+      await loadVisits();
+    }));
     $('visitFilter').addEventListener('input', renderVisits);
     $('saveNote').addEventListener('click', (e) => run(e.currentTarget, saveNote));
     

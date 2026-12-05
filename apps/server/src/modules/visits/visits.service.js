@@ -218,7 +218,11 @@ async function listOpenVisitsDb({ branchId, specialty, limit = 50 }, user) {
     const res = await client.query(
       `SELECT v.*, p.full_name AS patient_name, p.mrn AS patient_mrn
        FROM visits v JOIN patients p ON p.id = v.patient_id
-       WHERE ${where.join(' AND ')} ORDER BY v.opened_at ASC LIMIT $${params.length}`, params);
+       WHERE ${where.join(' AND ')}
+       ORDER BY CASE v.queue_status
+                  WHEN 'waiting' THEN 0 WHEN 'called' THEN 1 WHEN 'in_service' THEN 2 ELSE 3 END,
+                v.queue_number NULLS LAST, v.opened_at ASC
+       LIMIT $${params.length}`, params);
     return res.rows.map(rowToVisit);
   });
 }
@@ -251,6 +255,22 @@ async function callNextDb(specialty, user) {
   return v;
 }
 
+
+async function completeVisitDb(visitId, user) {
+  const updated = await withTransaction(async (client) => {
+    const { rows } = await client.query(
+      `UPDATE visits SET status = 'completed', queue_status = 'done', closed_at = NOW()
+       WHERE id = $1 AND branch_id = $2 AND status = 'open'
+       RETURNING *`, [visitId, user?.branchId || 1]);
+    if (!rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'الزيارة غير موجودة أو مغلقة', 404);
+    await audit.record(client, { user, action: 'visit.complete', entity: 'visit', entityId: visitId,
+      after: { status: 'completed' } });
+    return rowToVisit(rows[0]);
+  }, user);
+  outbox.notify();
+  return updated;
+}
+
 // ---------------- Public API ----------------
 
 const openVisit = (data, user) => isDatabaseMock() ? openVisitMem(data, user) : openVisitDb(data, user);
@@ -259,6 +279,11 @@ async function getVisitById(id, user) {
   const visit = await getVisitByIdDb(id);
   await audit.recordAccess(user, [visit.patientId], 'visit.view');
   return visit;
+}
+
+async function completeVisit(visitId, user) {
+  if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'غير متاح في الوضع التجريبي', 503);
+  return completeVisitDb(visitId, user);
 }
 
 async function listOpenVisits(query, user) {
@@ -270,6 +295,7 @@ async function listOpenVisits(query, user) {
 const callNext = (specialty, user) => isDatabaseMock() ? callNextMem(specialty, user) : callNextDb(specialty, user);
 
 module.exports = {
+  completeVisit,
   nextQueueNumber,
   openVisit,
   getVisitById,
