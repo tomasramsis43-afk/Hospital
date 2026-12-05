@@ -252,11 +252,29 @@ async function addAttachment(data, user) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'المريض واسم الملف ومفتاح التخزين مطلوبة', 400);
   }
   return withTransaction(async (client) => {
+    const branchId = branchOf(user);
+    const patient = await client.query(
+      'SELECT id FROM patients WHERE id = $1 AND branch_id = $2 AND is_active = true',
+      [patientId, branchId]);
+    if (!patient.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'المريض غير موجود', 404);
+    if (visitId) {
+      const visit = await client.query(
+        'SELECT id FROM visits WHERE id = $1 AND patient_id = $2 AND branch_id = $3',
+        [visitId, patientId, branchId]);
+      if (!visit.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'الزيارة غير موجودة', 404);
+    }
+    if (noteId) {
+      const note = await client.query(
+        `SELECT n.id FROM emr_notes n JOIN visits v ON v.id = n.visit_id
+          WHERE n.id = $1 AND n.patient_id = $2 AND v.branch_id = $3 AND n.is_active = true`,
+        [noteId, patientId, branchId]);
+      if (!note.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'الملاحظة الطبية غير موجودة', 404);
+    }
     const { rows } = await client.query(
       `INSERT INTO emr_attachments
          (patient_id, visit_id, note_id, file_name, content_type, size_bytes, storage_key, description, uploaded_by, branch_id)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
-      [patientId, visitId, noteId, fileName, contentType, Number(sizeBytes) || 0, storageKey, description, user?.id ?? null, user?.branchId || 1]);
+      [patientId, visitId, noteId, fileName, contentType, Number(sizeBytes) || 0, storageKey, description, user?.id ?? null, branchId]);
     const a = rows[0];
     await audit.record(client, { user, action: 'emr.attachment_add', entity: 'emr_attachment', entityId: a.id,
       after: { patientId, fileName } });
