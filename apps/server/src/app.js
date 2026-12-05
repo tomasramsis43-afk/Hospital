@@ -494,6 +494,18 @@ function buildApiRouter() {
   r.post('/hr/attendance/absent', authenticate, requirePermission('hr:manage'), wrap(async (req, res) => {
     res.json(await hr.markAbsent(Number(req.body.employeeId), req.user, req.body.notes));
   }));
+  r.get('/hr/payroll', authenticate, requirePermission('hr:read'), wrap(async (req, res) => {
+    res.json(await hr.listPayrollRuns(req.user));
+  }));
+  r.get('/hr/payroll/:id', authenticate, requirePermission('hr:read'), intParam, wrap(async (req, res) => {
+    res.json(await hr.getPayrollRun(req.params.id, req.user));
+  }));
+  r.post('/hr/payroll/generate', authenticate, requirePermission('hr:manage'), wrap(async (req, res) => {
+    res.status(201).json(await hr.generatePayroll(req.body, req.user));
+  }));
+  r.post('/hr/payroll/:id/approve', authenticate, requirePermission('hr:manage'), intParam, wrap(async (req, res) => {
+    res.json(await hr.approvePayroll(req.params.id, req.user));
+  }));
 
   r.get('/accounting/dashboard', authenticate, requireAnyPermission('report:financial', 'accounting:manage'), wrap(async (req, res) => {
     res.json(await ledger.dashboard(req.user));

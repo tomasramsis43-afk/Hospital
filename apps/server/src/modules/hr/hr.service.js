@@ -20,7 +20,8 @@ const mapEmp = (r) => ({
   hireDate: r.hire_date,
   userId: r.user_id,
   isActive: r.is_active,
-  branchId: r.branch_id
+  branchId: r.branch_id,
+  baseSalary: r.base_salary != null ? Number(r.base_salary) : 0
 });
 
 const mapAtt = (r) => ({
@@ -60,7 +61,8 @@ async function upsertEmployee(data, user) {
     phone = null,
     hireDate = null,
     userId = null,
-    isActive = true
+    isActive = true,
+    baseSalary = 0
   } = data;
   if (!employeeCode || !fullName) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'كود الموظف والاسم مطلوبان', 400);
@@ -70,9 +72,9 @@ async function upsertEmployee(data, user) {
       const { rows } = await client.query(
         `UPDATE employees SET
            employee_code = $2, full_name = $3, department = $4, job_title = $5,
-           phone = $6, hire_date = $7, user_id = $8, is_active = $9
-         WHERE id = $1 AND branch_id = $10 RETURNING *`,
-        [id, employeeCode, fullName, department, jobTitle, phone, hireDate, userId, isActive, branchOf(user)]
+           phone = $6, hire_date = $7, user_id = $8, is_active = $9, base_salary = $10
+         WHERE id = $1 AND branch_id = $11 RETURNING *`,
+        [id, employeeCode, fullName, department, jobTitle, phone, hireDate, userId, isActive, Number(baseSalary) || 0, branchOf(user)]
       );
       if (!rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'الموظف غير موجود', 404);
       await audit.record(client, { user, action: 'hr.employee_update', entity: 'employee', entityId: id });
@@ -80,8 +82,8 @@ async function upsertEmployee(data, user) {
     }
     const { rows } = await client.query(
       `INSERT INTO employees
-         (employee_code, full_name, department, job_title, phone, hire_date, user_id, is_active, branch_id)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+         (employee_code, full_name, department, job_title, phone, hire_date, user_id, is_active, branch_id, base_salary)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
        ON CONFLICT (branch_id, employee_code) DO UPDATE SET
          full_name = EXCLUDED.full_name,
          department = EXCLUDED.department,
@@ -89,9 +91,10 @@ async function upsertEmployee(data, user) {
          phone = EXCLUDED.phone,
          hire_date = EXCLUDED.hire_date,
          user_id = EXCLUDED.user_id,
-         is_active = EXCLUDED.is_active
+         is_active = EXCLUDED.is_active,
+         base_salary = EXCLUDED.base_salary
        RETURNING *`,
-      [employeeCode, fullName, department, jobTitle, phone, hireDate, userId, isActive, branchOf(user)]
+      [employeeCode, fullName, department, jobTitle, phone, hireDate, userId, isActive, branchOf(user), Number(baseSalary) || 0]
     );
     await audit.record(client, { user, action: 'hr.employee_upsert', entity: 'employee', entityId: rows[0].id });
     return mapEmp(rows[0]);
@@ -181,4 +184,134 @@ async function markAbsent(employeeId, user, notes = null) {
   }, user);
 }
 
-module.exports = { listEmployees, upsertEmployee, listAttendance, checkIn, checkOut, markAbsent };
+
+/**
+ * Generate/rebuild draft payroll for year-month.
+ * Net = base * (presentDays / workingDays) with absent deduction; present = status present with check-in.
+ */
+async function generatePayroll({ year, month, workingDays = 30 }, user) {
+  requireDb();
+  const y = Number(year);
+  const m = Number(month);
+  const wd = Math.max(1, Number(workingDays) || 30);
+  if (!y || !m || m < 1 || m > 12) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'سنة وشهر غير صالحين', 400);
+  }
+  return withTransaction(async (client) => {
+    const existing = await client.query(
+      `SELECT * FROM payroll_runs WHERE branch_id = $1 AND period_year = $2 AND period_month = $3 FOR UPDATE`,
+      [branchOf(user), y, m]
+    );
+    if (existing.rows[0] && existing.rows[0].status !== 'draft') {
+      throw new AppError(ErrorCodes.CONFLICT, 'مسير الرواتب معتمد أو مدفوع ولا يمكن إعادة توليده', 409);
+    }
+    let runId;
+    if (existing.rows[0]) {
+      runId = existing.rows[0].id;
+      await client.query('DELETE FROM payroll_lines WHERE run_id = $1', [runId]);
+    } else {
+      const ins = await client.query(
+        `INSERT INTO payroll_runs (period_year, period_month, status, branch_id, created_by)
+         VALUES ($1,$2,'draft',$3,$4) RETURNING id`,
+        [y, m, branchOf(user), user?.id ?? null]
+      );
+      runId = ins.rows[0].id;
+    }
+    const emps = await client.query(
+      `SELECT * FROM employees WHERE branch_id = $1 AND is_active = true`, [branchOf(user)]);
+    let totalGross = 0;
+    let totalDed = 0;
+    let totalNet = 0;
+    for (const e of emps.rows) {
+      const att = await client.query(
+        `SELECT
+           COUNT(*) FILTER (WHERE status = 'present' AND check_in_at IS NOT NULL)::int AS present_days,
+           COUNT(*) FILTER (WHERE status = 'absent')::int AS absent_days
+         FROM attendance_records
+         WHERE employee_id = $1 AND branch_id = $2
+           AND work_date >= make_date($3,$4,1)
+           AND work_date < (make_date($3,$4,1) + INTERVAL '1 month')`,
+        [e.id, branchOf(user), y, m]
+      );
+      const presentDays = att.rows[0].present_days || 0;
+      const absentDays = att.rows[0].absent_days || 0;
+      const base = Number(e.base_salary) || 0;
+      // If no attendance recorded, assume full month (avoid zeroing everyone before attendance use)
+      const ratio = (presentDays + absentDays) === 0 ? 1 : Math.min(1, presentDays / wd);
+      const gross = Math.round(base * ratio * 100) / 100;
+      const deductions = Math.round((base - gross) * 100) / 100;
+      const net = gross;
+      totalGross += gross;
+      totalDed += deductions;
+      totalNet += net;
+      await client.query(
+        `INSERT INTO payroll_lines (run_id, employee_id, base_salary, present_days, absent_days, gross, deductions, net)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+        [runId, e.id, base, presentDays, absentDays, gross, deductions, net]
+      );
+    }
+    const { rows } = await client.query(
+      `UPDATE payroll_runs SET total_gross = $2, total_deductions = $3, total_net = $4, status = 'draft'
+       WHERE id = $1 RETURNING *`,
+      [runId, totalGross, totalDed, totalNet]
+    );
+    await audit.record(client, { user, action: 'hr.payroll_generate', entity: 'payroll_run', entityId: runId,
+      after: { year: y, month: m, totalNet } });
+    return { id: rows[0].id, year: y, month: m, status: rows[0].status,
+      totalGross, totalDeductions: totalDed, totalNet };
+  }, user);
+}
+
+async function listPayrollRuns(user) {
+  requireDb();
+  return withUserContext(user, async (client) => {
+    const { rows } = await client.query(
+      `SELECT * FROM payroll_runs WHERE branch_id = $1
+        ORDER BY period_year DESC, period_month DESC LIMIT 24`, [branchOf(user)]);
+    return rows.map((r) => ({
+      id: r.id, year: r.period_year, month: r.period_month, status: r.status,
+      totalGross: Number(r.total_gross), totalDeductions: Number(r.total_deductions),
+      totalNet: Number(r.total_net), createdAt: r.created_at, approvedAt: r.approved_at
+    }));
+  });
+}
+
+async function getPayrollRun(id, user) {
+  requireDb();
+  return withUserContext(user, async (client) => {
+    const { rows } = await client.query(
+      'SELECT * FROM payroll_runs WHERE id = $1 AND branch_id = $2', [id, branchOf(user)]);
+    if (!rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'مسير الرواتب غير موجود', 404);
+    const lines = await client.query(
+      `SELECT l.*, e.employee_code, e.full_name, e.department
+         FROM payroll_lines l JOIN employees e ON e.id = l.employee_id
+        WHERE l.run_id = $1 ORDER BY e.department, e.full_name`, [id]);
+    const r = rows[0];
+    return {
+      id: r.id, year: r.period_year, month: r.period_month, status: r.status,
+      totalGross: Number(r.total_gross), totalDeductions: Number(r.total_deductions),
+      totalNet: Number(r.total_net),
+      lines: lines.rows.map((l) => ({
+        employeeId: l.employee_id, employeeCode: l.employee_code, fullName: l.full_name,
+        department: l.department, baseSalary: Number(l.base_salary),
+        presentDays: l.present_days, absentDays: l.absent_days,
+        gross: Number(l.gross), deductions: Number(l.deductions), net: Number(l.net)
+      }))
+    };
+  });
+}
+
+async function approvePayroll(id, user) {
+  requireDb();
+  return withTransaction(async (client) => {
+    const { rows } = await client.query(
+      `UPDATE payroll_runs SET status = 'approved', approved_by = $2, approved_at = NOW()
+       WHERE id = $1 AND branch_id = $3 AND status = 'draft' RETURNING *`,
+      [id, user?.id ?? null, branchOf(user)]);
+    if (!rows[0]) throw new AppError(ErrorCodes.CONFLICT, 'لا يمكن اعتماد هذا المسير', 409);
+    await audit.record(client, { user, action: 'hr.payroll_approve', entity: 'payroll_run', entityId: id });
+    return { id: rows[0].id, status: rows[0].status, totalNet: Number(rows[0].total_net) };
+  }, user);
+}
+
+module.exports = { listEmployees, upsertEmployee, listAttendance, checkIn, checkOut, markAbsent, generatePayroll, listPayrollRuns, getPayrollRun, approvePayroll };

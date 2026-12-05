@@ -49,6 +49,7 @@
                 <div class="field"><label>القسم</label><input id="dept" value="عام" maxlength="80" /></div>
                 <div class="field"><label>المسمى</label><input id="title" maxlength="120" /></div>
                 <div class="field"><label>الهاتف</label><input id="phone" maxlength="30" /></div>
+                <div class="field"><label>الراتب الأساسي</label><input id="salary" type="number" min="0" step="0.01" value="0" /></div>
               </div>
               <button class="btn btn-primary" type="submit">حفظ الموظف</button>
             </form>
@@ -63,6 +64,17 @@
             <div id="attList" class="muted">جارٍ التحميل…</div>
           </section>
         </div>
+        <section class="panel">
+          <h2>مسير الرواتب</h2>
+          <div class="row" style="margin-bottom:12px">
+            <div class="field"><label>سنة</label><input id="py" type="number" min="2020" max="2100" /></div>
+            <div class="field"><label>شهر</label><input id="pm" type="number" min="1" max="12" /></div>
+            <div class="field"><label>أيام العمل</label><input id="pwd" type="number" min="1" max="31" value="30" /></div>
+            <button class="btn btn-primary" type="button" id="genPay">توليد مسير</button>
+          </div>
+          <div id="payList" class="muted">—</div>
+          <div id="payDetail" style="margin-top:12px"></div>
+        </section>
       </div>
     </main>
   </div>
@@ -130,7 +142,8 @@
           fullName: $('name').value.trim(),
           department: $('dept').value.trim() || 'عام',
           jobTitle: $('title').value.trim() || undefined,
-          phone: $('phone').value.trim() || undefined
+          phone: $('phone').value.trim() || undefined,
+          baseSalary: Number($('salary').value || 0)
         });
         msg('تم حفظ الموظف');
         ev.target.reset();
@@ -140,12 +153,66 @@
     });
     $('attDate').addEventListener('change', () => loadAttendance().catch((e) => msg(e.message, true)));
 
+    
+    async function loadPayroll() {
+      const list = await api('/hr/payroll');
+      const box = $('payList');
+      if (!list.length) { box.textContent = 'لا مسيرات بعد'; return; }
+      const table = document.createElement('table');
+      table.innerHTML = '<thead><tr><th>الفترة</th><th>الصافي</th><th>الحالة</th><th></th></tr></thead>';
+      const tb = document.createElement('tbody');
+      for (const r of list) {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `<td>${r.year}-${String(r.month).padStart(2,'0')}</td><td>${Number(r.totalNet).toFixed(2)}</td><td>${r.status}</td>`;
+        const td = document.createElement('td');
+        const view = document.createElement('button');
+        view.className = 'btn'; view.type = 'button'; view.textContent = 'عرض';
+        view.onclick = async () => {
+          const full = await api('/hr/payroll/' + r.id);
+          const d = $('payDetail');
+          d.innerHTML = '<h3>تفاصيل ' + full.year + '-' + full.month + '</h3>';
+          const t = document.createElement('table');
+          t.innerHTML = '<thead><tr><th>الموظف</th><th>أساسي</th><th>حضور</th><th>غياب</th><th>صافي</th></tr></thead>';
+          const body = document.createElement('tbody');
+          for (const l of full.lines) {
+            const row = document.createElement('tr');
+            row.innerHTML = `<td>${l.fullName}</td><td>${l.baseSalary}</td><td>${l.presentDays}</td><td>${l.absentDays}</td><td>${l.net}</td>`;
+            body.append(row);
+          }
+          t.append(body); d.append(t);
+        };
+        td.append(view);
+        if (r.status === 'draft') {
+          const ap = document.createElement('button');
+          ap.className = 'btn btn-primary'; ap.type = 'button'; ap.textContent = 'اعتماد';
+          ap.onclick = async () => { try { await api('/hr/payroll/' + r.id + '/approve', {}); msg('تم اعتماد المسير'); await loadPayroll(); } catch (e) { msg(e.message, true); } };
+          td.append(ap);
+        }
+        tr.append(td); tb.append(tr);
+      }
+      table.append(tb); box.replaceChildren(table);
+    }
+
+    $('genPay').addEventListener('click', async () => {
+      try {
+        const r = await api('/hr/payroll/generate', {
+          year: Number($('py').value), month: Number($('pm').value), workingDays: Number($('pwd').value || 30)
+        });
+        msg('تم توليد مسير ' + r.year + '-' + r.month + ' · صافي ' + Number(r.totalNet).toFixed(2));
+        await loadPayroll();
+      } catch (e) { msg(e.message, true); }
+    });
+
     i18n.initToggle($('langToggle'));
+
     i18n.ready.then(() => {
       if (typeof initTheme === 'function') initTheme($('themeToggle'));
       document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
       $('attDate').value = new Date().toLocaleDateString('en-CA');
-      return Promise.all([loadEmployees(), loadAttendance()]);
+      const now = new Date();
+      $('py').value = now.getFullYear();
+      $('pm').value = now.getMonth() + 1;
+      return Promise.all([loadEmployees(), loadAttendance(), loadPayroll()]);
     }).catch((e) => msg(e.message, true));
   </script>
 </body>
