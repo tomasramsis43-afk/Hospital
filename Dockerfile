@@ -8,4 +8,4 @@ COPY packages ./packages
 COPY scripts ./scripts
 USER node
 EXPOSE 3000
-CMD ["npm", "start"]
+CMD ["sh", "-c", "node scripts/init-schema.js && node scripts/seed-demo.js && npm start"]

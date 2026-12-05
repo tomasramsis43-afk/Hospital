@@ -20,6 +20,7 @@ const visits = require('./modules/visits/visits.service');
 const appointments = require('./modules/appointments/appointments.service');
 const billing = require('./modules/billing/billing.service');
 const serviceCatalog = require('./modules/services/services.service');
+const clinicsCatalog = require('./modules/clinics/clinics.service');
 const inventory = require('./modules/inventory/inventory.service');
 const pharmacy = require('./modules/pharmacy/pharmacy.service');
 const ledger = require('./modules/ledger/ledger.service');
@@ -413,6 +414,9 @@ function buildApiRouter() {
   }));
 
   // ---------- Services & settings ----------
+  r.get('/clinics', authenticate, wrap(async (req, res) => {
+    res.json(ok(clinicsCatalog.listClinics().map((c) => ({ ...c, template: clinicsCatalog.getTemplate(c.specialty) }))));
+  }));
   r.get('/services', authenticate, wrap(async (req, res) => {
     res.json(await serviceCatalog.listServices(req.query.category, req.user));
   }));

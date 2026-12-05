@@ -40,6 +40,13 @@
     </header>
     <div class="page-content">
       <p id="msg" role="status"></p>
+      <section class="panel" style="margin-bottom:var(--space-5)">
+        <div class="panel-title"><span>العيادات والأسعار</span>
+          <a class="btn btn-primary" href="../services/">إدارة الخدمات والأسعار</a>
+        </div>
+        <p class="list-meta">العيادات المعرفة في النظام (قوالب الكشف). الأسعار تُدار من صفحة الخدمات.</p>
+        <div id="clinicsBox" class="role-grid" style="grid-template-columns:repeat(auto-fill,minmax(200px,1fr))"></div>
+      </section>
       <div class="two-col">
         <div class="stack">
           <section class="panel">
@@ -271,6 +278,25 @@
       }
     }
 
+
+    async function loadClinics() {
+      const box = $('clinicsBox');
+      if (!box) return;
+      try {
+        const rows = await api('/clinics');
+        box.replaceChildren();
+        if (!rows.length) { box.textContent = 'لا عيادات'; return; }
+        for (const c of rows) {
+          const div = document.createElement('div');
+          div.style.cssText = 'padding:10px;border:1px solid var(--color-border);border-radius:12px;background:var(--color-surface)';
+          div.innerHTML = `<strong>${c.name}</strong><div class="list-meta">${c.specialty || ''} · الدور ${c.floor ?? '-'}</div>`;
+          box.append(div);
+        }
+      } catch (e) {
+        box.textContent = e.message || 'تعذر تحميل العيادات';
+      }
+    }
+
     async function loadSettings() {
       const box = $('settingsBox');
       try {
@@ -327,7 +353,7 @@
       initTheme($('themeToggle'));
       if (session.user) $('userName').textContent = session.user.fullName || '';
       document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
-      return Promise.all([loadUsers(), loadSettings()]);
+      return Promise.all([loadUsers(), loadSettings(), loadClinics()]);
     }).catch((e) => msg(e.message, true));
   </script>
 </body>
