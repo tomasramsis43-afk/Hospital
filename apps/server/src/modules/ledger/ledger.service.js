@@ -93,6 +93,22 @@ async function reverseInvoiceAccrual(client, { invoiceId, invoiceNumber, total, 
   });
 }
 
+async function adjustInvoiceAccrual(client, { invoiceId, invoiceNumber, oldTotal, newTotal, branchId, createdBy }) {
+  if (!(await hasAccrual(client, invoiceId))) return null;
+  const diff = Money.subtract(newTotal, oldTotal);
+  if (Number(diff) === 0) return null;
+  const amount = diff.replace('-', '');
+  const [debit, credit] = Number(diff) > 0 ? [Accounts.AR, Accounts.REVENUE] : [Accounts.REVENUE, Accounts.AR];
+  return postBalancedJournal(client, {
+    description: `تسوية تعديل فاتورة ${invoiceNumber}`,
+    referenceType: 'invoice_adjust', referenceId: invoiceId, branchId, createdBy,
+    lines: [
+      { accountCode: debit, debit: amount, memo: `تعديل ${invoiceNumber}` },
+      { accountCode: credit, credit: amount, memo: `تعديل ${invoiceNumber}` }
+    ]
+  });
+}
+
 async function getEntriesByReference(referenceType, referenceIds) {
   const { rows } = await getPool().query(
     'SELECT * FROM ledger_entries WHERE reference_type = $1 AND reference_id = ANY($2::int[]) ORDER BY id',
@@ -378,7 +394,7 @@ async function dashboard(user) {
 
 module.exports = {
   Accounts, accountForMethod, postEntry, postBalancedJournal, getEntriesByReference,
-  hasAccrual, postInvoiceAccrual, reverseInvoiceAccrual,
+  hasAccrual, postInvoiceAccrual, reverseInvoiceAccrual, adjustInvoiceAccrual,
   listAccounts, upsertAccount, postJournal, getJournal, listJournals,
   trialBalance, incomeStatement, accountStatement, dashboard
 };
