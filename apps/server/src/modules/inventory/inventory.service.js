@@ -108,7 +108,7 @@ async function moveStock(data, user) {
   }, user);
 }
 
-async function getExpiringItems(withinDays = 90) {
+async function getExpiringItems(withinDays = 90, user) {
   requireDb();
   const now = new Date();
   const limit = new Date(now.getTime() + withinDays * 24 * 60 * 60 * 1000);
@@ -123,8 +123,9 @@ async function getExpiringItems(withinDays = 90) {
         AND l.expiry_date::date >= $1::date
         AND l.expiry_date::date <= $2::date
         AND i.is_active = true
+         AND i.branch_id = $3
       ORDER BY l.expiry_date ASC`,
-    [now.toISOString().slice(0, 10), limit.toISOString().slice(0, 10)]);
+    [now.toISOString().slice(0, 10), limit.toISOString().slice(0, 10), branchOf(user)]);
   const result = rows.map((r) => ({
     id: r.id, sku: r.sku, name: r.name, lotNumber: r.lot_number,
     expiryDate: r.expiry_date, quantity: Number(r.quantity),
