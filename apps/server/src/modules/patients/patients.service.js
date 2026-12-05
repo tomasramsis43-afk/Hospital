@@ -202,13 +202,16 @@ async function registerPatientDb(data, user) {
   return { id: patient.id, mrn: patient.mrn, fullName: patient.fullName, phone: patient.phone, allergies: patient.allergies };
 }
 
-async function findPatientsDb({ q, mrn, phone, limit = 20 }) {
+async function findPatientsDb({ q, mrn, phone, limit = 20 }, user) {
   const lim = Math.min(Math.max(parseInt(limit, 10) || 20, 1), 100);
   const where = ['p.is_active = true'];
   const params = [];
+  if (!(user?.roles || []).includes('super_admin')) {
+    params.push(Number(user?.branchId) || 1);
+    where.push(`p.branch_id = $${params.length}`);
+  }
   let order = 'p.created_at DESC';
   if (mrn) {
-    // A scanned old MRN lands on the file it was merged into
     params.push(String(mrn).trim().toUpperCase());
     where.push(`p.mrn = $${params.length}`);
   } else if (phone) {
@@ -231,27 +234,37 @@ async function findPatientsDb({ q, mrn, phone, limit = 20 }) {
     order = `similarity(p.search_name, $${params.length}) DESC, p.created_at DESC`;
   }
   params.push(lim);
-  const res = await getPool().query(
-    `SELECT p.* FROM patients p WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT $${params.length}`, params);
-  if (!res.rows.length && mrn) {
-    const moved = await getPool().query(
-      `SELECT t.* FROM patients s JOIN patients t ON t.id = s.merged_into
-       WHERE s.mrn = $1 AND t.is_active = true`, [String(mrn).trim().toUpperCase()]);
-    res.rows.push(...moved.rows);
-  }
-  return res.rows.map(r => {
+  const rows = await withUserContext(user, async (client) => {
+    const res = await client.query(
+      `SELECT p.* FROM patients p WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT $${params.length}`, params);
+    if (!res.rows.length && mrn) {
+      const moved = await client.query(
+        `SELECT t.* FROM patients s JOIN patients t ON t.id = s.merged_into
+         WHERE s.mrn = $1 AND t.is_active = true
+           AND ($2::boolean OR t.branch_id = $3)`,
+        [String(mrn).trim().toUpperCase(), (user?.roles || []).includes('super_admin'), Number(user?.branchId) || 1]);
+      res.rows.push(...moved.rows);
+    }
+    return res.rows;
+  });
+  return rows.map((r) => {
     const p = rowToPatient(r);
-    return { id: p.id, mrn: p.mrn, fullName: p.fullName, phone: p.phone, gender: p.gender, allergies: p.allergies, bloodType: p.bloodType };
+    return { id: p.id, mrn: p.mrn, fullName: p.fullName, phone: p.phone,
+      gender: p.gender, allergies: p.allergies, bloodType: p.bloodType };
   });
 }
 
-async function getPatientByIdDb(id) {
+async function getPatientByIdDb(id, user) {
   const n = parseInt(id, 10);
   if (!Number.isInteger(n) || String(n) !== String(id)) {
     throw new AppError(ErrorCodes.NOT_FOUND, 'المريض غير موجود', 404);
   }
-  const res = await getPool().query('SELECT * FROM patients WHERE id = $1', [n]);
-  const row = res.rows[0];
+  const row = await withUserContext(user, async (client) => {
+    const { rows } = await client.query(
+      'SELECT * FROM patients WHERE id = $1 AND ($2::boolean OR branch_id = $3)',
+      [n, (user?.roles || []).includes('super_admin'), Number(user?.branchId) || 1]);
+    return rows[0];
+  });
   if (!row) throw new AppError(ErrorCodes.NOT_FOUND, 'المريض غير موجود', 404);
   if (row.merged_into) {
     throw new AppError(ErrorCodes.NOT_FOUND, 'تم دمج هذا الملف في ملف آخر', 404, { mergedInto: row.merged_into });
@@ -265,14 +278,14 @@ async function getPatientByIdDb(id) {
 const registerPatient = (data, user) => isDatabaseMock() ? registerPatientMem(data, user) : registerPatientDb(data, user);
 async function findPatients(query, user) {
   if (isDatabaseMock()) return findPatientsMem(query);
-  const results = await findPatientsDb(query);
+  const results = await findPatientsDb(query, user);
   await audit.recordAccess(user, results.map((p) => p.id), 'patient.search');
   return results;
 }
 
 async function getPatientById(id, user) {
   if (isDatabaseMock()) return getPatientByIdMem(id);
-  const patient = await getPatientByIdDb(id);
+  const patient = await getPatientByIdDb(id, user);
   await audit.recordAccess(user, [patient.id], 'patient.view');
   return patient;
 }
@@ -339,7 +352,7 @@ async function mergePatients({ sourceId, targetId, reason }, user) {
 async function getPatientCard(id, user) {
   if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'الباركود يحتاج قاعدة بيانات', 503);
   const bwip = require('bwip-js');
-  const patient = await getPatientByIdDb(id);
+  const patient = await getPatientByIdDb(id, user);
   await audit.recordAccess(user, [patient.id], 'patient.card');
   return {
     mrn: patient.mrn,
@@ -355,7 +368,7 @@ async function getPatientCard(id, user) {
  */
 async function getTimeline(id, user) {
   if (isDatabaseMock()) return { patient: await getPatientByIdMem(id), events: [] };
-  const patient = await getPatientByIdDb(id);
+  const patient = await getPatientByIdDb(id, user);
   await audit.recordAccess(user, [patient.id], 'patient.timeline');
   const pool = getPool();
   const pid = patient.id;
