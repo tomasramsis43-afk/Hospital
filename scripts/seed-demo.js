@@ -17,38 +17,10 @@ if (process.env.ENABLE_DEMO_SEED !== 'true') {
 const { Client } = require('pg');
 const { hashPassword } = require('../apps/server/src/core/auth/password');
 
-const SERVICES = [
-  ['CLINIC-GEN', 'كشف عيادة عامة', 'General clinic consultation', 'clinic', 150, 'عام'],
-  ['CLINIC-INT', 'كشف باطنة', 'Internal medicine consultation', 'clinic', 200, 'باطنة'],
-  ['CLINIC-PED', 'كشف أطفال', 'Pediatrics consultation', 'clinic', 180, 'أطفال'],
-  ['CLINIC-ORT', 'كشف عظام', 'Orthopedics consultation', 'clinic', 200, 'عظام'],
-  ['CLINIC-GYN', 'كشف نساء وتوليد', 'Gynecology consultation', 'clinic', 220, 'نساء وتوليد'],
-  ['CLINIC-SUR', 'كشف جراحة', 'Surgery consultation', 'clinic', 220, 'جراحة'],
-  ['CLINIC-DER', 'كشف جلدية', 'Dermatology consultation', 'clinic', 180, 'جلدية'],
-  ['EMER-TRI', 'كشف طوارئ', 'Emergency visit', 'emergency', 250, 'طوارئ'],
-  ['LAB-CBC', 'صورة دم كاملة', 'Complete blood count (CBC)', 'lab', 80, null],
-  ['LAB-CRP', 'بروتين سي التفاعلي', 'C-reactive protein (CRP)', 'lab', 90, null],
-  ['LAB-KFT', 'وظائف كلى', 'Kidney function test', 'lab', 140, null],
-  ['LAB-LFT', 'وظائف كبد', 'Liver function test', 'lab', 150, null],
-  ['LAB-RBS', 'سكر عشوائي', 'Random blood sugar', 'lab', 40, null],
-  ['LAB-HB', 'هيموجلوبين', 'Hemoglobin', 'lab', 35, null],
-  ['RAD-CXR', 'أشعة سينية على الصدر', 'Chest X-ray', 'radiology', 180, null],
-  ['RAD-US', 'أشعة تلفزيونية', 'Ultrasound', 'radiology', 300, null],
-  ['RAD-CT', 'أشعة مقطعية', 'CT scan', 'radiology', 1200, null],
-  ['RAD-MRI', 'رنين مغناطيسي', 'MRI', 'radiology', 2500, null],
-  ['PROC-DR', 'غيار جرح', 'Wound dressing', 'procedure', 60, null],
-  ['PROC-INJ', 'حقن عضل', 'IM injection', 'procedure', 40, null]
-];
+const SERVICES = []; // تم مسح البيانات الافتراضية — الخدمات والأسعار تُستورد من Excel
 
 const STAFF = [
   ['admin', process.env.ADMIN_PASSWORD || 'Admin12345678', 'مدير النظام', ['super_admin']],
-  ['reception', 'Reception1234', 'موظف استقبال', ['reception']],
-  ['cashier', 'Cashier123456', 'موظف خزنة', ['cashier']],
-  ['doctor', 'Doctor1234567', 'طبيب باطنة', ['doctor']],
-  ['lab', 'LabTech123456', 'فني معمل', ['lab_tech']],
-  ['radiology', 'Radio1234567', 'فني أشعة', ['radiology_tech']],
-  ['nurse', 'Nurse12345678', 'ممرض', ['nurse']],
-  ['pharmacy', 'Pharma1234567', 'صيدلي', ['pharmacist']]
 ];
 
 async function main() {
@@ -118,20 +90,7 @@ async function main() {
 
     // Inpatient beds + pharmacy stock (best-effort; never crash deploy)
     try {
-      const bedDefs = [
-        ['M-01', 'الباطنة', 'المبنى الرئيسي', 'الدور 1', 'غرفة 101', 'inpatient'],
-        ['M-02', 'الباطنة', 'المبنى الرئيسي', 'الدور 1', 'غرفة 101', 'inpatient'],
-        ['M-03', 'الباطنة', 'المبنى الرئيسي', 'الدور 1', 'غرفة 102', 'inpatient'],
-        ['M-04', 'الباطنة', 'المبنى الرئيسي', 'الدور 1', 'غرفة 102', 'inpatient'],
-        ['S-01', 'الجراحة', 'المبنى الرئيسي', 'الدور 2', 'غرفة 201', 'inpatient'],
-        ['S-02', 'الجراحة', 'المبنى الرئيسي', 'الدور 2', 'غرفة 201', 'inpatient'],
-        ['S-03', 'الجراحة', 'المبنى الرئيسي', 'الدور 2', 'غرفة 202', 'inpatient'],
-        ['S-04', 'الجراحة', 'المبنى الرئيسي', 'الدور 2', 'غرفة 202', 'inpatient'],
-        ['ICU-01', 'العناية المركزة', 'المبنى الرئيسي', 'الدور 3', 'ICU', 'icu'],
-        ['ICU-02', 'العناية المركزة', 'المبنى الرئيسي', 'الدور 3', 'ICU', 'icu'],
-        ['P-01', 'الأطفال', 'المبنى الرئيسي', 'الدور 1', 'غرفة 110', 'inpatient'],
-        ['P-02', 'الأطفال', 'المبنى الرئيسي', 'الدور 1', 'غرفة 110', 'inpatient']
-      ];
+      const bedDefs = [];
       let bedsNew = 0;
       for (const [code, ward, building, floor, room, unitType] of bedDefs) {
         const ex = await client.query(
@@ -160,13 +119,7 @@ async function main() {
     }
 
     try {
-      const drugs = [
-        ['PARA500', 'باراسيتامول 500 مجم', 'paracetamol', 100, 5, 2.5, 8, '6224001001001'],
-        ['IBU400', 'إيبوبروفين 400 مجم', 'ibuprofen', 80, 5, 3.0, 12, '6224001001002'],
-        ['AMOX500', 'أموكسيسيلين 500 مجم', 'amoxicillin', 60, 5, 4.5, 18, '6224001001003'],
-        ['OMEP20', 'أوميبرازول 20 مجم', 'omeprazole', 50, 5, 6.0, 22, '6224001001004'],
-        ['ORS', 'محلول معالجة الجفاف', 'ors', 120, 10, 1.5, 6, '6224001001005']
-      ];
+      const drugs = [];
       let drugNew = 0;
       for (const [sku, name, generic, qty, minStock, cost, sell, barcode] of drugs) {
         const ex = await client.query(
@@ -208,7 +161,7 @@ async function main() {
 
 
     try {
-      for (const code of ['OR-1', 'OR-2', 'OR-3']) {
+      for (const code of []) {
         await client.query(
           `INSERT INTO operating_rooms (code, status, branch_id)
            VALUES ($1::text, 'available', 1)
@@ -220,11 +173,7 @@ async function main() {
     }
 
     try {
-      const trays = [
-        ['TRAY-GEN-1', 'طقم جراحة عامة 1'],
-        ['TRAY-GEN-2', 'طقم جراحة عامة 2'],
-        ['TRAY-ORTHO-1', 'طقم عظام 1']
-      ];
+      const trays = [];
       for (const [code, name] of trays) {
         await client.query(
           `INSERT INTO sterile_trays (code, name, branch_id)
@@ -244,11 +193,7 @@ async function main() {
 
 
     try {
-      const staffEmp = [
-        ['EMP-REC-01', 'موظف استقبال', 'الاستقبال', 'موظف استقبال'],
-        ['EMP-CASH-01', 'موظف خزنة', 'المالية', 'أمين خزنة'],
-        ['EMP-NUR-01', 'ممرض/ة', 'التمريض', 'تمريض']
-      ];
+      const staffEmp = [];
       for (const [code, name, dept, title] of staffEmp) {
         await client.query(
           `INSERT INTO employees (employee_code, full_name, department, job_title, branch_id, is_active)
