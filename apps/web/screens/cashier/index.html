@@ -591,15 +591,15 @@
         const tr = document.createElement('tr');
         tr.style.cursor = 'pointer';
         tr.innerHTML = ''
-          + `<td style="padding:6px;border-bottom:1px solid var(--color-border)">${p.createdAt ? new Date(p.createdAt).toLocaleString('ar-EG') : ''}</td>`
-          + `<td style="padding:6px;border-bottom:1px solid var(--color-border)">${kindAr[p.kind] || p.kind}</td>`
-          + `<td style="padding:6px;border-bottom:1px solid var(--color-border)">${p.invoiceNumber || ''}</td>`
-          + `<td style="padding:6px;border-bottom:1px solid var(--color-border)">${p.patientName || ''} <span class="muted">${p.patientMrn || ''}</span></td>`
-          + `<td style="padding:6px;border-bottom:1px solid var(--color-border)">${money(p.amount)}</td>`
-          + `<td style="padding:6px;border-bottom:1px solid var(--color-border)">${methodAr[p.method] || p.method}</td>`
-          + `<td style="padding:6px;border-bottom:1px solid var(--color-border)">${p.receiptNumber || ''}</td>`
-          + `<td style="padding:6px;border-bottom:1px solid var(--color-border)">${p.bookReceiptNumber || '—'}</td>`
-          + `<td style="padding:6px;border-bottom:1px solid var(--color-border)">${p.cashierName || ''}</td>`;
+          + html`<td style="padding:6px;border-bottom:1px solid var(--color-border)">${p.createdAt ? new Date(p.createdAt).toLocaleString('ar-EG') : ''}</td>`
+          + html`<td style="padding:6px;border-bottom:1px solid var(--color-border)">${kindAr[p.kind] || p.kind}</td>`
+          + html`<td style="padding:6px;border-bottom:1px solid var(--color-border)">${p.invoiceNumber || ''}</td>`
+          + html`<td style="padding:6px;border-bottom:1px solid var(--color-border)">${p.patientName || ''} <span class="muted">${p.patientMrn || ''}</span></td>`
+          + html`<td style="padding:6px;border-bottom:1px solid var(--color-border)">${money(p.amount)}</td>`
+          + html`<td style="padding:6px;border-bottom:1px solid var(--color-border)">${methodAr[p.method] || p.method}</td>`
+          + html`<td style="padding:6px;border-bottom:1px solid var(--color-border)">${p.receiptNumber || ''}</td>`
+          + html`<td style="padding:6px;border-bottom:1px solid var(--color-border)">${p.bookReceiptNumber || '—'}</td>`
+          + html`<td style="padding:6px;border-bottom:1px solid var(--color-border)">${p.cashierName || ''}</td>`;
         tr.addEventListener('click', () => openInvoice(p.invoiceId));
         tb.append(tr);
       }

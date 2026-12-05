@@ -80,7 +80,7 @@
     
 async function loadAll(){
   const s=await api('/blood/summary'); const box=$('summary'); box.replaceChildren();
-  Object.entries(s).forEach(([k,v])=>{const d=document.createElement('div');d.className='sum-card';d.innerHTML='<span>'+k+'</span><strong>'+v+'</strong>';box.append(d);});
+  Object.entries(s).forEach(([k,v])=>{const d=document.createElement('div');d.className='sum-card';d.innerHTML=html`<span>${k}</span><strong>${v}</strong>`;box.append(d);});
   const list=await api('/blood/units'); const tb=$('rows'); tb.replaceChildren();
   if(!list.length){const tr=document.createElement('tr');const td=document.createElement('td');td.colSpan=5;td.textContent='لا وحدات';td.style.textAlign='center';tr.append(td);tb.append(tr);return;}
   for(const u of list){const tr=document.createElement('tr');[u.id,u.bloodType,u.volumeMl,u.expiryDate||'—',u.status].forEach(v=>{const td=document.createElement('td');td.textContent=v;tr.append(td);});tb.append(tr);}

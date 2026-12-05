@@ -132,7 +132,7 @@ async function loadClaims(){try{const list=await api('/contracts/claims');const 
   const tb=document.createElement('tbody');
   for(const c of list){
     const tr=document.createElement('tr');
-    tr.innerHTML=`<td>${c.companyName}</td><td>${c.year}-${c.month}</td><td>${c.totalInvoices}</td><td>${c.totalCompanyShare}</td><td>${c.status}</td>`;
+    tr.innerHTML=html`<td>${c.companyName}</td><td>${c.year}-${c.month}</td><td>${c.totalInvoices}</td><td>${c.totalCompanyShare}</td><td>${c.status}</td>`;
     const td=document.createElement('td');
     for(const st of ['submitted','paid','rejected']){
       const b=document.createElement('button'); b.type='button'; b.className='btn'; b.textContent=st;

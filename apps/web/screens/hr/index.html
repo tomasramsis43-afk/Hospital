@@ -101,7 +101,7 @@
       const tb = document.createElement('tbody');
       for (const e of employees) {
         const tr = document.createElement('tr');
-        tr.innerHTML = `<td>${e.employeeCode}</td><td>${e.fullName}</td><td>${e.department || ''}</td><td>${Number(e.baseSalary || 0).toFixed(2)}</td>`;
+        tr.innerHTML = html`<td>${e.employeeCode}</td><td>${e.fullName}</td><td>${e.department || ''}</td><td>${Number(e.baseSalary || 0).toFixed(2)}</td>`;
         const td = document.createElement('td');
         const cin = document.createElement('button');
         cin.className = 'btn'; cin.type = 'button'; cin.textContent = 'حضور';
@@ -130,7 +130,7 @@
       const tb = document.createElement('tbody');
       for (const a of list) {
         const tr = document.createElement('tr');
-        tr.innerHTML = `<td>${a.fullName}</td><td>${a.department || ''}</td>
+        tr.innerHTML = html`<td>${a.fullName}</td><td>${a.department || ''}</td>
           <td>${a.checkInAt ? new Date(a.checkInAt).toLocaleTimeString('ar-EG') : '—'}</td>
           <td>${a.checkOutAt ? new Date(a.checkOutAt).toLocaleTimeString('ar-EG') : '—'}</td>
           <td>${a.status}</td>`;
@@ -204,7 +204,7 @@
         const entry = r.status === 'paid'
           ? (r.paymentEntry || '—')
           : (r.accrualEntry || '—');
-        tr.innerHTML = `<td>${r.year}-${String(r.month).padStart(2,'0')}</td><td>${Number(r.totalNet).toFixed(2)}</td><td>${r.status === 'paid' ? 'مصروف' : r.status === 'approved' ? 'معتمد' : 'مسودة'}</td><td>${entry}</td>`;
+        tr.innerHTML = html`<td>${r.year}-${String(r.month).padStart(2,'0')}</td><td>${Number(r.totalNet).toFixed(2)}</td><td>${r.status === 'paid' ? 'مصروف' : r.status === 'approved' ? 'معتمد' : 'مسودة'}</td><td>${entry}</td>`;
         const td = document.createElement('td');
         const view = document.createElement('button');
         view.className = 'btn'; view.type = 'button'; view.textContent = 'عرض';
@@ -217,7 +217,7 @@
           const body = document.createElement('tbody');
           for (const l of full.lines) {
             const row = document.createElement('tr');
-            row.innerHTML = `<td>${l.fullName}</td><td>${l.baseSalary}</td><td>${l.presentDays}</td><td>${l.absentDays}</td><td>${l.net}</td>`;
+            row.innerHTML = html`<td>${l.fullName}</td><td>${l.baseSalary}</td><td>${l.presentDays}</td><td>${l.absentDays}</td><td>${l.net}</td>`;
             body.append(row);
           }
           t.append(body); d.append(t);

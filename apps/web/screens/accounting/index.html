@@ -160,7 +160,7 @@
         ['صافي الشهر', money(d.monthNetIncome)],
         ['قيود اليوم', d.journalsToday],
         ['ميزان متوازن', d.trialBalanced ? 'نعم' : 'لا']
-      ].map(([k,v]) => `<div class="metric"><b>${v}</b>${k}</div>`).join('');
+      ].map(([k,v]) => html`<div class="metric"><b>${v}</b>${k}</div>`).join('');
     }
 
     async function loadAccounts() {
@@ -169,7 +169,7 @@
       tb.replaceChildren();
       for (const a of accounts.filter((x) => x.isPostable)) {
         const tr = document.createElement('tr');
-        tr.innerHTML = `<td>${a.code}</td><td>${a.nameAr}</td><td>${a.type}</td>`;
+        tr.innerHTML = html`<td>${a.code}</td><td>${a.nameAr}</td><td>${a.type}</td>`;
         tb.append(tr);
       }
       document.querySelectorAll('.acc-select').forEach((sel) => {
@@ -239,7 +239,7 @@
       tb.replaceChildren();
       for (const j of list) {
         const tr = document.createElement('tr');
-        tr.innerHTML = `<td>${j.entryNumber}</td><td>${String(j.entryDate).slice(0,10)}</td><td>${j.description || ''}</td>`;
+        tr.innerHTML = html`<td>${j.entryNumber}</td><td>${String(j.entryDate).slice(0,10)}</td><td>${j.description || ''}</td>`;
         tr.style.cursor = 'pointer';
         tr.onclick = async () => {
           const full = await api('/accounting/journals/' + j.id);
@@ -288,7 +288,7 @@
         tb.replaceChildren();
         for (const l of r.lines) {
           const tr = document.createElement('tr');
-          tr.innerHTML = `<td>${String(l.entryDate).slice(0,10)}</td><td>${l.entryNumber}</td><td>${money(l.debit)}</td><td>${money(l.credit)}</td><td>${money(l.balance)}</td>`;
+          tr.innerHTML = html`<td>${String(l.entryDate).slice(0,10)}</td><td>${l.entryNumber}</td><td>${money(l.debit)}</td><td>${money(l.credit)}</td><td>${money(l.balance)}</td>`;
           tb.append(tr);
         }
         if (!r.lines.length) tb.innerHTML = '<tr><td colspan="5">لا حركات</td></tr>';

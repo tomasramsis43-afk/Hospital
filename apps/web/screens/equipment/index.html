@@ -122,7 +122,7 @@
       if(!list.length){const tr=document.createElement('tr');const td=document.createElement('td');td.colSpan=4;td.textContent='لا سجلات صيانة';td.style.textAlign='center';tr.append(td);tb.append(tr);return;}
       for(const m of list){
         const tr=document.createElement('tr');
-        tr.innerHTML=`<td>${m.assetCode || m.assetName || '—'}</td><td>${m.maintenanceType}</td><td>${m.nextDue||'—'}</td><td>${m.performedAt?new Date(m.performedAt).toLocaleDateString('ar-EG'):'—'}</td>`;
+        tr.innerHTML=html`<td>${m.assetCode || m.assetName || '—'}</td><td>${m.maintenanceType}</td><td>${m.nextDue||'—'}</td><td>${m.performedAt?new Date(m.performedAt).toLocaleDateString('ar-EG'):'—'}</td>`;
         tb.append(tr);
       }
     }

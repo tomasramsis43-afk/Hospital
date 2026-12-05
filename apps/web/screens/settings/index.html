@@ -186,7 +186,7 @@
         const id = 'role_' + role;
         const lab = document.createElement('label');
         lab.title = ROLE_DESC[role] || '';
-        lab.innerHTML = `<input type="checkbox" id="${id}" value="${role}" /> <span><strong>${ROLE_LABELS[role]}</strong><br><span class="list-meta">${ROLE_DESC[role] || ''}</span></span>`;
+        lab.innerHTML = html`<input type="checkbox" id="${id}" value="${role}" /> <span><strong>${ROLE_LABELS[role]}</strong><br><span class="list-meta">${ROLE_DESC[role] || ''}</span></span>`;
         grid.append(lab);
         filter.append(new Option(ROLE_LABELS[role], role));
       }
@@ -255,7 +255,7 @@
       }
       for (const u of list) {
         const tr = document.createElement('tr');
-        const roles = (u.roles || []).map((r) => `<span class="badge">${ROLE_LABELS[r] || r}</span>`).join(' ');
+        const roles = (u.roles || []).map((r) => html`<span class="badge">${ROLE_LABELS[r] || r}</span>`).join(' ');
         const status = u.isActive === false ? '<span class="badge off">معطّل</span>' : '<span class="badge">نشط</span>';
         const td1 = document.createElement('td'); td1.textContent = u.fullName || '';
         const td2 = document.createElement('td'); td2.textContent = u.username || '';
@@ -293,7 +293,7 @@
         for (const c of rows) {
           const div = document.createElement('div');
           div.style.cssText = 'padding:10px;border:1px solid var(--color-border);border-radius:12px;background:var(--color-surface)';
-          div.innerHTML = `<strong>${c.name}</strong><div class="list-meta">${c.specialty || ''} · الدور ${c.floor ?? '-'}</div>`;
+          div.innerHTML = html`<strong>${c.name}</strong><div class="list-meta">${c.specialty || ''} · الدور ${c.floor ?? '-'}</div>`;
           box.append(div);
         }
       } catch (e) {
@@ -309,7 +309,7 @@
         box.replaceChildren(...rows.map((r) => {
           const div = document.createElement('div');
           div.style.marginBottom = '8px';
-          div.innerHTML = `<strong>${r.key}</strong> <span class="list-meta">${r.description || ''}</span><br><code style="font-size:.8rem">${JSON.stringify(r.value)}</code>`;
+          div.innerHTML = html`<strong>${r.key}</strong> <span class="list-meta">${r.description || ''}</span><br><code style="font-size:.8rem">${JSON.stringify(r.value)}</code>`;
           return div;
         }));
       } catch (e) {

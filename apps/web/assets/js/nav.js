@@ -137,10 +137,10 @@
     </div>
 
     <div class="sidebar-profile">
-      <span class="sidebar-avatar" aria-hidden="true">${initials}</span>
+      <span class="sidebar-avatar" aria-hidden="true">${escapeHtml(initials)}</span>
       <div class="sidebar-profile-meta">
-        <strong>${user.fullName || user.username || tr('مستخدم', 'User')}</strong>
-        <span>${roles.slice(0, 2).join(' • ') || tr('مستخدم النظام', 'System user')}</span>
+        <strong>${escapeHtml(user.fullName || user.username || tr('مستخدم', 'User'))}</strong>
+        <span>${escapeHtml(roles.slice(0, 2).join(' • ') || tr('مستخدم النظام', 'System user'))}</span>
       </div>
     </div>
 
@@ -152,10 +152,10 @@
     <div class="sidebar-footer">
       <div class="sidebar-tip">
         <small data-sidebar="summary">${t('sidebar.summary', tr('ملخص اليوم', 'Today at a glance'))}</small>
-        <strong data-sidebar="ready">${t('sidebar.ready', tr(
+        <strong data-sidebar="ready">${escapeHtml(t('sidebar.ready', tr(
           isAdmin ? 'صلاحيات مدير النظام — كل الأقسام' : `صلاحياتك: ${(userRoles || []).join('، ') || 'محدودة'}`,
           isAdmin ? 'Admin access — all modules' : `Your roles: ${(userRoles || []).join(', ') || 'limited'}`
-        ))}</strong>
+        )))}</strong>
         <div class="sidebar-spark" aria-hidden="true">
           <i style="height:35%"></i><i style="height:62%"></i><i style="height:48%"></i>
           <i style="height:80%"></i><i style="height:58%"></i><i style="height:92%"></i><i style="height:66%"></i>

@@ -226,7 +226,7 @@
         ['قرب انتهاء', d.expiringLots90d],
         ['قيمة المخزون (تكلفة)', money(d.stockCostValue)],
         ['قيمة المخزون (بيع)', money(d.stockSellValue)]
-      ].map(([k,v]) => `<div class="metric"><b>${v}</b>${k}</div>`).join('');
+      ].map(([k,v]) => html`<div class="metric"><b>${v}</b>${k}</div>`).join('');
     }
 
     async function search() {
@@ -239,8 +239,8 @@
       for (const d of list) {
         const row = document.createElement('div');
         row.className = 'drug';
-        const exp = d.nearestExpiry ? `<span class="warn">صلاحية: ${String(d.nearestExpiry).slice(0,10)}</span>` : '';
-        row.innerHTML = `<div><strong>${d.name}</strong><div class="list-meta">${d.sku} · متاح ${d.quantity} · بيع ${money(d.sellPrice)}${d.isControlled ? ' · مراقب' : ''}<br>${exp}</div></div>`;
+        const exp = d.nearestExpiry ? html`<span class="warn">صلاحية: ${String(d.nearestExpiry).slice(0,10)}</span>` : '';
+        row.innerHTML = html`<div><strong>${d.name}</strong><div class="list-meta">${d.sku} · متاح ${d.quantity} · بيع ${money(d.sellPrice)}${d.isControlled ? ' · مراقب' : ''}<br>${raw(exp)}</div></div>`;
         const btn = document.createElement('button');
         btn.className = 'btn btn-primary'; btn.type = 'button'; btn.textContent = 'إضافة';
         btn.onclick = () => { addToCart(d); msg('أُضيف: ' + d.name); };
@@ -263,7 +263,7 @@
         total += line.quantity * line.unitPrice;
         const row = document.createElement('div');
         row.className = 'cart-line';
-        row.innerHTML = `<div><strong>${line.name}</strong><div class="list-meta">${money(line.unitPrice)} × </div></div>`;
+        row.innerHTML = html`<div><strong>${line.name}</strong><div class="list-meta">${money(line.unitPrice)} × </div></div>`;
         const qty = document.createElement('input');
         qty.style.width = '64px'; qty.value = line.quantity; qty.inputMode = 'decimal';
         qty.onchange = () => { line.quantity = Math.max(0.001, Number(qty.value) || 1); renderCart(); };
@@ -304,7 +304,7 @@
       tb.replaceChildren();
       for (const s of list) {
         const tr = document.createElement('tr');
-        tr.innerHTML = `<td>${s.invoiceNumber}</td><td>${money(s.total)}</td><td>${s.status}</td>`;
+        tr.innerHTML = html`<td>${s.invoiceNumber}</td><td>${money(s.total)}</td><td>${s.status}</td>`;
         const td = document.createElement('td');
         const print = document.createElement('button');
         print.className = 'btn'; print.type = 'button'; print.textContent = 'طباعة';
@@ -335,7 +335,7 @@
       tb.replaceChildren();
       for (const r of list) {
         const tr = document.createElement('tr');
-        tr.innerHTML = `<td>${r.name}</td><td>${r.lotNumber}</td><td>${String(r.expiryDate).slice(0,10)}</td><td>${r.quantity}</td>`;
+        tr.innerHTML = html`<td>${r.name}</td><td>${r.lotNumber}</td><td>${String(r.expiryDate).slice(0,10)}</td><td>${r.quantity}</td>`;
         tb.append(tr);
       }
       if (!list.length) tb.innerHTML = '<tr><td colspan="4">لا أصناف قريبة الانتهاء</td></tr>';
@@ -381,7 +381,7 @@
     async function loadPurchases(){
       const list=await api('/pharmacy/purchases?limit=20');
       const tb=$('purchaseRows'); if(!tb)return; tb.replaceChildren();
-      for(const p of list){const tr=document.createElement('tr');tr.innerHTML=`<td>${p.purchaseNumber}</td><td>${p.supplierName||'—'}</td><td>${money(p.vatAmount)}</td><td>${money(p.total)}</td>`;tb.append(tr);}
+      for(const p of list){const tr=document.createElement('tr');tr.innerHTML=html`<td>${p.purchaseNumber}</td><td>${p.supplierName||'—'}</td><td>${money(p.vatAmount)}</td><td>${money(p.total)}</td>`;tb.append(tr);}
       if(!list.length)tb.innerHTML='<tr><td colspan="4">لا فواتير شراء</td></tr>';
     }
     let purchaseCart = [];

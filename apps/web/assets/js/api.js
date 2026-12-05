@@ -11,6 +11,15 @@ const session = {
   }
 };
 
+const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => (
+  { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// html`<td>${name}</td>` escapes every value; wrap markup that is already safe in raw()
+const raw = (markup) => ({ markup });
+const html = (strings, ...values) => strings.reduce((out, part, i) => {
+  const value = values[i - 1];
+  return out + (value && typeof value === 'object' && 'markup' in value ? value.markup : escapeHtml(value)) + part;
+});
+
 const translate = (key, fallback) => (typeof i18n === 'undefined' ? fallback : i18n.t(key));
 
 function errorMessage(error) {

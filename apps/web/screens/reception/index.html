@@ -565,7 +565,7 @@
         row.className = 'inv-item';
         const left = document.createElement('div');
         const title = document.createElement('div');
-        title.innerHTML = `<strong>${inv.invoiceNumber}</strong> · ${money(inv.total)}`;
+        title.innerHTML = html`<strong>${inv.invoiceNumber}</strong> · ${money(inv.total)}`;
         const m = document.createElement('div');
         m.className = 'muted';
         let meta = inv.patientName || '';

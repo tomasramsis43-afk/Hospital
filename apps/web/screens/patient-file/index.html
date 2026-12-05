@@ -104,7 +104,7 @@
         row.className = 'list-row';
         row.style.cssText = 'display:flex;justify-content:space-between;gap:8px;align-items:center;padding:10px 0;border-bottom:1px solid var(--color-border)';
         const info = document.createElement('div');
-        info.innerHTML = `<strong>${p.fullName}</strong><div class="list-meta">${p.mrn} · ${p.phone || ''}</div>`;
+        info.innerHTML = html`<strong>${p.fullName}</strong><div class="list-meta">${p.mrn} · ${p.phone || ''}</div>`;
         const actions = document.createElement('div');
         actions.className = 'actions';
         const open = document.createElement('button');
@@ -121,12 +121,11 @@
 
     async function printCard(id) {
       const card = await api(`/patients/${id}/card`);
-      const esc = HospitalPrint.esc;
-      HospitalPrint.openPrintWindow(card.mrn, `
-        <div class="head"><div class="brand">بطاقة مريض</div><div class="meta"><strong>${esc(card.mrn)}</strong></div></div>
-        <h2 style="text-align:center">${esc(card.fullName || '')}</h2>
-        <div style="text-align:center;margin:16px 0">${card.barcodeSvg || ''}</div>
-        <div style="text-align:center">${card.qrSvg || ''}</div>
+      HospitalPrint.openPrintWindow(card.mrn, html`
+        <div class="head"><div class="brand">بطاقة مريض</div><div class="meta"><strong>${card.mrn}</strong></div></div>
+        <h2 style="text-align:center">${card.fullName || ''}</h2>
+        <div style="text-align:center;margin:16px 0">${raw(card.barcodeSvg || '')}</div>
+        <div style="text-align:center">${raw(card.qrSvg || '')}</div>
         <div class="foot">لا تُطبع بيانات حساسة على السوار — الرقم الطبي فقط</div>`);
     }
 
@@ -137,22 +136,22 @@
       $('filePanel').hidden = false;
       const p = data.patient || {};
       $('patientTitle').textContent = `${p.fullName || ''} · ${p.mrn || ''}`;
-      const allergies = (p.allergies || []).map((a) => `<span class="allergy">${a}</span>`).join(' ') || 'لا حساسية مسجّلة';
-      $('patientInfo').innerHTML = `
+      const allergies = (p.allergies || []).map((a) => html`<span class="allergy">${a}</span>`).join(' ') || 'لا حساسية مسجّلة';
+      $('patientInfo').innerHTML = html`
         <div class="list-meta">هاتف: ${p.phone || '—'} · النوع: ${p.gender || '—'} · الميلاد: ${p.dateOfBirth || '—'}</div>
         <div class="list-meta">فصيلة الدم: ${p.bloodType || '—'} · العنوان: ${p.address || '—'}</div>
-        <div style="margin-top:8px">${allergies}</div>`;
+        <div style="margin-top:8px">${raw(allergies)}</div>`;
       const s = data.summary || {};
       $('metrics').innerHTML = [
         ['زيارات', s.visits], ['ملاحظات', s.notes], ['معمل', s.labs],
         ['أشعة', s.radiology], ['فواتير', s.invoices], ['إقامات', s.admissions]
-      ].map(([k,v]) => `<div class="metric"><b>${v ?? 0}</b>${k}</div>`).join('');
+      ].map(([k,v]) => html`<div class="metric"><b>${v ?? 0}</b>${k}</div>`).join('');
       const tl = $('timeline');
       tl.replaceChildren();
       (data.events || []).forEach((e) => {
         const div = document.createElement('div');
         div.className = 'event';
-        div.innerHTML = `<div><strong>${typeAr(e.type)}</strong> — ${e.title || ''}</div>
+        div.innerHTML = html`<div><strong>${typeAr(e.type)}</strong> — ${e.title || ''}</div>
           <div class="meta">${(e.at || '').toString().slice(0,19).replace('T',' ')}</div>
           <div>${e.detail || ''}</div>`;
         tl.append(div);
@@ -164,7 +163,7 @@
         const row = document.createElement('div');
         row.className = 'list-row';
         row.style.cssText = 'display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--color-border)';
-        row.innerHTML = `<div><strong>${i.invoice_number}</strong><div class="list-meta">${i.status} · ${i.total} ج.م</div></div>`;
+        row.innerHTML = html`<div><strong>${i.invoice_number}</strong><div class="list-meta">${i.status} · ${i.total} ج.م</div></div>`;
         const btn = document.createElement('button');
         btn.className = 'btn'; btn.type = 'button'; btn.textContent = 'طباعة';
         btn.onclick = async () => {

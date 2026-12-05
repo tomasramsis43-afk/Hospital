@@ -154,15 +154,18 @@
         $('lowCount').textContent = list.filter(i => i.quantity <= i.minStock).length;
         const rows = list.map(i => {
           const low = i.quantity <= i.minStock;
-          return `<tr><td><strong>${i.sku}</strong></td><td>${i.name}</td><td>${catLabel[i.category] || i.category}</td><td class="${low ? 'low' : 'ok'}">${i.quantity}</td><td>${i.unit}</td><td>${money(i.unitCost)} ج.م</td><td><span class="${low ? 'badge warn' : 'badge'}">${low ? 'منخفض' : 'طبيعي'}</span></td><td><button class="btn btn-sm" onclick="editItem('${i.sku}','${i.name}','${i.category}','${i.unit}',${i.minStock},${i.unitCost})">تعديل</button></td></tr>`;
+          return html`<tr><td><strong>${i.sku}</strong></td><td>${i.name}</td><td>${catLabel[i.category] || i.category}</td><td class="${low ? 'low' : 'ok'}">${i.quantity}</td><td>${i.unit}</td><td>${money(i.unitCost)} ج.م</td><td><span class="${low ? 'badge warn' : 'badge'}">${low ? 'منخفض' : 'طبيعي'}</span></td><td><button class="btn btn-sm" data-sku="${i.sku}">تعديل</button></td></tr>`;
         }).join('');
         setTable('itemsTable', rows || '<tr><td colspan="8">لا توجد أصناف</td></tr>');
+        $('itemsTable').querySelectorAll('[data-sku]').forEach((btn) => {
+          btn.onclick = () => editItem(list.find((i) => i.sku === btn.dataset.sku));
+        });
       } catch (e) { msg(e.message, true); }
     }
     async function loadLowStock() {
       try {
         const list = await api('/inventory/items?lowStockOnly=true');
-        const rows = list.map(i => `<tr><td><strong>${i.sku}</strong></td><td>${i.name}</td><td class="low">${i.quantity}</td><td>${i.minStock}</td><td>${i.branchId}</td></tr>`).join('');
+        const rows = list.map(i => html`<tr><td><strong>${i.sku}</strong></td><td>${i.name}</td><td class="low">${i.quantity}</td><td>${i.minStock}</td><td>${i.branchId}</td></tr>`).join('');
         setTable('lowStockTable', rows || '<tr><td colspan="5">لا توجد أصناف منخفضة المخزون</td></tr>');
       } catch (e) { msg(e.message, true); }
     }
@@ -173,7 +176,7 @@
         const now = new Date();
         const rows = list.map(i => {
           const days = Math.ceil((new Date(i.expiryDate) - now) / (1000*60*60*24));
-          return `<tr><td>${i.name}</td><td>${i.lotNumber || '—'}</td><td>${i.expiryDate}</td><td>${i.quantity}</td><td class="low">${days} يوماً</td></tr>`;
+          return html`<tr><td>${i.name}</td><td>${i.lotNumber || '—'}</td><td>${i.expiryDate}</td><td>${i.quantity}</td><td class="low">${days} يوماً</td></tr>`;
         }).join('');
         setTable('expiryTable', rows || '<tr><td colspan="5">لا توجد أصناف قريبة من انتهاء الصلاحية</td></tr>');
       } catch (e) { msg(e.message, true); }
@@ -203,7 +206,7 @@
         await loadAll();
       } catch (err) { msg(err.message, true); }
     };
-    window.editItem = (sku, name, category, unit, minStock, unitCost) => {
+    const editItem = ({ sku, name, category, unit, minStock, unitCost }) => {
       $('iSku').value = sku; $('iSku').disabled = true;
       $('iName').value = name; $('iCategory').value = category; $('iUnit').value = unit;
       $('iMinStock').value = minStock; $('iUnitCost').value = unitCost;
