@@ -138,6 +138,38 @@
       box.replaceChildren(table);
     }
 
+    // Mark all employees present for the selected date
+    $('markAllPresent').addEventListener('click', async () => {
+      if (!confirm('تسجيل جميع الموظفينpresentاً لليوم المحدد؟')) return;
+      const d = $('attDate').value;
+      if (!d) return msg('حدد التاريخ أولاً', true);
+      try {
+        // Get all employees first
+        const emps = await api('/hr/employees');
+        for (const e of emps) {
+          await api('/hr/attendance/check-in', { employeeId: e.id });
+        }
+        msg('تم تسجيل حضور جميع الموظفين');
+        await loadAttendance();
+      } catch (e) { msg(e.message, true); }
+    });
+
+    // Mark all employees absent for the selected date
+    $('markAllAbsent').addEventListener('click', async () => {
+      if (!confirm('تسجيل جميع الموظفينabsentاً لليوم المحدد؟')) return;
+      const d = $('attDate').value;
+      if (!d) return msg('حدد التاريخ أولاً', true);
+      try {
+        // Get all employees first
+        const emps = await api('/hr/employees');
+        for (const e of emps) {
+          await api('/hr/attendance/absent', { employeeId: e.id });
+        }
+        msg('تم تسجيل غياب جميع الموظفين');
+        await loadAttendance();
+      } catch (e) { msg(e.message, true); }
+    });
+
     $('empForm').addEventListener('submit', async (ev) => {
       ev.preventDefault();
       try {
