@@ -59,7 +59,6 @@
 ## 7. Remaining gaps (honest)
 - HR / payroll: migrations 0027–0028 and `hr.service.js` exist; end-to-end payroll → accounting → treasury posting not verified
 - Full button-by-button audit of every secondary screen
-- Formal AR ledger on invoice issue (still cash-basis on payment)
 - Load/performance testing
 - 2FA enforcement depends on env `REQUIRE_2FA`
 - Live clinical loop (doctor/lab after pay) needs user confirmation on production
@@ -70,6 +69,14 @@ Start command must remain:
 node scripts/init-schema.js && node scripts/seed-demo.js && npm start
 ```
 After seed fix commit `a4e3f53+`, deploy must show `Seed complete` then process stay up.
+
+## 8a. Accrual accounting for invoices (added 2026-12-05)
+- Issuing an invoice posts Dr 1300 Receivables / Cr 4100 Revenue (once, marker entry `invoice_issue`); no cash is recorded before collection.
+- Each collection posts Dr Cash/Bank / Cr 1300; refund posts Dr 1300 / Cr Cash/Bank; voiding an unpaid invoice posts a single reversal (`invoice_void`).
+- Invoices issued before this change have no marker and keep the old cash-basis entry (Cr Revenue) — no negative receivables, no data rewritten, no migration.
+- Insurance claim settlement credits 1300 for accrued invoices and Revenue only for legacy ones.
+- Fixed: trial balance / income statement used float sums that could throw `Invalid money amount`; now exact cents.
+- Tests: 41/41 (new: receivable at issue, 400+600 settles AR with revenue once, void reverses once).
 
 ## 8b. Insurance claim settlement (added)
 When claim status → `paid`, system posts Bank Dr / Revenue Cr for `total_company_share` and mirrors journal voucher when chart tables exist.

@@ -49,6 +49,52 @@ async function postEntry(client, { referenceType, referenceId, debitAccount, cre
   return rows[0];
 }
 
+/**
+ * Accrual accounting for invoices (receivable at issue, cash settles the receivable).
+ * Marker entries (reference_type invoice_issue / invoice_void) make this idempotent and keep
+ * invoices issued before this feature on the old cash-basis path (no negative receivables).
+ */
+async function hasAccrual(client, invoiceId) {
+  try {
+    const { rows } = await client.query(
+      `SELECT 1 FROM journal_entries
+        WHERE reference_type = 'invoice_issue' AND reference_id = $1 AND status = 'posted' LIMIT 1`,
+      [String(invoiceId)]);
+    return rows.length > 0;
+  } catch (err) {
+    if (err.code === '42P01') return false;
+    throw err;
+  }
+}
+
+async function postInvoiceAccrual(client, { invoiceId, invoiceNumber, total, branchId, createdBy }) {
+  if (await hasAccrual(client, invoiceId)) return null;
+  return postBalancedJournal(client, {
+    description: `استحقاق فاتورة ${invoiceNumber}`,
+    referenceType: 'invoice_issue', referenceId: invoiceId, branchId, createdBy,
+    lines: [
+      { accountCode: Accounts.AR, debit: total, memo: `ذمم فاتورة ${invoiceNumber}` },
+      { accountCode: Accounts.REVENUE, credit: total, memo: `إيراد فاتورة ${invoiceNumber}` }
+    ]
+  });
+}
+
+async function reverseInvoiceAccrual(client, { invoiceId, invoiceNumber, total, branchId, createdBy }) {
+  if (!(await hasAccrual(client, invoiceId))) return null;
+  const { rows } = await client.query(
+    `SELECT 1 FROM journal_entries WHERE reference_type = 'invoice_void' AND reference_id = $1 AND status = 'posted' LIMIT 1`,
+    [String(invoiceId)]);
+  if (rows.length) return null;
+  return postBalancedJournal(client, {
+    description: `عكس استحقاق فاتورة ملغاة ${invoiceNumber}`,
+    referenceType: 'invoice_void', referenceId: invoiceId, branchId, createdBy,
+    lines: [
+      { accountCode: Accounts.REVENUE, debit: total, memo: `عكس إيراد ${invoiceNumber}` },
+      { accountCode: Accounts.AR, credit: total, memo: `عكس ذمم ${invoiceNumber}` }
+    ]
+  });
+}
+
 async function getEntriesByReference(referenceType, referenceIds) {
   const { rows } = await getPool().query(
     'SELECT * FROM ledger_entries WHERE reference_type = $1 AND reference_id = ANY($2::int[]) ORDER BY id',
@@ -240,25 +286,27 @@ async function trialBalance({ from, to } = {}, user) {
       HAVING COALESCE(SUM(jl.debit),0) <> 0 OR COALESCE(SUM(jl.credit),0) <> 0
       ORDER BY coa.code`, params);
 
+  // Exact decimal arithmetic (integer cents) — float sums of NUMERIC(14,2) values drift and break Money.normalize
   const accounts = rows.map((r) => {
-    const debit = Number(r.debit);
-    const credit = Number(r.credit);
-    const balance = debit - credit;
+    const debit = Money.normalize(r.debit);
+    const credit = Money.normalize(r.credit);
+    const balance = Money.subtract(debit, credit);
     return {
       code: r.code, nameAr: r.name_ar, type: r.account_type,
-      debit, credit,
-      balanceDebit: balance > 0 ? balance : 0,
-      balanceCredit: balance < 0 ? Math.abs(balance) : 0
+      debit: Number(debit), credit: Number(credit),
+      balanceDebit: Money.isPositive(balance) ? Number(balance) : 0,
+      balanceCredit: Money.compare(balance, '0') < 0 ? Number(Money.subtract('0', balance)) : 0
     };
   });
-  const totalDebit = accounts.reduce((s, a) => s + a.debit, 0);
-  const totalCredit = accounts.reduce((s, a) => s + a.credit, 0);
+  const sumMoney = (vals) => vals.reduce((acc, v) => Money.add(acc, Money.normalize(v)), '0.00');
+  const totalDebit = sumMoney(accounts.map((a) => a.debit));
+  const totalCredit = sumMoney(accounts.map((a) => a.credit));
   return {
     from: from || null, to: to || null,
     accounts,
-    totalDebit: Number(Money.normalize(totalDebit)),
-    totalCredit: Number(Money.normalize(totalCredit)),
-    balanced: Math.abs(totalDebit - totalCredit) < 0.02
+    totalDebit: Number(totalDebit),
+    totalCredit: Number(totalCredit),
+    balanced: Money.equals(totalDebit, totalCredit)
   };
 }
 
@@ -267,16 +315,19 @@ async function incomeStatement({ from, to } = {}, user) {
   const tb = await trialBalance({ from, to }, user);
   const revenues = tb.accounts.filter((a) => a.type === 'revenue');
   const expenses = tb.accounts.filter((a) => a.type === 'expense');
-  // Revenue natural credit → net revenue = credit - debit
-  const totalRevenue = revenues.reduce((s, a) => s + (a.credit - a.debit), 0);
-  const totalExpense = expenses.reduce((s, a) => s + (a.debit - a.credit), 0);
+  // Revenue natural credit → net revenue = credit - debit (exact cents)
+  const net = (a, side) => (side === 'cr' ? Money.subtract(Money.normalize(a.credit), Money.normalize(a.debit))
+    : Money.subtract(Money.normalize(a.debit), Money.normalize(a.credit)));
+  const total = (list, side) => list.reduce((acc, a) => Money.add(acc, net(a, side)), '0.00');
+  const totalRevenue = total(revenues, 'cr');
+  const totalExpense = total(expenses, 'dr');
   return {
     from: from || null, to: to || null,
-    revenues: revenues.map((a) => ({ code: a.code, nameAr: a.nameAr, amount: Number(Money.normalize(a.credit - a.debit)) })),
-    expenses: expenses.map((a) => ({ code: a.code, nameAr: a.nameAr, amount: Number(Money.normalize(a.debit - a.credit)) })),
-    totalRevenue: Number(Money.normalize(totalRevenue)),
-    totalExpense: Number(Money.normalize(totalExpense)),
-    netIncome: Number(Money.normalize(totalRevenue - totalExpense))
+    revenues: revenues.map((a) => ({ code: a.code, nameAr: a.nameAr, amount: Number(net(a, 'cr')) })),
+    expenses: expenses.map((a) => ({ code: a.code, nameAr: a.nameAr, amount: Number(net(a, 'dr')) })),
+    totalRevenue: Number(totalRevenue),
+    totalExpense: Number(totalExpense),
+    netIncome: Number(Money.subtract(totalRevenue, totalExpense))
   };
 }
 
@@ -329,6 +380,7 @@ async function dashboard(user) {
 
 module.exports = {
   Accounts, accountForMethod, postEntry, postBalancedJournal, getEntriesByReference,
+  hasAccrual, postInvoiceAccrual, reverseInvoiceAccrual,
   listAccounts, upsertAccount, postJournal, getJournal, listJournals,
   trialBalance, incomeStatement, accountStatement, dashboard
 };

@@ -46,6 +46,9 @@ test.before(async () => {
   try {
     await auth.createUser({ username: 'wf_cashier', password, fullName: 'WF Cashier', roles: ['cashier'] });
   } catch (_) {}
+  try {
+    await auth.createUser({ username: 'wf_supervisor', password, fullName: 'WF Supervisor', roles: ['cashier_supervisor'] });
+  } catch (_) {}
   server = createApp().listen(0);
   base = `http://127.0.0.1:${server.address().port}`;
 });
@@ -108,7 +111,7 @@ test('financial path: create patient, invoice 1000, pay 400 then 600', async (t)
   assert.ok(arr.some((x) => x.id === invoice.id) || found, 'invoice must appear in cashier sent list');
 
   const shift = await call('/api/shifts/open', { body: { openingBalance: 0 }, token: cTok, key: crypto.randomUUID() });
-  assert.ok([200, 201].includes(shift.status), JSON.stringify(shift.body));
+  assert.ok([200, 201, 409].includes(shift.status), JSON.stringify(shift.body)); // 409 = shift already open
 
   const appr = await call(`/api/invoices/${invoice.id}/approve`, { body: {}, token: cTok, key: crypto.randomUUID() });
   assert.ok([200, 201].includes(appr.status), JSON.stringify(appr.body));
@@ -143,6 +146,60 @@ test('financial path: create patient, invoice 1000, pay 400 then 600', async (t)
     `SELECT amount FROM ledger_entries WHERE reference_type = 'payment' AND reference_id IN
       (SELECT id FROM payments WHERE invoice_id = $1)`, [invoice.id]);
   assert.ok(ledger.rows.length >= 2, 'ledger entries for each payment');
+
+  // Accrual: receivable booked once at issue, each collection settles it, revenue never double-counted
+  const lines = await pool.query(
+    `SELECT jl.account_code, SUM(jl.debit) AS debit, SUM(jl.credit) AS credit, COUNT(DISTINCT e.id) AS entries
+       FROM journal_entries e JOIN journal_lines jl ON jl.entry_id = e.id
+      WHERE e.status = 'posted' AND (
+              (e.reference_type = 'invoice_issue' AND e.reference_id = ($1::int)::text)
+           OR (e.reference_type = 'payment' AND e.reference_id IN
+                 (SELECT id::text FROM payments WHERE invoice_id = $1::int)))
+      GROUP BY jl.account_code`, [invoice.id]);
+  const acct = Object.fromEntries(lines.rows.map((r) => [r.account_code, { d: Number(r.debit), c: Number(r.credit) }]));
+  assert.deepEqual(acct['4100'], { d: 0, c: 1000 }, 'revenue recognised exactly once');
+  assert.deepEqual(acct['1100'], { d: 1000, c: 0 }, 'cash received = 400 + 600');
+  assert.deepEqual(acct['1300'], { d: 1000, c: 1000 }, 'receivable fully settled');
+  const issued = await pool.query(
+    `SELECT COUNT(*)::int AS n FROM journal_entries WHERE reference_type = 'invoice_issue' AND reference_id = ($1::int)::text`, [invoice.id]);
+  assert.equal(issued.rows[0].n, 1, 'one accrual entry per invoice');
+});
+
+test('issuing an invoice books a receivable, not cash; voiding reverses it once', async (t) => {
+  if (isDatabaseMock() || !base) { t.skip('requires real DATABASE_URL'); return; }
+  const rTok = (await call('/api/auth/login', { body: { username: 'wf_reception', password } })).body.token;
+  const cTok = (await call('/api/auth/login', { body: { username: 'wf_supervisor', password } })).body.token;
+  const patient = await call('/api/patients', {
+    body: { fullName: 'مريض استحقاق', phone: `01${(Date.now() + 7).toString().slice(-9)}` }, token: rTok });
+  const svc = await pool.query('SELECT id FROM services WHERE branch_id = 1 AND is_active ORDER BY id LIMIT 1');
+  const inv = await call('/api/invoices', {
+    body: { patientId: patient.body.id, items: [{ serviceId: svc.rows[0].id, quantity: 1 }] },
+    token: rTok, key: crypto.randomUUID() });
+  assert.ok([200, 201].includes(inv.status), JSON.stringify(inv.body));
+  const total = Number(inv.body.total);
+
+  const net = async (ref) => {
+    const r = await pool.query(
+      `SELECT jl.account_code, SUM(jl.debit) - SUM(jl.credit) AS net
+         FROM journal_entries e JOIN journal_lines jl ON jl.entry_id = e.id
+        WHERE e.status = 'posted' AND e.reference_type = ANY($2::text[]) AND e.reference_id = $1::text
+        GROUP BY jl.account_code`, [inv.body.id, ref]);
+    return Object.fromEntries(r.rows.map((x) => [x.account_code, Number(x.net)]));
+  };
+  let b = await net(['invoice_issue', 'invoice_void']);
+  assert.equal(b['1300'], total, 'receivable booked at issue');
+  assert.equal(b['4100'], -total);
+  assert.equal(b['1100'], undefined, 'no cash before collection');
+
+  const v = await call(`/api/invoices/${inv.body.id}/void`, { body: { reason: 'اختبار عكس الاستحقاق' }, token: cTok, key: crypto.randomUUID() });
+  assert.ok([200, 201].includes(v.status), JSON.stringify(v.body));
+  b = await net(['invoice_issue', 'invoice_void']);
+  assert.equal(b['1300'], 0, 'receivable reversed');
+  assert.equal(b['4100'], 0, 'revenue reversed');
+  const again = await call(`/api/invoices/${inv.body.id}/void`, { body: { reason: 'تكرار' }, token: cTok, key: crypto.randomUUID() });
+  assert.equal(again.status, 409);
+  const cnt = await pool.query(`SELECT COUNT(*)::int AS n FROM journal_entries WHERE reference_type = 'invoice_void' AND reference_id = $1::text`, [inv.body.id]);
+  assert.equal(cnt.rows[0].n, 1, 'reversal posted once');
 });
 
 test('reject collection above remaining balance', async (t) => {

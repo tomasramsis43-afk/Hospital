@@ -228,6 +228,9 @@ async function createInvoice({ visitId = null, patientId = null, specialty = nul
         `UPDATE invoices SET company_share = 0, hospital_share = 0, patient_share = total,
             coverage_percent = NULL, hospital_share_percent = NULL WHERE id = $1`, [invoiceId]);
     }
+    await ledger.postInvoiceAccrual(client, {
+      invoiceId, invoiceNumber: upd.rows[0].invoice_number, total: upd.rows[0].total,
+      branchId: visit.branch_id, createdBy: userId(user) });
     await audit.record(client, { user, action: 'invoice.send', entity: 'invoice', entityId: invoiceId,
       after: { invoiceNumber: upd.rows[0].invoice_number, subtotal: upd.rows[0].subtotal,
         discount: upd.rows[0].discount, total: upd.rows[0].total, visitId,
@@ -307,10 +310,12 @@ async function recordMovement(client, inv, { kind, method, amount, reason, shift
     [inv.id, shiftId, kind, method, amount, reason ?? null, userId(user), inv.branch_id, book]);
   const payment = rows[0];
   const account = ledger.accountForMethod(method);
+  // Accrued invoices settle the receivable; legacy (pre-accrual) invoices keep the cash-basis revenue entry
+  const counter = (await ledger.hasAccrual(client, inv.id)) ? ledger.Accounts.AR : ledger.Accounts.REVENUE;
   await ledger.postEntry(client, {
     referenceType: 'payment', referenceId: payment.id,
-    debitAccount: kind === 'payment' ? account : ledger.Accounts.REVENUE,
-    creditAccount: kind === 'payment' ? ledger.Accounts.REVENUE : account,
+    debitAccount: kind === 'payment' ? account : counter,
+    creditAccount: kind === 'payment' ? counter : account,
     amount, branchId: inv.branch_id, createdBy: userId(user),
     description: `${kind === 'payment' ? 'سداد' : 'استرداد'} فاتورة ${inv.invoice_number} - ${payment.receipt_number}`
   });
@@ -447,6 +452,8 @@ async function voidInvoice(invoiceId, reason, user, ifMatch) {
     const { rows } = await client.query(
       `UPDATE invoices SET status = 'voided', voided_at = NOW(), void_reason = $2, voided_by = $3, version = version + 1
        WHERE id = $1 RETURNING *, total - paid_amount AS remaining`, [invoiceId, reason, userId(user)]);
+    await ledger.reverseInvoiceAccrual(client, {
+      invoiceId, invoiceNumber: inv.invoice_number, total: inv.total, branchId: inv.branch_id, createdBy: userId(user) });
     await audit.record(client, { user, action: 'invoice.void', entity: 'invoice', entityId: invoiceId,
       before: { status: inv.status }, after: { status: 'voided', reason } });
     await outbox.enqueue(client, DomainEvents.INVOICE_VOIDED, {
@@ -609,6 +616,9 @@ async function decideCancellation(requestId, { approve, note = null }, user) {
         `UPDATE invoices SET status = 'voided', voided_at = NOW(), void_reason = $2, voided_by = $3, version = version + 1
          WHERE id = $1 RETURNING *, total - paid_amount AS remaining`, [inv.id, req.reason, userId(user)]);
       invoice = upd.rows[0];
+      await ledger.reverseInvoiceAccrual(client, {
+        invoiceId: inv.id, invoiceNumber: inv.invoice_number, total: inv.total,
+        branchId: inv.branch_id, createdBy: userId(user) });
     }
     const { rows } = await client.query(
       `UPDATE invoice_cancel_requests SET status = $2, decided_by = $3, decided_at = NOW(), decision_note = $4

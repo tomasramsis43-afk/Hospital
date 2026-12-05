@@ -267,17 +267,30 @@ async function updateClaimStatus(id, status, user) {
     if (status === 'paid' && prev.status !== 'paid') {
       const amount = Number(prev.total_company_share || 0);
       if (amount > 0) {
-        const entry = await ledger.postEntry(client, {
-          referenceType: 'insurance_claim',
-          referenceId: id,
-          debitAccount: ledger.Accounts.BANK,
-          creditAccount: ledger.Accounts.REVENUE,
-          amount,
-          branchId: branchOf(user),
-          createdBy: user?.id ?? null,
-          description: `تحصيل مطالبة تأمين #${id} — حصة الشركة`
-        });
-        journalId = entry?.id || entry?.journalId || null;
+        // Portion already accrued as a receivable settles AR; older (cash-basis) invoices keep Revenue
+        const acc = await client.query(
+          `SELECT COALESCE(SUM(i.company_share),0) AS accrued FROM invoices i
+            WHERE i.contract_id = $1 AND i.branch_id = $2 AND i.status <> 'voided'
+              AND EXTRACT(YEAR FROM i.created_at) = $3 AND EXTRACT(MONTH FROM i.created_at) = $4
+              AND EXISTS (SELECT 1 FROM journal_entries je WHERE je.reference_type = 'invoice_issue'
+                          AND je.reference_id = i.id::text AND je.status = 'posted')`,
+          [prev.contract_id, branchOf(user), prev.period_year, prev.period_month]);
+        const accrued = Math.min(Number(acc.rows[0].accrued || 0), amount);
+        const legacy = Number((amount - accrued).toFixed(2));
+        const base = {
+          referenceType: 'insurance_claim', referenceId: id, debitAccount: ledger.Accounts.BANK,
+          branchId: branchOf(user), createdBy: user?.id ?? null
+        };
+        if (accrued > 0) {
+          const entry = await ledger.postEntry(client, { ...base, creditAccount: ledger.Accounts.AR, amount: accrued,
+            description: `تحصيل مطالبة تأمين #${id} — حصة الشركة (تسوية ذمم)` });
+          journalId = entry?.id || entry?.journalId || null;
+        }
+        if (legacy > 0) {
+          const entry = await ledger.postEntry(client, { ...base, creditAccount: ledger.Accounts.REVENUE, amount: legacy,
+            description: `تحصيل مطالبة تأمين #${id} — حصة الشركة` });
+          journalId = journalId || entry?.id || entry?.journalId || null;
+        }
       }
     }
     await audit.record(client, { user, action: 'contracts.claim_status', entity: 'insurance_claim',
