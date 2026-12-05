@@ -939,3 +939,62 @@ test('waiting receipt: printed by the treasury only after full collection, with 
   assert.strictEqual(after.body.paidAmount, '200.00');
   assert.strictEqual((await call('/api/invoices/999999/waiting-receipt', null, tre)).status, 404);
 });
+
+// ---------------- ER manual ticket + inpatient cumulative charges ----------------
+
+test('ER and inpatient: cumulative charges become a payment request for the cashier', async () => {
+  const reception = (await login('desk')).body.token;
+  const nurse = (await login('nurse1')).body.token;
+  const doctor = (await login('doctor')).body.token;
+  const pool = getPool();
+  const mk = async (code, name, cat, price) => (await pool.query(
+    'INSERT INTO services(code,name_ar,category,price,branch_id) VALUES($1,$2,$3,$4,1) RETURNING id',
+    [code, name, cat, price])).rows[0].id;
+  const tag = Date.now().toString(36);
+  const erSvc = await mk(`ERS-${tag}`, 'كشف طوارئ', 'emergency', '200.00');
+  const labSvc = await mk(`ERL-${tag}`, 'تحليل طوارئ', 'lab', '80.00');
+  const room = await mk(`ROOM-${tag}`, 'إقامة جناح', 'room', '500.00');
+  const nursing = await mk(`NUR-${tag}`, 'خدمة تمريضية', 'nursing', '50.00');
+
+  // --- emergency: manual nurse ticket with companion data, lab line, payment request
+  const patient = await call('/api/patients', { fullName: 'طوارئ تذكرة يدوية', phone: '01077770001' }, reception);
+  assert.ok(patient.body.id, JSON.stringify(patient.body));
+  const ticket = await call('/api/er/tickets', {
+    patientId: patient.body.id, complaint: 'حادث', isManual: true, manualTicketRef: 'M-77',
+    companionName: 'أحمد', companionPhone: '0100', companionRelation: 'أخ'
+  }, nurse);
+  assert.strictEqual(ticket.status, 201, JSON.stringify(ticket.body));
+  assert.strictEqual(ticket.body.isManual, true);
+  assert.strictEqual(ticket.body.companion.name, 'أحمد');
+  assert.ok(ticket.body.visitId, 'ER ticket gets its own visit');
+
+  assert.strictEqual((await call(`/api/er/tickets/${ticket.body.id}/payment-request`, {}, reception)).status, 400);
+  assert.strictEqual((await call(`/api/er/tickets/${ticket.body.id}/charges`, { serviceId: erSvc, quantity: 1 }, reception)).status, 201);
+  const withLab = await call(`/api/er/tickets/${ticket.body.id}/charges`, { serviceId: labSvc, quantity: 2, chargeType: 'lab' }, reception);
+  assert.strictEqual(withLab.body.runningTotal, '360.00');
+  const pay = await call(`/api/er/tickets/${ticket.body.id}/payment-request`, {}, reception);
+  assert.strictEqual(pay.status, 201);
+  assert.strictEqual(Number(pay.body.total), 360);
+  assert.strictEqual(pay.body.status, 'sent');
+  assert.strictEqual((await call(`/api/er/tickets/${ticket.body.id}/payment-request`, {}, reception)).status, 409);
+  assert.strictEqual((await call(`/api/er/tickets/${ticket.body.id}/charges`, { serviceId: erSvc }, reception)).status, 409);
+
+  // --- inpatient: room days accrue once per day, extra charges, discharge sends the final invoice
+  const p2 = await call('/api/patients', { fullName: 'مريض تراكمي', phone: '01077770002' }, reception);
+  const bed = (await call('/api/beds', null, nurse)).body.find((b) => b.status === 'available');
+  const adm = await call('/api/admissions', { patientId: p2.body.id, bedId: bed.id, roomServiceId: room }, doctor);
+  assert.strictEqual(adm.status, 201);
+  await pool.query("UPDATE admissions SET admitted_at = NOW() - interval '2 days' WHERE id = $1", [adm.body.id]);
+  assert.strictEqual((await call(`/api/admissions/${adm.body.id}/charges`, { serviceId: nursing, quantity: 3, chargeType: 'nursing' }, nurse)).status, 201);
+  const list1 = (await call(`/api/admissions/${adm.body.id}/charges`, null, nurse)).body;
+  assert.strictEqual(list1.runningTotal, '1650.00'); // 3 room days x 500 + 3 x 50
+  const list2 = (await call(`/api/admissions/${adm.body.id}/charges`, null, nurse)).body;
+  assert.strictEqual(list2.runningTotal, '1650.00', 'room accrual is idempotent');
+
+  const out = await call(`/api/admissions/${adm.body.id}/discharge`, { reason: 'تحسن' }, doctor);
+  assert.strictEqual(out.status, 200);
+  assert.strictEqual(out.body.status, 'discharged');
+  assert.ok(out.body.finalInvoice, JSON.stringify(out.body));
+  assert.strictEqual(Number(out.body.finalInvoice.total), 1650);
+  assert.strictEqual(out.body.finalInvoice.status, 'sent');
+});

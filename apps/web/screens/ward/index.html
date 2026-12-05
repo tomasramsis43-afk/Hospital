@@ -80,6 +80,7 @@
                 <div class="field"><label for="bedSelect">السرير</label><select id="bedSelect"></select></div>
                 <div class="field"><label for="diagnosis">التشخيص</label><input id="diagnosis" /></div>
               </div>
+              <div class="field"><label for="roomSvc">نوع الإقامة (رسم يومي)</label><select id="roomSvc"></select></div>
               <div class="actions"><button class="btn btn-primary" id="admitBtn" type="button">تسجيل الإدخال</button></div>
             </section>
           </div>
@@ -92,6 +93,16 @@
               <div class="actions">
                 <button class="btn" id="dischargeBtn" type="button">اعتماد الخروج</button>
               </div>
+            </section>
+
+            <section class="panel" id="chargesPanel" hidden>
+              <div class="panel-title"><span>الرسوم التراكمية</span></div>
+              <div class="row3">
+                <div class="field" style="grid-column: span 2"><label for="svcSelect">خدمة/دواء/مستهلك</label><select id="svcSelect"></select></div>
+                <div class="field"><label for="svcQty">الكمية</label><input id="svcQty" inputmode="numeric" value="1" /></div>
+              </div>
+              <div class="actions"><button class="btn" id="addChargeBtn" type="button">إضافة رسم</button></div>
+              <div id="chargeList" class="muted"></div>
             </section>
 
             <section class="panel" id="nursingPanel" hidden>
@@ -154,7 +165,37 @@
 
     const STATUS_AR = { available: 'متاح', occupied: 'مشغول', reserved: 'محجوز', maintenance: 'صيانة', cleaning: 'تنظيف' };
 
+    let svcCatalog = [];
+    async function loadCatalog() {
+      if (svcCatalog.length) return;
+      svcCatalog = await api('/services').catch(() => []);
+      const opt = (sv) => { const o = document.createElement('option'); o.value = sv.id; o.textContent = `${sv.nameAr} — ${sv.price}`; return o; };
+      const none = document.createElement('option'); none.value = ''; none.textContent = 'بدون رسم يومي';
+      $('roomSvc').replaceChildren(none, ...svcCatalog.filter((x) => x.category === 'room').map(opt));
+      $('svcSelect').replaceChildren(...svcCatalog.filter((x) => x.category !== 'room').map(opt));
+    }
+
+    async function loadCharges() {
+      const data = await api(`/admissions/${current.id}/charges`);
+      $('chargeList').replaceChildren(...data.charges.map((c) => el('div', null,
+        `${c.chargeDate ? String(c.chargeDate).slice(0, 10) : ''} · ${c.serviceName} × ${c.quantity} = ${c.lineTotal}${c.invoiceId ? ' ✓' : ''}`)),
+        el('strong', null, `الإجمالي التراكمي: ${data.runningTotal}`));
+    }
+
+    async function addCharge() {
+      if (!current) throw new Error('اختر إقامة أولاً');
+      const quantity = Number($('svcQty').value);
+      if (!Number.isInteger(quantity) || quantity < 1) throw new Error('الكمية غير صحيحة');
+      const serviceId = Number($('svcSelect').value);
+      const svc = svcCatalog.find((x) => x.id === serviceId);
+      const type = svc && ['lab', 'radiology'].includes(svc.category) ? svc.category
+        : svc && svc.category === 'pharmacy' ? 'medication' : svc && svc.category === 'nursing' ? 'nursing' : 'service';
+      await api(`/admissions/${current.id}/charges`, { serviceId, quantity, chargeType: type });
+      await loadCharges();
+    }
+
     async function load() {
+      await loadCatalog();
       [beds, admissions] = await Promise.all([api('/beds'), api('/admissions?status=active')]);
       renderBeds();
       renderAdmissions();
@@ -245,6 +286,8 @@
       current = detail;
       $('detailPanel').hidden = false;
       $('nursingPanel').hidden = false;
+      $('chargesPanel').hidden = false;
+      await loadCharges();
       $('detailTitle').textContent = `${detail.patientName} · ${detail.mrn}`;
       $('detailMeta').textContent = `${detail.bedCode || ''} · ${detail.ward || ''} · ${new Date(detail.admittedAt).toLocaleString('ar-EG')} · ${detail.doctorName || ''}`;
       const allergy = $('detailAllergy');
@@ -297,7 +340,8 @@
       await api('/admissions', {
         patientId: selectedPatient.id,
         bedId,
-        diagnosis: $('diagnosis').value.trim()
+        diagnosis: $('diagnosis').value.trim(),
+        roomServiceId: $('roomSvc').value ? Number($('roomSvc').value) : undefined
       });
       notify('تم تسجيل الإدخال');
       selectedPatient = null;
@@ -311,11 +355,14 @@
       if (!current) throw new Error('اختر إقامة أولاً');
       const reason = window.prompt('سبب/ملخص الخروج', 'تحسن الحالة');
       if (reason == null) return;
-      await api(`/admissions/${current.id}/discharge`, { reason: reason.trim() });
-      notify('تم اعتماد الخروج وتحويل السرير للتنظيف');
+      const out = await api(`/admissions/${current.id}/discharge`, { reason: reason.trim() });
+      notify(out.finalInvoice
+        ? `تم اعتماد الخروج وإرسال الفاتورة النهائية ${out.finalInvoice.invoiceNumber} (${out.finalInvoice.total}) للخزنة`
+        : `تم اعتماد الخروج وتحويل السرير للتنظيف — ${out.billingWarning || 'لا توجد رسوم'}`);
       current = null;
       $('detailPanel').hidden = true;
       $('nursingPanel').hidden = true;
+      $('chargesPanel').hidden = true;
       await load();
     }
 
@@ -342,6 +389,7 @@
     $('refreshBeds').addEventListener('click', (e) => run(e.currentTarget, load));
     $('admitBtn').addEventListener('click', (e) => run(e.currentTarget, admit));
     $('dischargeBtn').addEventListener('click', (e) => run(e.currentTarget, discharge));
+    $('addChargeBtn').addEventListener('click', (e) => run(e.currentTarget, addCharge));
     $('addNoteBtn').addEventListener('click', (e) => run(e.currentTarget, addNote));
     $('patientSearch').addEventListener('input', () => {
       clearTimeout(window.__searchTimer);

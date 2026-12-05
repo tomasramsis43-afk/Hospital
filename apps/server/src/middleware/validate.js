@@ -73,7 +73,7 @@ const schemas = {
   }).refine((d) => d.visitId || d.patientId, { message: 'patientId or visitId required', path: ['patientId'] }),
   serviceCreate: z.object({
     code: text(40).transform((v) => v.toUpperCase()), nameAr: text(160), nameEn: optional(text(160)),
-    category: z.enum(['clinic','emergency','lab','radiology','pharmacy','inpatient','intermediate','icu','nursery','dialysis','procedure','other']),
+    category: z.enum(['clinic','emergency','lab','radiology','pharmacy','inpatient','intermediate','icu','nursery','dialysis','procedure','other','room','nursing']),
     price: moneyOrZero, specialty: optional(text(50))
   }),
   servicePrice: z.object({ price: moneyOrZero, reason: text(300) }),
@@ -143,7 +143,14 @@ const schemas = {
     visitId: optional(id),
     bedId: id,
     diagnosis: optional(text(2000)),
-    attendingDoctorId: optional(id)
+    attendingDoctorId: optional(id),
+    roomServiceId: optional(id)
+  }),
+  charge: z.object({
+    serviceId: id,
+    quantity: z.coerce.number().int().min(1).max(999).default(1),
+    chargeType: z.enum(['service', 'nursing', 'doctor_visit', 'medication', 'supply', 'lab', 'radiology', 'surgery']).default('service'),
+    note: optional(text(300))
   }),
   discharge: z.object({ reason: optional(text(500)) }),
   nursingNote: z.object({
@@ -155,6 +162,11 @@ const schemas = {
     complaint: text(2000),
     triageLevel: optional(z.coerce.number().int().min(1).max(5)),
     visitId: optional(id),
+    isManual: z.boolean().optional(),
+    manualTicketRef: optional(text(60)),
+    companionName: optional(text(160)),
+    companionPhone: optional(text(40)),
+    companionRelation: optional(text(60)),
     vitals: z.record(z.string(), z.union([z.string().max(50), z.number()])).default({})
   }),
   erTriage: z.object({

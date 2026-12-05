@@ -21,7 +21,9 @@ function requireDb() {
 }
 
 const rowToTicket = (r) => ({
-  id: r.id, ticketNumber: r.ticket_number, patientId: r.patient_id, visitId: r.visit_id,
+  id: r.id, ticketNumber: r.ticket_number, isManual: r.is_manual, manualTicketRef: r.manual_ticket_ref,
+  companion: { name: r.companion_name, phone: r.companion_phone, relation: r.companion_relation },
+  invoiceId: r.invoice_id, paymentRequestedAt: r.payment_requested_at, patientId: r.patient_id, visitId: r.visit_id,
   complaint: r.complaint, triageLevel: r.triage_level, status: r.status,
   vitals: r.vitals || {}, doctorId: r.doctor_id, doctorName: r.doctor_name || null,
   triagedBy: r.triaged_by, triagedAt: r.triaged_at, closedAt: r.closed_at,
@@ -41,7 +43,9 @@ async function loadTicket(client, ticketId, user, forUpdate = false) {
 
 async function openTicket(data, user) {
   requireDb();
-  const { patientId, complaint, triageLevel = null, visitId = null, vitals = {} } = data;
+  const { patientId, complaint, triageLevel = null, vitals = {}, companionName = null, companionPhone = null,
+    companionRelation = null, isManual = false, manualTicketRef = null } = data;
+  let { visitId = null } = data;
   if (!patientId || !String(complaint || '').trim()) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'المريض والشكوى مطلوبان', 400, {
       fields: ['patientId', 'complaint']
@@ -56,13 +60,23 @@ async function openTicket(data, user) {
     if (!patient.rows[0] || patient.rows[0].branch_id !== branchOf(user)) {
       throw new AppError(ErrorCodes.NOT_FOUND, 'المريض غير موجود', 404);
     }
+    if (!visitId) {
+      // The ER stay is its own visit so lab/radiology orders and the invoice have a home
+      const v = await client.query(
+        `INSERT INTO visits (visit_number, patient_id, specialty, visit_type, queue_status, branch_id, opened_by)
+         VALUES ('VIS' || lpad(nextval('visit_seq')::text, 8, '0'), $1, 'طوارئ', 'emergency', 'in_service', $2, $3)
+         RETURNING id`, [patientId, branchOf(user), userId(user)]);
+      visitId = v.rows[0].id;
+    }
     const { rows } = await client.query(
       `INSERT INTO er_tickets (ticket_number, patient_id, visit_id, complaint, triage_level,
-         vitals, created_by, branch_id)
-       VALUES ('ER' || lpad(nextval('er_ticket_seq')::text, 8, '0'), $1,$2,$3,$4,$5::jsonb,$6,$7)
+         vitals, created_by, branch_id, is_manual, manual_ticket_ref, companion_name, companion_phone,
+         companion_relation)
+       VALUES ('ER' || lpad(nextval('er_ticket_seq')::text, 8, '0'), $1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9,$10,$11,$12)
        RETURNING *`,
       [patientId, visitId, String(complaint).trim(), triageLevel, JSON.stringify(vitals),
-        userId(user), branchOf(user)]);
+        userId(user), branchOf(user), Boolean(isManual), manualTicketRef, companionName, companionPhone,
+        companionRelation]);
     await audit.record(client, {
       user, action: 'er.ticket.open', entity: 'er_ticket', entityId: rows[0].id,
       after: { patientId, triageLevel, complaint }

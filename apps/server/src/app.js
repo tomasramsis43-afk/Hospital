@@ -38,6 +38,7 @@ const lab = require('./modules/lab/lab.service');
 const radiology = require('./modules/radiology/radiology.service');
 const inpatient = require('./modules/inpatient/inpatient.service');
 const emergency = require('./modules/emergency/emergency.service');
+const charges = require('./modules/charges/charges.service');
 const surgery = require('./modules/surgery/surgery.service');
 const cssd = require('./modules/cssd/cssd.service');
 const { idempotent } = require('./middleware/idempotency');
@@ -287,6 +288,16 @@ function buildApiRouter() {
   r.post('/admissions/:id/discharge', authenticate, requirePermission('admission:discharge'), intParam, validate('discharge'), wrap(async (req, res) => {
     res.json(await inpatient.approveDischarge(req.params.id, req.user, req.body.reason));
   }));
+  r.get('/admissions/:id/charges', authenticate, requirePermission('admission:read'), intParam, wrap(async (req, res) => {
+    await charges.accrueRoom(Number(req.params.id), req.user);
+    res.json(await charges.listCharges({ admissionId: Number(req.params.id) }, req.user));
+  }));
+  r.post('/admissions/:id/charges', authenticate, requirePermission('nursing:write'), intParam, validate('charge'), wrap(async (req, res) => {
+    res.status(201).json(await charges.addCharge({ admissionId: Number(req.params.id) }, req.body, req.user));
+  }));
+  r.post('/admissions/:id/final-invoice', authenticate, requirePermission('admission:discharge'), intParam, wrap(async (req, res) => {
+    res.status(201).json(await charges.requestPayment({ admissionId: Number(req.params.id) }, req.user));
+  }));
   r.post('/admissions/:id/notes', authenticate, requirePermission('nursing:write'), intParam, validate('nursingNote'), wrap(async (req, res) => {
     res.status(201).json(await inpatient.addNursingNote(req.params.id, req.body, req.user));
   }));
@@ -354,6 +365,15 @@ function buildApiRouter() {
   }));
   r.post('/er/tickets/:id/triage', authenticate, requirePermission('er:triage'), intParam, validate('erTriage'), wrap(async (req, res) => {
     res.json(await emergency.triage(req.params.id, req.body, req.user));
+  }));
+  r.get('/er/tickets/:id/charges', authenticate, requirePermission('er:read'), intParam, wrap(async (req, res) => {
+    res.json(await charges.listCharges({ erTicketId: Number(req.params.id) }, req.user));
+  }));
+  r.post('/er/tickets/:id/charges', authenticate, requirePermission('er:create'), intParam, validate('charge'), wrap(async (req, res) => {
+    res.status(201).json(await charges.addCharge({ erTicketId: Number(req.params.id) }, req.body, req.user));
+  }));
+  r.post('/er/tickets/:id/payment-request', authenticate, requirePermission('er:create'), intParam, wrap(async (req, res) => {
+    res.status(201).json(await charges.requestPayment({ erTicketId: Number(req.params.id) }, req.user));
   }));
   r.post('/er/tickets/:id/start', authenticate, requirePermission('er:manage'), intParam, validate('erStart'), wrap(async (req, res) => {
     res.json(await emergency.startTreatment(req.params.id, req.body.doctorId, req.user));
