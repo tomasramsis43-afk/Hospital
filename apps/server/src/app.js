@@ -382,6 +382,9 @@ function buildApiRouter() {
   r.post('/invoices/:id/approve', authenticate, requirePermission('invoice:approve'), intParam, idempotent, wrap(async (req, res) => {
     res.json(await billing.approve(req.params.id, req.user, ifMatch(req)));
   }));
+  r.post('/invoices/:id/resend', authenticate, requirePermission('invoice:create'), intParam, idempotent, wrap(async (req, res) => {
+    res.json(await billing.resendReturned(req.params.id, req.user, req.get('If-Match')));
+  }));
   r.post('/invoices/:id/return', authenticate, requirePermission('invoice:approve'), intParam, idempotent, validate('returnInvoice'), wrap(async (req, res) => {
     res.json(await billing.returnInvoice(req.params.id, req.body.reason, req.user, ifMatch(req)));
   }));

@@ -389,14 +389,31 @@
         const row = document.createElement('div');
         row.className = 'inv-item';
         const left = document.createElement('div');
-        left.innerHTML = '';
-        const t = document.createElement('div');
-        t.innerHTML = `<strong>${inv.invoiceNumber}</strong> · ${money(inv.total)}`;
+        const title = document.createElement('div');
+        title.innerHTML = `<strong>${inv.invoiceNumber}</strong> · ${money(inv.total)}`;
         const m = document.createElement('div');
         m.className = 'muted';
-        m.textContent = `${inv.patientName || ''} · ${inv.sentAt ? new Date(inv.sentAt).toLocaleString('ar-EG') : ''}`;
-        left.append(t, m);
+        let meta = inv.patientName || '';
+        if (inv.status === 'returned' && inv.returnReason) meta += ` · سبب الإرجاع: ${inv.returnReason}`;
+        else if (inv.sentAt) meta += ` · ${new Date(inv.sentAt).toLocaleString('ar-EG')}`;
+        m.textContent = meta;
+        left.append(title, m);
         row.append(left, statusBadge(inv.status));
+        if (inv.status === 'returned') {
+          const resend = document.createElement('button');
+          resend.className = 'btn btn-primary';
+          resend.type = 'button';
+          resend.textContent = 'إعادة إرسال للخزنة';
+          resend.addEventListener('click', () => run(resend, async () => {
+            await api(`/invoices/${inv.id}/resend`, {}, {
+              idempotencyKey: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
+              ifMatch: inv.version
+            });
+            notify(`أُعيد إرسال ${inv.invoiceNumber} للخزنة`);
+            await loadInvoices();
+          }));
+          row.append(resend);
+        }
         box.append(row);
       }
     }

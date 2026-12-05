@@ -588,5 +588,33 @@ async function decideCancellation(requestId, { approve, note = null }, user) {
   return result;
 }
 
-module.exports = { createInvoice, getInvoice, listInvoices, approve, returnInvoice, pay, voidInvoice, refund,
+
+/**
+ * Reception reworks a returned invoice and sends it back to the treasury inbox.
+ */
+async function resendReturned(invoiceId, user, ifMatch) {
+  requireDb();
+  const result = await withTransaction(async (client) => {
+    const inv = await lockInvoice(client, invoiceId, user, ifMatch);
+    if (inv.status !== 'returned') {
+      throw new AppError(ErrorCodes.CONFLICT, 'إعادة الإرسال متاحة للفواتير المرتجعة فقط', 409, { status: inv.status });
+    }
+    const { rows } = await client.query(
+      `UPDATE invoices SET status = 'sent', sent_at = NOW(),
+         return_reason = NULL, returned_at = NULL, returned_by = NULL,
+         version = version + 1
+       WHERE id = $1 RETURNING *, total - paid_amount AS remaining`, [invoiceId]);
+    await audit.record(client, { user, action: 'invoice.resend', entity: 'invoice', entityId: invoiceId,
+      before: { status: 'returned' }, after: { status: 'sent' } });
+    await outbox.enqueue(client, DomainEvents.INVOICE_SENT, {
+      invoiceId, invoiceNumber: inv.invoice_number, total: inv.total,
+      patientId: inv.patient_id, visitId: inv.visit_id, resent: true });
+    return rowToInvoice(rows[0]);
+  }, user);
+  outbox.notify();
+  logger.info('Returned invoice resent', { invoice: result.invoiceNumber });
+  return result;
+}
+
+module.exports = { createInvoice, getInvoice, listInvoices, approve, returnInvoice, resendReturned, pay, voidInvoice, refund,
   requestCancellation, listCancelRequests, decideCancellation };
