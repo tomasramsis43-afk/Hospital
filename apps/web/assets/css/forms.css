@@ -258,24 +258,32 @@
   min-width: 0;
 }
 
-/* Multiple panels in a stack sit side by side on desktop */
+/* Side-by-side only for top-level stacks / tab panels — NOT inside .layout columns */
 @media (min-width: 900px) {
-  .stack:has(> .panel + .panel),
-  .tab-panel.stack:has(> .panel + .panel) {
+  .page-content > .stack:has(> .panel + .panel),
+  .tab-panel.stack:has(> .panel + .panel),
+  .reception-layout > .stack:has(> .panel + .panel) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--space-5);
     align-items: start;
   }
 
-  .stack:has(> .panel + .panel) > .panel,
-  .tab-panel.stack:has(> .panel + .panel) > .panel {
+  .page-content > .stack:has(> .panel + .panel) > .panel,
+  .tab-panel.stack:has(> .panel + .panel) > .panel,
+  .reception-layout > .stack:has(> .panel + .panel) > .panel {
     margin-bottom: 0;
     height: 100%;
   }
+}
 
-  .stack:has(> .panel + .panel + .panel) {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
-  }
+/* Stacks nested inside an existing multi-column layout stay single-column */
+.layout > .stack,
+.two-col > .stack,
+.page-grid > .stack,
+.panels-row > .stack,
+.layout .stack,
+.two-col .stack {
+  grid-template-columns: 1fr !important;
 }
 
 .field-row {
