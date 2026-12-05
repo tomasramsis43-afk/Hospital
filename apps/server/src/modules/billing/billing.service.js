@@ -10,7 +10,7 @@
 const { AppError, ErrorCodes } = require('../../core/errors/AppError');
 const { logger } = require('../../core/logger/logger');
 const { DomainEvents } = require('../../core/events/EventBus');
-const { isDatabaseMock, getPool, withTransaction } = require('../../core/db/pool');
+const { isDatabaseMock, getPool, withTransaction, withUserContext } = require('../../core/db/pool');
 const audit = require('../../core/audit/audit');
 const outbox = require('../../jobs/outbox-relay');
 const ledger = require('../ledger/ledger.service');
@@ -190,29 +190,30 @@ async function createInvoice({ visitId, items, discountPercent = 0, discountReas
 
 async function getInvoice(id, user) {
   requireDb();
-  const pool = getPool();
-  const { rows } = await pool.query(
-    `SELECT i.*, i.total - i.paid_amount AS remaining, p.full_name AS patient_name, p.mrn AS patient_mrn, cr.*
-     FROM invoices i JOIN patients p ON p.id = i.patient_id
-     LEFT JOIN LATERAL (
-       SELECT status AS cancel_status, reason AS cancel_reason, decision_note AS cancel_note, requested_at AS cancel_requested_at
-       FROM invoice_cancel_requests WHERE invoice_id = i.id ORDER BY id DESC LIMIT 1
-     ) cr ON true
-     WHERE i.id = $1`, [id]);
-  const inv = rows[0];
-  if (!inv || inv.branch_id !== branchOf(user)) throw new AppError(ErrorCodes.NOT_FOUND, 'الفاتورة غير موجودة', 404);
-  const [items, payments] = await Promise.all([
-    pool.query('SELECT description, amount, quantity, amount * quantity AS line_total FROM invoice_items WHERE invoice_id = $1 ORDER BY id', [id]),
-    pool.query('SELECT * FROM payments WHERE invoice_id = $1 ORDER BY id', [id])
-  ]);
-  const entries = payments.rows.length ? await ledger.getEntriesByReference('payment', payments.rows.map((p) => p.id)) : [];
-  await audit.recordAccess(user, [inv.patient_id], 'invoice.view');
-  return {
-    ...rowToInvoice(inv),
-    items: items.rows.map((i) => ({ description: i.description, amount: i.amount, quantity: i.quantity, lineTotal: i.line_total })),
-    payments: payments.rows.map(rowToPayment),
-    ledger: entries
-  };
+  return withUserContext(user, async (client) => {
+    const { rows } = await client.query(
+      `SELECT i.*, i.total - i.paid_amount AS remaining, p.full_name AS patient_name, p.mrn AS patient_mrn, cr.*
+       FROM invoices i JOIN patients p ON p.id = i.patient_id
+       LEFT JOIN LATERAL (
+         SELECT status AS cancel_status, reason AS cancel_reason, decision_note AS cancel_note, requested_at AS cancel_requested_at
+         FROM invoice_cancel_requests WHERE invoice_id = i.id ORDER BY id DESC LIMIT 1
+       ) cr ON true
+       WHERE i.id = $1`, [id]);
+    const inv = rows[0];
+    if (!inv || inv.branch_id !== branchOf(user)) throw new AppError(ErrorCodes.NOT_FOUND, 'الفاتورة غير موجودة', 404);
+    const [items, payments] = await Promise.all([
+      client.query('SELECT description, amount, quantity, amount * quantity AS line_total FROM invoice_items WHERE invoice_id = $1 ORDER BY id', [id]),
+      client.query('SELECT * FROM payments WHERE invoice_id = $1 ORDER BY id', [id])
+    ]);
+    const entries = payments.rows.length ? await ledger.getEntriesByReference('payment', payments.rows.map((p) => p.id)) : [];
+    await audit.recordAccess(user, [inv.patient_id], 'invoice.view');
+    return {
+      ...rowToInvoice(inv),
+      items: items.rows.map((i) => ({ description: i.description, amount: i.amount, quantity: i.quantity, lineTotal: i.line_total })),
+      payments: payments.rows.map(rowToPayment),
+      ledger: entries
+    };
+  });
 }
 
 async function listInvoices({ visitId, patientId, status, limit = 50 }, user) {
@@ -228,16 +229,18 @@ async function listInvoices({ visitId, patientId, status, limit = 50 }, user) {
   params.push(Math.min(Math.max(parseInt(limit, 10) || 50, 1), 200));
   // Oldest first for the treasury inbox, newest first otherwise
   const order = String(status || '') === 'sent' ? 'i.sent_at ASC' : 'i.id DESC';
-  const { rows } = await getPool().query(
-    `SELECT i.*, i.total - i.paid_amount AS remaining, p.full_name AS patient_name, p.mrn AS patient_mrn, cr.*
-     FROM invoices i JOIN patients p ON p.id = i.patient_id
-     LEFT JOIN LATERAL (
-       SELECT status AS cancel_status, reason AS cancel_reason, decision_note AS cancel_note, requested_at AS cancel_requested_at
-       FROM invoice_cancel_requests WHERE invoice_id = i.id ORDER BY id DESC LIMIT 1
-     ) cr ON true
-     WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT $${params.length}`, params);
-  await audit.recordAccess(user, [...new Set(rows.map((r) => r.patient_id))], 'invoice.list');
-  return rows.map(rowToInvoice);
+  return withUserContext(user, async (client) => {
+    const { rows } = await client.query(
+      `SELECT i.*, i.total - i.paid_amount AS remaining, p.full_name AS patient_name, p.mrn AS patient_mrn, cr.*
+       FROM invoices i JOIN patients p ON p.id = i.patient_id
+       LEFT JOIN LATERAL (
+         SELECT status AS cancel_status, reason AS cancel_reason, decision_note AS cancel_note, requested_at AS cancel_requested_at
+         FROM invoice_cancel_requests WHERE invoice_id = i.id ORDER BY id DESC LIMIT 1
+       ) cr ON true
+       WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT $${params.length}`, params);
+    await audit.recordAccess(user, [...new Set(rows.map((r) => r.patient_id))], 'invoice.list');
+    return rows.map(rowToInvoice);
+  });
 }
 
 async function recordMovement(client, inv, { kind, method, amount, reason, shiftId }, user) {
@@ -426,16 +429,18 @@ async function listCancelRequests({ status = 'pending', limit = 50 } = {}, user)
   requireDb();
   const params = [branchOf(user), String(status).split(',').filter(Boolean)];
   params.push(Math.min(Math.max(parseInt(limit, 10) || 50, 1), 200));
-  const { rows } = await getPool().query(
-    `SELECT c.*, i.invoice_number, i.status AS invoice_status, i.total, i.paid_amount, i.patient_id,
-            p.full_name AS patient_name, p.mrn AS patient_mrn, u.full_name AS requested_by_name
-     FROM invoice_cancel_requests c
-     JOIN invoices i ON i.id = c.invoice_id JOIN patients p ON p.id = i.patient_id
-     LEFT JOIN users u ON u.id = c.requested_by
-     WHERE c.branch_id = $1 AND c.status = ANY($2::text[])
-     ORDER BY c.requested_at ASC LIMIT $3`, params);
-  await audit.recordAccess(user, [...new Set(rows.map((r) => r.patient_id))], 'invoice.cancel_requests');
-  return rows.map(rowToCancelRequest);
+  return withUserContext(user, async (client) => {
+    const { rows } = await client.query(
+      `SELECT c.*, i.invoice_number, i.status AS invoice_status, i.total, i.paid_amount, i.patient_id,
+              p.full_name AS patient_name, p.mrn AS patient_mrn, u.full_name AS requested_by_name
+       FROM invoice_cancel_requests c
+       JOIN invoices i ON i.id = c.invoice_id JOIN patients p ON p.id = i.patient_id
+       LEFT JOIN users u ON u.id = c.requested_by
+       WHERE c.branch_id = $1 AND c.status = ANY($2::text[])
+       ORDER BY c.requested_at ASC LIMIT $3`, params);
+    await audit.recordAccess(user, [...new Set(rows.map((r) => r.patient_id))], 'invoice.cancel_requests');
+    return rows.map(rowToCancelRequest);
+  });
 }
 
 async function decideCancellation(requestId, { approve, note = null }, user) {

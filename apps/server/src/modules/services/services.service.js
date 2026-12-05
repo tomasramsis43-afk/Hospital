@@ -1,5 +1,5 @@
 const { AppError, ErrorCodes } = require('../../core/errors/AppError');
-const { isDatabaseMock, getPool, withTransaction } = require('../../core/db/pool');
+const { isDatabaseMock, getPool, withTransaction, withUserContext } = require('../../core/db/pool');
 const audit = require('../../core/audit/audit');
 const branchOf = (user) => user?.branchId || 1;
 function requireDb(){if(isDatabaseMock())throw new AppError(ErrorCodes.INTERNAL_ERROR,'إدارة الخدمات تحتاج قاعدة بيانات',503)}
@@ -7,8 +7,10 @@ const mapService=s=>({id:s.id,code:s.code,nameAr:s.name_ar,nameEn:s.name_en,cate
 async function listServices(category,user){
  if(isDatabaseMock())return [];
  const p=[branchOf(user)];let c='';if(category){p.push(category);c='AND category = $2'}
- const {rows}=await getPool().query(`SELECT id,code,name_ar,name_en,category,price,specialty,effective_from,is_active FROM services WHERE branch_id=$1 AND is_active=true ${c} ORDER BY category,name_ar`,p);
- return rows.map(mapService);
+ return withUserContext(user, async (client) => {
+  const {rows}=await client.query(`SELECT id,code,name_ar,name_en,category,price,specialty,effective_from,is_active FROM services WHERE branch_id=$1 AND is_active=true ${c} ORDER BY category,name_ar`,p);
+  return rows.map(mapService);
+ });
 }
 async function createService(data,user){
  requireDb();

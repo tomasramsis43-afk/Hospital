@@ -106,6 +106,15 @@ function isDatabaseMock() {
   return isMock;
 }
 
+async function applyUserContext(client, user) {
+  if (!user) return;
+  const roles = Array.isArray(user.roles) ? user.roles.join(',') : '';
+  const branch = user.branchId ?? user.branch_id ?? '';
+  await client.query(`SELECT set_config('app.user_id', $1, true)`, [String(user.id || '')]);
+  await client.query(`SELECT set_config('app.branch_id', $1, true)`, [String(branch)]);
+  await client.query(`SELECT set_config('app.roles', $1, true)`, [roles]);
+}
+
 /**
  * Run fn(client) inside a transaction with optional RLS session vars.
  */
@@ -121,12 +130,7 @@ async function withTransaction(fn, user) {
   const client = await p.connect();
   try {
     await client.query('BEGIN');
-    if (user) {
-      const roles = Array.isArray(user.roles) ? user.roles.join(',') : '';
-      await client.query(`SELECT set_config('app.user_id', $1, true)`, [String(user.id || '')]);
-      await client.query(`SELECT set_config('app.branch_id', $1, true)`, [String(user.branchId || user.branch_id || '')]);
-      await client.query(`SELECT set_config('app.roles', $1, true)`, [roles]);
-    }
+    await applyUserContext(client, user);
     const result = await fn(client);
     await client.query('COMMIT');
     return result;
@@ -138,9 +142,32 @@ async function withTransaction(fn, user) {
   }
 }
 
+/**
+ * Read queries with RLS session vars (no transaction). Prevents invoices/services
+ * from vanishing when the DB role enforces row-level security.
+ */
+async function withUserContext(user, fn) {
+  const p = getPool();
+  if (isMock) {
+    const client = {
+      query: async () => ({ rows: [], rowCount: 0 }),
+      release: () => {}
+    };
+    return fn(client);
+  }
+  const client = await p.connect();
+  try {
+    await applyUserContext(client, user);
+    return await fn(client);
+  } finally {
+    client.release();
+  }
+}
+
 module.exports = {
   initDb,
   getPool,
   isDatabaseMock,
-  withTransaction
+  withTransaction,
+  withUserContext
 };

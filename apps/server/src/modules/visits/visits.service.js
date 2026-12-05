@@ -11,7 +11,7 @@
 const { AppError, ErrorCodes } = require('../../core/errors/AppError');
 const { logger } = require('../../core/logger/logger');
 const { eventBus, DomainEvents } = require('../../core/events/EventBus');
-const { isDatabaseMock, getPool, withTransaction } = require('../../core/db/pool');
+const { isDatabaseMock, getPool, withTransaction, withUserContext } = require('../../core/db/pool');
 const audit = require('../../core/audit/audit');
 const outbox = require('../../jobs/outbox-relay');
 
@@ -208,17 +208,19 @@ async function getVisitByIdDb(id) {
   return rowToVisit(res.rows[0]);
 }
 
-async function listOpenVisitsDb({ branchId, specialty, limit = 50 }) {
+async function listOpenVisitsDb({ branchId, specialty, limit = 50 }, user) {
   const where = ["v.status = 'open'"];
   const params = [];
   if (branchId) { params.push(branchId); where.push(`v.branch_id = $${params.length}`); }
   if (specialty) { params.push(specialty); where.push(`v.specialty = $${params.length}`); }
   params.push(Math.min(Math.max(parseInt(limit, 10) || 50, 1), 200));
-  const res = await getPool().query(
-    `SELECT v.*, p.full_name AS patient_name, p.mrn AS patient_mrn
-     FROM visits v JOIN patients p ON p.id = v.patient_id
-     WHERE ${where.join(' AND ')} ORDER BY v.opened_at ASC LIMIT $${params.length}`, params);
-  return res.rows.map(rowToVisit);
+  return withUserContext(user, async (client) => {
+    const res = await client.query(
+      `SELECT v.*, p.full_name AS patient_name, p.mrn AS patient_mrn
+       FROM visits v JOIN patients p ON p.id = v.patient_id
+       WHERE ${where.join(' AND ')} ORDER BY v.opened_at ASC LIMIT $${params.length}`, params);
+    return res.rows.map(rowToVisit);
+  });
 }
 
 async function callNextDb(specialty, user) {
@@ -261,7 +263,7 @@ async function getVisitById(id, user) {
 
 async function listOpenVisits(query, user) {
   if (isDatabaseMock()) return listOpenVisitsMem(query);
-  const visits = await listOpenVisitsDb(query);
+  const visits = await listOpenVisitsDb(query, user);
   if (user) await audit.recordAccess(user, [...new Set(visits.map((v) => v.patientId))], 'queue.view');
   return visits;
 }

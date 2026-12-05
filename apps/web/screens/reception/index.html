@@ -182,6 +182,7 @@
             </section>
             <section class="panel">
               <h2 data-i18n="invoice.mine">فواتير الخزنة</h2>
+              <p class="list-meta" id="invSentHint" hidden>مرسلة وبانتظار اعتماد الخزنة تظهر هنا وتظهر أيضاً في صندوق وارد الخزنة.</p>
               <div id="invList"></div>
             </section>
           </div>
@@ -573,7 +574,26 @@
     }
 
     async function loadInvoices() {
-      const list = await api('/invoices?limit=30');
+      // Prefer inbox-visible states first so a just-sent invoice never "vanishes" under limit=30 noise
+      const [sent, rest] = await Promise.all([
+        api('/invoices?status=sent&limit=50').catch(() => []),
+        api('/invoices?limit=50').catch(() => [])
+      ]);
+      const byId = new Map();
+      for (const inv of [...sent, ...rest]) byId.set(inv.id, inv);
+      const list = [...byId.values()].sort((a, b) => {
+        if (a.status === 'sent' && b.status !== 'sent') return -1;
+        if (b.status === 'sent' && a.status !== 'sent') return 1;
+        return (b.id || 0) - (a.id || 0);
+      });
+      const sentCount = list.filter((i) => i.status === 'sent').length;
+      const hint = $('invSentHint');
+      if (hint) {
+        hint.hidden = sentCount === 0;
+        hint.textContent = sentCount
+          ? `${sentCount} فاتورة بانتظار اعتماد الخزنة — تظهر أيضاً في صندوق وارد الخزنة (فلتر: بانتظار الاعتماد).`
+          : '';
+      }
       $('invList').replaceChildren(...(list.length ? list.map(invoiceRow) : [element('div', 'list-meta', t('invoice.empty'))]));
     }
 
@@ -581,6 +601,7 @@
       const description = $('invItem').value.trim();
       const service = invoiceServices.find((s) => s.nameAr === description);
       const quantity = Math.max(1, parseInt($('invQty').value, 10) || 1);
+      if (!invoiceServices.length) return notify('لا توجد خدمات مسجّلة. افتح الإعدادات أو أعد تشغيل الترحيل/البذور.', true);
       if (!service) return notify('اختر خدمة مسجلة من قائمة الإدارة؛ لا يمكن إدخال سعر يدوي', true);
       invDraft.push({ serviceId: service.id, description: service.nameAr, amount: money(service.price), quantity });
       $('invItem').value = '';
@@ -591,8 +612,9 @@
 
     $('invSend').addEventListener('click', (e) => run(e.currentTarget, async () => {
       const visitId = Number($('invVisit').value);
-      if (!visitId) throw new Error(t('invoice.noVisit'));
-      if (!invDraft.length) throw new Error(t('invoice.noItems'));
+      if (!visitId) throw new Error(t('invoice.noVisit') || 'افتح زيارة أولاً واخترها من القائمة');
+      if (!invDraft.length) throw new Error(t('invoice.noItems') || 'أضف بنداً واحداً على الأقل');
+      if (!invoiceServices.length) throw new Error('لا توجد خدمات في الكتالوج — لا يمكن إنشاء فاتورة');
       const percent = Number($('invDiscount').value || 0);
       const payload = { visitId, items: invDraft.map(({ serviceId, quantity }) => ({ serviceId, quantity })) };
       if (percent > 0) {
@@ -610,12 +632,14 @@
         if (err.details?.requiresApproval) $('invApproval').open = true;
         throw err;
       }
+      if (!inv || !inv.id) throw new Error('لم تُرجع الخادم فاتورة — لم يتم الإرسال');
       invDraft = [];
       renderInvDraft();
       for (const id of ['invDiscountReason', 'invApprover', 'invApproverPassword']) $(id).value = '';
       $('invDiscount').value = '0';
       $('invApproval').open = false;
-      notify(t('invoice.sent', { number: inv.invoiceNumber }));
+      notify(`${t('invoice.sent', { number: inv.invoiceNumber }) || 'تم الإرسال'} — الحالة: ${inv.status || 'sent'} · تظهر في الخزنة`);
+      await loadInvoiceVisits().catch(() => {});
       await loadInvoices();
     }));
 
