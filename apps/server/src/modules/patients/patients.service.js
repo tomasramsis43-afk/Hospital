@@ -312,8 +312,12 @@ async function mergePatients({ sourceId, targetId, reason }, user) {
   }
   const result = await withTransaction(async (client) => {
     // Lock in id order so two merges touching the same files cannot deadlock
+    const isSuperAdmin = (user?.roles || []).includes('super_admin');
     const { rows } = await client.query(
-      'SELECT * FROM patients WHERE id = ANY($1::int[]) ORDER BY id FOR UPDATE', [[sourceId, targetId]]);
+      `SELECT * FROM patients
+        WHERE id = ANY($1::int[]) AND ($2::boolean OR branch_id = $3)
+        ORDER BY id FOR UPDATE`,
+      [[sourceId, targetId], isSuperAdmin, Number(user?.branchId) || 1]);
     const source = rows.find((r) => r.id === sourceId);
     const target = rows.find((r) => r.id === targetId);
     if (!source || !target) throw new AppError(ErrorCodes.NOT_FOUND, 'المريض غير موجود', 404);
