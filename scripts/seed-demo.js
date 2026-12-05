@@ -105,76 +105,95 @@ async function main() {
     console.log(`Services: +${inserted} new, ${updated} refreshed, active total=${count.rows[0].n}`);
 
 
-    // Inpatient beds (idempotent)
-    const bedDefs = [
-      ['M-01', 'الباطنة', 'المبنى الرئيسي', 'الدور 1', 'غرفة 101', 'inpatient'],
-      ['M-02', 'الباطنة', 'المبنى الرئيسي', 'الدور 1', 'غرفة 101', 'inpatient'],
-      ['M-03', 'الباطنة', 'المبنى الرئيسي', 'الدور 1', 'غرفة 102', 'inpatient'],
-      ['M-04', 'الباطنة', 'المبنى الرئيسي', 'الدور 1', 'غرفة 102', 'inpatient'],
-      ['S-01', 'الجراحة', 'المبنى الرئيسي', 'الدور 2', 'غرفة 201', 'inpatient'],
-      ['S-02', 'الجراحة', 'المبنى الرئيسي', 'الدور 2', 'غرفة 201', 'inpatient'],
-      ['S-03', 'الجراحة', 'المبنى الرئيسي', 'الدور 2', 'غرفة 202', 'inpatient'],
-      ['S-04', 'الجراحة', 'المبنى الرئيسي', 'الدور 2', 'غرفة 202', 'inpatient'],
-      ['ICU-01', 'العناية المركزة', 'المبنى الرئيسي', 'الدور 3', 'ICU', 'icu'],
-      ['ICU-02', 'العناية المركزة', 'المبنى الرئيسي', 'الدور 3', 'ICU', 'icu'],
-      ['P-01', 'الأطفال', 'المبنى الرئيسي', 'الدور 1', 'غرفة 110', 'inpatient'],
-      ['P-02', 'الأطفال', 'المبنى الرئيسي', 'الدور 1', 'غرفة 110', 'inpatient']
-    ];
-    let bedsNew = 0;
-    for (const [code, ward, building, floor, room, unitType] of bedDefs) {
-      const ex = await client.query('SELECT id FROM beds WHERE code = $1 AND branch_id = 1', [code]);
-      if (ex.rows[0]) {
-        await client.query(
-          `UPDATE beds SET ward = $2, building_name = $3, floor_name = $4, room_name = $5, unit_type = $6
-           WHERE id = $1`,
-          [ex.rows[0].id, ward, building, floor, room, unitType]);
-      } else {
-        await client.query(
-          `INSERT INTO beds (code, ward, status, branch_id, building_name, floor_name, room_name, unit_type)
-           VALUES ($1,$2,'available',1,$3,$4,$5,$6)`,
-          [code, ward, building, floor, room, unitType]);
-        bedsNew += 1;
+    // Inpatient beds + pharmacy stock (best-effort; never crash deploy)
+    try {
+      const bedDefs = [
+        ['M-01', 'الباطنة', 'المبنى الرئيسي', 'الدور 1', 'غرفة 101', 'inpatient'],
+        ['M-02', 'الباطنة', 'المبنى الرئيسي', 'الدور 1', 'غرفة 101', 'inpatient'],
+        ['M-03', 'الباطنة', 'المبنى الرئيسي', 'الدور 1', 'غرفة 102', 'inpatient'],
+        ['M-04', 'الباطنة', 'المبنى الرئيسي', 'الدور 1', 'غرفة 102', 'inpatient'],
+        ['S-01', 'الجراحة', 'المبنى الرئيسي', 'الدور 2', 'غرفة 201', 'inpatient'],
+        ['S-02', 'الجراحة', 'المبنى الرئيسي', 'الدور 2', 'غرفة 201', 'inpatient'],
+        ['S-03', 'الجراحة', 'المبنى الرئيسي', 'الدور 2', 'غرفة 202', 'inpatient'],
+        ['S-04', 'الجراحة', 'المبنى الرئيسي', 'الدور 2', 'غرفة 202', 'inpatient'],
+        ['ICU-01', 'العناية المركزة', 'المبنى الرئيسي', 'الدور 3', 'ICU', 'icu'],
+        ['ICU-02', 'العناية المركزة', 'المبنى الرئيسي', 'الدور 3', 'ICU', 'icu'],
+        ['P-01', 'الأطفال', 'المبنى الرئيسي', 'الدور 1', 'غرفة 110', 'inpatient'],
+        ['P-02', 'الأطفال', 'المبنى الرئيسي', 'الدور 1', 'غرفة 110', 'inpatient']
+      ];
+      let bedsNew = 0;
+      for (const [code, ward, building, floor, room, unitType] of bedDefs) {
+        const ex = await client.query(
+          'SELECT id FROM beds WHERE code = $1::text AND branch_id = 1', [code]);
+        if (ex.rows[0]) {
+          await client.query(
+            `UPDATE beds SET
+               ward = $2::text,
+               building_name = $3::text,
+               floor_name = $4::text,
+               room_name = $5::text,
+               unit_type = $6::text
+             WHERE id = $1::int`,
+            [ex.rows[0].id, ward, building, floor, room, unitType]);
+        } else {
+          await client.query(
+            `INSERT INTO beds (code, ward, status, branch_id, building_name, floor_name, room_name, unit_type)
+             VALUES ($1::text, $2::text, 'available', 1, $3::text, $4::text, $5::text, $6::text)`,
+            [code, ward, building, floor, room, unitType]);
+          bedsNew += 1;
+        }
       }
+      console.log(`Beds seeded (new=${bedsNew})`);
+    } catch (err) {
+      console.warn('Beds seed skipped:', err.message);
     }
-    console.log(`Beds seeded (new=${bedsNew})`);
 
-    // Sample pharmacy stock so POS is usable after deploy
-    const drugs = [
-      ['PARA500', 'باراسيتامول 500 مجم', 'paracetamol', 100, 5, 2.5, 8, '6224001001001'],
-      ['IBU400', 'إيبوبروفين 400 مجم', 'ibuprofen', 80, 5, 3.0, 12, '6224001001002'],
-      ['AMOX500', 'أموكسيسيلين 500 مجم', 'amoxicillin', 60, 5, 4.5, 18, '6224001001003'],
-      ['OMEP20', 'أوميبرازول 20 مجم', 'omeprazole', 50, 5, 6.0, 22, '6224001001004'],
-      ['ORS', 'محلول معالجة الجفاف', 'ors', 120, 10, 1.5, 6, '6224001001005']
-    ];
-    let drugNew = 0;
-    for (const [sku, name, generic, qty, minStock, cost, sell, barcode] of drugs) {
-      const ex = await client.query(
-        `SELECT id FROM inventory_items WHERE branch_id = 1 AND sku = $1`, [sku]);
-      if (ex.rows[0]) {
+    try {
+      const drugs = [
+        ['PARA500', 'باراسيتامول 500 مجم', 'paracetamol', 100, 5, 2.5, 8, '6224001001001'],
+        ['IBU400', 'إيبوبروفين 400 مجم', 'ibuprofen', 80, 5, 3.0, 12, '6224001001002'],
+        ['AMOX500', 'أموكسيسيلين 500 مجم', 'amoxicillin', 60, 5, 4.5, 18, '6224001001003'],
+        ['OMEP20', 'أوميبرازول 20 مجم', 'omeprazole', 50, 5, 6.0, 22, '6224001001004'],
+        ['ORS', 'محلول معالجة الجفاف', 'ors', 120, 10, 1.5, 6, '6224001001005']
+      ];
+      let drugNew = 0;
+      for (const [sku, name, generic, qty, minStock, cost, sell, barcode] of drugs) {
+        const ex = await client.query(
+          `SELECT id FROM inventory_items WHERE branch_id = 1 AND sku = $1::text`, [sku]);
+        if (ex.rows[0]) {
+          await client.query(
+            `UPDATE inventory_items SET
+               is_active = true,
+               name = $2::text,
+               quantity = GREATEST(quantity, $3::numeric),
+               sell_price = $4::numeric,
+               unit_cost = $5::numeric,
+               barcode = $6::text,
+               category = 'drug'
+             WHERE id = $1::bigint`,
+            [ex.rows[0].id, name, qty, sell, cost, barcode]);
+          continue;
+        }
+        const ins = await client.query(
+          `INSERT INTO inventory_items
+             (sku, name, generic_name, category, unit, quantity, min_stock, unit_cost, sell_price, barcode, branch_id, is_active)
+           VALUES ($1::text, $2::text, $3::text, 'drug', 'شريط', $4::numeric, $5::numeric, $6::numeric, $7::numeric, $8::text, 1, true)
+           RETURNING id`,
+          [sku, name, generic, qty, minStock, cost, sell, barcode]);
+        const itemId = ins.rows[0].id;
         await client.query(
-          `UPDATE inventory_items SET is_active = true, name = $2, quantity = GREATEST(quantity, $3),
-             sell_price = $4, unit_cost = $5, barcode = $6, category = 'drug'
-           WHERE id = $1`,
-          [ex.rows[0].id, name, qty, sell, cost, barcode]);
-        continue;
+          `INSERT INTO inventory_lots (item_id, lot_number, expiry_date, received_quantity, quantity, unit_cost)
+           SELECT $1::bigint, $2::text, (CURRENT_DATE + INTERVAL '18 months')::date, $3::numeric, $3::numeric, $4::numeric
+           WHERE NOT EXISTS (
+             SELECT 1 FROM inventory_lots WHERE item_id = $1::bigint AND lot_number = $2::text
+           )`,
+          [itemId, `LOT-${sku}`, qty, cost]);
+        drugNew += 1;
       }
-      const ins = await client.query(
-        `INSERT INTO inventory_items
-           (sku, name, generic_name, category, unit, quantity, min_stock, unit_cost, sell_price, barcode, branch_id, is_active)
-         VALUES ($1,$2,$3,'drug','شريط',$4,$5,$6,$7,$8,1,true)
-         RETURNING id`,
-        [sku, name, generic, qty, minStock, cost, sell, barcode]);
-      const itemId = ins.rows[0].id;
-      await client.query(
-        `INSERT INTO inventory_lots (item_id, lot_number, expiry_date, received_quantity, quantity, unit_cost)
-         SELECT $1, $2, CURRENT_DATE + INTERVAL '18 months', $3, $3, $4
-         WHERE NOT EXISTS (
-           SELECT 1 FROM inventory_lots WHERE item_id = $1 AND lot_number = $2
-         )`,
-        [itemId, `LOT-${sku}`, qty, cost]);
-      drugNew += 1;
+      console.log(`Pharmacy drugs seeded (new=${drugNew})`);
+    } catch (err) {
+      console.warn('Pharmacy seed skipped:', err.message);
     }
-    console.log(`Pharmacy drugs seeded (new=${drugNew})`);
 
     console.log('Seed complete');
   } finally {
