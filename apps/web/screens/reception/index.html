@@ -370,13 +370,15 @@
     }
 
     async function loadInvoices() {
-      const [sent, all] = await Promise.all([
+      const [sent, returned, all] = await Promise.all([
         api('/invoices?status=sent&limit=40').catch(() => []),
+        api('/invoices?status=returned&limit=40').catch(() => []),
         api('/invoices?limit=40').catch(() => [])
       ]);
       const map = new Map();
-      [...sent, ...all].forEach((i) => map.set(i.id, i));
-      const list = [...map.values()].sort((a, b) => (b.id || 0) - (a.id || 0));
+      [...returned, ...sent, ...all].forEach((i) => map.set(i.id, i));
+      const rank = (s) => (s === 'returned' ? 0 : s === 'sent' ? 1 : s === 'partial' ? 2 : 3);
+      const list = [...map.values()].sort((a, b) => rank(a.status) - rank(b.status) || (b.id || 0) - (a.id || 0));
       const box = $('invList');
       box.replaceChildren();
       if (!list.length) {
@@ -406,11 +408,44 @@
       if (!list.length) { box.textContent = 'لا مواعيد لهذا اليوم'; box.className = 'muted'; return; }
       box.className = '';
       box.replaceChildren();
-      for (const a of list.slice(0, 20)) {
+      for (const a of list.slice(0, 30)) {
         const div = document.createElement('div');
         div.className = 'svc-item';
-        const t = a.scheduledAt ? new Date(a.scheduledAt).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }) : '';
-        div.textContent = `${t} · ${a.patientName || ''} · ${a.status || ''}`;
+        const left = document.createElement('div');
+        const time = a.scheduledAt ? new Date(a.scheduledAt).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }) : '';
+        const title = document.createElement('div');
+        title.textContent = `${time} · ${a.patientName || ''} · ${a.specialty || ''}`;
+        const meta = document.createElement('div');
+        meta.className = 'muted';
+        meta.textContent = `حالة: ${a.status || ''}${a.doctorName ? ' · ' + a.doctorName : ''}`;
+        left.append(title, meta);
+        div.append(left);
+        if (a.status === 'booked') {
+          const actions = document.createElement('div');
+          actions.style.display = 'flex';
+          actions.style.gap = '6px';
+          const cin = document.createElement('button');
+          cin.className = 'btn btn-primary';
+          cin.type = 'button';
+          cin.textContent = 'تسجيل وصول';
+          cin.addEventListener('click', () => run(cin, async () => {
+            const res = await api(`/appointments/${a.id}/check-in`, {});
+            notify(`تم الوصول · زيارة ${res.visitNumber || ''} · دور ${res.queueNumber || ''}`);
+            await loadAppts();
+          }));
+          const cancel = document.createElement('button');
+          cancel.className = 'btn';
+          cancel.type = 'button';
+          cancel.textContent = 'إلغاء';
+          cancel.addEventListener('click', () => run(cancel, async () => {
+            const reason = window.prompt('سبب الإلغاء') || 'إلغاء من الاستقبال';
+            await api(`/appointments/${a.id}/cancel`, { reason });
+            notify('تم إلغاء الموعد');
+            await loadAppts();
+          }));
+          actions.append(cin, cancel);
+          div.append(actions);
+        }
         box.append(div);
       }
     }
