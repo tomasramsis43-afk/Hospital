@@ -324,6 +324,10 @@ async function recordMovement(client, inv, { kind, method, amount, reason, shift
 
 async function pay(invoiceId, { amount, method, bookReceiptNumber = null }, user) {
   requireDb();
+  // The cashier must key in the paper (book) receipt number by hand to confirm collection
+  if (bookReceiptNumber == null || !String(bookReceiptNumber).trim()) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'أدخل رقم سند القبض الدفتري لتأكيد السداد', 400, { fields: ['bookReceiptNumber'] });
+  }
   const result = await withTransaction(async (client) => {
     const shift = await client.query("SELECT id FROM shifts WHERE user_id = $1 AND status = 'open'", [user.id]);
     if (!shift.rows[0]) throw new AppError(ErrorCodes.FINANCIAL_LOCK, 'افتح وردية أولاً قبل استلام أي مبلغ', 409);
