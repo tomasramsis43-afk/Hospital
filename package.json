@@ -17,7 +17,7 @@
     "db:init": "node scripts/init-schema.js",
     "start:prod": "node scripts/init-schema.js && node apps/server/src/main.js",
     "db:seed": "node scripts/seed-demo.js",
-    "start:local": "node scripts/init-schema.js && node scripts/seed-demo.js && node apps/server/src/main.js"
+    "start:local": "node scripts/init-schema.js && node apps/server/src/main.js"
   },
   "engines": {
     "node": ">=20"
