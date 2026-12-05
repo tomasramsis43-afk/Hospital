@@ -186,7 +186,7 @@ const RolePermissions = {
   ],
   [Roles.NURSE]: [
     'surgery:read', 'surgery:checklist', 'cssd:read', 'cssd:sterilize',
-    'patient:read', 'visit:read', 'emr:read',
+    'patient:create', 'patient:read', 'visit:read', 'emr:read',
     'bed:read', 'bed:manage', 'admission:read', 'nursing:read', 'nursing:write',
     'er:read', 'er:create', 'er:triage'
   ],

@@ -363,6 +363,9 @@ function buildApiRouter() {
   r.get('/er/tickets/:id', authenticate, requirePermission('er:read'), intParam, wrap(async (req, res) => {
     res.json(await emergency.getTicket(req.params.id, req.user));
   }));
+  r.patch('/er/tickets/:id', authenticate, requirePermission('er:create'), intParam, validate('erTicketUpdate'), wrap(async (req, res) => {
+    res.json(await emergency.updateTicket(req.params.id, req.body, req.user));
+  }));
   r.post('/er/tickets/:id/triage', authenticate, requirePermission('er:triage'), intParam, validate('erTriage'), wrap(async (req, res) => {
     res.json(await emergency.triage(req.params.id, req.body, req.user));
   }));

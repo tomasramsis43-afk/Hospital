@@ -91,6 +91,27 @@ async function openTicket(data, user) {
   return ticket;
 }
 
+/** Reception completes the nurse's manual ticket: complaint, paper ticket number and companion. */
+async function updateTicket(ticketId, data, user) {
+  requireDb();
+  return withTransaction(async (client) => {
+    const current = await loadTicket(client, ticketId, user, true);
+    if (CLOSED.includes(current.status)) throw new AppError(ErrorCodes.CONFLICT, 'التذكرة مغلقة', 409);
+    const { rows } = await client.query(
+      `UPDATE er_tickets SET complaint = COALESCE($2, complaint), manual_ticket_ref = COALESCE($3, manual_ticket_ref),
+         is_manual = is_manual OR $3 IS NOT NULL, companion_name = COALESCE($4, companion_name),
+         companion_phone = COALESCE($5, companion_phone), companion_relation = COALESCE($6, companion_relation)
+       WHERE id = $1 RETURNING *`,
+      [ticketId, data.complaint ?? null, data.manualTicketRef ?? null, data.companionName ?? null,
+        data.companionPhone ?? null, data.companionRelation ?? null]);
+    await audit.record(client, {
+      user, action: 'er.ticket.update', entity: 'er_ticket', entityId: ticketId,
+      before: { complaint: current.complaint, companionName: current.companion_name }, after: data
+    });
+    return rowToTicket(rows[0]);
+  }, user);
+}
+
 async function triage(ticketId, data, user) {
   requireDb();
   const { triageLevel, vitals = {}, doctorId = null } = data;
@@ -188,4 +209,4 @@ async function getTicket(ticketId, user) {
   return rowToTicket(rows[0]);
 }
 
-module.exports = { openTicket, triage, startTreatment, closeTicket, listTickets, getTicket, CLOSED };
+module.exports = { openTicket, updateTicket, triage, startTreatment, closeTicket, listTickets, getTicket, CLOSED };

@@ -488,6 +488,25 @@ test('reception sends a consultation for a chosen doctor; the visit carries that
   assert.strictEqual(bad.status, 400);
 });
 
+test('nurse registers the patient and opens a manual ticket; reception completes companion data', async () => {
+  const admin = (await login('admin')).body.token;
+  const rec = (await login('desk')).body.token;
+  await call('/api/users', { username: 'er_nurse', password, fullName: 'ممرضة', roles: ['nurse'] }, admin);
+  const nurse = (await login('er_nurse')).body.token;
+  const p = await call('/api/patients', { fullName: 'مريض التذكرة اليدوية', phone: '01066661234' }, nurse);
+  assert.strictEqual(p.status, 201);
+  const ticket = await call('/api/er/tickets', { patientId: p.body.id, complaint: 'إغماء', isManual: true, manualTicketRef: 'M-7' }, nurse);
+  assert.strictEqual(ticket.status, 201);
+  const res = await fetch(`${base}/api/er/tickets/${ticket.body.id}`, {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${rec}` },
+    body: JSON.stringify({ companionName: 'أخو المريض', companionPhone: '0100', complaint: '' })
+  });
+  assert.strictEqual(res.status, 200);
+  const body = await res.json();
+  assert.strictEqual(body.companion.name, 'أخو المريض');
+  assert.strictEqual(body.complaint, 'إغماء');
+});
+
 test('two identical payment requests at the same moment charge once', async () => {
   const admin = (await login('admin')).body.token;
   const rec = (await login('desk')).body.token;

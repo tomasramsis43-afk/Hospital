@@ -61,6 +61,24 @@
               <div class="panel-title"><span>تذكرة جديدة</span></div>
               <div class="field"><label for="patientSearch">بحث عن مريض</label><input id="patientSearch" autocomplete="off" /></div>
               <div id="patientResults" class="muted"></div>
+              <div class="actions"><button class="btn" id="newPatientBtn" type="button">＋ مريض جديد</button></div>
+              <form id="newPatient" hidden>
+                <div class="row2">
+                  <div class="field"><label>الاسم الكامل *</label><input name="fullName" required maxlength="200" /></div>
+                  <div class="field"><label>الهاتف *</label><input name="phone" required maxlength="20" /></div>
+                </div>
+                <div class="row2">
+                  <div class="field"><label>رقم الهوية</label><input name="nationalId" maxlength="20" /></div>
+                  <div class="field"><label>تاريخ الميلاد</label><input name="dateOfBirth" type="date" /></div>
+                </div>
+                <div class="row2">
+                  <div class="field"><label>النوع</label>
+                    <select name="gender"><option value="">—</option><option value="male">ذكر</option><option value="female">أنثى</option></select>
+                  </div>
+                  <div class="field"><label>العنوان</label><input name="address" maxlength="500" /></div>
+                </div>
+                <div class="actions"><button class="btn btn-primary" type="submit">حفظ المريض</button></div>
+              </form>
               <div class="row2">
                 <div class="field"><label for="complaint">الشكوى</label><input id="complaint" /></div>
                 <div class="field"><label for="newLevel">درجة الفرز</label>
@@ -110,17 +128,38 @@
               <button class="btn" id="startBtn" type="button">بدء العلاج</button>
             </div>
 
-            <div class="panel-title" style="margin-top:10px">الخدمات وطلبات المعمل والأشعة</div>
-            <div id="companionBox" class="muted"></div>
+            <details style="margin-top:10px">
+              <summary>بيانات التذكرة والمرافق</summary>
+              <div class="row2">
+                <div class="field"><label for="editComplaint">الشكوى</label><input id="editComplaint" /></div>
+                <div class="field"><label for="editManualRef">رقم التذكرة اليدوية</label><input id="editManualRef" /></div>
+              </div>
+              <div class="row3">
+                <div class="field"><label for="editCompanionName">اسم المرافق</label><input id="editCompanionName" /></div>
+                <div class="field"><label for="editCompanionPhone">هاتف المرافق</label><input id="editCompanionPhone" inputmode="tel" /></div>
+                <div class="field"><label for="editCompanionRelation">صلة القرابة</label><input id="editCompanionRelation" /></div>
+              </div>
+              <div class="actions"><button class="btn" id="saveTicketBtn" type="button">حفظ البيانات</button></div>
+            </details>
+
+            <div id="chargeForm">
+            <div class="panel-title" style="margin-top:10px">طلبات المعمل والأشعة</div>
+            <div class="row3">
+              <div class="field" style="grid-column: span 2"><label for="labSelect">التحليل أو الأشعة</label><select id="labSelect"></select></div>
+              <div class="field" style="display:flex;align-items:flex-end"><button class="btn" id="addLabBtn" type="button" style="width:100%">إضافة الطلب</button></div>
+            </div>
+
+            <div class="panel-title" style="margin-top:10px">الخدمات المقدمة</div>
             <div class="row3">
               <div class="field" style="grid-column: span 2"><label for="svcSelect">الخدمة</label><select id="svcSelect"></select></div>
               <div class="field"><label for="svcQty">الكمية</label><input id="svcQty" inputmode="numeric" value="1" /></div>
             </div>
             <div class="actions">
               <button class="btn" id="addChargeBtn" type="button">إضافة</button>
-              <button class="btn btn-primary" id="payReqBtn" type="button">إرسال طلب السداد للخزنة</button>
+              <button class="btn btn-primary" id="payReqBtn" type="button">إرسال طلب السداد للخزنة (Enter)</button>
             </div>
             <div id="chargeList" class="muted"></div>
+            </div>
 
             <div class="panel-title" style="margin-top:10px">إغلاق التذكرة</div>
             <div class="row2">
@@ -140,9 +179,8 @@
     </main>
   </div>
 
-  <script src="../../assets/js/i18n.js">
-    document.getElementById('printPageBtn')?.addEventListener('click',()=>window.print());
-  </script>
+  <script src="../../assets/js/i18n.js"></script>
+  <script>document.getElementById('printPageBtn')?.addEventListener('click',()=>window.print());</script>
   <script src="../../assets/js/api.js"></script>
   <script src="../../assets/js/theme.js"></script>
   <script src="../../assets/js/print.js"></script>
@@ -204,11 +242,10 @@
     async function loadCharges() {
       if (!svcCatalog.length) {
         svcCatalog = await api('/services').catch(() => []);
-        $('svcSelect').replaceChildren(...svcCatalog.map((sv) => {
-          const o = document.createElement('option');
-          o.value = sv.id; o.textContent = `${sv.nameAr} — ${sv.price} (${sv.category})`;
-          return o;
-        }));
+        const option = (sv) => new Option(`${sv.nameAr} — ${sv.price}`, sv.id);
+        const diagnostic = (sv) => ['lab', 'radiology'].includes(sv.category);
+        $('labSelect').replaceChildren(...svcCatalog.filter(diagnostic).map(option));
+        $('svcSelect').replaceChildren(...svcCatalog.filter((sv) => !diagnostic(sv)).map(option));
       }
       const data = await api(`/er/tickets/${current.id}/charges`);
       const box = $('chargeList');
@@ -217,6 +254,7 @@
         el('strong', null, `الإجمالي: ${data.runningTotal}`));
       const sent = Boolean(current.invoiceId);
       $('addChargeBtn').disabled = sent;
+      $('addLabBtn').disabled = sent;
       $('payReqBtn').disabled = sent || !data.charges.length;
     }
 
@@ -229,6 +267,27 @@
         serviceId, quantity, chargeType: svc && ['lab', 'radiology'].includes(svc.category) ? svc.category : 'service'
       });
       await loadCharges();
+    }
+
+    async function addLab() {
+      const serviceId = Number($('labSelect').value);
+      const svc = svcCatalog.find((x) => x.id === serviceId);
+      if (!svc) throw new Error('لا توجد تحاليل أو أشعة في قائمة الخدمات');
+      await api(`/er/tickets/${current.id}/charges`, { serviceId, quantity: 1, chargeType: svc.category });
+      await loadCharges();
+    }
+
+    async function saveTicket() {
+      current = await api(`/er/tickets/${current.id}`, {
+        complaint: $('editComplaint').value.trim(),
+        manualTicketRef: $('editManualRef').value.trim(),
+        companionName: $('editCompanionName').value.trim(),
+        companionPhone: $('editCompanionPhone').value.trim(),
+        companionRelation: $('editCompanionRelation').value.trim()
+      }, { method: 'PATCH' });
+      notify('تم حفظ بيانات التذكرة');
+      await load();
+      await open(current);
     }
 
     async function sendPaymentRequest() {
@@ -258,8 +317,11 @@
       if (current.vitals.spo2) parts.push(`أكسجين ${current.vitals.spo2}%`);
       $('vitalsBox').textContent = parts.join(' · ') || 'لا توجد علامات حيوية مسجلة';
       const comp = current.companion || {};
-      $('companionBox').textContent = comp.name
-        ? `المرافق: ${comp.name} · ${comp.relation || ''} · ${comp.phone || ''}${current.isManual ? ` · تذكرة يدوية ${current.manualTicketRef || ''}` : ''}` : '';
+      $('editComplaint').value = current.complaint || '';
+      $('editManualRef').value = current.manualTicketRef || '';
+      $('editCompanionName').value = comp.name || '';
+      $('editCompanionPhone').value = comp.phone || '';
+      $('editCompanionRelation').value = comp.relation || '';
       await loadCharges();
       render();
     }
@@ -351,6 +413,24 @@
     $('closeBtn').addEventListener('click', (e) => run(e.currentTarget, closeTicket));
     $('addChargeBtn').addEventListener('click', (e) => run(e.currentTarget, addCharge));
     $('payReqBtn').addEventListener('click', (e) => run(e.currentTarget, sendPaymentRequest));
+    $('addLabBtn').addEventListener('click', (e) => run(e.currentTarget, addLab));
+    $('saveTicketBtn').addEventListener('click', (e) => run(e.currentTarget, saveTicket));
+    $('chargeForm').addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || e.target.tagName === 'BUTTON' || $('payReqBtn').disabled) return;
+      e.preventDefault();
+      run($('payReqBtn'), sendPaymentRequest);
+    });
+    $('newPatientBtn').addEventListener('click', () => { $('newPatient').hidden = !$('newPatient').hidden; });
+    $('newPatient').addEventListener('submit', (e) => {
+      e.preventDefault();
+      run(e.submitter, async () => {
+        selectedPatient = await api('/patients', Object.fromEntries(new FormData(e.target)));
+        e.target.reset();
+        e.target.hidden = true;
+        $('patientResults').textContent = `تم اختيار ${selectedPatient.fullName} (${selectedPatient.mrn})`;
+        $('complaint').focus();
+      });
+    });
     $('patientSearch').addEventListener('input', () => {
       clearTimeout(window.__erSearch);
       window.__erSearch = setTimeout(() => run(null, searchPatients), 350);

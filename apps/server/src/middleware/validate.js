@@ -160,6 +160,10 @@ const schemas = {
     note: text(4000),
     vitals: z.record(z.string(), z.union([z.string().max(50), z.number()])).default({})
   }),
+  erTicketUpdate: z.object({
+    complaint: optional(text(2000)), manualTicketRef: optional(text(60)), companionName: optional(text(160)),
+    companionPhone: optional(text(40)), companionRelation: optional(text(60))
+  }),
   erTicket: z.object({
     patientId: id,
     complaint: text(2000),
