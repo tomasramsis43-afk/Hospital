@@ -33,6 +33,7 @@
     @media (max-width: 900px) { .cashier-grid { grid-template-columns: 1fr; } .detail-col { position: static; } }
   </style>
   <link rel="stylesheet" href="../../assets/css/theme.css" />
+  <link rel="stylesheet" href="../../assets/css/components.css" />
 </head>
 <body>
   <div class="app-layout">
@@ -125,6 +126,7 @@
 
   <script src="../../assets/js/i18n.js"></script>
   <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/toast.js"></script>
   <script src="../../assets/js/edit-dialog.js"></script>
   <script src="../../assets/js/print.js"></script>
   <script>
@@ -139,19 +141,20 @@
     let lastPayment = null;
 
     function notify(text, isError = false) {
-      $('message').textContent = text || '';
-      $('message').classList.toggle('error', Boolean(isError));
+      // Shared toast (assets/js/toast.js). Longer duration: shift-close variance and receipt numbers matter.
+      if (!text) return;
+      if (isError) toast.error(text); else toast.success(text, { duration: 7000 });
     }
 
     async function run(button, task) {
-      if (button) button.disabled = true;
-      notify('');
+      // Loading state without touching the button label.
+      if (button) { button.disabled = true; button.classList.add('is-loading'); button.setAttribute('aria-busy', 'true'); }
       try {
         await task();
       } catch (err) {
         notify(err.message, true);
       } finally {
-        if (button) button.disabled = false;
+        if (button) { button.disabled = false; button.classList.remove('is-loading'); button.removeAttribute('aria-busy'); }
       }
     }
 
@@ -462,7 +465,7 @@
 
     function printReceipt(invoice, payment) {
       try { HospitalPrint.printPaymentReceipt(invoice, payment); }
-      catch (e) { notify(`${$('message').textContent} · ${e.message}`, true); }
+      catch (e) { notify(`تعذرت طباعة الإيصال: ${e.message}`, true); }
     }
 
     async function pay() {
