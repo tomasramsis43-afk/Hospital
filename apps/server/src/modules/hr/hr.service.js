@@ -43,7 +43,9 @@ const mapEmp = (r) => ({
   userId: r.user_id,
   isActive: r.is_active,
   branchId: r.branch_id,
-  baseSalary: r.base_salary != null ? Number(r.base_salary) : 0
+  baseSalary: r.base_salary != null ? Number(r.base_salary) : 0,
+  isDoctor: !!r.is_doctor,
+  specialties: r.specialties || []
 });
 
 const mapAtt = (r) => ({
@@ -84,19 +86,31 @@ async function upsertEmployee(data, user) {
     hireDate = null,
     userId = null,
     isActive = true,
-    baseSalary = 0
+    baseSalary = 0,
+    isDoctor = false,
+    specialties = []
   } = data;
   if (!employeeCode || !fullName) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'كود الموظف والاسم مطلوبان', 400);
+  }
+  const doctorSpecialties = Array.isArray(specialties)
+    ? [...new Set(specialties.map((x) => String(x).trim()).filter(Boolean))].slice(0, 20)
+    : [];
+  if (doctorSpecialties.some((x) => x.length > 50)) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'التخصص لا يزيد عن 50 حرفًا', 400);
+  }
+  if (isDoctor && doctorSpecialties.length === 0) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'أدخل تخصصًا واحدًا على الأقل للطبيب', 400, { fields: ['specialties'] });
   }
   return withTransaction(async (client) => {
     if (id) {
       const { rows } = await client.query(
         `UPDATE employees SET
            employee_code = $2, full_name = $3, department = $4, job_title = $5,
-           phone = $6, hire_date = $7, user_id = $8, is_active = $9, base_salary = $10
-         WHERE id = $1 AND branch_id = $11 RETURNING *`,
-        [id, employeeCode, fullName, department, jobTitle, phone, hireDate, userId, isActive, Number(baseSalary) || 0, branchOf(user)]
+           phone = $6, hire_date = $7, user_id = $8, is_active = $9, base_salary = $10,
+           is_doctor = $11, specialties = $12
+         WHERE id = $1 AND branch_id = $13 RETURNING *`,
+        [id, employeeCode, fullName, department, jobTitle, phone, hireDate, userId, isActive, Number(baseSalary) || 0, !!isDoctor, doctorSpecialties, branchOf(user)]
       );
       if (!rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'الموظف غير موجود', 404);
       await audit.record(client, { user, action: 'hr.employee_update', entity: 'employee', entityId: id });
@@ -104,8 +118,8 @@ async function upsertEmployee(data, user) {
     }
     const { rows } = await client.query(
       `INSERT INTO employees
-         (employee_code, full_name, department, job_title, phone, hire_date, user_id, is_active, branch_id, base_salary)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+         (employee_code, full_name, department, job_title, phone, hire_date, user_id, is_active, branch_id, base_salary, is_doctor, specialties)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
        ON CONFLICT (branch_id, employee_code) DO UPDATE SET
          full_name = EXCLUDED.full_name,
          department = EXCLUDED.department,
@@ -114,13 +128,29 @@ async function upsertEmployee(data, user) {
          hire_date = EXCLUDED.hire_date,
          user_id = EXCLUDED.user_id,
          is_active = EXCLUDED.is_active,
-         base_salary = EXCLUDED.base_salary
+         base_salary = EXCLUDED.base_salary,
+         is_doctor = EXCLUDED.is_doctor,
+         specialties = EXCLUDED.specialties
        RETURNING *`,
-      [employeeCode, fullName, department, jobTitle, phone, hireDate, userId, isActive, branchOf(user), Number(baseSalary) || 0]
+      [employeeCode, fullName, department, jobTitle, phone, hireDate, userId, isActive, branchOf(user), Number(baseSalary) || 0, !!isDoctor, doctorSpecialties]
     );
     await audit.record(client, { user, action: 'hr.employee_upsert', entity: 'employee', entityId: rows[0].id });
     return mapEmp(rows[0]);
   }, user);
+}
+
+
+async function listDoctors(user) {
+  requireDb();
+  return withUserContext(user, async (client) => {
+    const { rows } = await client.query(
+      `SELECT e.id, e.full_name, e.specialties FROM employees e
+        WHERE e.branch_id = $1 AND e.is_active = true AND e.is_doctor = true
+          AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = e.user_id AND u.is_active = true AND 'doctor' = ANY(u.roles))
+        ORDER BY e.full_name`, [branchOf(user)]);
+    return rows.map((r) => ({ id: Number(r.id), employeeId: Number(r.id), doctorType: 'employee',
+      fullName: r.full_name, specialties: r.specialties || [] }));
+  });
 }
 
 async function listAttendance(user, { date = null } = {}) {
@@ -426,6 +456,6 @@ async function payPayroll(id, { method = 'bank' } = {}, user) {
 }
 
 module.exports = {
-  listEmployees, upsertEmployee, listAttendance, checkIn, checkOut, markAbsent,
+  listEmployees, listDoctors, upsertEmployee, listAttendance, checkIn, checkOut, markAbsent,
   generatePayroll, listPayrollRuns, getPayrollRun, approvePayroll, payPayroll
 };
