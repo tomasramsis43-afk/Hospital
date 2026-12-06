@@ -11,7 +11,7 @@ Interface animations and interactions
 ## Mission and Responsibilities
 Add refined, purposeful motion that improves clarity and perceived quality without slowing clinical work.
 
-You are responsible for applying this specialization with extreme consistency to the Specialized Hospital Management System while strictly obeying the official Luxury Minimal — Quiet Elegance identity defined in `.claude/CLAUDE.md`.
+You are responsible for applying this specialization with extreme consistency to the Specialized Hospital Management System while strictly obeying the official macOS frosted-glass identity defined in `.claude/CLAUDE.md` and `.claude/skills/hospital-macos-ui/SKILL.md`.
 
 ## When to Activate This Skill
 Hover effects, transitions, loading animations, interactive feedback.
@@ -37,8 +37,8 @@ Static layout only.
 7. List any remaining risks or follow-up items.
 
 ## Design Rules and Technical Standards
-- Colors: only from the approved palette (Midnight Navy, Deep Navy, Warm Pearl, Pure White, Champagne Gold, Soft Sage, Muted Blue, Graphite, Soft Gray).
-- Typography: Alexandria / IBM Plex Sans Arabic for Arabic, Inter for English.
+- Colors: only from the tokens in `apps/web/assets/css/tokens.css` (one blue accent, neutrals, status colors, glass tokens).
+- Typography: IBM Plex Sans Arabic with the system font stack for Arabic, SF Pro / system stack for English.
 - Direction: genuine RTL for Arabic, genuine LTR for English.
 - Themes: both light and dark must be supported.
 - No generic dashboard aesthetics.
@@ -50,11 +50,11 @@ Static layout only.
 - Hard-coding LTR spacing that breaks RTL.
 - Creating one-off styles instead of tokens/components.
 - Ignoring dark mode.
-- Over-decorating (breaks Quiet Elegance).
+- Over-decorating (glass is the only decoration; no extra gradients, glows or ornaments).
 - Low-contrast status indicators.
 
 ## Quality Checklist
-- [ ] Matches Luxury Minimal identity
+- [ ] Matches the macOS glass identity
 - [ ] Official palette used
 - [ ] Arabic RTL correct
 - [ ] English LTR correct
@@ -65,8 +65,8 @@ Static layout only.
 - [ ] Clinically clear
 
 ## Acceptance Criteria
-The output of this skill must be indistinguishable from work produced by a senior healthcare product designer working to the official Luxury Minimal standard, and must fully support Arabic-first bilingual use.
+The output of this skill must be indistinguishable from work produced by a senior healthcare product designer working to the official macOS glass standard, and must fully support Arabic-first bilingual use.
 
 ## Examples of Correct vs Incorrect Implementation
-**Correct:** Using Champagne Gold only for subtle accents and primary actions, with Midnight Navy as the dominant color, generous but disciplined spacing, and perfect RTL mirroring.
+**Correct:** Using the blue accent only for primary actions and selection, with translucent glass surfaces and neutrals dominant, generous but disciplined spacing, and perfect RTL mirroring.
 **Incorrect:** Bright generic blue primary buttons, mixed font families, LTR-only padding, missing dark mode, or dense unlabeled tables that look like a free admin template.

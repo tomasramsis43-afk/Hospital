@@ -1,7 +1,7 @@
 {
   "name": "hospital-system",
   "version": "1.0.0",
-  "description": "Specialized Hospital Management System - Luxury Minimal",
+  "description": "Specialized Hospital Management System",
   "private": true,
   "workspaces": [
     "apps/*",

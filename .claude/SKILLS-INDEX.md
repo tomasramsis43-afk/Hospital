@@ -4,7 +4,7 @@
 
 **Total Skills:** 54 specialized skills + orchestrator + design-review-workflow
 
-**Design Identity:** Luxury Minimal — Quiet Elegance  
+**Design Identity:** macOS frosted glass (single authority: `hospital-macos-ui`)  
 **Default Language:** Arabic (RTL) + full English (LTR) support  
 **Themes:** Light + Dark mandatory
 
@@ -102,4 +102,4 @@ Example prompts:
 
 ---
 
-All skills follow the official Luxury Minimal identity defined in `.claude/CLAUDE.md`.
+All skills follow the macOS frosted-glass identity defined in `.claude/CLAUDE.md`. Where a skill and `hospital-macos-ui` disagree, `hospital-macos-ui` wins.
