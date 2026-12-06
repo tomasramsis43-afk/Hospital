@@ -171,16 +171,34 @@
   });
 
   // Specialty -> doctors of that specialty only -> clinic names of that specialty
+  const FALLBACK_SPECS = ['عام', 'باطنة', 'أطفال', 'جراحة', 'عظام', 'نساء وتوليد', 'جلدية'];
   const opt = (value, text) => { const o = document.createElement('option'); o.value = value; o.textContent = text; return o; };
   function renderSpecs() {
-    const specs = [...new Set(providers.flatMap((d) => d.specialties || []))].sort((a, b) => a.localeCompare(b, 'ar'));
-    $('fSpec').replaceChildren(opt('', specs.length ? '— اختر التخصص —' : 'لا يوجد أطباء لهم تخصص مسجل'), ...specs.map((x) => opt(x, x)));
+    // Specialties from doctors + clinic catalog + defaults so the list is never empty
+    const fromDocs = providers.flatMap((d) => d.specialties || []);
+    const fromClinics = (clinicCatalog || []).map((c) => c.specialty).filter(Boolean);
+    const specs = [...new Set([...FALLBACK_SPECS, ...fromDocs, ...fromClinics].filter(Boolean))]
+      .sort((a, b) => a.localeCompare(b, 'ar'));
+    $('fSpec').replaceChildren(opt('', '— اختر التخصص —'), ...specs.map((x) => opt(x, x)));
     renderSpecDoctors();
   }
   function renderSpecDoctors() {
     const spec = $('fSpec').value;
-    const list = spec ? providers.filter((d) => (d.specialties || []).includes(spec)) : [];
-    $('fDoctor').replaceChildren(opt('', spec ? '— اختر الدكتور —' : 'اختر التخصص أولاً'), ...list.map((d) => opt(`${d.doctorType}:${d.id}`, d.fullName + (d.doctorType === 'employee' ? ' — HR' : ''))));
+    // Match specialty, or include doctors with no specialties yet (can still be scheduled)
+    const list = !spec ? [] : providers.filter((d) => {
+      const s = d.specialties || [];
+      return !s.length || s.includes(spec);
+    });
+    const placeholder = !spec
+      ? 'اختر التخصص أولاً'
+      : (list.length ? '— اختر الدكتور —' : 'لا يوجد أطباء لهذا التخصص — أضِف التخصص للطبيب من الإعدادات أو HR');
+    $('fDoctor').replaceChildren(
+      opt('', placeholder),
+      ...list.map((d) => opt(
+        `${d.doctorType}:${d.id}`,
+        d.fullName + (d.doctorType === 'employee' ? ' — HR' : '') + ((d.specialties || []).length ? '' : ' (بدون تخصص مسجل)')
+      ))
+    );
     $('fDoctor').disabled = !spec;
     const names = clinicCatalog.filter((c) => c.specialty === spec).map((c) => c.name);
     $('fName').replaceChildren(opt('', names.length ? '— اختر العيادة —' : 'بدون اسم'), ...names.map((n) => opt(n, n)));
