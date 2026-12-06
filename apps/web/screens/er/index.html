@@ -241,10 +241,8 @@
       box.replaceChildren(...data.charges.map((c) => el('div', null,
         `${c.serviceName} × ${c.quantity} = ${c.lineTotal}${c.invoiceId ? ' ✓ أُرسلت للخزنة' : ''}`)),
         el('strong', null, `الإجمالي: ${data.runningTotal}`));
-      const sent = Boolean(current.invoiceId);
-      $('addChargeBtn').disabled = sent;
-      $('addLabBtn').disabled = sent;
-      $('payReqBtn').disabled = sent || !data.charges.length;
+      // the account stays open: new services can be added after payment; only uninvoiced ones go to the cashier
+      $('payReqBtn').disabled = !data.charges.some((c) => !c.invoiceId);
     }
 
     async function addCharge() {

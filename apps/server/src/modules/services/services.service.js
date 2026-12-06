@@ -3,12 +3,12 @@ const { isDatabaseMock, getPool, withTransaction, withUserContext } = require('.
 const audit = require('../../core/audit/audit');
 const branchOf = (user) => user?.branchId || 1;
 function requireDb(){if(isDatabaseMock())throw new AppError(ErrorCodes.INTERNAL_ERROR,'إدارة الخدمات تحتاج قاعدة بيانات',503)}
-const mapService=s=>({id:s.id,code:s.code,nameAr:s.name_ar,nameEn:s.name_en,category:s.category,price:s.price,vatRate:s.vat_rate,specialty:s.specialty,visitKind:s.visit_kind,effectiveFrom:s.effective_from,isActive:s.is_active});
+const mapService=s=>({id:s.id,code:s.code,nameAr:s.name_ar,nameEn:s.name_en,category:s.category,price:s.price,vatRate:s.vat_rate,specialty:s.specialty,visitKind:s.visit_kind,effectiveFrom:s.effective_from,isActive:s.is_active,doctorShareType:s.doctor_share_type||null,doctorShareValue:s.doctor_share_value??null});
 async function listServices(category,user){
  if(isDatabaseMock())return [];
  const p=[branchOf(user)];let c='';if(category){p.push(category);c='AND category = $2'}
  return withUserContext(user, async (client) => {
-  const {rows}=await client.query(`SELECT id,code,name_ar,name_en,category,price,vat_rate,specialty,visit_kind,effective_from,is_active FROM services WHERE branch_id=$1 AND is_active=true ${c} ORDER BY category,name_ar`,p);
+  const {rows}=await client.query(`SELECT id,code,name_ar,name_en,category,price,vat_rate,specialty,visit_kind,effective_from,is_active,doctor_share_type,doctor_share_value FROM services WHERE branch_id=$1 AND is_active=true ${c} ORDER BY category,name_ar`,p);
   return rows.map(mapService);
  });
 }
@@ -45,6 +45,18 @@ async function changeVat(id,{vatRate,reason},user){
   return mapService(upd.rows[0]);
  },user);
 }
+async function changeDoctorShare(id,{type,value,reason},user){
+ requireDb();
+ return withTransaction(async client=>{
+  const {rows}=await client.query('SELECT * FROM services WHERE id=$1 AND branch_id=$2 AND is_active=true FOR UPDATE',[id,branchOf(user)]);
+  const s=rows[0];if(!s)throw new AppError(ErrorCodes.NOT_FOUND,'الخدمة غير موجودة',404);
+  if(type&&type!=='none'&&Number(value)>Number(s.price)&&type==='fixed')throw new AppError(ErrorCodes.VALIDATION_ERROR,'نصيب الطبيب الثابت أكبر من سعر الخدمة',400,{fields:['value']});
+  const t=!type||type==='none'?null:type;const v=t?String(value):null;
+  const upd=await client.query('UPDATE services SET doctor_share_type=$2,doctor_share_value=$3 WHERE id=$1 RETURNING *',[id,t,v]);
+  await audit.record(client,{user,action:'service.doctor_share_changed',entity:'service',entityId:id,before:{type:s.doctor_share_type,value:s.doctor_share_value},after:{type:t,value:v,reason}});
+  return mapService(upd.rows[0]);
+ },user);
+}
 async function getPriceHistory(id,user){
  requireDb();
  const {rows:found}=await getPool().query('SELECT id FROM services WHERE id=$1 AND branch_id=$2',[id,branchOf(user)]);
@@ -52,4 +64,4 @@ async function getPriceHistory(id,user){
  const {rows}=await getPool().query('SELECT old_price,new_price,reason,changed_by,created_at FROM service_price_history WHERE service_id=$1 AND branch_id=$2 ORDER BY id DESC',[id,branchOf(user)]);
  return rows;
 }
-module.exports={listServices,createService,changePrice,changeVat,getPriceHistory};
+module.exports={listServices,createService,changePrice,changeVat,changeDoctorShare,getPriceHistory};
