@@ -194,10 +194,11 @@ async function writeItemsAndTotals(client, { invoiceId, patientId, branchId, ite
   return upd.rows[0];
 }
 
-async function createInvoice({ visitId = null, patientId = null, specialty = null, doctorId = null, items,
+async function createInvoice({ visitId = null, patientId = null, specialty = null, doctorId = null, doctorEmployeeId = null, items,
   discountPercent = 0, discountReason = null,
   approvalUsername = null, approvalPassword = null }, user) {
   requireDb();
+  if (doctorId && doctorEmployeeId) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'اختر طبيبًا واحدًا فقط', 400);
   const discount = await resolveDiscount(user, discountPercent, discountReason, approvalUsername, approvalPassword);
   const created = await withTransaction(async (client) => {
     let visit = null;
@@ -215,14 +216,20 @@ async function createInvoice({ visitId = null, patientId = null, specialty = nul
           "SELECT id FROM users WHERE id = $1 AND is_active = true AND 'doctor' = ANY(roles)", [doctorId]);
         if (!doctor.rows[0]) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'الطبيب غير موجود', 400, { fields: ['doctorId'] });
       }
+      if (doctorEmployeeId) {
+        const doctor = await client.query(
+          `SELECT id FROM employees WHERE id = $1 AND branch_id = $2 AND is_active = true AND is_doctor = true AND $3 = ANY(specialties)`,
+          [doctorEmployeeId, branchOf(user), specialty || 'عام']);
+        if (!doctor.rows[0]) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'طبيب HR غير موجود أو لا يملك هذا التخصص', 400, { fields: ['doctorEmployeeId'] });
+      }
       // Reuse an open visit for same patient+branch, else open one (reception desk flow).
       // A chosen doctor only reuses today's visit with that same doctor.
       const open = await client.query(
         `SELECT id, patient_id, branch_id FROM visits
          WHERE patient_id = $1 AND branch_id = $2 AND status = 'open'
-           AND ($3::int IS NULL OR (doctor_id = $3 AND (opened_at AT TIME ZONE 'Africa/Cairo')::date = (NOW() AT TIME ZONE 'Africa/Cairo')::date))
+           AND (($3::int IS NULL AND $4::int IS NULL) OR ((doctor_id = $3 OR doctor_employee_id = $4) AND (opened_at AT TIME ZONE 'Africa/Cairo')::date = (NOW() AT TIME ZONE 'Africa/Cairo')::date))
          ORDER BY opened_at DESC LIMIT 1 FOR UPDATE`,
-        [pid, branchOf(user), doctorId]);
+        [pid, branchOf(user), doctorId, doctorEmployeeId]);
       if (open.rows[0]) {
         visit = open.rows[0];
       } else {
@@ -230,10 +237,10 @@ async function createInvoice({ visitId = null, patientId = null, specialty = nul
         // Same locked per-day counter (Cairo time) the rest of the system uses, so two desks never share a number
         const queueNumber = await nextQueueNumber(client, branchOf(user), spec);
         const ins = await client.query(
-          `INSERT INTO visits (visit_number, patient_id, specialty, visit_type, branch_id, opened_by, doctor_id, queue_number)
-           VALUES ('VIS' || lpad(nextval('visit_seq')::text, 8, '0'), $1, $2::text, 'clinic', $3::int, $4, $5, $6)
+          `INSERT INTO visits (visit_number, patient_id, specialty, visit_type, branch_id, opened_by, doctor_id, doctor_employee_id, queue_number)
+           VALUES ('VIS' || lpad(nextval('visit_seq')::text, 8, '0'), $1, $2::text, 'clinic', $3::int, $4, $5, $6, $7)
            RETURNING id, patient_id, branch_id`,
-          [pid, spec, branchOf(user), userId(user), doctorId, queueNumber]);
+          [pid, spec, branchOf(user), userId(user), doctorId, doctorEmployeeId, queueNumber]);
         visit = ins.rows[0];
       }
     } else {

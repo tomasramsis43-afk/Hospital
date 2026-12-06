@@ -228,10 +228,11 @@ async function getEncounter(visitId, user) {
     `SELECT v.id, v.visit_number, v.patient_id, v.specialty, v.status, v.queue_status,
             v.opened_at, v.branch_id,
             p.mrn, p.full_name, p.phone, p.date_of_birth, p.gender, p.blood_type, p.allergies,
-            u.full_name AS doctor_name
+            COALESCE(u.full_name, e.full_name) AS doctor_name
        FROM visits v
        JOIN patients p ON p.id = v.patient_id
        LEFT JOIN users u ON u.id = v.doctor_id
+       LEFT JOIN employees e ON e.id = v.doctor_employee_id
       WHERE v.id = $1 AND ${scope}`, params);
   const visit = rows[0];
   if (!visit || visit.branch_id !== branchOf(user)) {

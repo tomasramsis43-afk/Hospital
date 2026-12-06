@@ -23,6 +23,7 @@ function requireDb() {
 function rowToAppointment(r) {
   return {
     id: r.id, patientId: r.patient_id, specialty: r.specialty, doctorId: r.doctor_id,
+    doctorEmployeeId: r.doctor_employee_id || null,
     scheduledAt: r.scheduled_at, endsAt: r.ends_at, status: r.status, visitId: r.visit_id,
     notes: r.notes, cancelReason: r.cancel_reason, branchId: r.branch_id,
     patientName: r.patient_name, patientMrn: r.patient_mrn, doctorName: r.doctor_name
@@ -42,9 +43,19 @@ async function assertDoctorPresent(client, doctorId, start) {
   }
 }
 
+async function assertEmployeeDoctorPresent(client, employeeId, start) {
+  const day = await client.query("SELECT to_char(($1::timestamptz AT TIME ZONE 'Africa/Cairo')::date, 'YYYY-MM-DD') AS d", [start.toISOString()]);
+  const absence = await schedules.absenceForEmployee(client, employeeId, day.rows[0].d);
+  if (absence) {
+    const hint = absence.cover_name ? ` — البديل في هذا اليوم: ${absence.cover_name}` : '';
+    throw new AppError(ErrorCodes.CONFLICT, `طبيب HR غائب في هذا اليوم${hint}`, 409, { coveringDoctorId: absence.covering_doctor_id });
+  }
+}
+
 async function book(data, user) {
   requireDb();
-  const { patientId, specialty, doctorId = null, scheduledAt, durationMin = 15, notes = null } = data;
+  const { patientId, specialty, doctorId = null, doctorEmployeeId = null, scheduledAt, durationMin = 15, notes = null } = data;
+  if (doctorId && doctorEmployeeId) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'اختر طبيبًا واحدًا فقط', 400);
   const start = new Date(scheduledAt);
   if (start.getTime() < Date.now() - 5 * 60000) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'لا يمكن الحجز في وقت سابق', 400, { fields: ['scheduledAt'] });
@@ -55,21 +66,30 @@ async function book(data, user) {
     const created = await withTransaction(async (client) => {
       const pat = await client.query('SELECT id FROM patients WHERE id = $1 AND is_active = true', [patientId]);
       if (!pat.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'المريض غير موجود', 404);
+      let doctor = null;
       if (doctorId) {
         const doc = await client.query(
-          "SELECT id FROM users WHERE id = $1 AND is_active = true AND 'doctor' = ANY(roles)", [doctorId]);
-        if (!doc.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'الطبيب غير موجود', 404);
+          "SELECT id, full_name FROM users WHERE id = $1 AND is_active = true AND 'doctor' = ANY(roles)", [doctorId]);
+        doctor = doc.rows[0];
+        if (!doctor) throw new AppError(ErrorCodes.NOT_FOUND, 'الطبيب غير موجود', 404);
         await assertDoctorPresent(client, doctorId, start);
+      } else if (doctorEmployeeId) {
+        const doc = await client.query(
+          `SELECT id, full_name FROM employees WHERE id = $1 AND branch_id = $2 AND is_active = true AND is_doctor = true AND $3 = ANY(specialties)`,
+          [doctorEmployeeId, branchId, specialty]);
+        doctor = doc.rows[0];
+        if (!doctor) throw new AppError(ErrorCodes.NOT_FOUND, 'طبيب HR غير موجود أو لا يملك هذا التخصص', 404);
+        await assertEmployeeDoctorPresent(client, doctorEmployeeId, start);
       }
       const { rows } = await client.query(
-        `INSERT INTO appointments (patient_id, specialty, doctor_id, scheduled_at, ends_at, notes, branch_id, created_by)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
-        [patientId, specialty, doctorId, start.toISOString(), end.toISOString(), notes, branchId, userId(user)]);
-      const appt = rowToAppointment(rows[0]);
+        `INSERT INTO appointments (patient_id, specialty, doctor_id, doctor_employee_id, scheduled_at, ends_at, notes, branch_id, created_by)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+        [patientId, specialty, doctorId, doctorEmployeeId, start.toISOString(), end.toISOString(), notes, branchId, userId(user)]);
+      const appt = rowToAppointment({ ...rows[0], doctor_name: doctor?.full_name || null });
       await audit.record(client, { user, action: 'appointment.book', entity: 'appointment', entityId: appt.id,
-        after: { patientId, specialty, doctorId, scheduledAt: appt.scheduledAt } });
+        after: { patientId, specialty, doctorId, doctorEmployeeId, scheduledAt: appt.scheduledAt } });
       await outbox.enqueue(client, DomainEvents.APPOINTMENT_BOOKED, {
-        appointmentId: appt.id, patientId, specialty, doctorId, scheduledAt: appt.scheduledAt, branchId });
+        appointmentId: appt.id, patientId, specialty, doctorId, doctorEmployeeId, scheduledAt: appt.scheduledAt, branchId });
       return appt;
     }, user);
     outbox.notify();
@@ -82,20 +102,22 @@ async function book(data, user) {
   }
 }
 
-async function list({ date, doctorId, specialty, status, patientId, limit = 100 }, user) {
+async function list({ date, doctorId, doctorEmployeeId, specialty, status, patientId, limit = 100 }, user) {
   requireDb();
   const where = ['a.branch_id = $1'];
   const params = [user?.branchId || 1];
   if (date) { params.push(date); where.push(`${CAIRO_DAY} = $${params.length}::date`); }
   if (doctorId) { params.push(doctorId); where.push(`a.doctor_id = $${params.length}`); }
+  if (doctorEmployeeId) { params.push(doctorEmployeeId); where.push(`a.doctor_employee_id = $${params.length}`); }
   if (specialty) { params.push(specialty); where.push(`a.specialty = $${params.length}`); }
   if (status) { params.push(status); where.push(`a.status = $${params.length}`); }
   if (patientId) { params.push(patientId); where.push(`a.patient_id = $${params.length}`); }
   params.push(Math.min(Math.max(parseInt(limit, 10) || 100, 1), 300));
   return withUserContext(user, async (client) => {
     const { rows } = await client.query(
-      `SELECT a.*, p.full_name AS patient_name, p.mrn AS patient_mrn, u.full_name AS doctor_name
+      `SELECT a.*, p.full_name AS patient_name, p.mrn AS patient_mrn, COALESCE(u.full_name, e.full_name) AS doctor_name
        FROM appointments a JOIN patients p ON p.id = a.patient_id LEFT JOIN users u ON u.id = a.doctor_id
+       LEFT JOIN employees e ON e.id = a.doctor_employee_id
        WHERE ${where.join(' AND ')} ORDER BY a.scheduled_at ASC LIMIT $${params.length}`, params);
     await audit.recordAccess(user, [...new Set(rows.map((r) => r.patient_id))], 'appointment.list');
     return rows.map(rowToAppointment);
@@ -106,12 +128,22 @@ async function list({ date, doctorId, specialty, status, patientId, limit = 100 
  * Free/busy slots for one doctor on one Cairo day.
  * Slots are generated in SQL so Cairo DST is handled by the database, not by JS date maths.
  */
-async function availability({ doctorId, date, fromHour = 9, toHour = 17, slotMin = 15 }, user) {
+async function availability({ doctorId = null, doctorEmployeeId = null, specialty = null, date, fromHour = 9, toHour = 17, slotMin = 15 }, user) {
   requireDb();
+  if (Boolean(doctorId) === Boolean(doctorEmployeeId)) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'اختر طبيبًا واحدًا فقط', 400);
   const branchId = user?.branchId || 1;
   return withUserContext(user, async (client) => {
+    // Do not expose a free/busy calendar for an inactive, out-of-branch, or mismatched HR physician.
+    if (doctorEmployeeId) {
+      const doctor = await client.query(
+        `SELECT id FROM employees WHERE id = $1 AND branch_id = $2 AND is_active = true AND is_doctor = true AND $3 = ANY(specialties)`,
+        [doctorEmployeeId, branchId, specialty]);
+      if (!doctor.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'طبيب HR غير موجود أو لا يملك هذا التخصص', 404);
+    }
     // Hours come from the doctor's clinic schedule (own or covered); no schedule keeps the old 09:00-17:00 default
-    const session = await schedules.sessionFor(client, doctorId, date);
+    const session = doctorEmployeeId
+      ? await schedules.sessionForEmployee(client, doctorEmployeeId, date)
+      : await schedules.sessionFor(client, doctorId, date);
     if (session?.kind === 'absent') return [];
     const from = session ? String(session.start_time).slice(0, 5) : `${String(fromHour).padStart(2, '0')}:00`;
     const to = session ? String(session.end_time).slice(0, 5) : `${String(toHour).padStart(2, '0')}:00`;
@@ -125,12 +157,13 @@ async function availability({ doctorId, date, fromHour = 9, toHour = 17, slotMin
            make_interval(mins => $4::int)) gs)
        SELECT s.start_at, s.end_at,
               EXISTS (SELECT 1 FROM appointments a
-                       WHERE a.doctor_id = $5 AND a.branch_id = $6
+                       WHERE ((a.doctor_id = $5 AND $5::int IS NOT NULL) OR (a.doctor_employee_id = $6 AND $6::int IS NOT NULL))
+                         AND a.branch_id = $7
                          AND a.status IN ('booked', 'checked_in')
                          AND tstzrange(a.scheduled_at, a.ends_at) && tstzrange(s.start_at, s.end_at)) AS busy,
               (s.start_at < NOW()) AS past
        FROM s ORDER BY s.start_at`,
-      [date, from, to, slot, doctorId, branchId]);
+      [date, from, to, slot, doctorId, doctorEmployeeId, branchId]);
     return slots.rows.map((r) => ({
       startsAt: r.start_at, endsAt: r.end_at,
       status: r.busy ? 'booked' : r.past ? 'past' : 'free'
@@ -170,29 +203,40 @@ async function update(id, data, user) {
       if (row.status !== 'booked') {
         throw new AppError(ErrorCodes.CONFLICT, 'لا يمكن تعديل موعد بعد الحضور أو الإلغاء', 409, { status: row.status });
       }
-      const doctorId = data.doctorId !== undefined ? (data.doctorId || null) : row.doctor_id;
+      let doctorId = row.doctor_id;
+      let doctorEmployeeId = row.doctor_employee_id;
+      if (data.doctorId !== undefined) { doctorId = data.doctorId || null; doctorEmployeeId = null; }
+      if (data.doctorEmployeeId !== undefined) { doctorEmployeeId = data.doctorEmployeeId || null; doctorId = null; }
+      if (doctorId && doctorEmployeeId) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'اختر طبيبًا واحدًا فقط', 400);
       if (doctorId && doctorId !== row.doctor_id) {
         const doc = await client.query(
           "SELECT id FROM users WHERE id = $1 AND is_active = true AND 'doctor' = ANY(roles)", [doctorId]);
         if (!doc.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'الطبيب غير موجود', 404);
+      }
+      if (doctorEmployeeId && (doctorEmployeeId !== row.doctor_employee_id || data.specialty !== undefined)) {
+        const doc = await client.query(
+          `SELECT id FROM employees WHERE id = $1 AND branch_id = $2 AND is_active = true AND is_doctor = true AND $3 = ANY(specialties)`,
+          [doctorEmployeeId, branchOf(user), data.specialty || row.specialty]);
+        if (!doc.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'طبيب HR غير موجود أو لا يملك هذا التخصص', 404);
       }
       const start = data.scheduledAt ? new Date(data.scheduledAt) : new Date(row.scheduled_at);
       if (data.scheduledAt && start.getTime() < Date.now() - 5 * 60000) {
         throw new AppError(ErrorCodes.VALIDATION_ERROR, 'لا يمكن الحجز في وقت سابق', 400, { fields: ['scheduledAt'] });
       }
       if (doctorId && (doctorId !== row.doctor_id || data.scheduledAt)) await assertDoctorPresent(client, doctorId, start);
+      if (doctorEmployeeId && (doctorEmployeeId !== row.doctor_employee_id || data.scheduledAt)) await assertEmployeeDoctorPresent(client, doctorEmployeeId, start);
       const duration = data.durationMin || Math.round((new Date(row.ends_at) - new Date(row.scheduled_at)) / 60000);
       const end = new Date(start.getTime() + duration * 60000);
       const specialty = data.specialty || row.specialty;
       const notes = data.notes !== undefined ? (data.notes || null) : row.notes;
       const { rows } = await client.query(
-        `UPDATE appointments SET specialty = $2, doctor_id = $3, scheduled_at = $4, ends_at = $5, notes = $6, updated_at = NOW()
-         WHERE id = $1 RETURNING *`, [id, specialty, doctorId, start.toISOString(), end.toISOString(), notes]);
+        `UPDATE appointments SET specialty = $2, doctor_id = $3, doctor_employee_id = $4, scheduled_at = $5, ends_at = $6, notes = $7, updated_at = NOW()
+         WHERE id = $1 RETURNING *`, [id, specialty, doctorId, doctorEmployeeId, start.toISOString(), end.toISOString(), notes]);
       await audit.record(client, { user, action: 'appointment.update', entity: 'appointment', entityId: id,
-        before: { specialty: row.specialty, doctorId: row.doctor_id, scheduledAt: row.scheduled_at, notes: row.notes },
-        after: { specialty, doctorId, scheduledAt: start.toISOString(), notes } });
+        before: { specialty: row.specialty, doctorId: row.doctor_id, doctorEmployeeId: row.doctor_employee_id, scheduledAt: row.scheduled_at, notes: row.notes },
+        after: { specialty, doctorId, doctorEmployeeId, scheduledAt: start.toISOString(), notes } });
       await outbox.enqueue(client, DomainEvents.APPOINTMENT_RESCHEDULED,
-        { appointmentId: id, patientId: row.patient_id, specialty, doctorId, scheduledAt: start.toISOString() });
+        { appointmentId: id, patientId: row.patient_id, specialty, doctorId, doctorEmployeeId, scheduledAt: start.toISOString() });
       return rowToAppointment(rows[0]);
     }, user);
     outbox.notify();
@@ -234,9 +278,9 @@ async function checkIn(id, user) {
     }
     const queueNumber = await nextQueueNumber(client, row.branch_id, row.specialty);
     const v = await client.query(
-      `INSERT INTO visits (visit_number, patient_id, specialty, doctor_id, visit_type, notes, branch_id, opened_by, queue_number)
-       VALUES ('VIS' || lpad(nextval('visit_seq')::text, 8, '0'), $1,$2,$3,'clinic',$4,$5,$6,$7) RETURNING *`,
-      [row.patient_id, row.specialty, row.doctor_id, row.notes, row.branch_id, userId(user), queueNumber]);
+      `INSERT INTO visits (visit_number, patient_id, specialty, doctor_id, doctor_employee_id, visit_type, notes, branch_id, opened_by, queue_number)
+       VALUES ('VIS' || lpad(nextval('visit_seq')::text, 8, '0'), $1,$2,$3,$4,'clinic',$5,$6,$7,$8) RETURNING *`,
+      [row.patient_id, row.specialty, row.doctor_id, row.doctor_employee_id, row.notes, row.branch_id, userId(user), queueNumber]);
     const visit = v.rows[0];
     await client.query(
       "UPDATE appointments SET status = 'checked_in', visit_id = $2, updated_at = NOW() WHERE id = $1", [id, visit.id]);

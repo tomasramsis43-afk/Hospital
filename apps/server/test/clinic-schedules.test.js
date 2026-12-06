@@ -49,7 +49,7 @@ test.after(async () => {
 
 const day = dayAhead(3);
 const weekday = isoWeekday(day);
-let scheduleA; let patient;
+let scheduleA; let patient; let hrDoctor; let hrSchedule; let hrAppointment;
 const apptAt = (doctorId, time = '09:00:00Z', patientId = patient) =>
   call('/api/appointments', { patientId, specialty: 'باطنة', doctorId, scheduledAt: `${day}T${time}`, durationMin: 20 }, tok.cs_admin);
 
@@ -91,13 +91,13 @@ test('HR physicians without user accounts appear in the clinic schedule director
   assert.equal(directory.status, 200);
   assert.ok(directory.body.some((d) => d.employeeId === created.body.id && d.doctorType === 'employee'));
 
-  const hrSchedule = await call('/api/clinic-schedules', {
+  const createdSchedule = await call('/api/clinic-schedules', {
     doctorEmployeeId: created.body.id, specialty: 'جلدية', weekday,
     startTime: '09:00', endTime: '12:00', slotMinutes: 15
   }, tok.cs_admin);
-  assert.equal(hrSchedule.status, 201, JSON.stringify(hrSchedule.body));
-  assert.equal(hrSchedule.body.doctorEmployeeId, created.body.id);
-  assert.equal(hrSchedule.body.doctorName, created.body.fullName);
+  assert.equal(createdSchedule.status, 201, JSON.stringify(createdSchedule.body));
+  assert.equal(createdSchedule.body.doctorEmployeeId, created.body.id);
+  assert.equal(createdSchedule.body.doctorName, created.body.fullName);
 
   const dayView = await call(`/api/clinic-schedules/day?date=${day}`, null, tok.cs_admin);
   assert.ok(dayView.body.some((s) => s.doctorEmployeeId === created.body.id));
@@ -106,6 +106,79 @@ test('HR physicians without user accounts appear in the clinic schedule director
     startTime: '09:00', endTime: '12:00'
   }, tok.cs_admin);
   assert.equal(wrongSpecialty.status, 400);
+
+  hrDoctor = created.body;
+  hrSchedule = createdSchedule.body;
+  const hrSlots = await call(`/api/appointments/availability?doctorEmployeeId=${hrDoctor.id}&specialty=${encodeURIComponent('جلدية')}&date=${day}`, null, tok.cs_admin);
+  assert.equal(hrSlots.status, 200);
+  assert.equal(hrSlots.body.length, 12);
+  assert.equal((await call(`/api/appointments/availability?doctorEmployeeId=${hrDoctor.id}&specialty=${encodeURIComponent('باطنة')}&date=${day}`, null, tok.cs_admin)).status, 404);
+  const p = await call('/api/patients', { fullName: 'مريض طبيب HR', phone: `011${String(Date.now()).slice(-8)}` }, tok.cs_admin);
+  const hrSlot = hrSlots.body[0];
+  const booked = await call('/api/appointments', { patientId: p.body.id, specialty: 'جلدية', doctorEmployeeId: hrDoctor.id,
+    scheduledAt: hrSlot.startsAt, durationMin: 15 }, tok.cs_admin);
+  assert.equal(booked.status, 201, JSON.stringify(booked.body));
+  hrAppointment = booked.body;
+  assert.equal(hrAppointment.doctorEmployeeId, hrDoctor.id);
+  const againPatient = await call('/api/patients', { fullName: 'مريض تعارض HR', phone: `012${String(Date.now()).slice(-8)}` }, tok.cs_admin);
+  const overlap = await call('/api/appointments', { patientId: againPatient.body.id, specialty: 'جلدية', doctorEmployeeId: hrDoctor.id,
+    scheduledAt: hrSlot.startsAt, durationMin: 15 }, tok.cs_admin);
+  assert.equal(overlap.status, 409, 'database exclusion prevents overlapping employee appointments');
+  const listed = await call(`/api/appointments?date=${day}&doctorEmployeeId=${hrDoctor.id}`, null, tok.cs_admin);
+  assert.ok(listed.body.some((a) => a.id === hrAppointment.id && a.doctorName === hrDoctor.fullName));
+  assert.equal((await call(`/api/appointments/${hrAppointment.id}`, { specialty: 'باطنة' }, tok.cs_admin, 'PATCH')).status, 404,
+    'changing specialty cannot leave the wrong HR provider assigned');
+  const rescheduled = await call(`/api/appointments/${hrAppointment.id}`, { scheduledAt: hrSlots.body[1].startsAt }, tok.cs_admin, 'PATCH');
+  assert.equal(rescheduled.status, 200, JSON.stringify(rescheduled.body));
+  assert.equal(rescheduled.body.doctorEmployeeId, hrDoctor.id, 'rescheduling keeps the HR provider type and ID');
+  const visit = await call('/api/visits', { patientId: p.body.id, specialty: 'جلدية', doctorEmployeeId: hrDoctor.id }, tok.cs_admin);
+  assert.equal(visit.status, 201, JSON.stringify(visit.body));
+  const visitRecord = await call(`/api/visits/${visit.body.id}`, null, tok.cs_admin);
+  assert.equal(visitRecord.body.doctorEmployeeId, hrDoctor.id);
+  assert.equal(visitRecord.body.doctorName, hrDoctor.fullName);
+});
+
+
+
+test('checking in an HR appointment creates a visit linked to the employee doctor', async (t) => {
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
+  const nowParts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date()).split(':').map(Number);
+  const nowMin = nowParts[0] * 60 + nowParts[1];
+  const startMin = Math.max(9 * 60, Math.ceil((nowMin + 10) / 15) * 15);
+  if (startMin + 45 > 17 * 60) { t.skip('Current time is too late to create a same-day test appointment'); return; }
+  const hhmm = (mins) => `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
+  const schedule = await call('/api/clinic-schedules', { doctorEmployeeId: hrDoctor.id, specialty: 'جلدية',
+    weekday: isoWeekday(today), startTime: hhmm(startMin), endTime: hhmm(startMin + 45), slotMinutes: 15 }, tok.cs_admin);
+  assert.equal(schedule.status, 201, JSON.stringify(schedule.body));
+  const available = await call(`/api/appointments/availability?doctorEmployeeId=${hrDoctor.id}&specialty=${encodeURIComponent('جلدية')}&date=${today}`, null, tok.cs_admin);
+  const slot = available.body.find((x) => x.status === 'free' && new Date(x.startsAt).getTime() > Date.now() + 5 * 60000);
+  assert.ok(slot, JSON.stringify(available.body));
+  const p = await call('/api/patients', { fullName: 'مريض وصول HR', phone: `013${String(Date.now()).slice(-8)}` }, tok.cs_admin);
+  const booked = await call('/api/appointments', { patientId: p.body.id, specialty: 'جلدية', doctorEmployeeId: hrDoctor.id,
+    scheduledAt: slot.startsAt, durationMin: 15 }, tok.cs_admin);
+  assert.equal(booked.status, 201, JSON.stringify(booked.body));
+  const checked = await call(`/api/appointments/${booked.body.id}/check-in`, {}, tok.cs_admin);
+  assert.equal(checked.status, 200, JSON.stringify(checked.body));
+  const visit = await call(`/api/visits/${checked.body.visitId}`, null, tok.cs_admin);
+  assert.equal(visit.body.doctorEmployeeId, hrDoctor.id);
+  assert.equal(visit.body.doctorName, hrDoctor.fullName);
+});
+
+test('HR absences do not claim appointments were handed to a cover', async () => {
+  const record = await call('/api/clinic-absences', { scheduleId: hrSchedule.id, date: day, reason: 'غياب طبيب HR' }, tok.cs_sup);
+  assert.equal(record.status, 201, JSON.stringify(record.body));
+  assert.equal(record.body.movedAppointments, 0);
+  assert.ok(record.body.needsAction >= 1);
+  assert.equal((await call(`/api/clinic-absences/${record.body.id}/cover`, { coveringDoctorId: id.cs_c }, tok.cs_sup)).status, 409);
+  const view = await call(`/api/clinic-schedules/day?date=${day}`, null, tok.cs_sup);
+  const hrRow = view.body.find((r) => r.doctorEmployeeId === hrDoctor.id);
+  assert.equal(hrRow.status, 'absent');
+  assert.ok(hrRow.needsAction >= 1);
+  assert.equal(hrRow.bookedCount >= 1, true);
+  const blocked = await call('/api/appointments', { patientId: (await call('/api/patients', { fullName: 'مريض بعد الغياب', phone: `014${String(Date.now()).slice(-8)}` }, tok.cs_admin)).body.id,
+    specialty: 'جلدية', doctorEmployeeId: hrDoctor.id, scheduledAt: `${day}T08:00:00Z` }, tok.cs_admin);
+  assert.equal(blocked.status, 409, 'an absent HR physician cannot receive new bookings');
+  assert.deepEqual((await call(`/api/appointments/availability?doctorEmployeeId=${hrDoctor.id}&specialty=${encodeURIComponent('جلدية')}&date=${day}`, null, tok.cs_admin)).body, []);
 });
 
 test('availability follows the schedule hours', async () => {

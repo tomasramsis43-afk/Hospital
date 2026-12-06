@@ -84,13 +84,13 @@
   function card(r) {
     const actions = !canOverride ? '' : r.status === 'normal'
       ? html`<button class="btn btn-secondary" data-act="absent" data-id="${r.id}">تسجيل غياب</button>`
-      : html`<button class="btn btn-primary" data-act="cover" data-id="${r.id}">${r.status === 'absent' ? 'تحديد البديل' : 'تغيير البديل'}</button><button class="btn btn-secondary" data-act="restore" data-id="${r.id}">الدكتور حضر</button>`;
+      : html`${r.doctorType !== 'employee' ? raw(html`<button class="btn btn-primary" data-act="cover" data-id="${r.id}">${r.status === 'absent' ? 'تحديد البديل' : 'تغيير البديل'}</button>`) : ''}<button class="btn btn-secondary" data-act="restore" data-id="${r.id}">الدكتور حضر</button>`;
     return html`<article class="cs-card ${r.status}">
       <header><div><h3>${r.clinicName || r.specialty}</h3><small>${r.specialty}${r.room ? ' · غرفة ' + r.room : ''}</small></div><span class="cs-badge">${STATUS[r.status]}</span></header>
       <div>${r.startTime} — ${r.endTime} <small>(كشف كل ${r.slotMinutes} د)</small></div>
       <div>الدكتور: <strong>${r.doctorName}</strong></div>
       ${raw(r.status !== 'normal' ? html`<div>البديل: <strong>${r.coveringDoctorName || 'لم يُحدد بعد'}</strong>${raw(r.absenceReason ? html` <small>· ${r.absenceReason}</small>` : '')}</div>` : '')}
-      ${raw(r.needsAction ? html`<div class="cs-warn">${r.needsAction} مريض محجوز لدى دكتور غائب ولا يوجد بديل — حدد بديلاً أو تواصل مع المرضى.</div>` : '')}
+      ${raw(r.needsAction ? html`<div class="cs-warn">${r.doctorType === 'employee' ? `${r.needsAction} مريضًا محجوزًا لطبيب HR الغائب؛ لا تُنقل المواعيد آليًا. أعد جدولتها يدويًا أو تواصل مع المرضى.` : `${r.needsAction} مريض محجوز لدى دكتور غائب ولا يوجد بديل — حدد بديلاً أو تواصل مع المرضى.`}</div>` : '')}
       <small>المحجوز اليوم: ${r.bookedCount}</small>
       <div class="cs-actions">${raw(actions)}</div></article>`;
   }
@@ -112,10 +112,13 @@
     $('dCover').innerHTML = `<option value="">${kind === 'absent' ? 'بدون بديل الآن' : 'اختر الدكتور'}</option>` +
       free.map((d) => html`<option value="${d.id}">${d.fullName}${(d.specialties || []).length ? ' — ' + d.specialties.join('، ') : ''}</option>`).join('');
     $('dCover').required = kind === 'cover';
+    $('dCover').closest('label').hidden = row.doctorType === 'employee';
     $('reasonRow').hidden = kind !== 'absent';
     $('dReason').value = '';
     $('dlgTitle').textContent = kind === 'absent' ? `تسجيل غياب ${row.doctorName}` : `البديل لعيادة ${row.doctorName}`;
-    $('dHint').textContent = 'يظهر هنا الأطباء المتاحون فقط (ليس لديهم عيادة أو تغطية في نفس اليوم). مواعيد المرضى تنتقل للبديل تلقائياً.';
+    $('dHint').textContent = row.doctorType === 'employee'
+      ? 'طبيب HR ليس لديه حساب دخول؛ لا يتوفر نقل مواعيده آليًا إلى بديل. سجّل الغياب بدون بديل ثم أعد جدولة المرضى يدويًا.'
+      : 'يظهر هنا الأطباء المتاحون فقط (ليس لديهم عيادة أو تغطية في نفس اليوم). مواعيد المرضى تنتقل للبديل تلقائياً.';
     $('dlg').showModal();
   }
 
