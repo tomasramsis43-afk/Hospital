@@ -25,13 +25,6 @@
 </head>
 <body>
   <div class="app-layout"><main class="main-content">
-    <header class="top-header">
-      <div><h1>ملف المريض</h1><span class="list-meta" id="userName"></span></div>
-      <div class="header-actions">
-        <button class="btn" type="button" id="langToggle"></button>
-        <button class="btn" type="button" id="themeToggle"></button>
-      </div>
-    </header>
     <div class="page-content">
       <p id="msg" role="status"></p>
       <section class="panel">
@@ -195,10 +188,8 @@
     $('btnDoctor').onclick = () => { location.href = '../doctor/'; };
     $('btnCashier').onclick = () => { location.href = '../cashier/'; };
 
-    i18n.initToggle($('langToggle'));
     i18n.ready.then(() => {
-      initTheme($('themeToggle'));
-      if (session.user) $('userName').textContent = session.user.fullName || '';
+      initTheme(null);
       document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
       const params = new URLSearchParams(location.search);
       const id = Number(params.get('id'));

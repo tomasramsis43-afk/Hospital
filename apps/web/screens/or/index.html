@@ -32,15 +32,6 @@
 <body class="reception-page">
   <div class="app-layout">
     <main class="main-content">
-      <header class="top-header">
-        <h1 data-i18n="nav.or"></h1>
-          <button class="btn" type="button" id="printPageBtn" style="margin-inline-start:auto">طباعة</button>
-        <div class="header-actions">
-          <span class="list-meta" id="userName"></span>
-          <button class="btn" id="langToggle" type="button"></button>
-          <button class="btn" id="themeToggle" type="button"></button>
-        </div>
-      </header>
       <div class="page-content">
         <p class="message" id="message" role="status"></p>
         <div class="reception-layout">
@@ -420,11 +411,9 @@
       searchTimer = setTimeout(() => run(null, searchPatients), 350);
     });
 
-    $('userName').textContent = session.user?.fullName || '';
 
     i18n.ready.then(() => {
-      initTheme($('themeToggle'));
-      i18n.initToggle($('langToggle'));
+      initTheme(null);
       document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
       $('method').replaceChildren(...['steam', 'plasma', 'eto'].map((m) => option(m, t(`or.method.${m}`))));
       $('result').replaceChildren(...['passed', 'failed'].map((r) => option(r, t(`or.result.${r}`))));

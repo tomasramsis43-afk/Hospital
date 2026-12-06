@@ -38,18 +38,6 @@
 <body>
   <div class="app-layout">
     <main class="main-content">
-      <header class="top-header">
-        <div>
-          <strong style="font-size:1.15rem">إيصال الانتظار</strong>
-          <span style="color:var(--color-text-muted); margin-right:12px; font-size:0.9rem">يُطبع بعد تحصيل الفاتورة بالكامل ويُسلَّم للمريض</span>
-        </div>
-        <div class="header-actions">
-          <span class="muted" id="userName"></span>
-          <button class="btn" type="button" id="langToggle"></button>
-          <button class="btn" type="button" id="themeToggle"></button>
-        </div>
-      </header>
-
       <div class="page-content">
         <p class="message" id="message" role="status"></p>
         <section class="panel">
@@ -131,12 +119,10 @@
       $('paid').replaceChildren(...(rows.length ? rows : [el('div', 'muted', 'لا توجد فواتير محصّلة')]));
     }
 
-    $('userName').textContent = session.user?.fullName || '';
     if (!session.token) session.logout();
 
     i18n.ready.then(async () => {
-      initTheme($('themeToggle'));
-      i18n.initToggle($('langToggle'));
+      initTheme(null);
       document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
       await load();
       // A link such as ../waiting-receipt/?invoice=12 prints that invoice straight away

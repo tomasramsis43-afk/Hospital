@@ -37,17 +37,6 @@
   <div class="app-layout">
     <main class="main-content">
       <div style="display:flex;justify-content:flex-end;padding:8px 16px 0"><button class="btn" type="button" id="printPageBtn">طباعة</button></div>
-      <header class="top-header">
-        <div>
-          <strong style="font-size:1.15rem">الطوارئ</strong>
-          <span style="color:var(--color-text-muted); margin-right:12px; font-size:0.9rem">الفرز والعلاج</span>
-        </div>
-        <div class="header-actions">
-          <span class="muted" id="userName"></span>
-          <button class="btn" id="langToggle" type="button"></button>
-          <button class="btn" id="themeToggle" type="button"></button>
-        </div>
-      </header>
       <div class="page-content">
         <p class="message" id="message" role="status"></p>
         <div class="er-grid">
@@ -439,12 +428,10 @@
     if (!canCreate) $('openBtn').disabled = true;
     if (!canTriage) { $('triageBtn').disabled = true; }
     if (!canManage) { $('startBtn').disabled = true; $('closeBtn').disabled = true; }
-    $('userName').textContent = session.user?.fullName || '';
     if (!session.token) session.logout();
 
     i18n.ready.then(() => {
-      initTheme($('themeToggle'));
-      i18n.initToggle($('langToggle'));
+      initTheme(null);
       document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
       return load();
     }).catch((err) => notify(err.message, true));

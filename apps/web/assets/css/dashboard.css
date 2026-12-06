@@ -295,6 +295,15 @@ textarea {
   gap: 10px;
 }
 
+.sidebar-tools {
+  display: flex;
+  gap: 8px;
+}
+
+.sidebar-tools .btn:first-child {
+  flex: 1;
+}
+
 .sidebar-brand,
 .sidebar-profile {
   flex-shrink: 0;

@@ -150,6 +150,10 @@
     </div>
 
     <div class="sidebar-footer">
+      <div class="sidebar-tools">
+        <button class="btn btn-sm" type="button" id="sidebarLang"></button>
+        <button class="btn btn-sm" type="button" id="sidebarTheme" aria-label="${tr('الوضع الداكن', 'Dark mode')}"></button>
+      </div>
       <button class="sidebar-logout" type="button">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/>
@@ -193,6 +197,21 @@
   screens.filter((row) => !placed.has(row[0])).forEach(renderLink);
 
   aside.querySelector('.sidebar-logout').addEventListener('click', () => session.logout());
+
+  // Language and theme live in the sidebar now that screens have no top header
+  const langBtn = aside.querySelector('#sidebarLang');
+  if (typeof i18n !== 'undefined' && i18n.initToggle) i18n.initToggle(langBtn); else langBtn.remove();
+  const themeBtn = aside.querySelector('#sidebarTheme');
+  const SUN = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
+  const MOON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>';
+  const paintTheme = () => { themeBtn.innerHTML = document.documentElement.dataset.theme === 'dark' ? SUN : MOON; };
+  paintTheme();
+  themeBtn.addEventListener('click', () => {
+    const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = next;
+    try { localStorage.setItem('theme', next); } catch (e) { /* storage blocked */ }
+    paintTheme();
+  });
   layout.prepend(aside);
 
   const header = main.querySelector('.top-header');
