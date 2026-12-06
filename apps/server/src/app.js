@@ -558,6 +558,18 @@ function buildApiRouter() {
   r.get('/specialties/catalog', authenticate, wrap(async (req, res) => {
     res.json(await clinicsCatalog.listSpecialtyCatalog(req.user));
   }));
+  r.get('/specialties/catalog/all', authenticate, requirePermission('schedule:manage'), wrap(async (req, res) => {
+    res.json(await clinicsCatalog.listSpecialtyCatalog(req.user, { includeInactive: true }));
+  }));
+  r.post('/specialties', authenticate, requirePermission('schedule:manage'), validate('specialtyCreate'), wrap(async (req, res) => {
+    res.status(201).json(await clinicsCatalog.createSpecialty(req.body, req.user));
+  }));
+  r.patch('/specialties/:code', authenticate, requirePermission('schedule:manage'), validate('specialtyUpdate'), wrap(async (req, res) => {
+    res.json(await clinicsCatalog.updateSpecialty(req.params.code, req.body, req.user));
+  }));
+  r.post('/specialties/:code/aliases', authenticate, requirePermission('schedule:manage'), validate('specialtyAlias'), wrap(async (req, res) => {
+    res.status(201).json(await clinicsCatalog.addAlias(req.params.code, req.body.alias, req.user));
+  }));
   r.get('/services', authenticate, wrap(async (req, res) => {
     res.json(await serviceCatalog.listServices(req.query.category, req.user));
   }));

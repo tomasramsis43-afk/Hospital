@@ -37,6 +37,19 @@
         <p class="list-meta">العيادات المعرفة في النظام (قوالب الكشف). الأسعار تُدار من صفحة الخدمات.</p>
         <div id="clinicsBox" class="role-grid" style="grid-template-columns:repeat(auto-fill,minmax(200px,1fr))"></div>
       </section>
+      <section class="panel" style="margin-bottom:var(--space-5)" id="specPanel">
+        <div class="panel-title"><span>التخصصات الطبية</span>
+          <button class="btn" type="button" id="specRefresh">تحديث</button>
+        </div>
+        <p class="list-meta">القائمة الرسمية التي يقرأ منها الاستقبال والموارد البشرية وجداول العيادات. الاسم العربي لا يتغيّر بعد الإضافة؛ لإيقاف تخصص عطّله، ولاختلاف الكتابة أضف مرادفاً.</p>
+        <form id="specForm" class="field-row" style="align-items:end">
+          <div class="field"><label for="specAr">اسم التخصص *</label><input id="specAr" maxlength="50" required /></div>
+          <div class="field"><label for="specEn">بالإنجليزية</label><input id="specEn" maxlength="120" /></div>
+          <div class="field"><label for="specSort">الترتيب</label><input id="specSort" type="number" min="0" max="32000" value="500" /></div>
+          <div class="field"><button class="btn btn-primary" type="submit">إضافة تخصص</button></div>
+        </form>
+        <div id="specBox" class="muted">جارٍ التحميل…</div>
+      </section>
       <div class="two-col">
         <div class="stack">
           <section class="panel">
@@ -308,6 +321,65 @@
       }
     }
 
+
+    // ---- medical specialty catalog admin ----
+    async function loadSpecialtyAdmin() {
+      const box = $('specBox');
+      if (!box) return;
+      try {
+        const rows = await api('/specialties/catalog/all');
+        box.replaceChildren();
+        if (!rows.length) { box.textContent = 'لا تخصصات'; return; }
+        for (const c of rows) {
+          const row = document.createElement('div');
+          row.style.cssText = 'display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:10px;border:1px solid var(--color-border);border-radius:12px;background:var(--color-surface);margin-top:8px' + (c.isActive ? '' : ';opacity:.6');
+          const name = document.createElement('div');
+          name.style.flex = '1 1 220px';
+          const strong = document.createElement('strong'); strong.textContent = c.nameAr;
+          const meta = document.createElement('div'); meta.className = 'list-meta';
+          meta.textContent = [c.nameEn, `${c.doctorCount} طبيب`, c.isActive ? '' : 'معطّل'].filter(Boolean).join(' · ');
+          const al = document.createElement('div'); al.className = 'list-meta';
+          al.textContent = c.aliases.length ? 'مرادفات: ' + c.aliases.join('، ') : '';
+          name.append(strong, meta, al);
+
+          const sort = document.createElement('input');
+          sort.type = 'number'; sort.min = '0'; sort.max = '32000'; sort.value = c.sortOrder;
+          sort.style.width = '90px'; sort.title = 'الترتيب';
+          sort.addEventListener('change', () => specAct(() => api(`/specialties/${encodeURIComponent(c.code)}`, { sortOrder: Number(sort.value) }, { method: 'PATCH' }), 'تم تحديث الترتيب'));
+
+          const alias = document.createElement('input');
+          alias.placeholder = 'مرادف جديد'; alias.maxLength = 120; alias.style.width = '140px';
+          const addAlias = document.createElement('button');
+          addAlias.className = 'btn'; addAlias.type = 'button'; addAlias.textContent = 'إضافة مرادف';
+          addAlias.addEventListener('click', () => {
+            if (!alias.value.trim()) return;
+            specAct(() => api(`/specialties/${encodeURIComponent(c.code)}/aliases`, { alias: alias.value.trim() }), 'تمت إضافة المرادف');
+          });
+
+          const toggle = document.createElement('button');
+          toggle.className = 'btn'; toggle.type = 'button'; toggle.textContent = c.isActive ? 'تعطيل' : 'تفعيل';
+          toggle.addEventListener('click', () => specAct(() => api(`/specialties/${encodeURIComponent(c.code)}`, { isActive: !c.isActive }, { method: 'PATCH' }), c.isActive ? 'تم التعطيل' : 'تم التفعيل'));
+
+          row.append(name, sort, alias, addAlias, toggle);
+          box.append(row);
+        }
+      } catch (e) {
+        box.textContent = e.message || 'تعذر تحميل التخصصات';
+      }
+    }
+    async function specAct(fn, okText) {
+      try { await fn(); msg(okText); } catch (e) { msg(e.message, true); }
+      await loadSpecialtyAdmin();
+    }
+    $('specForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      specAct(async () => {
+        await api('/specialties', { nameAr: $('specAr').value.trim(), nameEn: $('specEn').value.trim() || undefined, sortOrder: Number($('specSort').value) || 500 });
+        $('specForm').reset(); $('specSort').value = 500;
+      }, 'تمت إضافة التخصص');
+    });
+    $('specRefresh').addEventListener('click', () => loadSpecialtyAdmin());
+
     async function loadSettings() {
       const box = $('settingsBox');
       try {
@@ -362,7 +434,7 @@
     i18n.ready.then(() => {
       initTheme(null);
       document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
-      return Promise.all([loadUsers(), loadSettings(), loadClinics(), loadSpecialtyList()]);
+      return Promise.all([loadUsers(), loadSettings(), loadClinics(), loadSpecialtyList(), loadSpecialtyAdmin()]);
     }).catch((e) => msg(e.message, true));
   </script>
 </body>

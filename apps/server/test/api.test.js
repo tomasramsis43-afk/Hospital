@@ -42,6 +42,52 @@ test.after(async () => {
   await getPool().end();
 });
 
+test('catalog admin: add, alias, order and retire a specialty', async () => {
+  const t = (await login('admin')).body.token;
+  const rec = (await login('victim')).body.token;
+  const patch = (code, body, token) => fetch(`${base}/api/specialties/${code}`, {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body) })
+    .then(async (r) => ({ status: r.status, body: await r.json() }));
+
+  assert.strictEqual((await call('/api/specialties', { nameAr: 'قلب' }, rec)).status, 403, 'reception cannot edit the catalog');
+
+  const made = await call('/api/specialties', { nameAr: 'قلب', nameEn: 'Cardiology', sortOrder: 25 }, t);
+  assert.strictEqual(made.status, 201);
+  assert.match(made.body.code, /^SP_[0-9A-F]{12}$/);
+  assert.strictEqual((await call('/api/specialties', { nameAr: 'قلب' }, t)).status, 409, 'same name twice');
+  assert.strictEqual((await call('/api/specialties', { nameAr: 'اطفال' }, t)).status, 409, 'an existing alias counts as a duplicate');
+
+  assert.strictEqual((await call(`/api/specialties/${made.body.code}/aliases`, { alias: 'امراض القلب' }, t)).status, 201);
+  assert.strictEqual((await call(`/api/specialties/${made.body.code}/aliases`, { alias: 'امراض القلب' }, t)).status, 409);
+  assert.strictEqual((await call(`/api/specialties/${made.body.code}/aliases`, { alias: 'باطنة' }, t)).status, 409, 'name of another specialty');
+  const hit = await getPool().query('SELECT resolve_specialty_code($1) AS code', ['أمراض القلب']);
+  assert.strictEqual(hit.rows[0].code, made.body.code, 'alias resolves with Arabic letter normalization');
+
+  const upd = await patch(made.body.code, { sortOrder: 5, nameEn: 'Cardiac' }, t);
+  assert.strictEqual(upd.status, 200);
+  assert.strictEqual(upd.body.sortOrder, 5);
+
+  const active = (await call('/api/specialties/catalog', null, t)).body;
+  assert.strictEqual(active[0].code, made.body.code, 'sort order controls the listing');
+  assert.ok(active.find((x) => x.code === made.body.code).aliases.includes('امراض القلب'));
+
+  assert.strictEqual((await patch(made.body.code, { isActive: false }, t)).status, 200);
+  assert.ok(!(await call('/api/specialties/catalog', null, t)).body.some((x) => x.code === made.body.code), 'retired specialty leaves the pick lists');
+  assert.ok((await call('/api/specialties/catalog/all', null, t)).body.some((x) => x.code === made.body.code && !x.isActive), 'but stays visible to the admin');
+  assert.strictEqual((await call('/api/specialties/catalog/all', null, rec)).status, 403);
+
+  // a specialty that still has an active clinic schedule cannot be retired
+  const doc = (await getPool().query("SELECT id FROM users WHERE username = 'doctor'")).rows[0].id;
+  await patch(made.body.code, { isActive: true }, t);
+  const sch = await call('/api/clinic-schedules', { doctorId: doc, specialty: 'قلب', weekday: 3, startTime: '10:00', endTime: '12:00' }, t);
+  assert.strictEqual(sch.status, 201);
+  const blocked = await patch(made.body.code, { isActive: false }, t);
+  assert.strictEqual(blocked.status, 409);
+
+  assert.strictEqual((await patch('NOPE', { sortOrder: 1 }, t)).status, 404);
+  assert.strictEqual((await patch(made.body.code, {}, t)).status, 400);
+});
+
 test('specialty options are read from the centralized catalog', async () => {
   const token = (await login('admin')).body.token;
   const labels = await call('/api/specialties', null, token);
