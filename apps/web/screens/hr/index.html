@@ -10,8 +10,7 @@
   <link rel="stylesheet" href="../../assets/css/forms.css" />
   <link rel="stylesheet" href="../../assets/css/theme.css" />
   <style>
-    .hr-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4); }
-    @media (max-width: 900px) { .hr-grid { grid-template-columns: 1fr; } }
+    .hr-grid { display: grid; grid-template-columns: 1fr; gap: var(--space-4); }
     .panel { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--card-radius); padding: var(--space-5); margin-bottom: var(--space-4); }
     table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
     th, td { text-align: right; padding: 8px; border-bottom: 1px solid var(--color-border); }
@@ -22,9 +21,9 @@
     .field { margin: 0; }
     .field label { display: block; font-size: 0.78rem; color: var(--color-text-muted); margin-bottom: 4px; }
     .field input, .field select { padding: 8px; border: 1px solid var(--color-border); border-radius: 8px; font: inherit; background: var(--color-bg); color: var(--color-text-primary); }
-    #attScroll, #empList { max-height: min(420px, 55vh); overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--color-border); border-radius: 8px; scrollbar-gutter: stable; }
-    #attScroll table, #empList table { margin: 0; }
-    #attScroll thead th, #empList thead th { position: sticky; top: 0; background: var(--color-surface); z-index: 1; }
+    #empList { max-height: min(520px, 60vh); overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--color-border); border-radius: 8px; scrollbar-gutter: stable; }
+    #empList table { margin: 0; }
+    #empList thead th { position: sticky; top: 0; background: var(--color-surface); z-index: 1; }
   </style>
 </head>
 <body>
@@ -51,19 +50,9 @@
               </div>
               <button class="btn btn-primary" type="submit">حفظ الموظف</button>
             </form>
+            <p class="muted" style="margin-top:8px">لا يشترط ربط الموظف بحساب دخول على النظام. الأطباء يُفعَّلون من هنا ويظهرون في الاستقبال وجداول العيادات.</p>
             <h3 style="margin-top:20px">قائمة الموظفين</h3>
             <div id="empList" class="muted">جارٍ التحميل…</div>
-          </section>
-          <section class="panel">
-            <div class="row" style="justify-content:space-between;margin-bottom:12px">
-              <h2 style="margin:0">حضور اليوم</h2>
-              <div class="row">
-                <button class="btn" type="button" id="markAllPresent">حضور الجميع</button>
-                <button class="btn" type="button" id="markAllAbsent">غياب الجميع</button>
-                <input type="date" id="attDate" />
-              </div>
-            </div>
-            <div id="attScroll"><div id="attList" class="muted">جارٍ التحميل…</div></div>
           </section>
         </div>
         <section class="panel" id="employeeFilePanel" style="display:none">
@@ -191,23 +180,15 @@
     async function loadEmployees() {
       employees = await api('/hr/employees');
       const box = $('empList');
-      if (!employees.length) { box.textContent = 'لا يوجد موظفون — أضف من النموذج'; return; }
+      if (!employees.length) { box.textContent = 'لا يوجد موظفون — أضف من النموذج (بدون الحاجة لحساب دخول)'; return; }
       const table = document.createElement('table');
-      table.innerHTML = '<thead><tr><th>الكود</th><th>الاسم</th><th>القسم</th><th>الراتب</th><th>حضور</th></tr></thead>';
+      table.innerHTML = '<thead><tr><th>الكود</th><th>الاسم</th><th>القسم</th><th>المسمى</th><th>طبيب</th><th>التخصصات</th><th>الراتب</th><th></th></tr></thead>';
       const tb = document.createElement('tbody');
       for (const e of employees) {
         const tr = document.createElement('tr');
-        tr.innerHTML = html`<td>${e.employeeCode}</td><td>${e.fullName}</td><td>${e.department || ''}</td><td>${Number(e.baseSalary || 0).toFixed(2)}</td>`;
+        const specs = (e.specialties || []).join('، ');
+        tr.innerHTML = html`<td>${e.employeeCode}</td><td>${e.fullName}</td><td>${e.department || ''}</td><td>${e.jobTitle || ''}</td><td>${e.isDoctor ? 'نعم' : '—'}</td><td>${specs || '—'}</td><td>${Number(e.baseSalary || 0).toFixed(2)}</td>`;
         const td = document.createElement('td');
-        const cin = document.createElement('button');
-        cin.className = 'btn'; cin.type = 'button'; cin.textContent = 'حضور';
-        cin.onclick = async () => { try { await api('/hr/attendance/check-in', { employeeId: e.id }); msg('تم تسجيل الحضور: ' + e.fullName); await loadAttendance(); } catch (err) { msg(err.message, true); } };
-        const cout = document.createElement('button');
-        cout.className = 'btn'; cout.type = 'button'; cout.textContent = 'انصراف';
-        cout.onclick = async () => { try { await api('/hr/attendance/check-out', { employeeId: e.id }); msg('تم تسجيل الانصراف: ' + e.fullName); await loadAttendance(); } catch (err) { msg(err.message, true); } };
-        const abs = document.createElement('button');
-        abs.className = 'btn'; abs.type = 'button'; abs.textContent = 'غياب';
-        abs.onclick = async () => { try { await api('/hr/attendance/absent', { employeeId: e.id }); msg('تم تسجيل غياب'); await loadAttendance(); } catch (err) { msg(err.message, true); } };
         const ed = document.createElement('button');
         ed.className = 'btn'; ed.type = 'button'; ed.textContent = 'تعديل';
         ed.onclick = async () => {
@@ -223,6 +204,7 @@
                 { key: 'specialties', label: 'التخصصات', type: 'tags', hint: 'أدخل تخصصًا أو أكثر' },
                 { key: 'phone', label: 'الهاتف', type: 'tel', maxLength: 30 },
                 { key: 'hireDate', label: 'تاريخ التعيين', type: 'date' },
+                { key: 'baseSalary', label: 'الراتب الأساسي', type: 'number' },
                 { key: 'isActive', label: 'على رأس العمل', type: 'checkbox', wide: true }
               ],
               save: (payload) => Edit.patch('/hr/employees/' + e.id, payload)
@@ -233,65 +215,13 @@
         const fileButton = document.createElement('button');
         fileButton.className = 'btn'; fileButton.type = 'button'; fileButton.textContent = 'ملف الموظف';
         fileButton.onclick = () => openEmployeeFile(e);
-        td.append(cin, cout, abs, ed, fileButton);
+        td.append(ed, fileButton);
         tr.append(td);
         tb.append(tr);
       }
       table.append(tb);
       box.replaceChildren(table);
     }
-
-    async function loadAttendance() {
-      const d = $('attDate').value;
-      const list = await api('/hr/attendance' + (d ? ('?date=' + encodeURIComponent(d)) : ''));
-      const box = $('attList');
-      if (!list.length) { box.textContent = 'لا سجلات لهذا اليوم'; return; }
-      const table = document.createElement('table');
-      table.innerHTML = '<thead><tr><th>الموظف</th><th>القسم</th><th>حضور</th><th>انصراف</th><th>الحالة</th></tr></thead>';
-      const tb = document.createElement('tbody');
-      for (const a of list) {
-        const tr = document.createElement('tr');
-        tr.innerHTML = html`<td>${a.fullName}</td><td>${a.department || ''}</td>
-          <td>${a.checkInAt ? new Date(a.checkInAt).toLocaleTimeString('ar-EG-u-nu-latn') : '—'}</td>
-          <td>${a.checkOutAt ? new Date(a.checkOutAt).toLocaleTimeString('ar-EG-u-nu-latn') : '—'}</td>
-          <td>${a.status}</td>`;
-        tb.append(tr);
-      }
-      table.append(tb);
-      box.replaceChildren(table);
-    }
-
-    // Mark all employees present for the selected date
-    $('markAllPresent')?.addEventListener('click', async () => {
-      if (!confirm('تسجيل حضور جميع الموظفين لليوم المحدد؟')) return;
-      const d = $('attDate').value;
-      if (!d) return msg('حدد التاريخ أولاً', true);
-      try {
-        // Get all employees first
-        const emps = await api('/hr/employees');
-        for (const e of emps) {
-          await api('/hr/attendance/check-in', { employeeId: e.id });
-        }
-        msg('تم تسجيل حضور جميع الموظفين');
-        await loadAttendance();
-      } catch (e) { msg(e.message, true); }
-    });
-
-    // Mark all employees absent for the selected date
-    $('markAllAbsent')?.addEventListener('click', async () => {
-      if (!confirm('تسجيل غياب جميع الموظفين لليوم المحدد؟')) return;
-      const d = $('attDate').value;
-      if (!d) return msg('حدد التاريخ أولاً', true);
-      try {
-        // Get all employees first
-        const emps = await api('/hr/employees');
-        for (const e of emps) {
-          await api('/hr/attendance/absent', { employeeId: e.id });
-        }
-        msg('تم تسجيل غياب جميع الموظفين');
-        await loadAttendance();
-      } catch (e) { msg(e.message, true); }
-    });
 
     $('closeEmployeeFile').addEventListener('click', () => {
       $('employeeFilePanel').style.display = 'none'; fileEmployee = null;
@@ -348,8 +278,6 @@
         await loadEmployees();
       } catch (e) { msg(e.message, true); }
     });
-    $('attDate').addEventListener('change', () => loadAttendance().catch((e) => msg(e.message, true)));
-
     
     async function loadPayroll() {
       const list = await api('/hr/payroll');
@@ -433,11 +361,10 @@
     i18n.ready.then(() => {
       if (typeof initTheme === 'function') initTheme(null);
       document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
-      $('attDate').value = new Date().toLocaleDateString('en-CA');
       const now = new Date();
       $('py').value = now.getFullYear();
       $('pm').value = now.getMonth() + 1;
-      return Promise.all([loadEmployees(), loadAttendance(), loadPayroll()]);
+      return Promise.all([loadEmployees(), loadPayroll()]);
     }).catch((e) => msg(e.message, true));
   </script>
 </body>
