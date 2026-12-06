@@ -112,7 +112,9 @@ test('HR physicians without user accounts appear in the clinic schedule director
   const hrSlots = await call(`/api/appointments/availability?doctorEmployeeId=${hrDoctor.id}&specialty=${encodeURIComponent('جلدية')}&date=${day}`, null, tok.cs_admin);
   assert.equal(hrSlots.status, 200);
   assert.equal(hrSlots.body.length, 12);
-  assert.equal((await call(`/api/appointments/availability?doctorEmployeeId=${hrDoctor.id}&specialty=${encodeURIComponent('باطنة')}&date=${day}`, null, tok.cs_admin)).status, 404);
+  const otherSpecialtySlots = await call(`/api/appointments/availability?doctorEmployeeId=${hrDoctor.id}&specialty=${encodeURIComponent('باطنة')}&date=${day}`, null, tok.cs_admin);
+  assert.equal(otherSpecialtySlots.status, 200, 'active HR doctors remain selectable when their specialty profile is incomplete or differs');
+  assert.equal(otherSpecialtySlots.body.length, 12, 'the clinic schedule still determines the available hours');
   const p = await call('/api/patients', { fullName: 'مريض طبيب HR', phone: `011${String(Date.now()).slice(-8)}` }, tok.cs_admin);
   const hrSlot = hrSlots.body[0];
   const booked = await call('/api/appointments', { patientId: p.body.id, specialty: 'جلدية', doctorEmployeeId: hrDoctor.id,
@@ -126,8 +128,10 @@ test('HR physicians without user accounts appear in the clinic schedule director
   assert.equal(overlap.status, 409, 'database exclusion prevents overlapping employee appointments');
   const listed = await call(`/api/appointments?date=${day}&doctorEmployeeId=${hrDoctor.id}`, null, tok.cs_admin);
   assert.ok(listed.body.some((a) => a.id === hrAppointment.id && a.doctorName === hrDoctor.fullName));
-  assert.equal((await call(`/api/appointments/${hrAppointment.id}`, { specialty: 'باطنة' }, tok.cs_admin, 'PATCH')).status, 404,
-    'changing specialty cannot leave the wrong HR provider assigned');
+  const changedSpecialty = await call(`/api/appointments/${hrAppointment.id}`, { specialty: 'باطنة' }, tok.cs_admin, 'PATCH');
+  assert.equal(changedSpecialty.status, 200, JSON.stringify(changedSpecialty.body));
+  assert.equal(changedSpecialty.body.doctorEmployeeId, hrDoctor.id, 'changing specialty preserves the HR physician link');
+  assert.equal(changedSpecialty.body.specialty, 'باطنة');
   const rescheduled = await call(`/api/appointments/${hrAppointment.id}`, { scheduledAt: hrSlots.body[1].startsAt }, tok.cs_admin, 'PATCH');
   assert.equal(rescheduled.status, 200, JSON.stringify(rescheduled.body));
   assert.equal(rescheduled.body.doctorEmployeeId, hrDoctor.id, 'rescheduling keeps the HR provider type and ID');
