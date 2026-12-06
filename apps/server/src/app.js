@@ -183,6 +183,9 @@ function buildApiRouter() {
   r.get('/patients/:id/card', authenticate, requirePermission('patient:read'), intParam, wrap(async (req, res) => {
     res.json(await patients.getPatientCard(req.params.id, req.user));
   }));
+  r.patch('/patients/:id', authenticate, requirePermission('patient:update'), intParam, validate('patientUpdate'), wrap(async (req, res) => {
+    res.json(await patients.updatePatient(req.params.id, req.body, req.user));
+  }));
   r.get('/patients/:id', authenticate, requirePermission('patient:read'), intParam, wrap(async (req, res) => {
     res.json(await patients.getPatientById(req.params.id, req.user));
   }));
@@ -401,6 +404,9 @@ function buildApiRouter() {
     res.json(await appointments.list({ date, doctorId: parseInt(doctorId, 10) || undefined, specialty, status,
       patientId: parseInt(patientId, 10) || undefined, limit }, req.user));
   }));
+  r.patch('/appointments/:id', authenticate, requirePermission('appointment:manage'), intParam, validate('appointmentUpdate'), wrap(async (req, res) => {
+    res.json(await appointments.update(req.params.id, req.body, req.user));
+  }));
   r.post('/appointments/:id/cancel', authenticate, requirePermission('appointment:manage'), intParam, validate('appointmentCancel'), wrap(async (req, res) => {
     res.json(await appointments.cancel(req.params.id, req.body.reason, req.user));
   }));
@@ -442,6 +448,9 @@ function buildApiRouter() {
   }));
   r.post('/invoices/:id/approve', authenticate, requirePermission('invoice:approve'), intParam, idempotent, wrap(async (req, res) => {
     res.json(await billing.approve(req.params.id, req.user, ifMatch(req)));
+  }));
+  r.patch('/invoices/:id', authenticate, requirePermission('invoice:create'), intParam, idempotent, validate('invoiceEdit'), wrap(async (req, res) => {
+    res.json(await billing.editReturned(req.params.id, req.body, req.user, req.get('If-Match')));
   }));
   r.post('/invoices/:id/resend', authenticate, requirePermission('invoice:create'), intParam, idempotent, wrap(async (req, res) => {
     res.json(await billing.resendReturned(req.params.id, req.user, req.get('If-Match')));
@@ -743,7 +752,6 @@ function buildApiRouter() {
   }));
   // ---------- Edit any master record (whitelisted fields, audited) ----------
   [
-    ['patients', 'patients', 'patient:update'],
     ['services', 'services', 'settings:prices'],
     ['hr/employees', 'employees', 'hr:manage'],
     ['pharmacy/suppliers', 'suppliers', 'inventory:manage'],
@@ -771,9 +779,6 @@ function buildApiRouter() {
   r.patch('/accounting/accounts/:code', authenticate, requirePermission('accounting:manage'), wrap(async (req, res) => {
     if (!/^[A-Za-z0-9._-]{1,20}$/.test(req.params.code)) return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'رمز الحساب غير صحيح' } });
     res.json(await masterEdit.updateEntity('accounts', req.params.code, req.body || {}, req.user));
-  }));
-  r.patch('/appointments/:id', authenticate, requirePermission('appointment:manage'), intParam, wrap(async (req, res) => {
-    res.json(await masterEdit.rescheduleAppointment(req.params.id, req.body || {}, req.user));
   }));
   r.delete('/equipment/:id', authenticate, requirePermission('inventory:manage'), intParam, wrap(async (req, res) => {
     res.json(await equipment.deleteAsset(req.params.id, req.user));

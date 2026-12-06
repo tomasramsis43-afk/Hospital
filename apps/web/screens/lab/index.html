@@ -286,6 +286,10 @@
         head.append(el('span', 'muted', `${new Date(r.enteredAt).toLocaleString('ar-EG')} · نسخة ${r.version}${r.critical ? ' · ⚠ نتيجة حرجة' : ''}`));
         const right = el('span');
         right.append(el('span', `badge badge-${r.status}`, r.status === 'verified' ? 'معتمدة' : 'نهائية'));
+        const print = el('button', 'mini', 'طباعة');
+        print.type = 'button';
+        print.addEventListener('click', () => printResult(r));
+        right.append(print);
         if (r.status === 'final' && canWork) {
           const verify = el('button', 'mini', 'اعتماد');
           verify.type = 'button';
@@ -323,10 +327,15 @@
     $('refresh').addEventListener('click', (e) => run(e.currentTarget, load));
     $('addTest').addEventListener('click', () => addTestRow());
     $('saveResult').addEventListener('click', (e) => run(e.currentTarget, saveResult));
+    function printResult(r) {
+      const order = selected && selected.id === r.orderId ? selected : { ...(selected || {}), id: r.orderId };
+      try { HospitalPrint.printLabResult({ sample: { barcode: r.barcode || '', id: r.sampleId }, result: r }, order, null); }
+      catch (e) { notify(e.message, true); }
+    }
     $('printResultsBtn')?.addEventListener('click', () => {
       const list = window.__labLastResults || [];
       if (!list.length) return notify('لا توجد نتائج للطباعة', true);
-      try { HospitalPrint.printLabResult({ sample: { barcode:'', id:list[0].sampleId }, result: list[0] }, selected || { id:list[0].orderId, patientName:'', patientMrn:'' }, null); } catch (e) { notify(e.message, true); }
+      printResult(list[0]);
     });
 
     if (!canWork) {

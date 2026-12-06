@@ -157,24 +157,5 @@
     return global.api(path, payload, { method: 'PATCH' });
   }
 
-  const BLOODS = [['', '—'], ...['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'].map((b) => [b, b])];
-  function patient(p) {
-    return open({
-      title: 'تعديل بيانات المريض',
-      values: p,
-      fields: [
-        { key: 'fullName', label: 'الاسم الكامل', required: true, maxLength: 200 },
-        { key: 'phone', label: 'الهاتف', type: 'tel', required: true, maxLength: 20 },
-        { key: 'nationalId', label: 'رقم الهوية', maxLength: 20 },
-        { key: 'dateOfBirth', label: 'تاريخ الميلاد', type: 'date' },
-        { key: 'gender', label: 'النوع', type: 'select', options: [['', '—'], ['male', 'ذكر'], ['female', 'أنثى']] },
-        { key: 'bloodType', label: 'فصيلة الدم', type: 'select', options: BLOODS },
-        { key: 'address', label: 'العنوان', wide: true, maxLength: 500 },
-        { key: 'allergies', label: 'الحساسية (افصل بفاصلة)', type: 'tags', wide: true }
-      ],
-      save: (payload) => patch(`/patients/${p.id}`, payload)
-    });
-  }
-
-  global.Edit = { open, patch, patient };
+  global.Edit = { open, patch };
 })(window);

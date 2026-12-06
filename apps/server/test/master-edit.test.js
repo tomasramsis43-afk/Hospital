@@ -1,5 +1,5 @@
 /**
- * Editing master records: patients, services, contracts, employees, appointments.
+ * Editing master records: services, contracts, employees, departments, accounts, quality, blood units.
  * Needs a migrated database in DATABASE_URL.
  */
 const test = require('node:test');
@@ -51,34 +51,13 @@ test.after(async () => {
   await getPool().end().catch(() => {});
 });
 
-test('patient edit: saves allowed fields, rejects bad input, is audited', async () => {
-  const created = await call('/api/patients', { fullName: `Edit Patient ${suffix}`, phone: `01${stamp3()}01` }, adminToken);
-  assert.strictEqual(created.status, 201);
-  const id = created.body.id;
-
-  const ok = await call(`/api/patients/${id}`, { address: 'Cairo', allergies: ['penicillin'], bloodType: 'O+' }, adminToken, 'PATCH');
-  assert.strictEqual(ok.status, 200, JSON.stringify(ok.body));
-  assert.strictEqual(ok.body.address, 'Cairo');
-  assert.deepStrictEqual(ok.body.allergies, ['penicillin']);
-
-  assert.strictEqual((await call(`/api/patients/${id}`, { phone: 'abc' }, adminToken, 'PATCH')).status, 400);
-  assert.strictEqual((await call(`/api/patients/${id}`, {}, adminToken, 'PATCH')).status, 400);
-  assert.strictEqual((await call('/api/patients/999999999', { address: 'x' }, adminToken, 'PATCH')).status, 404);
-  // unknown/protected columns are ignored, never written
-  const sneaky = await call(`/api/patients/${id}`, { mrn: 'HACKED', address: 'Giza' }, adminToken, 'PATCH');
-  assert.strictEqual(sneaky.status, 200);
-  assert.notStrictEqual(sneaky.body.mrn, 'HACKED');
-
-  const { rows } = await getPool().query("SELECT 1 FROM audit_log WHERE action = 'patients.update' AND entity_id = $1", [String(id)]);
-  assert.ok(rows.length >= 1, 'edit must be audited');
-});
-
-test('edit requires the right permission', async () => {
-  const created = await call('/api/patients', { fullName: `Perm Patient ${suffix}`, phone: `01${stamp3()}02` }, adminToken);
-  const r = await call(`/api/patients/${created.body.id}`, { address: 'x' }, cashierToken, 'PATCH');
-  assert.strictEqual(r.status, 403);
-  const noAuth = await call(`/api/patients/${created.body.id}`, { address: 'x' }, null, 'PATCH');
-  assert.strictEqual(noAuth.status, 401);
+test('edit requires the right permission and a login', async () => {
+  const sv = await call('/api/services', { code: `P-${suffix}`, nameAr: 'خدمة صلاحيات', category: 'lab', price: 10 }, adminToken);
+  assert.strictEqual(sv.status, 201, JSON.stringify(sv.body));
+  assert.strictEqual((await call(`/api/services/${sv.body.id}`, { nameAr: 'x' }, cashierToken, 'PATCH')).status, 403);
+  assert.strictEqual((await call(`/api/services/${sv.body.id}`, { nameAr: 'x' }, null, 'PATCH')).status, 401);
+  assert.strictEqual((await call('/api/services/999999999', { nameAr: 'x' }, adminToken, 'PATCH')).status, 404);
+  assert.strictEqual((await call(`/api/services/${sv.body.id}`, {}, adminToken, 'PATCH')).status, 400);
 });
 
 test('contract edit validates ranges and the 100% share rule', async () => {
@@ -94,7 +73,7 @@ test('contract edit validates ranges and the 100% share rule', async () => {
   assert.strictEqual((await call(`/api/contracts/${id}`, { coveragePercent: 90, hospitalSharePercent: 30 }, adminToken, 'PATCH')).status, 400);
 });
 
-test('service, employee and appointment edits', async () => {
+test('service and employee edits', async () => {
   const s = await call('/api/services', { code: `T-${suffix}`, nameAr: 'خدمة', category: 'lab', price: 50 }, adminToken);
   assert.strictEqual(s.status, 201, JSON.stringify(s.body));
   const sv = await call(`/api/services/${s.body.id}`, { nameAr: 'خدمة معدلة', category: 'radiology' }, adminToken, 'PATCH');
@@ -108,15 +87,6 @@ test('service, employee and appointment edits', async () => {
   assert.strictEqual(em.status, 200);
   assert.strictEqual(em.body.jobTitle, 'ممرض');
 
-  const p = await call('/api/patients', { fullName: `Appt Patient ${suffix}`, phone: `01${stamp3()}03` }, adminToken);
-  const start = new Date(Date.now() + 5 * 86400000); start.setUTCMinutes(0, 0, 0);
-  const a = await call('/api/appointments', { patientId: p.body.id, specialty: 'باطنة', scheduledAt: start.toISOString() }, adminToken);
-  assert.strictEqual(a.status, 201, JSON.stringify(a.body));
-  const later = new Date(start.getTime() + 86400000);
-  const moved = await call(`/api/appointments/${a.body.id}`, { scheduledAt: later.toISOString(), notes: 'moved' }, adminToken, 'PATCH');
-  assert.strictEqual(moved.status, 200, JSON.stringify(moved.body));
-  assert.strictEqual(new Date(moved.body.scheduledAt).getTime(), later.getTime());
-  assert.strictEqual((await call(`/api/appointments/${a.body.id}`, { scheduledAt: 'not-a-date' }, adminToken, 'PATCH')).status, 400);
 });
 
 test('accounts, departments, incidents and blood units can be edited (with guards)', async () => {

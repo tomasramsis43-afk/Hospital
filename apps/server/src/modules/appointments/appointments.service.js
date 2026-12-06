@@ -111,6 +111,48 @@ async function setStatus(id, from, to, { reason = null, event, action }, user) {
   return updated;
 }
 
+async function update(id, data, user) {
+  requireDb();
+  try {
+    const updated = await withTransaction(async (client) => {
+      const cur = await client.query('SELECT * FROM appointments WHERE id = $1 FOR UPDATE', [id]);
+      const row = cur.rows[0];
+      if (!row || row.branch_id !== (user?.branchId || 1)) throw new AppError(ErrorCodes.NOT_FOUND, 'الموعد غير موجود', 404);
+      if (row.status !== 'booked') {
+        throw new AppError(ErrorCodes.CONFLICT, 'لا يمكن تعديل موعد بعد الحضور أو الإلغاء', 409, { status: row.status });
+      }
+      const doctorId = data.doctorId !== undefined ? (data.doctorId || null) : row.doctor_id;
+      if (doctorId && doctorId !== row.doctor_id) {
+        const doc = await client.query(
+          "SELECT id FROM users WHERE id = $1 AND is_active = true AND 'doctor' = ANY(roles)", [doctorId]);
+        if (!doc.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'الطبيب غير موجود', 404);
+      }
+      const start = data.scheduledAt ? new Date(data.scheduledAt) : new Date(row.scheduled_at);
+      if (data.scheduledAt && start.getTime() < Date.now() - 5 * 60000) {
+        throw new AppError(ErrorCodes.VALIDATION_ERROR, 'لا يمكن الحجز في وقت سابق', 400, { fields: ['scheduledAt'] });
+      }
+      const duration = data.durationMin || Math.round((new Date(row.ends_at) - new Date(row.scheduled_at)) / 60000);
+      const end = new Date(start.getTime() + duration * 60000);
+      const specialty = data.specialty || row.specialty;
+      const notes = data.notes !== undefined ? (data.notes || null) : row.notes;
+      const { rows } = await client.query(
+        `UPDATE appointments SET specialty = $2, doctor_id = $3, scheduled_at = $4, ends_at = $5, notes = $6, updated_at = NOW()
+         WHERE id = $1 RETURNING *`, [id, specialty, doctorId, start.toISOString(), end.toISOString(), notes]);
+      await audit.record(client, { user, action: 'appointment.update', entity: 'appointment', entityId: id,
+        before: { specialty: row.specialty, doctorId: row.doctor_id, scheduledAt: row.scheduled_at, notes: row.notes },
+        after: { specialty, doctorId, scheduledAt: start.toISOString(), notes } });
+      await outbox.enqueue(client, DomainEvents.APPOINTMENT_RESCHEDULED,
+        { appointmentId: id, patientId: row.patient_id, specialty, doctorId, scheduledAt: start.toISOString() });
+      return rowToAppointment(rows[0]);
+    }, user);
+    outbox.notify();
+    return updated;
+  } catch (err) {
+    if (err.code === '23P01') throw new AppError(ErrorCodes.CONFLICT, 'هذا الموعد محجوز للطبيب في نفس الوقت', 409);
+    throw err;
+  }
+}
+
 const cancel = (id, reason, user) => {
   requireDb();
   return setStatus(id, 'booked', 'cancelled', { reason, event: DomainEvents.APPOINTMENT_CANCELLED, action: 'appointment.cancel' }, user);
@@ -217,5 +259,5 @@ async function decideOnlineRequest(id, decision, decisionNote, user) {
   }, user);
 }
 
-module.exports = { book, list, cancel, markNoShow, checkIn, requestOnline, listOnlineRequests, decideOnlineRequest };
+module.exports = { book, list, update, cancel, markNoShow, checkIn, requestOnline, listOnlineRequests, decideOnlineRequest };
 

@@ -15,14 +15,16 @@
 
   // Prints through a hidden iframe: works after an async fetch (no popup blocker)
   // and on mobile. Falls back to a popup only if the iframe cannot print.
-  function openPrintWindow(title, bodyHtml) {
+  function openPrintWindow(title, bodyHtml, { slip = false } = {}) {
     const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
 <title>${esc(title)}</title>
 <style>
-  @page { size: A4; margin: 12mm; }
+  @page { size: ${slip ? '80mm auto' : 'A4'}; margin: ${slip ? '4mm' : '12mm'}; }
   * { box-sizing: border-box; }
   body { font-family: 'Readex Pro', Tahoma, sans-serif; color: #1a1a1a; background: #fff; margin: 0; padding: 16px; }
-  .sheet { max-width: 180mm; margin: 0 auto; }
+  .sheet { max-width: ${slip ? '72mm' : '180mm'}; margin: 0 auto; }
+  .big { font-size: 2.6rem; font-weight: 700; text-align: center; margin: 8px 0; }
+  .center { text-align: center; }
   .head { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #2E4A3B; padding-bottom: 12px; margin-bottom: 16px; }
   .brand { font-size: 1.25rem; font-weight: 700; color: #2E4A3B; }
   .sub { color: #555; font-size: 0.9rem; margin-top: 4px; }
@@ -316,7 +318,27 @@
       <div class="foot">${esc(footerNote || 'تمت الطباعة من نظام المستشفى')}</div>`;
     return openPrintWindow(title, body);
   }
-  global.HospitalPrint = { printElement, printInvoice, printPaymentReceipt, printPatientFile, printPharmacyInvoice, printLabResult, printRadiologyReport, printEncounter, printGenericReport, openPrintWindow, money, esc };
+  function printPatientCard(card) {
+    const body = `
+      <div class="head"><div class="brand">بطاقة مريض</div><div class="meta"><strong>${esc(card.mrn)}</strong></div></div>
+      <h2 class="center">${esc(card.fullName || '')}</h2>
+      <div class="center" style="margin:16px 0">${card.barcodeSvg || ''}</div>
+      <div class="center">${card.qrSvg || ''}</div>
+      <div class="foot">لا تُطبع بيانات حساسة على السوار، الرقم الطبي فقط</div>`;
+    return openPrintWindow(card.mrn, body);
+  }
+
+  /** 80mm slip: queue ticket after check-in or booking confirmation. rows: [[label, value], …] */
+  function printSlip({ title, big, rows = [], note }) {
+    const body = `
+      <div class="center"><div class="brand">المستشفى التخصصي</div><div class="sub">${esc(title)}</div></div>
+      ${big != null ? `<div class="big">${esc(big)}</div>` : ''}
+      <table>${rows.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v ?? '—')}</td></tr>`).join('')}</table>
+      <div class="foot center">${esc(note || '')}<br>${new Date().toLocaleString('ar-EG')}</div>`;
+    return openPrintWindow(title, body, { slip: true });
+  }
+
+  global.HospitalPrint = { printElement, printPatientCard, printSlip, printInvoice, printPaymentReceipt, printPatientFile, printPharmacyInvoice, printLabResult, printRadiologyReport, printEncounter, printGenericReport, openPrintWindow, money, esc };
 
 
 })(typeof window !== 'undefined' ? window : globalThis);

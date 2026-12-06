@@ -260,6 +260,64 @@ async function getPatientByIdDb(id) {
   return rowToPatient(row);
 }
 
+const EDITABLE_PATIENT_FIELDS = {
+  fullName: 'full_name', phone: 'phone', dateOfBirth: 'date_of_birth', gender: 'gender',
+  address: 'address', bloodType: 'blood_type', allergies: 'allergies'
+};
+
+async function updatePatientMem(id, data) {
+  const patient = await getPatientByIdMem(id);
+  for (const key of [...Object.keys(EDITABLE_PATIENT_FIELDS), 'nationalId']) {
+    if (data[key] !== undefined) patient[key] = data[key] === '' ? null : data[key];
+  }
+  patient.updatedAt = new Date().toISOString();
+  return patient;
+}
+
+async function updatePatientDb(id, data, user) {
+  const updated = await withTransaction(async (client) => {
+    const cur = await client.query('SELECT * FROM patients WHERE id = $1 FOR UPDATE', [id]);
+    const row = cur.rows[0];
+    if (!row || !row.is_active || row.merged_into) throw new AppError(ErrorCodes.NOT_FOUND, 'المريض غير موجود', 404);
+    const before = rowToPatient(row);
+    const sets = [];
+    const params = [id];
+    for (const [key, col] of Object.entries(EDITABLE_PATIENT_FIELDS)) {
+      if (data[key] === undefined) continue;
+      params.push(data[key] === '' ? null : (key === 'fullName' ? data[key].trim() : data[key]));
+      sets.push(`${col} = $${params.length}`);
+    }
+    if (data.nationalId !== undefined) {
+      const nid = data.nationalId || null;
+      if (nid) {
+        const dup = await client.query(
+          'SELECT id, mrn FROM patients WHERE national_id_bidx = $1 AND is_active = true AND id <> $2 LIMIT 1',
+          [blindIndex(nid), id]);
+        if (dup.rows[0]) {
+          throw new AppError(ErrorCodes.CONFLICT, 'يوجد مريض آخر بنفس الرقم القومي', 409,
+            { existingId: dup.rows[0].id, existingMRN: dup.rows[0].mrn });
+        }
+      }
+      params.push(nid ? encrypt(nid) : null, nid ? blindIndex(nid) : null);
+      sets.push(`national_id_enc = $${params.length - 1}`, `national_id_bidx = $${params.length}`, 'national_id = NULL');
+    }
+    if (!sets.length) return before;
+    const res = await client.query(
+      `UPDATE patients SET ${sets.join(', ')}, updated_at = NOW() WHERE id = $1 RETURNING *`, params);
+    const after = rowToPatient(res.rows[0]);
+    const changed = (p) => Object.fromEntries(Object.keys(data).filter((k) => k in p).map((k) => [k, p[k]]));
+    await audit.record(client, { user, action: 'patient.update', entity: 'patient', entityId: id,
+      before: changed(before), after: changed(after) });
+    await outbox.enqueue(client, DomainEvents.PATIENT_UPDATED,
+      { patientId: id, mrn: after.mrn, branchId: after.branchId });
+    return after;
+  }, user);
+  outbox.notify();
+  return updated;
+}
+
+const updatePatient = (id, data, user) => isDatabaseMock() ? updatePatientMem(id, data) : updatePatientDb(id, data, user);
+
 // ---------------- Public API (DB when connected, in-memory fallback otherwise) ----------------
 
 const registerPatient = (data, user) => isDatabaseMock() ? registerPatientMem(data, user) : registerPatientDb(data, user);
@@ -463,6 +521,7 @@ module.exports = {
   registerPatient,
   findPatients,
   getPatientById,
+  updatePatient,
   getTimeline
 };
 

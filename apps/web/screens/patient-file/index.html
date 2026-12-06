@@ -46,8 +46,9 @@
             <div class="panel-title">
               <span id="patientTitle">—</span>
               <div class="actions">
-                <button class="btn" type="button" id="printCardBtn">طباعة البطاقة</button>
                 <button class="btn" type="button" id="editPatientBtn">تعديل البيانات</button>
+                <button class="btn" type="button" id="printCardBtn">طباعة البطاقة</button>
+                
 <button class="btn btn-primary" type="button" id="printFileBtn">طباعة الملف</button>
               </div>
             </div>
@@ -79,9 +80,9 @@
   </main></div>
   <script src="../../assets/js/i18n.js"></script>
   <script src="../../assets/js/api.js"></script>
-  <script src="../../assets/js/edit.js"></script>
   <script src="../../assets/js/theme.js"></script>
   <script src="../../assets/js/print.js"></script>
+  <script src="../../assets/js/edit-dialog.js"></script>
   <script>
     const $ = (id) => document.getElementById(id);
     let currentId = null;
@@ -122,22 +123,9 @@
     }
 
     async function printCard(id) {
-      const card = await api(`/patients/${id}/card`);
-      HospitalPrint.openPrintWindow(card.mrn, html`
-        <div class="head"><div class="brand">بطاقة مريض</div><div class="meta"><strong>${card.mrn}</strong></div></div>
-        <h2 style="text-align:center">${card.fullName || ''}</h2>
-        <div style="text-align:center;margin:16px 0">${raw(card.barcodeSvg || '')}</div>
-        <div style="text-align:center">${raw(card.qrSvg || '')}</div>
-        <div class="foot">لا تُطبع بيانات حساسة على السوار — الرقم الطبي فقط</div>`);
+      HospitalPrint.printPatientCard(await api(`/patients/${id}/card`));
     }
 
-    $('editPatientBtn').addEventListener('click', async () => {
-      const p = currentTimeline && currentTimeline.patient;
-      if (!p) return;
-      try {
-        if (await Edit.patient(p)) await openFile(currentId);
-      } catch (e) { alert(e.message); }
-    });
     async function openFile(id) {
       currentId = id;
       const data = await api(`/patients/${id}/timeline`);
@@ -147,7 +135,7 @@
       $('patientTitle').textContent = `${p.fullName || ''} · ${p.mrn || ''}`;
       const allergies = (p.allergies || []).map((a) => html`<span class="allergy">${a}</span>`).join(' ') || 'لا حساسية مسجّلة';
       $('patientInfo').innerHTML = html`
-        <div class="list-meta">هاتف: ${p.phone || '—'} · النوع: ${p.gender || '—'} · الميلاد: ${p.dateOfBirth || '—'}</div>
+        <div class="list-meta">هاتف: ${p.phone || '—'} · النوع: ${{ male: 'ذكر', female: 'أنثى' }[p.gender] || '—'} · الميلاد: ${(p.dateOfBirth || '—').slice(0, 10)}</div>
         <div class="list-meta">فصيلة الدم: ${p.bloodType || '—'} · العنوان: ${p.address || '—'}</div>
         <div style="margin-top:8px">${raw(allergies)}</div>`;
       const s = data.summary || {};
@@ -191,6 +179,10 @@
 
     $('searchBtn').onclick = () => search().catch((e) => msg(e.message, true));
     $('q').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); search().catch((err) => msg(err.message, true)); } });
+    $('editPatientBtn').onclick = () => currentId && HospitalEdit.patient(currentId, () => {
+      msg('تم تعديل بيانات المريض');
+      return openFile(currentId);
+    }).catch((e) => msg(e.message, true));
     $('printCardBtn').onclick = () => currentId && printCard(currentId).catch((e) => msg(e.message, true));
     $('printFileBtn').onclick = () => {
       if (!currentTimeline) return msg('افتح ملفاً أولاً', true);
