@@ -24,6 +24,13 @@
     #empList { max-height: min(520px, 60vh); overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--color-border); border-radius: 8px; scrollbar-gutter: stable; }
     #empList table { margin: 0; }
     #empList thead th { position: sticky; top: 0; background: var(--color-surface); z-index: 1; }
+    .employee-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin: 10px 0; }
+    .employee-filters .field { flex: 1 1 145px; }
+    .employee-filters .field.search { flex: 2 1 240px; }
+    .employee-filter-meta { margin: 4px 0 8px; }
+    .employee-status { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: .78rem; }
+    .employee-status.active { color: #027a48; background: #ecfdf3; }
+    .employee-status.inactive { color: #b42318; background: #fef3f2; }
   </style>
 </head>
 <body>
@@ -55,6 +62,15 @@
             </form>
             <p class="muted" style="margin-top:8px">لا يشترط ربط الموظف بحساب دخول على النظام. الأطباء يُفعَّلون من هنا ويظهرون في الاستقبال وجداول العيادات.</p>
             <h3 style="margin-top:20px">قائمة الموظفين</h3>
+            <div class="employee-filters" role="search" aria-label="بحث وتصفية الموظفين">
+              <div class="field search"><label for="empSearch">بحث بالاسم أو الكود أو الهاتف أو التخصص</label><input id="empSearch" type="search" autocomplete="off" placeholder="اكتب اسمًا أو كودًا أو تخصصًا…" /></div>
+              <div class="field"><label for="empDepartmentFilter">القسم</label><select id="empDepartmentFilter"><option value="">كل الأقسام</option></select></div>
+              <div class="field"><label for="empTypeFilter">الفئة</label><select id="empTypeFilter"><option value="">الكل</option><option value="doctor">الأطباء</option><option value="staff">باقي الموظفين</option></select></div>
+              <div class="field"><label for="empStatusFilter">الحالة</label><select id="empStatusFilter"><option value="active">على رأس العمل</option><option value="inactive">غير نشط</option><option value="">الكل</option></select></div>
+              <div class="field"><label for="empSortFilter">الترتيب</label><select id="empSortFilter"><option value="default">القسم ثم الاسم</option><option value="name">الاسم</option><option value="code">الكود</option><option value="department">القسم</option></select></div>
+              <button class="btn" type="button" id="clearEmpFilters">مسح الفلاتر</button>
+            </div>
+            <p id="empResultsCount" class="muted employee-filter-meta" aria-live="polite"></p>
             <div id="empList" class="muted">جارٍ التحميل…</div>
           </section>
         </div>
@@ -180,17 +196,40 @@
       catch (err) { msg(err.message, true); }
     }
 
-    async function loadEmployees() {
-      employees = await api('/hr/employees');
+    const normalizeEmployeeSearch = (value) => String(value ?? '').normalize('NFKC').toLocaleLowerCase('ar-EG').replace(/\s+/g, ' ').trim();
+
+    function renderEmployees() {
       const box = $('empList');
+      const query = normalizeEmployeeSearch($('empSearch').value);
+      const department = $('empDepartmentFilter').value;
+      const type = $('empTypeFilter').value;
+      const status = $('empStatusFilter').value;
+      const sort = $('empSortFilter').value;
+      const visibleEmployees = employees.filter((e) => {
+        const searchable = normalizeEmployeeSearch([e.employeeCode, e.fullName, e.department, e.jobTitle, e.phone, ...(e.specialties || [])].join(' '));
+        if (query && !searchable.includes(query)) return false;
+        if (department && (e.department || 'عام') !== department) return false;
+        if (type === 'doctor' && !e.isDoctor) return false;
+        if (type === 'staff' && e.isDoctor) return false;
+        if (status === 'active' && !e.isActive) return false;
+        if (status === 'inactive' && e.isActive) return false;
+        return true;
+      });
+      const compareText = (a, b) => String(a || '').localeCompare(String(b || ''), 'ar', { sensitivity: 'base', numeric: true });
+      if (sort === 'name') visibleEmployees.sort((a, b) => compareText(a.fullName, b.fullName));
+      else if (sort === 'code') visibleEmployees.sort((a, b) => compareText(a.employeeCode, b.employeeCode));
+      else if (sort === 'department') visibleEmployees.sort((a, b) => compareText(a.department, b.department) || compareText(a.fullName, b.fullName));
+      else visibleEmployees.sort((a, b) => compareText(a.department, b.department) || compareText(a.fullName, b.fullName));
+      $('empResultsCount').textContent = `عرض ${visibleEmployees.length} من ${employees.length} موظف`;
       if (!employees.length) { box.textContent = 'لا يوجد موظفون — أضف من النموذج (بدون الحاجة لحساب دخول)'; return; }
+      if (!visibleEmployees.length) { box.textContent = 'لا توجد نتائج مطابقة للفلاتر الحالية.'; return; }
       const table = document.createElement('table');
-      table.innerHTML = '<thead><tr><th>الكود</th><th>الاسم</th><th>القسم</th><th>المسمى</th><th>طبيب</th><th>التخصصات</th><th>الراتب</th><th></th></tr></thead>';
+      table.innerHTML = '<thead><tr><th>الكود</th><th>الاسم</th><th>القسم</th><th>المسمى</th><th>الفئة</th><th>الحالة</th><th>التخصصات</th><th>الراتب</th><th></th></tr></thead>';
       const tb = document.createElement('tbody');
-      for (const e of employees) {
+      for (const e of visibleEmployees) {
         const tr = document.createElement('tr');
         const specs = (e.specialties || []).join('، ');
-        tr.innerHTML = html`<td>${e.employeeCode}</td><td>${e.fullName}</td><td>${e.department || ''}</td><td>${e.jobTitle || ''}</td><td>${e.isDoctor ? 'نعم' : '—'}</td><td>${specs || '—'}</td><td>${Number(e.baseSalary || 0).toFixed(2)}</td>`;
+        tr.innerHTML = html`<td>${e.employeeCode}</td><td>${e.fullName}</td><td>${e.department || ''}</td><td>${e.jobTitle || ''}</td><td>${e.isDoctor ? 'طبيب' : 'موظف'}</td><td><span class="employee-status ${e.isActive ? 'active' : 'inactive'}">${e.isActive ? 'نشط' : 'غير نشط'}</span></td><td>${specs || '—'}</td><td>${Number(e.baseSalary || 0).toFixed(2)}</td>`;
         const td = document.createElement('td');
         const ed = document.createElement('button');
         ed.className = 'btn'; ed.type = 'button'; ed.textContent = 'تعديل';
@@ -225,6 +264,28 @@
       table.append(tb);
       box.replaceChildren(table);
     }
+
+    async function loadEmployees() {
+      employees = await api('/hr/employees?all=1');
+      const departmentSelect = $('empDepartmentFilter');
+      const selectedDepartment = departmentSelect.value;
+      const departments = [...new Set(employees.map((e) => (e.department || 'عام').trim()).filter(Boolean))]
+        .sort((a, b) => a.localeCompare(b, 'ar', { sensitivity: 'base' }));
+      departmentSelect.replaceChildren(new Option('كل الأقسام', ''), ...departments.map((d) => new Option(d, d)));
+      if (departments.includes(selectedDepartment)) departmentSelect.value = selectedDepartment;
+      renderEmployees();
+    }
+
+    $('empSearch').addEventListener('input', renderEmployees);
+    ['empDepartmentFilter', 'empTypeFilter', 'empStatusFilter', 'empSortFilter'].forEach((id) => $(id).addEventListener('change', renderEmployees));
+    $('clearEmpFilters').addEventListener('click', () => {
+      $('empSearch').value = '';
+      $('empDepartmentFilter').value = '';
+      $('empTypeFilter').value = '';
+      $('empStatusFilter').value = '';
+      $('empSortFilter').value = 'default';
+      renderEmployees();
+    });
 
     $('closeEmployeeFile').addEventListener('click', () => {
       $('employeeFilePanel').style.display = 'none'; fileEmployee = null;
@@ -361,7 +422,7 @@
 
     $('printPageBtn')?.addEventListener('click', () => window.print());
 
-    i18n.ready.then(() => {
+    i18n.ready.then(async () => {
       if (typeof initTheme === 'function') initTheme(null);
       document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
       const now = new Date();

@@ -29,6 +29,10 @@
     }
     .services-table tr:hover td { background: var(--color-surface-soft); }
     .scroll-box { overflow: auto; max-height: 520px; border-radius: var(--radius-md); }
+    .service-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin: 12px 0; }
+    .service-filters .field { margin: 0; min-width: 135px; flex: 1 1 140px; }
+    .service-filters .field.search { flex: 2 1 240px; }
+    .service-filter-meta { min-height: 1.2em; margin: 0 0 8px; color: var(--color-text-muted); font-size: .85rem; }
     .badge-cat {
       display: inline-block;
       padding: 3px 10px;
@@ -123,6 +127,15 @@
                 <span>الخدمات المسجلة</span>
                 <button class="btn" type="button" id="refreshBtn">تحديث</button>
               </div>
+              <div class="service-filters" role="search" aria-label="بحث وتصفية الخدمات">
+                <div class="field search"><label for="serviceSearch">بحث بالاسم أو الكود أو التخصص</label><input id="serviceSearch" type="search" autocomplete="off" placeholder="اكتب اسم الخدمة أو كودها…" /></div>
+                <div class="field"><label for="serviceCategoryFilter">القسم</label><select id="serviceCategoryFilter"><option value="">كل الأقسام</option></select></div>
+                <div class="field"><label for="serviceMinPrice">أقل سعر</label><input id="serviceMinPrice" type="number" min="0" step="0.01" inputmode="decimal" placeholder="من" /></div>
+                <div class="field"><label for="serviceMaxPrice">أعلى سعر</label><input id="serviceMaxPrice" type="number" min="0" step="0.01" inputmode="decimal" placeholder="إلى" /></div>
+                <div class="field"><label for="serviceSort">الترتيب</label><select id="serviceSort"><option value="default">القسم والاسم</option><option value="name">الاسم</option><option value="priceAsc">السعر: الأقل أولًا</option><option value="priceDesc">السعر: الأعلى أولًا</option></select></div>
+                <button class="btn" type="button" id="clearServiceFilters">مسح الفلاتر</button>
+              </div>
+              <p id="serviceResultCount" class="service-filter-meta" aria-live="polite"></p>
               <div class="scroll-box">
                 <table class="services-table">
                   <thead>
@@ -216,16 +229,43 @@
       const n = Number(v);
       return Number.isFinite(n) ? n.toFixed(2) : '0.00';
     }
-    async function load() {
-      msg('');
-      const list = await api('/services');
+    let allServices = [];
+    const normalizeServiceSearch = (value) => String(value ?? '').normalize('NFKC').toLocaleLowerCase('ar-EG').replace(/\s+/g, ' ').trim();
+
+    function filteredServices() {
+      const query = normalizeServiceSearch($('serviceSearch').value);
+      const category = $('serviceCategoryFilter').value;
+      const minText = $('serviceMinPrice').value.trim();
+      const maxText = $('serviceMaxPrice').value.trim();
+      const minPrice = minText ? Number(minText) : null;
+      const maxPrice = maxText ? Number(maxText) : null;
+      const rows = allServices.filter((service) => {
+        const searchable = normalizeServiceSearch([service.nameAr, service.nameEn, service.code, service.specialty].join(' '));
+        const price = Number(service.price);
+        if (query && !searchable.includes(query)) return false;
+        if (category && service.category !== category) return false;
+        if (minPrice !== null && Number.isFinite(minPrice) && price < minPrice) return false;
+        if (maxPrice !== null && Number.isFinite(maxPrice) && price > maxPrice) return false;
+        return true;
+      });
+      const sort = $('serviceSort').value;
+      const collator = new Intl.Collator('ar', { sensitivity: 'base', numeric: true });
+      if (sort === 'name') rows.sort((a, b) => collator.compare(a.nameAr || '', b.nameAr || ''));
+      if (sort === 'priceAsc') rows.sort((a, b) => Number(a.price) - Number(b.price) || collator.compare(a.nameAr || '', b.nameAr || ''));
+      if (sort === 'priceDesc') rows.sort((a, b) => Number(b.price) - Number(a.price) || collator.compare(a.nameAr || '', b.nameAr || ''));
+      return rows;
+    }
+
+    function renderServices() {
+      const list = filteredServices();
+      $('serviceResultCount').textContent = `عرض ${list.length} من ${allServices.length} خدمة`;
       const tbody = $('rows');
       tbody.replaceChildren();
       if (!list.length) {
         const tr = document.createElement('tr');
         const td = document.createElement('td');
         td.colSpan = 5;
-        td.textContent = 'لا توجد خدمات مسجلة بعد.';
+        td.textContent = allServices.length ? 'لا توجد خدمات مطابقة للفلاتر الحالية.' : 'لا توجد خدمات مسجلة بعد.';
         td.style.textAlign = 'center';
         td.style.color = 'var(--color-text-muted)';
         tr.append(td);
@@ -303,6 +343,25 @@
         tbody.append(tr);
       }
     }
+
+    async function load() {
+      msg('');
+      allServices = await api('/services');
+      if (!Array.isArray(allServices)) allServices = [];
+      renderServices();
+    }
+
+    $('serviceCategoryFilter').replaceChildren(new Option('كل الأقسام', ''), ...Object.entries(cats).map(([key, label]) => new Option(label, key)));
+    ['serviceSearch', 'serviceMinPrice', 'serviceMaxPrice'].forEach((id) => $(id).addEventListener('input', renderServices));
+    ['serviceCategoryFilter', 'serviceSort'].forEach((id) => $(id).addEventListener('change', renderServices));
+    $('clearServiceFilters').addEventListener('click', () => {
+      $('serviceSearch').value = '';
+      $('serviceCategoryFilter').value = '';
+      $('serviceMinPrice').value = '';
+      $('serviceMaxPrice').value = '';
+      $('serviceSort').value = 'default';
+      renderServices();
+    });
     $('form').addEventListener('submit', async (e) => {
       e.preventDefault();
       try {
