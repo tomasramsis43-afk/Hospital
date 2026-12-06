@@ -21,6 +21,7 @@ const appointments = require('./modules/appointments/appointments.service');
 const billing = require('./modules/billing/billing.service');
 const serviceCatalog = require('./modules/services/services.service');
 const clinicsCatalog = require('./modules/clinics/clinics.service');
+const setupService = require('./modules/setup/setup.service');
 const clinicSchedules = require('./modules/clinics/schedules.service');
 const inventory = require('./modules/inventory/inventory.service');
 const pharmacy = require('./modules/pharmacy/pharmacy.service');
@@ -550,6 +551,15 @@ function buildApiRouter() {
   // ---------- Services & settings ----------
   r.get('/clinics', authenticate, wrap(async (req, res) => {
     res.json(ok(clinicsCatalog.listClinics().map((c) => ({ ...c, template: clinicsCatalog.getTemplate(c.specialty) }))));
+  }));
+  r.get('/specialties', authenticate, wrap(async (req, res) => {
+    res.json(clinicsCatalog.listSpecialties());
+  }));
+  r.get('/setup/checklist', authenticate, wrap(async (req, res) => {
+    res.json(await setupService.checklist(req.user));
+  }));
+  r.post('/setup/seed-clinic-services', authenticate, requirePermission('settings:prices'), wrap(async (req, res) => {
+    res.status(201).json(await setupService.seedClinicServices(req.user, req.body || {}));
   }));
   r.get('/services', authenticate, wrap(async (req, res) => {
     res.json(await serviceCatalog.listServices(req.query.category, req.user));
