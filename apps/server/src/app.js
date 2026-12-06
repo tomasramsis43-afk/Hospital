@@ -21,6 +21,7 @@ const appointments = require('./modules/appointments/appointments.service');
 const billing = require('./modules/billing/billing.service');
 const serviceCatalog = require('./modules/services/services.service');
 const clinicsCatalog = require('./modules/clinics/clinics.service');
+const clinicSchedules = require('./modules/clinics/schedules.service');
 const inventory = require('./modules/inventory/inventory.service');
 const pharmacy = require('./modules/pharmacy/pharmacy.service');
 const ledger = require('./modules/ledger/ledger.service');
@@ -492,6 +493,38 @@ function buildApiRouter() {
   }));
   r.post('/shifts/:id/close', authenticate, requirePermission('shift:close'), intParam, idempotent, validate('shiftClose'), wrap(async (req, res) => {
     res.json(await cashier.closeShift(req.params.id, req.body.closingBalance, req.user));
+  }));
+
+  // ---------- Clinic schedules (weekly template, one-day absence and cover) ----------
+  const isoDate = (v) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) || Number.isNaN(Date.parse(`${v}T00:00:00Z`))) {
+      throw new AppError(ErrorCodes.VALIDATION_ERROR, 'بيانات غير صحيحة: التاريخ', 400, { fields: ['date'] });
+    }
+    return String(v);
+  };
+  r.get('/clinic-schedules', authenticate, requirePermission('appointment:read'), wrap(async (req, res) => {
+    res.json(await clinicSchedules.listSchedules({
+      doctorId: parseInt(req.query.doctorId, 10) || undefined, specialty: req.query.specialty,
+      includeInactive: req.query.includeInactive === 'true' }, req.user));
+  }));
+  r.get('/clinic-schedules/day', authenticate, requirePermission('appointment:read'), wrap(async (req, res) => {
+    res.json(await clinicSchedules.dayView(isoDate(req.query.date), req.user));
+  }));
+  r.post('/clinic-schedules', authenticate, requirePermission('schedule:manage'), validate('clinicSchedule'), wrap(async (req, res) => {
+    res.status(201).json(await clinicSchedules.createSchedule(req.body, req.user));
+  }));
+  r.patch('/clinic-schedules/:id', authenticate, requirePermission('schedule:manage'), intParam, validate('clinicScheduleUpdate'), wrap(async (req, res) => {
+    res.json(await clinicSchedules.updateSchedule(Number(req.params.id), req.body, req.user));
+  }));
+  r.post('/clinic-absences', authenticate, requirePermission('schedule:override'), validate('clinicAbsence'), wrap(async (req, res) => {
+    isoDate(req.body.date);
+    res.status(201).json(await clinicSchedules.recordAbsence(req.body, req.user));
+  }));
+  r.post('/clinic-absences/:id/cover', authenticate, requirePermission('schedule:override'), intParam, validate('clinicCover'), wrap(async (req, res) => {
+    res.json(await clinicSchedules.assignCover(Number(req.params.id), req.body.coveringDoctorId, req.user));
+  }));
+  r.post('/clinic-absences/:id/restore', authenticate, requirePermission('schedule:override'), intParam, wrap(async (req, res) => {
+    res.json(await clinicSchedules.restore(Number(req.params.id), req.user));
   }));
 
   // ---------- Services & settings ----------

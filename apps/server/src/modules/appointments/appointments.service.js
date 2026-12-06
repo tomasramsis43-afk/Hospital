@@ -12,6 +12,7 @@ const { isDatabaseMock, getPool, withTransaction, withUserContext } = require('.
 const audit = require('../../core/audit/audit');
 const outbox = require('../../jobs/outbox-relay');
 const { nextQueueNumber } = require('../visits/visits.service');
+const schedules = require('../clinics/schedules.service');
 
 const CAIRO_DAY = "(a.scheduled_at AT TIME ZONE 'Africa/Cairo')::date";
 
@@ -30,6 +31,17 @@ function rowToAppointment(r) {
 
 const userId = (user) => (Number.isInteger(user?.id) ? user.id : null);
 
+
+/** Refuse to book a doctor on a day his clinic is recorded as absent; point to the cover when there is one. */
+async function assertDoctorPresent(client, doctorId, start) {
+  const day = await client.query("SELECT to_char(($1::timestamptz AT TIME ZONE 'Africa/Cairo')::date, 'YYYY-MM-DD') AS d", [start.toISOString()]);
+  const absence = await schedules.absenceForDoctor(client, doctorId, day.rows[0].d);
+  if (absence) {
+    const hint = absence.cover_name ? ` — البديل في هذا اليوم: ${absence.cover_name}` : '';
+    throw new AppError(ErrorCodes.CONFLICT, `الدكتور غائب في هذا اليوم${hint}`, 409, { coveringDoctorId: absence.covering_doctor_id });
+  }
+}
+
 async function book(data, user) {
   requireDb();
   const { patientId, specialty, doctorId = null, scheduledAt, durationMin = 15, notes = null } = data;
@@ -47,6 +59,7 @@ async function book(data, user) {
         const doc = await client.query(
           "SELECT id FROM users WHERE id = $1 AND is_active = true AND 'doctor' = ANY(roles)", [doctorId]);
         if (!doc.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'الطبيب غير موجود', 404);
+        await assertDoctorPresent(client, doctorId, start);
       }
       const { rows } = await client.query(
         `INSERT INTO appointments (patient_id, specialty, doctor_id, scheduled_at, ends_at, notes, branch_id, created_by)
@@ -97,12 +110,18 @@ async function availability({ doctorId, date, fromHour = 9, toHour = 17, slotMin
   requireDb();
   const branchId = user?.branchId || 1;
   return withUserContext(user, async (client) => {
+    // Hours come from the doctor's clinic schedule (own or covered); no schedule keeps the old 09:00-17:00 default
+    const session = await schedules.sessionFor(client, doctorId, date);
+    if (session?.kind === 'absent') return [];
+    const from = session ? String(session.start_time).slice(0, 5) : `${String(fromHour).padStart(2, '0')}:00`;
+    const to = session ? String(session.end_time).slice(0, 5) : `${String(toHour).padStart(2, '0')}:00`;
+    const slot = session ? session.slot_minutes : slotMin;
     const slots = await client.query(
       `WITH s AS (
          SELECT gs AS start_at, gs + make_interval(mins => $4::int) AS end_at
          FROM generate_series(
-           (($1::date + make_interval(hours => $2::int)) AT TIME ZONE 'Africa/Cairo'),
-           (($1::date + make_interval(hours => $3::int) - make_interval(mins => $4::int)) AT TIME ZONE 'Africa/Cairo'),
+           (($1::date + $2::time) AT TIME ZONE 'Africa/Cairo'),
+           (($1::date + $3::time - make_interval(mins => $4::int)) AT TIME ZONE 'Africa/Cairo'),
            make_interval(mins => $4::int)) gs)
        SELECT s.start_at, s.end_at,
               EXISTS (SELECT 1 FROM appointments a
@@ -111,7 +130,7 @@ async function availability({ doctorId, date, fromHour = 9, toHour = 17, slotMin
                          AND tstzrange(a.scheduled_at, a.ends_at) && tstzrange(s.start_at, s.end_at)) AS busy,
               (s.start_at < NOW()) AS past
        FROM s ORDER BY s.start_at`,
-      [date, fromHour, toHour, slotMin, doctorId, branchId]);
+      [date, from, to, slot, doctorId, branchId]);
     return slots.rows.map((r) => ({
       startsAt: r.start_at, endsAt: r.end_at,
       status: r.busy ? 'booked' : r.past ? 'past' : 'free'
@@ -161,6 +180,7 @@ async function update(id, data, user) {
       if (data.scheduledAt && start.getTime() < Date.now() - 5 * 60000) {
         throw new AppError(ErrorCodes.VALIDATION_ERROR, 'لا يمكن الحجز في وقت سابق', 400, { fields: ['scheduledAt'] });
       }
+      if (doctorId && (doctorId !== row.doctor_id || data.scheduledAt)) await assertDoctorPresent(client, doctorId, start);
       const duration = data.durationMin || Math.round((new Date(row.ends_at) - new Date(row.scheduled_at)) / 60000);
       const end = new Date(start.getTime() + duration * 60000);
       const specialty = data.specialty || row.specialty;
