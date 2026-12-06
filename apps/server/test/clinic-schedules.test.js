@@ -74,6 +74,40 @@ test('only managers create schedules; one clinic per doctor per day', async () =
   assert.equal(b.status, 201);
 });
 
+test('HR physicians without user accounts appear in the clinic schedule directory and can be scheduled', async () => {
+  const invalid = await call('/api/hr/employees', {
+    employeeCode: `HR-NOSPEC-${Date.now()}`, fullName: 'طبيب بلا تخصص', isDoctor: true
+  }, tok.cs_admin);
+  assert.equal(invalid.status, 400);
+  const created = await call('/api/hr/employees', {
+    employeeCode: `HR-DOC-${Date.now()}`, fullName: 'طبيب HR بدون حساب', department: 'العيادات',
+    isDoctor: true, specialties: ['جلدية']
+  }, tok.cs_admin);
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  assert.equal(created.body.isDoctor, true);
+  assert.deepEqual(created.body.specialties, ['جلدية']);
+
+  const directory = await call('/api/hr/doctors', null, tok.cs_admin);
+  assert.equal(directory.status, 200);
+  assert.ok(directory.body.some((d) => d.employeeId === created.body.id && d.doctorType === 'employee'));
+
+  const hrSchedule = await call('/api/clinic-schedules', {
+    doctorEmployeeId: created.body.id, specialty: 'جلدية', weekday,
+    startTime: '09:00', endTime: '12:00', slotMinutes: 15
+  }, tok.cs_admin);
+  assert.equal(hrSchedule.status, 201, JSON.stringify(hrSchedule.body));
+  assert.equal(hrSchedule.body.doctorEmployeeId, created.body.id);
+  assert.equal(hrSchedule.body.doctorName, created.body.fullName);
+
+  const dayView = await call(`/api/clinic-schedules/day?date=${day}`, null, tok.cs_admin);
+  assert.ok(dayView.body.some((s) => s.doctorEmployeeId === created.body.id));
+  const wrongSpecialty = await call('/api/clinic-schedules', {
+    doctorEmployeeId: created.body.id, specialty: 'باطنة', weekday: (weekday % 7) + 1,
+    startTime: '09:00', endTime: '12:00'
+  }, tok.cs_admin);
+  assert.equal(wrongSpecialty.status, 400);
+});
+
 test('availability follows the schedule hours', async () => {
   const slots = await call(`/api/appointments/availability?doctorId=${id.cs_a}&date=${day}`, null, tok.cs_admin);
   assert.equal(slots.body.length, 12, '10:00-14:00 in 20 minute slots');

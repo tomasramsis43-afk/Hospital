@@ -511,6 +511,9 @@ function buildApiRouter() {
     }
     return String(v);
   };
+  r.get('/hr/doctors', authenticate, requirePermission('appointment:read'), wrap(async (req, res) => {
+    res.json(await hr.listDoctors(req.user));
+  }));
   r.get('/clinic-schedules', authenticate, requirePermission('appointment:read'), wrap(async (req, res) => {
     res.json(await clinicSchedules.listSchedules({
       doctorId: parseInt(req.query.doctorId, 10) || undefined, specialty: req.query.specialty,
@@ -641,6 +644,11 @@ function buildApiRouter() {
   }));
   r.post('/hr/employees', authenticate, requirePermission('hr:manage'), wrap(async (req, res) => {
     res.status(201).json(await hr.upsertEmployee(req.body, req.user));
+  }));
+  r.patch('/hr/employees/:employeeId', authenticate, requirePermission('hr:manage'), employeeParam, wrap(async (req, res) => {
+    const existing = (await hr.listEmployees(req.user, { activeOnly: false })).find((e) => e.id === req.params.employeeId);
+    if (!existing) throw new AppError(ErrorCodes.NOT_FOUND, 'الموظف غير موجود', 404);
+    res.json(await hr.upsertEmployee({ ...existing, ...req.body, id: req.params.employeeId }, req.user));
   }));
   r.get('/hr/employees/:employeeId/contracts', authenticate, requirePermission('hr:read'), employeeParam, wrap(async (req, res) => {
     res.json(await employeeFiles.listContracts(req.params.employeeId, req.user));

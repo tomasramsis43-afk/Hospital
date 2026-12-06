@@ -1,6 +1,6 @@
 /**
  * Clinic schedules (outpatient)
- * - Weekly template per doctor: one clinic per doctor per weekday (enforced by a unique index)
+ * - Weekly template per account doctor or HR physician (no login required): one clinic per doctor per weekday
  * - An absence is recorded for one calendar day (Cairo) and may name the covering doctor
  * - No approval flow: whoever holds schedule:override sets the cover directly
  * - Appointments booked for the absent doctor on that day move to the cover doctor in the
@@ -24,7 +24,8 @@ const userId = (user) => (Number.isInteger(user?.id) ? user.id : null);
 
 function rowToSchedule(r) {
   return {
-    id: r.id, doctorId: r.doctor_id, doctorName: r.doctor_name, specialty: r.specialty,
+    id: r.id, doctorId: r.doctor_id, doctorEmployeeId: r.doctor_employee_id || null,
+    doctorType: r.doctor_employee_id ? 'employee' : 'user', doctorName: r.doctor_name, specialty: r.specialty,
     clinicName: r.clinic_name, room: r.room, weekday: r.weekday,
     startTime: hhmm(r.start_time), endTime: hhmm(r.end_time), slotMinutes: r.slot_minutes,
     isActive: r.is_active
@@ -39,7 +40,7 @@ async function assertDoctor(client, doctorId, branchMsg = 'الطبيب غير �
 }
 
 function mapScheduleError(err) {
-  if (err.code === '23505' && err.constraint === 'uq_clinic_schedule_doctor_day') {
+  if (err.code === '23505' && ['uq_clinic_schedule_doctor_day', 'uq_clinic_schedule_employee_day'].includes(err.constraint)) {
     throw new AppError(ErrorCodes.CONFLICT, 'الدكتور له عيادة بالفعل في هذا اليوم، ويعمل في عيادة واحدة فقط يومياً', 409);
   }
   if (err.code === '23514') throw new AppError(ErrorCodes.VALIDATION_ERROR, 'وقت النهاية لازم يكون بعد وقت البداية', 400);
@@ -55,22 +56,37 @@ async function listSchedules({ doctorId, specialty, includeInactive = false } = 
   if (specialty) { params.push(specialty); where.push(`s.specialty = $${params.length}`); }
   return withUserContext(user, async (client) => {
     const { rows } = await client.query(
-      `SELECT s.*, u.full_name AS doctor_name FROM clinic_schedules s JOIN users u ON u.id = s.doctor_id
-        WHERE ${where.join(' AND ')} ORDER BY s.weekday, s.start_time, u.full_name`, params);
+      `SELECT s.*, COALESCE(u.full_name, e.full_name) AS doctor_name
+         FROM clinic_schedules s LEFT JOIN users u ON u.id = s.doctor_id
+         LEFT JOIN employees e ON e.id = s.doctor_employee_id
+        WHERE ${where.join(' AND ')} ORDER BY s.weekday, s.start_time, COALESCE(u.full_name, e.full_name)`, params);
     return rows.map(rowToSchedule);
   });
 }
 
 async function createSchedule(data, user) {
   requireDb();
-  const { doctorId, specialty, clinicName = null, room = null, weekday, startTime, endTime, slotMinutes = 15 } = data;
+  const { doctorId = null, doctorEmployeeId = null, specialty, clinicName = null, room = null, weekday, startTime, endTime, slotMinutes = 15 } = data;
+  if (Boolean(doctorId) === Boolean(doctorEmployeeId)) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'اختر طبيبًا واحدًا من المستخدمين أو HR', 400);
+  }
   try {
     return await withTransaction(async (client) => {
-      const doc = await assertDoctor(client, doctorId);
+      let doc;
+      if (doctorEmployeeId) {
+        const found = await client.query(
+          `SELECT id, full_name, specialties FROM employees WHERE id = $1 AND branch_id = $2 AND is_active = true AND is_doctor = true`,
+          [doctorEmployeeId, branchOf(user)]);
+        doc = found.rows[0];
+        if (!doc) throw new AppError(ErrorCodes.NOT_FOUND, 'طبيب HR غير موجود أو غير مفعل', 404);
+        if (!(doc.specialties || []).includes(specialty)) {
+          throw new AppError(ErrorCodes.VALIDATION_ERROR, 'التخصص غير مسجل في ملف طبيب HR', 400, { fields: ['specialty'] });
+        }
+      } else doc = await assertDoctor(client, doctorId);
       const { rows } = await client.query(
-        `INSERT INTO clinic_schedules (branch_id, doctor_id, specialty, clinic_name, room, weekday, start_time, end_time, slot_minutes, created_by)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
-        [branchOf(user), doctorId, specialty, clinicName, room, weekday, startTime, endTime, slotMinutes, userId(user)]);
+        `INSERT INTO clinic_schedules (branch_id, doctor_id, doctor_employee_id, specialty, clinic_name, room, weekday, start_time, end_time, slot_minutes, created_by)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+        [branchOf(user), doctorId, doctorEmployeeId, specialty, clinicName, room, weekday, startTime, endTime, slotMinutes, userId(user)]);
       const schedule = rowToSchedule({ ...rows[0], doctor_name: doc.full_name });
       await audit.record(client, { user, action: 'clinic_schedule.create', entity: 'clinic_schedule', entityId: schedule.id, after: schedule });
       return schedule;
@@ -117,7 +133,7 @@ async function dayView(date, user) {
   requireDb();
   return withUserContext(user, async (client) => {
     const { rows } = await client.query(
-      `SELECT s.*, u.full_name AS doctor_name,
+      `SELECT s.*, COALESCE(u.full_name, e.full_name) AS doctor_name,
               a.id AS absence_id, a.reason AS absence_reason, a.covering_doctor_id, cu.full_name AS cover_name,
               (SELECT COUNT(*)::int FROM appointments ap
                 WHERE ap.branch_id = s.branch_id AND ap.status IN ('booked','checked_in')
@@ -127,11 +143,12 @@ async function dayView(date, user) {
                 WHERE ap.branch_id = s.branch_id AND ap.status = 'booked' AND ap.doctor_id = s.doctor_id
                   AND ${CAIRO_DAY('ap.scheduled_at')} = $2::date) AS orphaned_count
          FROM clinic_schedules s
-         JOIN users u ON u.id = s.doctor_id
+         LEFT JOIN users u ON u.id = s.doctor_id
+         LEFT JOIN employees e ON e.id = s.doctor_employee_id
          LEFT JOIN clinic_absences a ON a.schedule_id = s.id AND a.absence_date = $2::date AND a.status = 'active'
          LEFT JOIN users cu ON cu.id = a.covering_doctor_id
         WHERE s.branch_id = $1 AND s.is_active = true AND s.weekday = EXTRACT(ISODOW FROM $2::date)::int
-        ORDER BY s.start_time, s.specialty, u.full_name`, [branchOf(user), date]);
+        ORDER BY s.start_time, s.specialty, COALESCE(u.full_name, e.full_name)`, [branchOf(user), date]);
     return rows.map((r) => ({
       ...rowToSchedule(r),
       date,
@@ -157,8 +174,8 @@ async function upcoming({ specialty = null, from = null, days = 7 } = {}, user) 
   const span = Math.min(Math.max(parseInt(days, 10) || 7, 1), 14);
   return withUserContext(user, async (client) => {
     const { rows } = await client.query(
-      `SELECT to_char(d.day, 'YYYY-MM-DD') AS day, s.id AS schedule_id, s.doctor_id, s.specialty, s.clinic_name, s.room,
-              s.start_time, s.end_time, s.slot_minutes, u.full_name AS doctor_name,
+      `SELECT to_char(d.day, 'YYYY-MM-DD') AS day, s.id AS schedule_id, s.doctor_id, s.doctor_employee_id, s.specialty, s.clinic_name, s.room,
+              s.start_time, s.end_time, s.slot_minutes, COALESCE(u.full_name, e.full_name) AS doctor_name,
               a.id AS absence_id, a.covering_doctor_id, cu.full_name AS cover_name,
               (d.day = (NOW() AT TIME ZONE 'Africa/Cairo')::date
                  AND s.end_time <= (NOW() AT TIME ZONE 'Africa/Cairo')::time) AS ended
@@ -169,16 +186,18 @@ async function upcoming({ specialty = null, from = null, days = 7 } = {}, user) 
                AND s.weekday = EXTRACT(ISODOW FROM d.day)::int
                AND ($4::text IS NULL OR s.specialty = $4)
          LEFT JOIN users u ON u.id = s.doctor_id
+         LEFT JOIN employees e ON e.id = s.doctor_employee_id
          LEFT JOIN clinic_absences a ON a.schedule_id = s.id AND a.absence_date = d.day AND a.status = 'active'
          LEFT JOIN users cu ON cu.id = a.covering_doctor_id
-        ORDER BY d.day, s.start_time, u.full_name`,
+        ORDER BY d.day, s.start_time, COALESCE(u.full_name, e.full_name)`,
       [branchOf(user), from, span, specialty || null]);
     const byDay = new Map();
     for (const r of rows) {
       if (!byDay.has(r.day)) byDay.set(r.day, { date: r.day, clinics: [] });
       if (!r.schedule_id) continue;
       byDay.get(r.day).clinics.push({
-        scheduleId: r.schedule_id, doctorId: r.doctor_id, doctorName: r.doctor_name, specialty: r.specialty,
+        scheduleId: r.schedule_id, doctorId: r.doctor_id, doctorEmployeeId: r.doctor_employee_id || null,
+        doctorType: r.doctor_employee_id ? 'employee' : 'user', doctorName: r.doctor_name, specialty: r.specialty,
         clinicName: r.clinic_name, room: r.room, startTime: hhmm(r.start_time), endTime: hhmm(r.end_time),
         status: !r.absence_id ? 'normal' : r.covering_doctor_id ? 'covered' : 'absent',
         coveringDoctorId: r.covering_doctor_id, coveringDoctorName: r.cover_name, ended: !!r.ended

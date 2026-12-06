@@ -101,7 +101,8 @@ const schemas = {
   }),
   appointmentCancel: z.object({ reason: text(300) }),
   clinicSchedule: z.object({
-    doctorId: id,
+    doctorId: optional(id),
+    doctorEmployeeId: optional(id),
     specialty: text(50),
     clinicName: optional(text(120)),
     room: optional(text(40)),
@@ -109,7 +110,7 @@ const schemas = {
     startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
     endTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
     slotMinutes: z.coerce.number().int().min(5).max(240).default(15)
-  }),
+  }).refine((o) => Boolean(o.doctorId) !== Boolean(o.doctorEmployeeId), { message: 'اختر طبيبًا واحدًا فقط' }),
   clinicScheduleUpdate: z.object({
     specialty: optional(text(50)),
     clinicName: z.union([z.literal(''), text(120)]).optional(),

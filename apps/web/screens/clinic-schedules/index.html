@@ -41,7 +41,7 @@
 
   <section class="panel" id="templates" hidden>
     <h2>الجدول الأسبوعي للعيادات</h2>
-    <p class="muted">الدكتور يعمل في عيادة واحدة فقط في اليوم الواحد.</p>
+    <p class="muted">الدكتور يعمل في عيادة واحدة فقط في اليوم الواحد. أطباء HR يظهرون هنا بعد تفعيل صفة «طبيب» وإضافة التخصص من شاشة الموارد البشرية، ولا يحتاجون إلى حساب دخول.</p>
     <form id="schForm" class="cs-form">
       <label>التخصص<select id="fSpec" required></select></label>
       <label>الدكتور<select id="fDoctor" required></select></label>
@@ -75,7 +75,7 @@
   const can = (...r) => roles.includes('super_admin') || r.some((x) => roles.includes(x));
   const canOverride = can('general_manager', 'medical_director', 'reception_supervisor');
   const canManage = can('general_manager', 'medical_director');
-  let doctors = []; let rows = []; let pending = null; let clinicCatalog = [];
+  let doctors = []; let providers = []; let rows = []; let pending = null; let clinicCatalog = [];
 
   const say = (text, kind = 'success') => { $('msg').className = kind; $('msg').textContent = text; setTimeout(() => { $('msg').textContent = ''; }, 5000); };
   const todayCairo = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
@@ -159,7 +159,9 @@
     ev.preventDefault();
     try {
       if (!$('fSpec').value || !$('fDoctor').value) { say('اختر التخصص ثم الدكتور', 'error'); return; }
-      await api('/clinic-schedules', { doctorId: Number($('fDoctor').value), specialty: $('fSpec').value, clinicName: $('fName').value || undefined,
+      const [providerType, providerId] = $('fDoctor').value.split(':');
+      const doctor = providerType === 'employee' ? { doctorEmployeeId: Number(providerId) } : { doctorId: Number(providerId) };
+      await api('/clinic-schedules', { ...doctor, specialty: $('fSpec').value, clinicName: $('fName').value || undefined,
         room: $('fRoom').value || undefined, weekday: Number($('fWeekday').value), startTime: $('fStart').value, endTime: $('fEnd').value, slotMinutes: Number($('fSlot').value) });
       say('تمت إضافة العيادة للجدول'); loadTemplates(); loadDay();
     } catch (e) { say(e.message, 'error'); }
@@ -168,14 +170,14 @@
   // Specialty -> doctors of that specialty only -> clinic names of that specialty
   const opt = (value, text) => { const o = document.createElement('option'); o.value = value; o.textContent = text; return o; };
   function renderSpecs() {
-    const specs = [...new Set(doctors.flatMap((d) => d.specialties || []))].sort((a, b) => a.localeCompare(b, 'ar'));
+    const specs = [...new Set(providers.flatMap((d) => d.specialties || []))].sort((a, b) => a.localeCompare(b, 'ar'));
     $('fSpec').replaceChildren(opt('', specs.length ? '— اختر التخصص —' : 'لا يوجد أطباء لهم تخصص مسجل'), ...specs.map((x) => opt(x, x)));
     renderSpecDoctors();
   }
   function renderSpecDoctors() {
     const spec = $('fSpec').value;
-    const list = spec ? doctors.filter((d) => (d.specialties || []).includes(spec)) : [];
-    $('fDoctor').replaceChildren(opt('', spec ? '— اختر الدكتور —' : 'اختر التخصص أولاً'), ...list.map((d) => opt(String(d.id), d.fullName)));
+    const list = spec ? providers.filter((d) => (d.specialties || []).includes(spec)) : [];
+    $('fDoctor').replaceChildren(opt('', spec ? '— اختر الدكتور —' : 'اختر التخصص أولاً'), ...list.map((d) => opt(`${d.doctorType}:${d.id}`, d.fullName + (d.doctorType === 'employee' ? ' — HR' : ''))));
     $('fDoctor').disabled = !spec;
     const names = clinicCatalog.filter((c) => c.specialty === spec).map((c) => c.name);
     $('fName').replaceChildren(opt('', names.length ? '— اختر العيادة —' : 'بدون اسم'), ...names.map((n) => opt(n, n)));
@@ -190,7 +192,14 @@
   (async () => {
     $('day').value = todayCairo();
     $('fWeekday').innerHTML = Object.entries(WEEKDAYS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
-    doctors = await api('/users/doctors').catch(() => []);
+    const [systemDoctors, hrDoctors] = await Promise.all([
+      api('/users/doctors').catch(() => []), api('/hr/doctors').catch(() => [])
+    ]);
+    doctors = systemDoctors;
+    providers = [
+      ...systemDoctors.map((d) => ({ ...d, doctorType: 'user' })),
+      ...hrDoctors.map((d) => ({ ...d, id: d.employeeId || d.id, doctorType: 'employee' }))
+    ];
     const cat = await api('/clinics').catch(() => []);
     clinicCatalog = Array.isArray(cat) ? cat : (cat.data || []);
     renderSpecs();
