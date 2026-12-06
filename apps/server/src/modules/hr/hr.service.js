@@ -142,14 +142,21 @@ async function upsertEmployee(data, user) {
 
 async function listDoctors(user) {
   requireDb();
+  // All active HR physicians — source of truth for clinic schedules and reception booking.
+  // Previously excluded employees linked to a user with role doctor, which hid most HR doctors.
   return withUserContext(user, async (client) => {
     const { rows } = await client.query(
-      `SELECT e.id, e.full_name, e.specialties FROM employees e
+      `SELECT e.id, e.full_name, e.specialties, e.user_id FROM employees e
         WHERE e.branch_id = $1 AND e.is_active = true AND e.is_doctor = true
-          AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = e.user_id AND u.is_active = true AND 'doctor' = ANY(u.roles))
         ORDER BY e.full_name`, [branchOf(user)]);
-    return rows.map((r) => ({ id: Number(r.id), employeeId: Number(r.id), doctorType: 'employee',
-      fullName: r.full_name, specialties: r.specialties || [] }));
+    return rows.map((r) => ({
+      id: Number(r.id),
+      employeeId: Number(r.id),
+      doctorType: 'employee',
+      fullName: r.full_name,
+      specialties: r.specialties || [],
+      userId: r.user_id ? Number(r.user_id) : null
+    }));
   });
 }
 
