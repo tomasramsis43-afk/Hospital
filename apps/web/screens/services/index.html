@@ -95,6 +95,10 @@
                     <label for="price">السعر (ج.م) *</label>
                     <input id="price" required inputmode="decimal" placeholder="0.00" />
                   </div>
+                  <div class="field">
+                    <label for="vatRate">ضريبة القيمة المضافة (%)</label>
+                    <input id="vatRate" inputmode="decimal" value="0" />
+                  </div>
                 </div>
                 <div class="field" id="visitKindField">
                   <label for="visitKind">نوع خدمة العيادة</label>
@@ -144,6 +148,7 @@
                       <th>الخدمة</th>
                       <th>الكود</th>
                       <th>السعر</th>
+                      <th>الضريبة</th>
                       <th>إجراءات</th>
                     </tr>
                   </thead>
@@ -264,7 +269,7 @@
       if (!list.length) {
         const tr = document.createElement('tr');
         const td = document.createElement('td');
-        td.colSpan = 5;
+        td.colSpan = 6;
         td.textContent = allServices.length ? 'لا توجد خدمات مطابقة للفلاتر الحالية.' : 'لا توجد خدمات مسجلة بعد.';
         td.style.textAlign = 'center';
         td.style.color = 'var(--color-text-muted)';
@@ -287,6 +292,8 @@
         const tdPrice = document.createElement('td');
         tdPrice.className = 'price-cell';
         tdPrice.textContent = money(x.price) + ' ج.م';
+        const tdVat = document.createElement('td');
+        tdVat.textContent = Number(x.vatRate) > 0 ? Number(x.vatRate) + '%' : 'معفاة';
         const tdAct = document.createElement('td');
         const actions = document.createElement('div');
         actions.className = 'row-actions';
@@ -302,6 +309,23 @@
           try {
             await api('/services/' + x.id + '/price', { price: p, reason: reason.trim() }, { method: 'PUT' });
             msg('تم تسجيل السعر الجديد');
+            await load();
+          } catch (e) { msg(e.message || 'فشل التحديث', true); }
+        });
+        const btnVat = document.createElement('button');
+        btnVat.type = 'button';
+        btnVat.className = 'btn';
+        btnVat.textContent = 'تغيير الضريبة';
+        btnVat.addEventListener('click', async () => {
+          const v = prompt('نسبة الضريبة (%)، اكتب 0 للمعفاة', x.vatRate ?? 0);
+          if (v === null) return;
+          const rate = Number(v);
+          if (!Number.isFinite(rate) || rate < 0 || rate > 100) { msg('النسبة يجب أن تكون بين 0 و100', true); return; }
+          const reason = prompt('سبب التغيير');
+          if (!reason || !reason.trim()) { msg('يجب كتابة سبب التغيير', true); return; }
+          try {
+            await api('/services/' + x.id + '/vat', { vatRate: rate, reason: reason.trim() }, { method: 'PUT' });
+            msg('تم تسجيل نسبة الضريبة');
             await load();
           } catch (e) { msg(e.message || 'فشل التحديث', true); }
         });
@@ -337,9 +361,9 @@
             if (r) { msg('تم تعديل الخدمة'); await load(); }
           } catch (e) { msg(e.message || 'فشل التعديل', true); }
         });
-        actions.append(btnPrice, btnHist, btnEdit);
+        actions.append(btnPrice, btnVat, btnHist, btnEdit);
         tdAct.append(actions);
-        tr.append(tdCat, tdName, tdCode, tdPrice, tdAct);
+        tr.append(tdCat, tdName, tdCode, tdPrice, tdVat, tdAct);
         tbody.append(tr);
       }
     }
@@ -372,6 +396,7 @@
           category: $('category').value,
           visitKind: $('category').value === 'clinic' ? $('visitKind').value : undefined,
           price: $('price').value,
+          vatRate: Number($('vatRate').value) || 0,
           specialty: $('specialty').value.trim() || undefined
         });
         $('form').reset();
