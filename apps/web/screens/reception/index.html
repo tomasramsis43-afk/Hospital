@@ -691,16 +691,18 @@
     }
     function showDoctorDetails() {
       const doctor = visitDoctors.find((d) => d.key === $('visitDoctor').value);
-      const specialties = [...new Set((doctor?.specialties || []).filter(Boolean))];
+      let specialties = [...new Set((doctor?.specialties || []).map((s) => String(s).trim()).filter(Boolean))];
       const sel = $('visitSpecialty');
       const prev = sel.value;
-      const want = $('visitSpecFilter').value;
+      const want = ($('visitSpecFilter').value || '').trim();
+      // If doctor has no specialties on profile, still allow the filtered/common specialty for the visit
+      if (!specialties.length && want) specialties = [want];
+      if (!specialties.length) specialties = [...new Set((services || []).filter((s) => s.category === 'clinic' && s.specialty).map((s) => s.specialty))];
+      if (!specialties.length) specialties = SPECIALTIES.slice();
       sel.replaceChildren(...specialties.map((s) => new Option(s, s)));
-      // Always pick a visible specialty when the doctor has any
       if (want && specialties.includes(want)) sel.value = want;
       else if (prev && specialties.includes(prev)) sel.value = prev;
       else if (specialties.length) sel.value = specialties[0];
-      // Disable only when there is nothing to choose (0 or 1 specialty)
       sel.disabled = specialties.length <= 1;
       if (!doctor) $('visitDate').value = '';
       else if (visitMode === 'now' || !$('visitDate').value) $('visitDate').value = new Date().toLocaleDateString('en-CA');
@@ -729,9 +731,25 @@
       renderDoctorOptions();
     }
     function renderDoctorOptions() {
-      const spec = $('visitSpecFilter').value;
-      const docs = spec ? visitDoctors.filter((d) => (d.specialties || []).includes(spec)) : visitDoctors;
-      $('visitDoctor').replaceChildren(new Option('— اختر الطبيب —', ''), ...docs.map((d) => { const o = new Option(d.fullName + (d.doctorType === 'employee' ? ' — HR' : ''), d.key); o.dataset.name = d.fullName; return o; }));
+      const spec = ($('visitSpecFilter').value || '').trim();
+      // All HR doctors; matching specialty first so reception always sees the HR list
+      const norm = (arr) => (arr || []).map((x) => String(x).trim()).filter(Boolean);
+      let docs = visitDoctors.slice();
+      if (spec) {
+        const matched = docs.filter((d) => norm(d.specialties).includes(spec));
+        const rest = docs.filter((d) => !norm(d.specialties).includes(spec));
+        docs = matched.concat(rest);
+      }
+      $('visitDoctor').replaceChildren(
+        new Option(docs.length ? '— اختر الطبيب —' : 'لا أطباء في HR — أضِف من الموارد البشرية', ''),
+        ...docs.map((d) => {
+          const specs = norm(d.specialties);
+          const tag = specs.length ? ' — ' + specs.join('، ') : ' — بدون تخصص';
+          const o = new Option(d.fullName + tag, d.key);
+          o.dataset.name = d.fullName;
+          return o;
+        })
+      );
       showDoctorDetails();
       loadClinicDays().catch(() => {});
     }
