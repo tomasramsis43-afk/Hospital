@@ -220,11 +220,12 @@
 
     // One-click print of whatever the current screen shows (lists, reports, tables)
     const actions = header.querySelector('.header-actions') || header;
+    const hasOwnPrint = !!document.querySelector('#printDashBtn');
     const printBtn = document.createElement('button');
     printBtn.type = 'button';
     printBtn.className = 'btn';
     printBtn.id = 'pagePrintBtn';
-    printBtn.textContent = tr('🖨 طباعة', '🖨 Print');
+    printBtn.textContent = tr('طباعة', 'Print');
     printBtn.addEventListener('click', async () => {
       try {
         if (!window.HospitalPrint) {
@@ -242,7 +243,7 @@
         window.alert(e.message || String(e));
       }
     });
-    actions.prepend(printBtn);
+    if (!hasOwnPrint) actions.prepend(printBtn);
   }
 
   backdrop.addEventListener('click', () => setSidebar(false));

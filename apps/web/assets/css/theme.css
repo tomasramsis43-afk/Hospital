@@ -166,3 +166,15 @@ tbody tr:hover { background: var(--color-accent-soft); }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
+
+/* Revenue hero card: light surface, so text must be dark */
+.chart-card.hero-card, .chart-card.hero-card * { color: var(--color-text-primary); }
+.chart-card.hero-card .muted, .chart-card.hero-card small { color: var(--color-text-muted); }
+.hero-spark .line { stroke: var(--color-accent); filter: none; }
+.icon-btn { background: var(--color-surface); border: 1px solid var(--color-border-strong); border-radius: 8px; color: var(--color-text-primary); }
+
+.chart-card.hero-card { background: var(--color-surface); border: 0; box-shadow: var(--card-shadow); }
+.chart-card.hero-card::after { display: none; }
+.metric-card, .panel, .chart-card { border: 0; }
+.top-header { margin: 0; border-radius: 0; min-height: 52px; padding: 8px 20px; border-inline: 0; border-top: 0; }
+.metric-card { overflow: visible; }
