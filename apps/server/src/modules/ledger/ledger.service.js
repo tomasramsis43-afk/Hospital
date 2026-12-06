@@ -291,13 +291,17 @@ async function trialBalance({ from, to } = {}, user) {
 
   const { rows } = await getPool().query(
     `SELECT coa.code, coa.name_ar, coa.account_type,
-            COALESCE(SUM(jl.debit),0) AS debit, COALESCE(SUM(jl.credit),0) AS credit
+            COALESCE(posted.debit,0) AS debit, COALESCE(posted.credit,0) AS credit
        FROM chart_of_accounts coa
-       LEFT JOIN journal_lines jl ON jl.account_code = coa.code
-       LEFT JOIN journal_entries e ON e.id = jl.entry_id AND e.status = 'posted' AND e.branch_id = $1 ${dateFilter}
+       LEFT JOIN (
+         SELECT jl.account_code, SUM(jl.debit) AS debit, SUM(jl.credit) AS credit
+           FROM journal_lines jl
+           JOIN journal_entries e ON e.id = jl.entry_id
+          WHERE e.status = 'posted' AND e.branch_id = $1 ${dateFilter}
+          GROUP BY jl.account_code
+       ) posted ON posted.account_code = coa.code
       WHERE coa.is_postable = true AND coa.active = true
-      GROUP BY coa.code, coa.name_ar, coa.account_type
-      HAVING COALESCE(SUM(jl.debit),0) <> 0 OR COALESCE(SUM(jl.credit),0) <> 0
+        AND (COALESCE(posted.debit,0) <> 0 OR COALESCE(posted.credit,0) <> 0)
       ORDER BY coa.code`, params);
 
   // Exact decimal arithmetic (integer cents) — float sums of NUMERIC(14,2) values drift and break Money.normalize
