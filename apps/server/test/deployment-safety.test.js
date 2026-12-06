@@ -31,6 +31,7 @@ test('demo seed is skipped (exit 0, no seeding) in production even when explicit
   // Exits successfully so a legacy start command does not block the API, but never seeds
   assert.equal(result.status, 0);
   assert.match(result.stdout, /Skipping demo seed in production/);
+  assert.doesNotMatch(result.stdout, /Seed complete|Created user|Services:/);
 });
 
 test('demo seed requires explicit opt-in in development', () => {

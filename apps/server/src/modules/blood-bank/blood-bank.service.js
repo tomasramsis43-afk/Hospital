@@ -39,6 +39,10 @@ async function issueUnit(unitId, patientId, user) {
   const id = Number(unitId); const pid = Number(patientId);
   if (!id || !pid) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'معرّف الوحدة والمريض مطلوبان', 400);
   const result = await withTransaction(async (client) => {
+    const patient = await client.query(
+      'SELECT id FROM patients WHERE id = $1 AND branch_id = $2 AND is_active = true',
+      [pid, branchOf(user)]);
+    if (!patient.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'المريض غير موجود', 404);
     const { rows } = await client.query(`SELECT * FROM blood_units WHERE id = $1 AND branch_id = $2 FOR UPDATE`, [id, branchOf(user)]);
     const row = rows[0];
     if (!row) throw new AppError(ErrorCodes.NOT_FOUND, 'وحدة الدم غير موجودة', 404);

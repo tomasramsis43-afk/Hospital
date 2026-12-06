@@ -108,9 +108,9 @@ async function getPatientReports(patientId, limit = 20, user) {
   const { rows } = await getPool().query(
     `SELECT r.*, u.full_name AS reported_by_name
        FROM radiology_reports r LEFT JOIN users u ON u.id = r.reported_by
-      WHERE r.patient_id = $1
+      WHERE r.patient_id = $1 AND r.branch_id = $3
       ORDER BY r.reported_at DESC LIMIT $2`,
-    [patientId, Math.min(Number(limit) || 20, 100)]);
+    [patientId, Math.min(Number(limit) || 20, 100), branchOf(user)]);
   if (user) await audit.recordAccess(user, [patientId], 'radiology.report.view');
   return rows.map(rowToReport);
 }

@@ -28,9 +28,10 @@ async function upsertItem(data, user) {
   requireDb();
   const {
     sku, name, category = 'general', unit = 'piece', minStock = 10,
-    quantity = 0, expiryDate = null, unitCost = 0, branchId = branchOf(user),
+    quantity = 0, expiryDate = null, unitCost = 0,
     edaCode = null, barcode = null
   } = data;
+  const branchId = branchOf(user);
   if (!sku || !name) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'الكود والاسم مطلوبان', 400);
   return withTransaction(async (client) => {
     const existing = await client.query('SELECT id FROM inventory_items WHERE branch_id = $1 AND sku = $2', [branchId, sku]);
@@ -110,7 +111,7 @@ async function moveStock(data, user) {
   }, user);
 }
 
-async function getExpiringItems(withinDays = 90) {
+async function getExpiringItems(withinDays = 90, user) {
   requireDb();
   const now = new Date();
   const limit = new Date(now.getTime() + withinDays * 24 * 60 * 60 * 1000);
@@ -125,8 +126,9 @@ async function getExpiringItems(withinDays = 90) {
         AND l.expiry_date::date >= $1::date
         AND l.expiry_date::date <= $2::date
         AND i.is_active = true
+         AND i.branch_id = $3
       ORDER BY l.expiry_date ASC`,
-    [now.toISOString().slice(0, 10), limit.toISOString().slice(0, 10)]);
+    [now.toISOString().slice(0, 10), limit.toISOString().slice(0, 10), branchOf(user)]);
   const result = rows.map((r) => ({
     id: r.id, sku: r.sku, name: r.name, lotNumber: r.lot_number,
     expiryDate: r.expiry_date, quantity: Number(r.quantity),

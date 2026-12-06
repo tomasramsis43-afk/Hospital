@@ -164,8 +164,8 @@ function rowToVisit(r) {
 }
 
 async function openVisitDb(data, user) {
-  const { patientId, specialty, doctorId = null, doctorEmployeeId = null, visitType = 'clinic', notes = '',
-    branchId = user?.branchId || 1 } = data;
+  const { patientId, specialty, doctorId = null, doctorEmployeeId = null, visitType = 'clinic', notes = '' } = data;
+  const branchId = Number(user?.branchId) || 1;
   if (doctorId && doctorEmployeeId) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'اختر طبيبًا واحدًا فقط', 400);
   const pid = parseInt(patientId, 10);
   if (!Number.isInteger(pid)) {
@@ -174,8 +174,8 @@ async function openVisitDb(data, user) {
   if (!['clinic', 'emergency', 'followup'].includes(visitType)) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'نوع الزيارة غير صحيح', 400);
   }
-  const pool = getPool();
-  const pat = await pool.query('SELECT id FROM patients WHERE id = $1 AND is_active = true', [pid]);
+  const pat = await withUserContext(user, (client) => client.query(
+    'SELECT id FROM patients WHERE id = $1 AND branch_id = $2 AND is_active = true', [pid, branchId]));
   if (!pat.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'المريض غير موجود', 404);
 
   const v = await withTransaction(async (client) => {
@@ -205,14 +205,22 @@ async function openVisitDb(data, user) {
     status: v.status, queueStatus: v.queueStatus, queueNumber: v.queueNumber, openedAt: v.openedAt };
 }
 
-async function getVisitByIdDb(id) {
+async function getVisitByIdDb(id, user) {
   const n = parseInt(id, 10);
   if (!Number.isInteger(n) || String(n) !== String(id)) {
     throw new AppError(ErrorCodes.NOT_FOUND, 'الزيارة غير موجودة', 404);
   }
-  const res = await getPool().query('SELECT v.*, COALESCE(u.full_name, e.full_name) AS doctor_name FROM visits v LEFT JOIN users u ON u.id = v.doctor_id LEFT JOIN employees e ON e.id = v.doctor_employee_id WHERE v.id = $1', [n]);
-  if (!res.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'الزيارة غير موجودة', 404);
-  return rowToVisit(res.rows[0]);
+  const visitRow = await withUserContext(user, async (client) => {
+    const { rows } = await client.query(
+      `SELECT v.*, COALESCE(u.full_name, e.full_name) AS doctor_name
+         FROM visits v
+         LEFT JOIN users u ON u.id = v.doctor_id
+         LEFT JOIN employees e ON e.id = v.doctor_employee_id
+        WHERE v.id = $1 AND v.branch_id = $2`, [n, Number(user?.branchId) || 1]);
+    return rows[0];
+  });
+  if (!visitRow) throw new AppError(ErrorCodes.NOT_FOUND, 'الزيارة غير موجودة', 404);
+  return rowToVisit(visitRow);
 }
 
 async function listOpenVisitsDb({ branchId, specialty, limit = 50 }, user) {
@@ -284,7 +292,7 @@ async function completeVisitDb(visitId, user) {
 const openVisit = (data, user) => isDatabaseMock() ? openVisitMem(data, user) : openVisitDb(data, user);
 async function getVisitById(id, user) {
   if (isDatabaseMock()) return getVisitByIdMem(id);
-  const visit = await getVisitByIdDb(id);
+  const visit = await getVisitByIdDb(id, user);
   await audit.recordAccess(user, [visit.patientId], 'visit.view');
   return visit;
 }

@@ -60,7 +60,12 @@ async function openTicket(data, user) {
     if (!patient.rows[0] || patient.rows[0].branch_id !== branchOf(user)) {
       throw new AppError(ErrorCodes.NOT_FOUND, 'المريض غير موجود', 404);
     }
-    if (!visitId) {
+    if (visitId) {
+      const visit = await client.query(
+        'SELECT id FROM visits WHERE id = $1 AND patient_id = $2 AND branch_id = $3',
+        [visitId, patientId, branchOf(user)]);
+      if (!visit.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'الزيارة غير موجودة', 404);
+    } else {
       // The ER stay is its own visit so lab/radiology orders and the invoice have a home
       const v = await client.query(
         `INSERT INTO visits (visit_number, patient_id, specialty, visit_type, queue_status, branch_id, opened_by)
@@ -122,6 +127,12 @@ async function triage(ticketId, data, user) {
   const ticket = await withTransaction(async (client) => {
     const current = await loadTicket(client, ticketId, user, true);
     if (CLOSED.includes(current.status)) throw new AppError(ErrorCodes.CONFLICT, 'التذكرة مغلقة', 409);
+    if (doctorId) {
+      const doctor = await client.query(
+        "SELECT id FROM users WHERE id = $1 AND branch_id = $2 AND is_active = true AND 'doctor' = ANY(roles)",
+        [doctorId, branchOf(user)]);
+      if (!doctor.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'الطبيب غير موجود', 404);
+    }
     const { rows } = await client.query(
       `UPDATE er_tickets SET triage_level = $2, vitals = vitals || $3::jsonb,
          status = CASE WHEN status = 'waiting' THEN 'triaged' ELSE status END,
@@ -144,6 +155,12 @@ async function startTreatment(ticketId, doctorId, user) {
   const ticket = await withTransaction(async (client) => {
     const current = await loadTicket(client, ticketId, user, true);
     if (CLOSED.includes(current.status)) throw new AppError(ErrorCodes.CONFLICT, 'التذكرة مغلقة', 409);
+    if (doctorId) {
+      const doctor = await client.query(
+        "SELECT id FROM users WHERE id = $1 AND branch_id = $2 AND is_active = true AND 'doctor' = ANY(roles)",
+        [Number(doctorId), branchOf(user)]);
+      if (!doctor.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'الطبيب غير موجود', 404);
+    }
     const { rows } = await client.query(
       `UPDATE er_tickets SET status = 'in_treatment', doctor_id = COALESCE($2, doctor_id)
        WHERE id = $1 RETURNING *`, [ticketId, doctorId ? Number(doctorId) : userId(user)]);
