@@ -734,7 +734,7 @@
         b.type = 'button';
         b.className = 'slot';
         b.disabled = sl.status !== 'free';
-        b.textContent = new Date(sl.startsAt).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+        b.textContent = new Date(sl.startsAt).toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit' });
         b.setAttribute('aria-pressed', 'false');
         b.addEventListener('click', () => {
           selectedSlot = sl;
@@ -755,7 +755,7 @@
       line('المريض', patient.fullName);
       line('الطبيب', doctor.fullName);
       if (visitMode === 'book') {
-        line('الموعد', selectedSlot ? `${$('visitDate').value} · ${new Date(selectedSlot.startsAt).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}` : 'لم يُحدد بعد');
+        line('الموعد', selectedSlot ? `${$('visitDate').value} · ${new Date(selectedSlot.startsAt).toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit' })}` : 'لم يُحدد بعد');
       }
       if (service) {
         const price = Number(service.price);
@@ -850,7 +850,7 @@
         m.className = 'muted';
         let meta = inv.patientName || '';
         if (inv.status === 'returned' && inv.returnReason) meta += ` · سبب الإرجاع: ${inv.returnReason}`;
-        else if (inv.sentAt) meta += ` · ${new Date(inv.sentAt).toLocaleString('ar-EG')}`;
+        else if (inv.sentAt) meta += ` · ${new Date(inv.sentAt).toLocaleString('ar-EG-u-nu-latn')}`;
         m.textContent = meta;
         left.append(title, m);
         row.append(left, statusBadge(inv.status));
@@ -926,7 +926,7 @@
         const div = document.createElement('div');
         div.className = 'svc-item';
         const left = document.createElement('div');
-        const time = a.scheduledAt ? new Date(a.scheduledAt).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }) : '';
+        const time = a.scheduledAt ? new Date(a.scheduledAt).toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit' }) : '';
         const title = document.createElement('div');
         title.textContent = `${time} · ${a.patientName || ''} · ${a.specialty || ''}`;
         const meta = document.createElement('div');

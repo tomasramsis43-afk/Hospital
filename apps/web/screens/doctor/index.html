@@ -46,18 +46,6 @@
 <body>
   <div class="app-layout">
     <main class="main-content">
-      <header class="top-header">
-        <div>
-          <strong style="font-size:1.15rem">العيادات</strong>
-          <span style="color:var(--color-text-muted); margin-right:12px; font-size:0.9rem">ملف المريض الطبي</span>
-        </div>
-        <div class="header-actions">
-          <span class="muted" id="userName"></span>
-          <button class="btn" id="langToggle" type="button"></button>
-          <button class="btn" id="themeToggle" type="button"></button>
-        </div>
-      </header>
-
       <div class="page-content">
         <p class="message" id="message" role="status"></p>
         <div class="doctor-grid">
@@ -236,7 +224,7 @@
         patient.mrn, patient.gender === 'male' ? 'ذكر' : patient.gender === 'female' ? 'أنثى' : '',
         patient.bloodType ? `فصيلة ${patient.bloodType}` : '', patient.phone || ''
       ].filter(Boolean).join(' · ');
-      $('visitMeta').textContent = `${visit.visitNumber} · ${visit.specialty || 'عام'} · ${new Date(visit.openedAt).toLocaleString('ar-EG')}`;
+      $('visitMeta').textContent = `${visit.visitNumber} · ${visit.specialty || 'عام'} · ${new Date(visit.openedAt).toLocaleString('ar-EG-u-nu-latn')}`;
       $('specialtyNote').value = visit.specialty || 'عام';
 
       const allergyBox = $('allergyBox');
@@ -256,7 +244,7 @@
       for (const n of notes) {
         const card = el('div', 'note');
         const head = el('div', 'head');
-        head.append(el('span', null, `${n.doctorName || 'طبيب'} · ${new Date(n.createdAt).toLocaleString('ar-EG')}`));
+        head.append(el('span', null, `${n.doctorName || 'طبيب'} · ${new Date(n.createdAt).toLocaleString('ar-EG-u-nu-latn')}`));
         head.append(el('span', null, n.specialty || ''));
         const myId = Number(session.user && session.user.id);
         const lead = ((session.user && session.user.roles) || []).some((r) => ['super_admin', 'medical_director'].includes(r));
@@ -339,7 +327,7 @@
       const box = $('historyList');
       box.replaceChildren(...(notes.length ? notes.map((n) => {
         const card = el('div', 'note');
-        card.append(el('div', 'head', `${n.doctorName || ''} · ${new Date(n.createdAt).toLocaleDateString('ar-EG')}`));
+        card.append(el('div', 'head', `${n.doctorName || ''} · ${new Date(n.createdAt).toLocaleDateString('ar-EG-u-nu-latn')}`));
         if (n.chiefComplaint) card.append(el('div', null, `الشكوى: ${n.chiefComplaint}`));
         if (n.diagnosis?.length) card.append(el('div', null, `التشخيص: ${n.diagnosis.join('، ')}`));
         return card;
@@ -422,12 +410,10 @@
 
     if (!canWrite) $('saveNote').disabled = true;
     if (!canOrder) $('createOrder').disabled = true;
-    $('userName').textContent = session.user?.fullName || '';
     if (!session.token) session.logout();
 
     i18n.ready.then(() => {
-      initTheme($('themeToggle'));
-      i18n.initToggle($('langToggle'));
+      initTheme(null);
       document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
       return loadVisits();
     }).catch((err) => notify(err.message, true));

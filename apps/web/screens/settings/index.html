@@ -28,17 +28,6 @@
 </head>
 <body>
   <div class="app-layout"><main class="main-content">
-    <header class="top-header">
-      <div>
-        <h1>الإعدادات والموارد البشرية</h1>
-          <button class="btn" type="button" id="printPageBtn" style="margin-inline-start:auto">طباعة</button>
-        <span class="list-meta" id="userName"></span>
-      </div>
-      <div class="header-actions">
-        <button class="btn" type="button" id="langToggle"></button>
-        <button class="btn" type="button" id="themeToggle"></button>
-      </div>
-    </header>
     <div class="page-content">
       <p id="msg" role="status"></p>
       <section class="panel" style="margin-bottom:var(--space-5)">
@@ -352,10 +341,8 @@
     $('searchBtn').onclick = () => loadUsers().catch((e) => msg(e.message, true));
 
     buildRoleGrid();
-    i18n.initToggle($('langToggle'));
     i18n.ready.then(() => {
-      initTheme($('themeToggle'));
-      if (session.user) $('userName').textContent = session.user.fullName || '';
+      initTheme(null);
       document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
       return Promise.all([loadUsers(), loadSettings(), loadClinics()]);
     }).catch((e) => msg(e.message, true));

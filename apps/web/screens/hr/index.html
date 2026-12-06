@@ -28,14 +28,6 @@
   <div class="app-layout">
     <main class="main-content">
       <div style="display:flex;justify-content:flex-end;padding:8px 16px 0"><button class="btn" type="button" id="printPageBtn">طباعة</button></div>
-      <header class="top-header">
-        <div><strong style="font-size:1.15rem">الموارد البشرية</strong>
-          <span class="muted" style="margin-right:10px">الموظفون والحضور</span></div>
-        <div class="header-actions">
-          <button class="btn" id="langToggle" type="button"></button>
-          <button class="btn" id="themeToggle" type="button"></button>
-        </div>
-      </header>
       <div class="page-content">
         <p class="msg" id="msg" role="status"></p>
         <div class="hr-grid">
@@ -152,8 +144,8 @@
       for (const a of list) {
         const tr = document.createElement('tr');
         tr.innerHTML = html`<td>${a.fullName}</td><td>${a.department || ''}</td>
-          <td>${a.checkInAt ? new Date(a.checkInAt).toLocaleTimeString('ar-EG') : '—'}</td>
-          <td>${a.checkOutAt ? new Date(a.checkOutAt).toLocaleTimeString('ar-EG') : '—'}</td>
+          <td>${a.checkInAt ? new Date(a.checkInAt).toLocaleTimeString('ar-EG-u-nu-latn') : '—'}</td>
+          <td>${a.checkOutAt ? new Date(a.checkOutAt).toLocaleTimeString('ar-EG-u-nu-latn') : '—'}</td>
           <td>${a.status}</td>`;
         tb.append(tr);
       }
@@ -290,11 +282,10 @@
       } catch (e) { msg(e.message, true); }
     });
 
-    i18n.initToggle($('langToggle'));
     $('printPageBtn')?.addEventListener('click', () => window.print());
 
     i18n.ready.then(() => {
-      if (typeof initTheme === 'function') initTheme($('themeToggle'));
+      if (typeof initTheme === 'function') initTheme(null);
       document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
       $('attDate').value = new Date().toLocaleDateString('en-CA');
       const now = new Date();

@@ -43,17 +43,6 @@
 <body>
   <div class="app-layout">
     <main class="main-content">
-      <header class="top-header">
-        <div>
-          <strong style="font-size:1.15rem">المعمل</strong>
-          <span style="color:var(--color-text-muted); margin-right:12px; font-size:0.9rem">العينات والنتائج</span>
-        </div>
-        <div class="header-actions">
-          <span class="muted" id="userName"></span>
-          <button class="btn" id="langToggle" type="button"></button>
-          <button class="btn" id="themeToggle" type="button"></button>
-        </div>
-      </header>
       <div class="page-content">
         <p class="message" id="message" role="status"></p>
         <div class="lab-grid">
@@ -180,7 +169,7 @@
       const sampleBox = $('sampleBox');
       sampleBox.replaceChildren();
       if (currentSample) {
-        sampleBox.append(el('div', 'muted', `العينة: ${currentSample.barcode} · ${currentSample.sampleType} · ${new Date(currentSample.receivedAt).toLocaleString('ar-EG')}`));
+        sampleBox.append(el('div', 'muted', `العينة: ${currentSample.barcode} · ${currentSample.sampleType} · ${new Date(currentSample.receivedAt).toLocaleString('ar-EG-u-nu-latn')}`));
       } else {
         const receive = el('button', 'btn', 'استلام العينة');
         receive.type = 'button';
@@ -283,7 +272,7 @@
         head.style.justifyContent = 'space-between';
         head.style.alignItems = 'center';
         head.style.gap = '8px';
-        head.append(el('span', 'muted', `${new Date(r.enteredAt).toLocaleString('ar-EG')} · نسخة ${r.version}${r.critical ? ' · ⚠ نتيجة حرجة' : ''}`));
+        head.append(el('span', 'muted', `${new Date(r.enteredAt).toLocaleString('ar-EG-u-nu-latn')} · نسخة ${r.version}${r.critical ? ' · ⚠ نتيجة حرجة' : ''}`));
         const right = el('span');
         right.append(el('span', `badge badge-${r.status}`, r.status === 'verified' ? 'معتمدة' : 'نهائية'));
         const print = el('button', 'mini', 'طباعة');
@@ -342,12 +331,10 @@
       $('saveResult').disabled = true;
       $('addTest').disabled = true;
     }
-    $('userName').textContent = session.user?.fullName || '';
     if (!session.token) session.logout();
 
     i18n.ready.then(() => {
-      initTheme($('themeToggle'));
-      i18n.initToggle($('langToggle'));
+      initTheme(null);
       document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
       return load();
     }).catch((err) => notify(err.message, true));

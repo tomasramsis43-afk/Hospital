@@ -81,7 +81,7 @@
     const clone = node.cloneNode(true);
     clone.querySelectorAll('button, input, select, textarea, .no-print, [hidden]').forEach((n) => n.remove());
     const body = `<div class="head"><div><div class="brand">المستشفى التخصصي</div><div class="sub">${esc(subtitle || title)}</div></div>
-      <div class="meta"><div>${new Date().toLocaleString('ar-EG')}</div></div></div>
+      <div class="meta"><div>${new Date().toLocaleString('ar-EG-u-nu-latn')}</div></div></div>
       <h2>${esc(title)}</h2>${clone.innerHTML}
       <div class="foot">تمت الطباعة من نظام المستشفى</div>`;
     return openPrintWindow(title, body);
@@ -148,7 +148,7 @@
         ${company}
       </table>
       <div class="foot">
-        وثيقة صادرة من نظام إدارة المستشفى — ${new Date().toLocaleString('ar-EG')}
+        وثيقة صادرة من نظام إدارة المستشفى — ${new Date().toLocaleString('ar-EG-u-nu-latn')}
         ${opts.footerNote ? '<br>' + esc(opts.footerNote) : ''}
       </div>`;
     return openPrintWindow(inv.invoiceNumber || 'فاتورة', body);
@@ -207,7 +207,7 @@
         <thead><tr><th>الوقت</th><th>النوع</th><th>العنوان</th><th>التفاصيل</th></tr></thead>
         <tbody>${rows}</tbody>
       </table>
-      <div class="foot">طُبع من نظام إدارة المستشفى — ${new Date().toLocaleString('ar-EG')}</div>`;
+      <div class="foot">طُبع من نظام إدارة المستشفى — ${new Date().toLocaleString('ar-EG-u-nu-latn')}</div>`;
     return openPrintWindow(p.mrn || 'ملف مريض', body);
   }
 
@@ -263,7 +263,7 @@
       </table>
       <h2>النتائج</h2>
       <table><thead><tr><th>الفحص</th><th>النتيجة</th><th>الوحدة</th><th>المرجع</th><th>ملاحظة</th></tr></thead><tbody>${rows}</tbody></table>
-      <div class="foot">تمت الطباعة من نظام المستشفى — ${new Date().toLocaleString('ar-EG')}</div>`;
+      <div class="foot">تمت الطباعة من نظام المستشفى — ${new Date().toLocaleString('ar-EG-u-nu-latn')}</div>`;
     return openPrintWindow('نتيجة معمل', body);
   }
 
@@ -280,7 +280,7 @@
       </table>
       <h2>الاستنتاج</h2><p style="white-space:pre-wrap">${esc(report.impression || '-')}</p>
       <h2>التفاصيل</h2><p style="white-space:pre-wrap">${esc(report.findings || '-')}</p>
-      <div class="foot">تمت الطباعة من نظام المستشفى — ${new Date().toLocaleString('ar-EG')}</div>`;
+      <div class="foot">تمت الطباعة من نظام المستشفى — ${new Date().toLocaleString('ar-EG-u-nu-latn')}</div>`;
     return openPrintWindow('تقرير أشعة', body);
   }
 
@@ -301,7 +301,7 @@
       <table><thead><tr><th>الوقت</th><th>الشكوى</th><th>التشخيص</th><th>الخطة</th></tr></thead><tbody>${notes}</tbody></table>
       <h2>الطلبات</h2>
       <table><thead><tr><th>النوع</th><th>العناصر</th><th>الحالة</th></tr></thead><tbody>${orders}</tbody></table>
-      <div class="foot">تمت الطباعة من نظام المستشفى — ${new Date().toLocaleString('ar-EG')}</div>`;
+      <div class="foot">تمت الطباعة من نظام المستشفى — ${new Date().toLocaleString('ar-EG-u-nu-latn')}</div>`;
     return openPrintWindow('ملخص زيارة', body);
   }
 
@@ -311,7 +311,7 @@
     const rows = (tableRows || []).map(r => `<tr>${r.map(c => `<td>${esc(c ?? '')}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${(tableHeaders || []).length || 1}">لا توجد بيانات</td></tr>`;
     const body = `
       <div class="head"><div><div class="brand">المستشفى التخصصي</div><div class="sub">${esc(subtitle || title)}</div></div>
-      <div class="meta"><div>${new Date().toLocaleString('ar-EG')}</div></div></div>
+      <div class="meta"><div>${new Date().toLocaleString('ar-EG-u-nu-latn')}</div></div></div>
       ${meta ? `<table>${meta}</table>` : ''}
       <h2>${esc(title)}</h2>
       <table><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table>
@@ -334,7 +334,7 @@
       <div class="center"><div class="brand">المستشفى التخصصي</div><div class="sub">${esc(title)}</div></div>
       ${big != null ? `<div class="big">${esc(big)}</div>` : ''}
       <table>${rows.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v ?? '—')}</td></tr>`).join('')}</table>
-      <div class="foot center">${esc(note || '')}<br>${new Date().toLocaleString('ar-EG')}</div>`;
+      <div class="foot center">${esc(note || '')}<br>${new Date().toLocaleString('ar-EG-u-nu-latn')}</div>`;
     return openPrintWindow(title, body, { slip: true });
   }
 

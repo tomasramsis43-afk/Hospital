@@ -20,7 +20,6 @@
 </head>
 <body data-page="organization">
   <div class="app-layout"><main class="main-content">
-    <header class="top-header"><div><h1>الهيكل التنظيمي والتكليفات</h1><span class="list-meta">إدارة الأقسام والتكليفات الفعالة دون منح صلاحيات خارج نطاق القسم.</span></div><div class="header-actions"></div></header>
     <div class="page-content">
     <div id="message" role="status"></div>
     <section class="org-grid">
@@ -64,7 +63,7 @@
       } catch (err) { message(err.message || 'تعذر تحميل الهيكل التنظيمي', 'error'); }
     }
     $('assignmentForm').addEventListener('submit', async (event) => { event.preventDefault(); const form = new FormData(event.currentTarget); try { await api('/organization/assignments', { method:'POST', body: JSON.stringify({ userId:Number(form.get('userId')), departmentId:Number(form.get('departmentId')), startsAt:form.get('startsAt') || undefined, endsAt:form.get('endsAt') || undefined, isPrimary:form.get('isPrimary') === 'on' }) }); event.currentTarget.reset(); message('تم حفظ التكليف'); load(); } catch (err) { message(err.message || 'تعذر حفظ التكليف', 'error'); } });
-    $('refresh').addEventListener('click', load); load();
+    $('refresh')?.addEventListener('click', load); load();
   </script>
 </body>
 </html>

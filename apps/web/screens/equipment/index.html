@@ -27,14 +27,6 @@
 </head>
 <body>
   <div class="app-layout"><main class="main-content">
-    <header class="top-header">
-      <div><h1>صيانة الأجهزة</h1>
-          <button class="btn" type="button" id="printPageBtn" style="margin-inline-start:auto">طباعة</button><span class="list-meta" id="userName"></span></div>
-      <div class="header-actions">
-        <button class="btn" type="button" id="langToggle"></button>
-        <button class="btn" type="button" id="themeToggle"></button>
-      </div>
-    </header>
     <div class="page-content">
       <p id="msg" role="status"></p>
       
@@ -133,7 +125,7 @@
       if(!list.length){const tr=document.createElement('tr');const td=document.createElement('td');td.colSpan=4;td.textContent='لا سجلات صيانة';td.style.textAlign='center';tr.append(td);tb.append(tr);return;}
       for(const m of list){
         const tr=document.createElement('tr');
-        tr.innerHTML=html`<td>${m.assetCode || m.assetName || '—'}</td><td>${m.maintenanceType}</td><td>${m.nextDue||'—'}</td><td>${m.performedAt?new Date(m.performedAt).toLocaleDateString('ar-EG'):'—'}</td>`;
+        tr.innerHTML=html`<td>${m.assetCode || m.assetName || '—'}</td><td>${m.maintenanceType}</td><td>${m.nextDue||'—'}</td><td>${m.performedAt?new Date(m.performedAt).toLocaleDateString('ar-EG-u-nu-latn'):'—'}</td>`;
         tb.append(tr);
       }
     }
@@ -153,9 +145,7 @@
     $('refresh').onclick=()=>loadAll().catch(e=>msg(e.message,true));
     $('refreshMaint').onclick=()=>loadMaint().catch(e=>msg(e.message,true));
 
-    i18n.initToggle($('langToggle'));
-    if(typeof session!=='undefined'&&session.user)$('userName').textContent=session.user.fullName||'';
-    i18n.ready.then(()=>{initTheme($('themeToggle'));document.body.append(Object.assign(document.createElement('script'),{src:'../../assets/js/nav.js'}));return Promise.all([loadAll(),loadMaint()]);}).catch(e=>msg(e.message,true));
+    i18n.ready.then(()=>{initTheme(null);document.body.append(Object.assign(document.createElement('script'),{src:'../../assets/js/nav.js'}));return Promise.all([loadAll(),loadMaint()]);}).catch(e=>msg(e.message,true));
   </script>
 </body>
 </html>

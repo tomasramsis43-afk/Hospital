@@ -9,7 +9,6 @@
   </style>
 </head>
 <body data-page="approvals"><div class="app-layout"><main class="main-content">
-  <header class="top-header"><div><h1>إدارة الاعتمادات</h1><span class="list-meta">الطلبات تمر بالمراحل المحددة ولا يمكن اعتماد الطلب بواسطة منشئه.</span></div><div class="header-actions"><button id="refresh" class="btn btn-secondary">تحديث</button></div></header>
   <div class="page-content">
   <div id="message" role="status"></div>
   <section class="approval-grid"><article class="approval-card"><h2>مسارات الاعتماد</h2><div id="workflows" class="approval-list"><div>جارٍ التحميل…</div></div></article><article class="approval-card"><h2>الطلبات قيد المراجعة</h2><div id="requests" class="approval-list"><div>جارٍ التحميل…</div></div></article></section>
@@ -24,5 +23,5 @@
     $('requests').innerHTML = requests.map((r)=>`<div class="approval-item"><header><strong>#${esc(r.id)} · ${esc(r.workflowCode)}</strong><small>${esc(r.status)}</small></header><p>الكيان: ${esc(r.entityType)} / ${esc(r.entityId)}<br>المرحلة الحالية: ${esc(r.currentStepNo)}${r.amount ? `<br>المبلغ: ${esc(r.amount)}` : ''}</p><div class="approval-actions"><button class="btn btn-primary" data-action="approve" data-id="${r.id}">اعتماد</button><button class="btn btn-secondary" data-action="return" data-id="${r.id}">إرجاع للتعديل</button><button class="btn btn-danger" data-action="reject" data-id="${r.id}">رفض</button></div></div>`).join('') || '<div>لا توجد طلبات معلقة</div>';
     document.querySelectorAll('[data-action]').forEach((button)=>button.addEventListener('click',async()=>{const note=prompt('ملاحظة الإجراء (اختياري)')||undefined;try{await api(`/approvals/requests/${button.dataset.id}/action`,{action:button.dataset.action,note},{method:'POST'});say('تم تسجيل الإجراء');load();}catch(e){say(e.message||'تعذر تنفيذ الإجراء','error');}}));
   } catch(e){say(e.message||'تعذر تحميل الاعتمادات','error');} }
-  $('refresh').addEventListener('click',load); load();
+  $('refresh')?.addEventListener('click',load); load();
 </script></body></html>

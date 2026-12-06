@@ -38,18 +38,6 @@
 <body>
   <div class="app-layout">
     <main class="main-content">
-      <header class="top-header">
-        <div>
-          <strong style="font-size:1.15rem">الخزينة</strong>
-          <span style="color:var(--color-text-muted); margin-right:12px; font-size:0.9rem">اعتماد الفواتير والتحصيل والورديات</span>
-        </div>
-        <div class="header-actions">
-          <span class="muted" id="userName"></span>
-          <button class="btn" type="button" id="langToggle"></button>
-          <button class="btn" type="button" id="themeToggle"></button>
-        </div>
-      </header>
-
       <div class="page-content">
         <p class="message" id="message" role="status"></p>
         <div class="cashier-grid">
@@ -237,7 +225,7 @@
           kv('محصّل هذه الوردية', `${money(shift.collected?.total)} ج.م · ${shift.collected?.paymentsCount || 0} عملية`, true),
           kv('نقدي / بطاقة / تحويل', `${money(shift.collected?.cash)} / ${money(shift.collected?.card)} / ${money(shift.collected?.transfer)}`),
           kv('استردادات', `${money(shift.collected?.refunds)} ج.م`),
-          kv('بدأت', new Date(shift.openedAt).toLocaleString('ar-EG'))
+          kv('بدأت', new Date(shift.openedAt).toLocaleString('ar-EG-u-nu-latn'))
         );
         const actions = document.createElement('div');
         actions.className = 'actions';
@@ -318,7 +306,7 @@
         title.textContent = inv.patientName || `مريض #${inv.patientId}`;
         const meta = document.createElement('div');
         meta.className = 'muted';
-        meta.textContent = `${inv.invoiceNumber} · ${inv.patientMrn || ''} · ${new Date(inv.sentAt || inv.createdAt).toLocaleString('ar-EG')}`;
+        meta.textContent = `${inv.invoiceNumber} · ${inv.patientMrn || ''} · ${new Date(inv.sentAt || inv.createdAt).toLocaleString('ar-EG-u-nu-latn')}`;
         info.append(title, meta);
         const right = document.createElement('div');
         right.style.textAlign = 'left';
@@ -591,7 +579,7 @@
         const tr = document.createElement('tr');
         tr.style.cursor = 'pointer';
         tr.innerHTML = ''
-          + html`<td style="padding:6px;border-bottom:1px solid var(--color-border)">${p.createdAt ? new Date(p.createdAt).toLocaleString('ar-EG') : ''}</td>`
+          + html`<td style="padding:6px;border-bottom:1px solid var(--color-border)">${p.createdAt ? new Date(p.createdAt).toLocaleString('ar-EG-u-nu-latn') : ''}</td>`
           + html`<td style="padding:6px;border-bottom:1px solid var(--color-border)">${kindAr[p.kind] || p.kind}</td>`
           + html`<td style="padding:6px;border-bottom:1px solid var(--color-border)">${p.invoiceNumber || ''}</td>`
           + html`<td style="padding:6px;border-bottom:1px solid var(--color-border)">${p.patientName || ''} <span class="muted">${p.patientMrn || ''}</span></td>`
@@ -638,7 +626,6 @@
     $('returnBtn').addEventListener('click', (e) => run(e.currentTarget, returnToReception));
 
     $('refundBtn').disabled = !canRefund;
-    $('userName').textContent = session.user?.fullName || '';
     if (!session.token) session.logout();
 
     
@@ -652,8 +639,7 @@
     });
 
     i18n.ready.then(() => {
-      initTheme($('themeToggle'));
-      i18n.initToggle($('langToggle'));
+      initTheme(null);
       document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
       // The inbox refreshes itself while the treasury is looking at it
       setInterval(() => {
