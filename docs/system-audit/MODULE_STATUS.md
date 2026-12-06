@@ -27,4 +27,4 @@ Legend: ✅ working core | ⚠️ partial | ❌ missing/broken | 🧪 tests exis
 | Reports/Dashboard | ⚠️ | ✅ | ✅ | | ✅ | UI was static; wire to API |
 | Settings/Users | ✅ | ✅ | ✅ | roles | ✅ | |
 | Equipment | ⚠️ | ⚠️ | ⚠️ | | ⚠️ | thin |
-| HR/Payroll | ❌ | ❌ | ❌ | | ❌ | out of current code |
+| HR/Payroll | ⚠️ | ✅ | ✅ | accounting | ✅ | employees, attendance, payroll with Egyptian insurance and income tax (0038), journal on approve and pay 🧪 |
