@@ -171,7 +171,7 @@
   });
 
   // Specialty -> doctors of that specialty only -> clinic names of that specialty
-  let FALLBACK_SPECS = ['عام', 'باطنة', 'أطفال', 'جراحة', 'عظام', 'نساء وتوليد', 'جلدية'];
+  const FALLBACK_SPECS = ['عام', 'باطنة', 'أطفال', 'جراحة', 'عظام', 'نساء وتوليد', 'جلدية'];
   const opt = (value, text) => { const o = document.createElement('option'); o.value = value; o.textContent = text; return o; };
   function renderSpecs() {
     // Specialties from doctors + clinic catalog + defaults so the list is never empty
@@ -225,30 +225,25 @@
   (async () => {
     $('day').value = todayCairo();
     $('fWeekday').innerHTML = Object.entries(WEEKDAYS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
-    try {
-      const specs = await api('/specialties');
-      if (Array.isArray(specs) && specs.length) FALLBACK_SPECS = specs;
-    } catch (_) {}
-    // Doctors come from HR only (employees with is_doctor)
-    let hrErr = null;
-    const hrDoctors = await api('/hr/doctors').catch((e) => { hrErr = e; return []; });
+    let loadErr = null;
+    const [systemDoctors, hrDoctors] = await Promise.all([
+      api('/users/doctors').catch((e) => { loadErr = e; return []; }),
+      api('/hr/doctors').catch((e) => { loadErr = loadErr || e; return []; })
+    ]);
+    const userList = Array.isArray(systemDoctors) ? systemDoctors : [];
     const hrList = Array.isArray(hrDoctors) ? hrDoctors : [];
-    doctors = []; // system users no longer used as schedule providers
-    providers = hrList.map((d) => ({
-      ...d,
-      id: d.employeeId || d.id,
-      doctorType: 'employee'
-    }));
+    doctors = userList;
+    providers = [
+      ...userList.map((d) => ({ ...d, doctorType: 'user' })),
+      ...hrList.map((d) => ({ ...d, id: d.employeeId || d.id, doctorType: 'employee' }))
+    ];
     const cat = await api('/clinics').catch(() => []);
     clinicCatalog = Array.isArray(cat) ? cat : (cat.data || cat.items || []);
     renderSpecs();
     if (!providers.length) {
-      const bits = ['لم يُعثر على أطباء من الموارد البشرية'];
-      if (hrErr) bits.push(hrErr.message || 'فشل تحميل /hr/doctors');
-      bits.push('من شاشة HR: أضِف موظفاً وفعّل «طبيب» وأدخل التخصصات');
-      say(bits.join(' — '), 'error');
+      say((loadErr ? loadErr.message + ' — ' : '') + 'لا يوجد أطباء بعد. أضِف طبيباً من الإعدادات (دور doctor) أو من الموارد البشرية', 'error');
     } else {
-      say(`تم تحميل ${providers.length} طبيب من الموارد البشرية`, 'success');
+      say(`جاهز · ${providers.length} طبيب`, 'success');
     }
     if (canManage) { $('templates').hidden = false; loadTemplates().catch((e) => say(e.message, 'error')); }
     loadDay();
