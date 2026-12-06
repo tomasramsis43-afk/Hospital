@@ -28,6 +28,7 @@ const ledger = require('./modules/ledger/ledger.service');
 const contracts = require('./modules/contracts/contracts.service');
 const hr = require('./modules/hr/hr.service');
 const employeeFiles = require('./modules/hr/employee-files.service');
+const leaves = require('./modules/hr/leaves.service');
 const organization = require('./modules/organization/organization.service');
 const approvals = require('./modules/approvals/approval.service');
 const quality = require('./modules/quality/quality.service');
@@ -697,6 +698,28 @@ function buildApiRouter() {
       res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(document.fileName)}`);
       res.send(bytes);
     }));
+  r.get('/hr/leaves', authenticate, requirePermission('hr:read'), wrap(async (req, res) => {
+    res.json(await leaves.listLeaves(req.user, {
+      status: req.query.status || null, employeeId: parseInt(req.query.employeeId, 10) || null, year: parseInt(req.query.year, 10) || null }));
+  }));
+  r.get('/hr/leaves/types', authenticate, requirePermission('hr:read'), wrap(async (req, res) => {
+    res.json(Object.entries(leaves.LEAVE_TYPES).map(([id, name]) => ({ id, name })));
+  }));
+  r.get('/hr/leaves/balance/:employeeId', authenticate, requirePermission('hr:read'), employeeParam, wrap(async (req, res) => {
+    res.json(await leaves.getBalance(req.params.employeeId, req.query.year, req.user));
+  }));
+  r.post('/hr/leaves', authenticate, requirePermission('hr:manage'), wrap(async (req, res) => {
+    res.status(201).json(await leaves.requestLeave(req.body || {}, req.user));
+  }));
+  r.post('/hr/leaves/:id/approve', authenticate, requirePermission('hr:manage'), intParam, wrap(async (req, res) => {
+    res.json(await leaves.decide(req.params.id, 'approve', (req.body || {}).note, req.user));
+  }));
+  r.post('/hr/leaves/:id/reject', authenticate, requirePermission('hr:manage'), intParam, wrap(async (req, res) => {
+    res.json(await leaves.decide(req.params.id, 'reject', (req.body || {}).note, req.user));
+  }));
+  r.post('/hr/leaves/:id/cancel', authenticate, requirePermission('hr:manage'), intParam, wrap(async (req, res) => {
+    res.json(await leaves.cancelLeave(req.params.id, req.user));
+  }));
   r.get('/hr/attendance', authenticate, requirePermission('hr:read'), wrap(async (req, res) => {
     res.json(await hr.listAttendance(req.user, { date: req.query.date }));
   }));

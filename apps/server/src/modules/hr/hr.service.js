@@ -162,6 +162,7 @@ function mapProfile(r) {
     licenseNumber: r.license_number || null,
     licenseExpiry: dateOnly(r.license_expiry),
     qualifications: r.qualifications || null,
+    annualLeaveDays: r.annual_leave_days != null ? Number(r.annual_leave_days) : 21,
     notes: r.notes || null,
     isActive: r.is_active,
     hasAccount: !!r.user_id,
@@ -189,6 +190,11 @@ function readPersonal(data) {
   if (g !== undefined) { if (g && !['male', 'female'].includes(g)) bad('النوع غير صحيح', 'gender'); out.gender = g; }
   const m = blankToNull(data.maritalStatus);
   if (m !== undefined) { if (m && !MARITAL.includes(m)) bad('الحالة الاجتماعية غير صحيحة', 'maritalStatus'); out.marital_status = m; }
+  if (data.annualLeaveDays !== undefined && data.annualLeaveDays !== null && data.annualLeaveDays !== '') {
+    const n = Number(data.annualLeaveDays);
+    if (!Number.isInteger(n) || n < 0 || n > 60) bad('رصيد الإجازة السنوية بين 0 و60 يوماً', 'annualLeaveDays');
+    out.annual_leave_days = n;
+  }
   const t = blankToNull(data.employmentType);
   if (t !== undefined) { if (t && !EMPLOYMENT_TYPES.includes(t)) bad('نوع التوظيف غير صحيح', 'employmentType'); out.employment_type = t || 'permanent'; }
 
@@ -493,7 +499,8 @@ async function generatePayroll({ year, month, workingDays = 30 }, user) {
       const att = await client.query(
         `SELECT
            COUNT(*) FILTER (WHERE status = 'present' AND check_in_at IS NOT NULL)::int AS present_days,
-           COUNT(*) FILTER (WHERE status = 'absent')::int AS absent_days
+           COUNT(*) FILTER (WHERE status = 'absent')::int AS absent_days,
+           COUNT(*) FILTER (WHERE status = 'leave')::int AS leave_days
          FROM attendance_records
          WHERE employee_id = $1 AND branch_id = $2
            AND work_date >= make_date($3,$4,1)
@@ -502,9 +509,10 @@ async function generatePayroll({ year, month, workingDays = 30 }, user) {
       );
       const presentDays = att.rows[0].present_days || 0;
       const absentDays = att.rows[0].absent_days || 0;
+      const leaveDays = att.rows[0].leave_days || 0; // paid leave counts as a paid day
       const base = Number(e.base_salary) || 0;
       // If no attendance recorded, assume full month (avoid zeroing everyone before attendance use)
-      const ratio = (presentDays + absentDays) === 0 ? 1 : Math.min(1, presentDays / wd);
+      const ratio = (presentDays + absentDays + leaveDays) === 0 ? 1 : Math.min(1, (presentDays + leaveDays) / wd);
       const earned = egyptPayroll.round2(base * ratio);
       const absenceDeduction = egyptPayroll.round2(base - earned);
       const { insuranceEmployee, insuranceEmployer, incomeTax } = egyptPayroll.calculate({ base, earned });
