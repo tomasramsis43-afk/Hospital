@@ -246,6 +246,19 @@
     if (!hasOwnPrint) actions.prepend(printBtn);
   }
 
+  if (!header) {
+    // Screens without a top header still need the phone menu button
+    toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'sidebar-toggle sidebar-toggle-floating';
+    toggle.setAttribute('aria-label', tr('القائمة', 'Menu'));
+    toggle.setAttribute('aria-expanded', 'false');
+    toggle.innerHTML =
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
+    toggle.addEventListener('click', () => setSidebar(!aside.classList.contains('open')));
+    document.body.append(toggle);
+  }
+
   backdrop.addEventListener('click', () => setSidebar(false));
   aside.querySelectorAll('.sidebar-link').forEach((link) => {
     link.addEventListener('click', () => setSidebar(false));
