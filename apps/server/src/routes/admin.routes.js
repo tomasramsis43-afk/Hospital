@@ -10,6 +10,7 @@ const ledger = require('../modules/ledger/ledger.service');
 const hr = require('../modules/hr/hr.service');
 const employeeFiles = require('../modules/hr/employee-files.service');
 const leaves = require('../modules/hr/leaves.service');
+const shifts = require('../modules/hr/shifts.service');
 const organization = require('../modules/organization/organization.service');
 const approvals = require('../modules/approvals/approval.service');
 const masterEdit = require('../modules/master/master-edit');
@@ -150,6 +151,25 @@ function registerAdminRoutes(r) {
   }));
   r.post('/hr/leaves/:id/cancel', authenticate, requirePermission('hr:manage'), intParam, wrap(async (req, res) => {
     res.json(await leaves.cancelLeave(req.params.id, req.user));
+  }));
+  // Staff shifts: templates and the weekly roster (writes need hr:manage)
+  r.get('/hr/shifts/templates', authenticate, requirePermission('hr:read'), wrap(async (req, res) => {
+    res.json(await shifts.listTemplates(req.user, { all: req.query.all === '1' }));
+  }));
+  r.post('/hr/shifts/templates', authenticate, requirePermission('hr:manage'), wrap(async (req, res) => {
+    res.status(201).json(await shifts.saveTemplate(req.body || {}, req.user));
+  }));
+  r.get('/hr/shifts/roster', authenticate, requirePermission('hr:read'), wrap(async (req, res) => {
+    res.json(await shifts.getRoster(req.user, { from: req.query.from, days: req.query.days, department: req.query.department || null }));
+  }));
+  r.post('/hr/shifts/assign', authenticate, requirePermission('hr:manage'), wrap(async (req, res) => {
+    res.json(await shifts.assign(req.body || {}, req.user));
+  }));
+  r.post('/hr/shifts/clear', authenticate, requirePermission('hr:manage'), wrap(async (req, res) => {
+    res.json(await shifts.clear(req.body || {}, req.user));
+  }));
+  r.post('/hr/shifts/copy-week', authenticate, requirePermission('hr:manage'), wrap(async (req, res) => {
+    res.json(await shifts.copyWeek(req.body || {}, req.user));
   }));
   r.get('/hr/attendance', authenticate, requirePermission('hr:read'), wrap(async (req, res) => {
     res.json(await hr.listAttendance(req.user, { date: req.query.date }));

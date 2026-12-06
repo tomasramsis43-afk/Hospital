@@ -38,6 +38,16 @@
     .pf-group legend { font-weight: 700; font-size: .92rem; padding: 0 0 0 8px; }
     .pf-hint { font-size: .8rem; color: var(--color-text-muted); margin-top: 4px; }
     .pf-end { margin-top: 14px; padding: 12px; border: 1px dashed var(--color-border); border-radius: 12px; }
+    .roster { border-collapse: collapse; width: 100%; min-width: 880px; }
+    .roster th, .roster td { border: 1px solid var(--color-border); padding: 6px 8px; text-align: center; font-size: .85rem; }
+    .roster th small { display: block; font-weight: 400; color: var(--color-text-muted); }
+    .roster td.who { text-align: start; min-width: 150px; font-weight: 600; }
+    .roster td.who small { display: block; font-weight: 400; color: var(--color-text-muted); }
+    .roster select { width: 100%; min-width: 92px; height: 34px; }
+    .roster td.leave { background: #f3dedb; color: #8a3a33; font-size: .8rem; }
+    .roster tr.cover td { background: var(--color-surface-soft, #f4f4f4); font-size: .8rem; }
+    .roster .low { color: #a84a43; font-weight: 700; }
+    .tpl-row { display: flex; gap: 10px; align-items: center; padding: 4px 0; flex-wrap: wrap; }
   </style>
 </head>
 <body>
@@ -175,6 +185,33 @@
               <select id="lvStatus"><option value="pending">في انتظار القرار</option><option value="approved">المعتمدة</option><option value="rejected">المرفوضة</option><option value="cancelled">الملغاة</option><option value="">الكل</option></select></div>
           </div>
           <div id="leaveList" class="muted">جارٍ التحميل…</div>
+        </section>
+        <section class="panel" id="shiftPanel">
+          <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+            <h2 style="margin:0">جدول الورديات <small class="muted" id="shRange"></small></h2>
+            <div class="row" style="gap:6px">
+              <button class="btn" type="button" id="shPrev">‹ الأسبوع السابق</button>
+              <button class="btn" type="button" id="shToday">هذا الأسبوع</button>
+              <button class="btn" type="button" id="shNext">الأسبوع القادم ›</button>
+            </div>
+          </div>
+          <p class="muted" style="margin:6px 0 0">اختر وردية لكل موظف في كل يوم (وردية واحدة يومياً). أيام الإجازة المعتمدة تظهر مقفولة. تحت الجدول عدد الموظفين في كل وردية.</p>
+          <p class="msg error" id="shiftErr" role="alert"></p>
+          <div class="toolbar">
+            <div class="field"><label for="shDept">القسم</label><select id="shDept"></select></div>
+            <button class="btn" type="button" id="shCopy">نسخ هذا الأسبوع للأسبوع القادم</button>
+            <button class="btn" type="button" id="shManage">إدارة الورديات</button>
+          </div>
+          <div id="shTemplates" class="pf-group" hidden>
+            <div id="shTplList"></div>
+            <form id="shTplForm" class="pf-grid" style="margin-top:10px" novalidate>
+              <div class="field"><label for="shName">اسم الوردية</label><input id="shName" maxlength="60" /></div>
+              <div class="field"><label for="shStart">من</label><input id="shStart" type="time" value="08:00" /></div>
+              <div class="field"><label for="shEnd">إلى</label><input id="shEnd" type="time" value="16:00" /></div>
+              <div class="field"><label>&nbsp;</label><button class="btn btn-primary" type="submit" style="height:40px">إضافة وردية</button></div>
+            </form>
+          </div>
+          <div id="rosterBox" class="muted">جارٍ التحميل…</div>
         </section>
         <section class="panel">
           <h2>مسير الرواتب</h2>
@@ -391,6 +428,116 @@
       } catch (err) { $('leaveErr').textContent = err.message; } finally { $('lvSave').disabled = false; }
     });
 
+    // ---- shifts roster ----
+    let shWeek = null; let shTemplates = [];
+    const pad2 = (n) => String(n).padStart(2, '0');
+    const isoOf = (d) => `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
+    const addIso = (iso, n) => isoOf(new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86400000));
+    function weekStartOf(iso) { // Saturday-based week
+      const d = new Date(`${iso}T12:00:00Z`);
+      return addIso(iso, -((d.getUTCDay() + 1) % 7));
+    }
+    shWeek = weekStartOf(new Date().toLocaleDateString('en-CA'));
+    const dayLabel = (iso) => ({ name: new Date(`${iso}T12:00:00Z`).toLocaleDateString('ar-EG', { weekday: 'long', timeZone: 'UTC' }),
+      sub: new Date(`${iso}T12:00:00Z`).toLocaleDateString('ar-EG-u-nu-latn', { day: 'numeric', month: 'numeric', timeZone: 'UTC' }) });
+    const shErr = (m) => { $('shiftErr').textContent = m || ''; };
+
+    function fillShiftDepartments() {
+      const sel = $('shDept'); const keep = sel.value;
+      const deps = [...new Set(employees.filter((e) => e.isActive).map((e) => (e.department || '').trim() || 'عام'))].sort((a, b) => a.localeCompare(b, 'ar'));
+      sel.replaceChildren(new Option('كل الأقسام', ''), ...deps.map((d) => new Option(d, d)));
+      sel.value = keep;
+    }
+    async function loadShiftTemplates() {
+      shTemplates = await api('/hr/shifts/templates?all=1');
+      const box = $('shTplList'); box.replaceChildren();
+      for (const t of shTemplates) {
+        const row = document.createElement('div'); row.className = 'tpl-row';
+        const name = document.createElement('strong'); name.textContent = t.name;
+        const time = document.createElement('span'); time.className = 'muted'; time.textContent = `${t.startTime} – ${t.endTime}${t.overnight ? ' (تمتد لليوم التالي)' : ''}`;
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.textContent = t.isActive ? 'إيقاف' : 'تفعيل';
+        b.onclick = async () => {
+          try { await api('/hr/shifts/templates', { ...t, isActive: !t.isActive }); await loadShiftTemplates(); await loadRoster(); }
+          catch (err) { shErr(err.message); }
+        };
+        row.append(name, time, b); box.append(row);
+      }
+    }
+    async function loadRoster() {
+      shErr('');
+      const qs = new URLSearchParams({ from: shWeek, days: '7' });
+      if ($('shDept').value) qs.set('department', $('shDept').value);
+      const data = await api('/hr/shifts/roster?' + qs);
+      const box = $('rosterBox');
+      if (!data.rows.length) { box.textContent = 'لا يوجد موظفون في هذا القسم'; return; }
+      const table = document.createElement('table'); table.className = 'roster';
+      const head = document.createElement('tr');
+      head.append(Object.assign(document.createElement('th'), { textContent: 'الموظف' }));
+      for (const d of data.dates) {
+        const th = document.createElement('th'); const l = dayLabel(d);
+        th.textContent = l.name; const sm = document.createElement('small'); sm.textContent = l.sub; th.append(sm); head.append(th);
+      }
+      const thead = document.createElement('thead'); thead.append(head);
+      const tb = document.createElement('tbody');
+      for (const r of data.rows) {
+        const tr = document.createElement('tr');
+        const who = document.createElement('td'); who.className = 'who'; who.textContent = r.fullName;
+        const sm = document.createElement('small'); sm.textContent = [r.department, r.jobTitle].filter(Boolean).join(' · '); who.append(sm);
+        tr.append(who);
+        for (const d of data.dates) {
+          const c = r.cells[d]; const td = document.createElement('td');
+          if (c.leave) { td.className = 'leave'; td.textContent = 'إجازة'; tr.append(td); continue; }
+          const sel = document.createElement('select');
+          sel.append(new Option('—', ''), ...data.shifts.map((s) => new Option(`${s.name} ${s.startTime}`, s.id)));
+          sel.value = c.shiftId ? String(c.shiftId) : '';
+          sel.onchange = async () => {
+            try {
+              if (!sel.value) await api('/hr/shifts/clear', { employeeId: r.employeeId, from: d, to: d });
+              else await api('/hr/shifts/assign', { employeeId: r.employeeId, shiftId: Number(sel.value), from: d, to: d });
+              await loadRoster();
+            } catch (err) { shErr(err.message); await loadRoster(); }
+          };
+          td.append(sel); tr.append(td);
+        }
+        tb.append(tr);
+      }
+      for (const s of data.shifts) {
+        const tr = document.createElement('tr'); tr.className = 'cover';
+        tr.append(Object.assign(document.createElement('td'), { className: 'who', textContent: `عدد ${s.name}` }));
+        for (const d of data.dates) {
+          const n = data.coverage[d][s.id] || 0;
+          const td = document.createElement('td'); td.textContent = n; if (!n) td.className = 'low'; tr.append(td);
+        }
+        tb.append(tr);
+      }
+      table.append(thead, tb);
+      const wrap = document.createElement('div'); wrap.style.overflowX = 'auto'; wrap.append(table);
+      box.replaceChildren(wrap);
+      $('shRange').textContent = `${dayLabel(data.dates[0]).sub} – ${dayLabel(data.dates[6]).sub}`;
+    }
+    const goWeek = (n) => { shWeek = addIso(shWeek, n); loadRoster().catch((e) => shErr(e.message)); };
+    $('shPrev').onclick = () => goWeek(-7);
+    $('shNext').onclick = () => goWeek(7);
+    $('shToday').onclick = () => { shWeek = weekStartOf(new Date().toLocaleDateString('en-CA')); loadRoster().catch((e) => shErr(e.message)); };
+    $('shDept').addEventListener('change', () => loadRoster().catch((e) => shErr(e.message)));
+    $('shManage').onclick = () => { $('shTemplates').hidden = !$('shTemplates').hidden; };
+    $('shCopy').onclick = async () => {
+      if (!confirm('نسخ جدول هذا الأسبوع للأسبوع القادم؟ الأيام اللي فيها ورديات موجودة أو إجازات معتمدة ما بتتغيرش.')) return;
+      try {
+        const r = await api('/hr/shifts/copy-week', { weekStart: shWeek });
+        msg(`تم نسخ ${r.copied} وردية للأسبوع القادم`);
+        shWeek = r.targetWeekStart; await loadRoster();
+      } catch (err) { shErr(err.message); }
+    };
+    $('shTplForm').addEventListener('submit', async (ev) => {
+      ev.preventDefault(); shErr('');
+      try {
+        await api('/hr/shifts/templates', { name: $('shName').value, startTime: $('shStart').value, endTime: $('shEnd').value });
+        $('shName').value = '';
+        await loadShiftTemplates(); await loadRoster();
+      } catch (err) { shErr(err.message); }
+    });
+
     const normalizeEmployeeSearch = (value) => String(value ?? '').normalize('NFKC').toLocaleLowerCase('ar-EG').replace(/\s+/g, ' ').trim();
 
     function renderEmployees() {
@@ -470,6 +617,7 @@
       if (departments.includes(selectedDepartment)) departmentSelect.value = selectedDepartment;
       renderEmployees();
       fillLeaveEmployees();
+      fillShiftDepartments();
     }
 
     $('empSearch').addEventListener('input', renderEmployees);
@@ -634,6 +782,7 @@
         } catch (_) {}
       }
       await loadSpecialtyList();
+      loadShiftTemplates().then(loadRoster).catch((e) => shErr(e.message));
       loadLeaveTypes().then(loadLeaves).catch((e) => { $('leaveErr').textContent = e.message; });
       return Promise.all([loadEmployees(), loadPayroll()]);
     }).catch((e) => msg(e.message, true));
