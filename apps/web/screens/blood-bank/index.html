@@ -12,7 +12,7 @@
     .two-col{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:var(--space-6);align-items:start}
     table{width:100%;border-collapse:collapse} th,td{padding:10px 12px;border-bottom:1px solid var(--color-border);text-align:right;font-size:.9rem}
     th{color:var(--color-text-muted);font-size:.78rem}
-    #msg{min-height:1.3em;margin-bottom:10px} #msg.error{color:#b42318} #msg.ok{color:#027a48}
+    #msg{min-height:1.3em;margin-bottom:10px} #msg.error{color:var(--color-danger)} #msg.ok{color:var(--color-success)}
     .summary-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:16px}
     .sum-card{background:var(--color-surface-soft);border:1px solid var(--color-border);border-radius:12px;padding:12px;text-align:center}
     .sum-card strong{display:block;font-size:1.3rem;color:var(--color-accent)}
@@ -31,12 +31,12 @@
     <section class="panel"><h2>إضافة وحدة</h2>
       <form id="addForm">
         <div class="field-row">
-          <div class="field"><label>الفصيلة *</label><select id="bloodType"><option>A+</option><option>A-</option><option>B+</option><option>B-</option><option>AB+</option><option>AB-</option><option>O+</option><option>O-</option></select></div>
-          <div class="field"><label>الحجم</label><input id="volumeMl" type="number" value="450" min="50" max="600" /></div>
+          <div class="field"><label for="bloodType">الفصيلة *</label><select id="bloodType"><option>A+</option><option>A-</option><option>B+</option><option>B-</option><option>AB+</option><option>AB-</option><option>O+</option><option>O-</option></select></div>
+          <div class="field"><label for="volumeMl">الحجم</label><input id="volumeMl" type="number" value="450" min="50" max="600" /></div>
         </div>
         <div class="field-row">
-          <div class="field"><label>الصلاحية *</label><input id="expiryDate" type="date" required /></div>
-          <div class="field"><label>المتبرع</label><input id="donorId" /></div>
+          <div class="field"><label for="expiryDate">الصلاحية *</label><input id="expiryDate" type="date" required /></div>
+          <div class="field"><label for="donorId">المتبرع</label><input id="donorId" /></div>
         </div>
         <div class="actions"><button class="btn btn-primary" type="submit">حفظ</button></div>
       </form>
@@ -44,8 +44,8 @@
     <section class="panel"><h2>صرف لمريض</h2>
       <form id="issueForm">
         <div class="field-row">
-          <div class="field"><label>معرّف الوحدة *</label><input id="unitId" required inputmode="numeric" /></div>
-          <div class="field"><label>معرّف المريض *</label><input id="patientId" required inputmode="numeric" /></div>
+          <div class="field"><label for="unitId">معرّف الوحدة *</label><input id="unitId" required inputmode="numeric" /></div>
+          <div class="field"><label for="patientId">معرّف المريض *</label><input id="patientId" required inputmode="numeric" /></div>
         </div>
         <div class="actions"><button class="btn btn-primary" type="submit">صرف</button></div>
       </form>

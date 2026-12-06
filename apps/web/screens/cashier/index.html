@@ -16,18 +16,18 @@
     .invoice-row:hover, .invoice-row.active { background: var(--color-bg); }
     .amount { font-weight: 700; font-size: 1.05rem; color: var(--color-midnight-navy); white-space: nowrap; }
     .status-badge { font-size: 0.72rem; padding: 2px 10px; border-radius: 20px; font-weight: 500; white-space: nowrap; }
-    .status-sent { background: rgba(14,140,155,0.18); color: #8a6f18; }
-    .status-approved { background: rgba(74,111,165,0.12); color: #4a6fa5; }
-    .status-returned { background: rgba(245,158,11,0.18); color: #92400e; }
-    .status-partial { background: rgba(74,111,165,0.12); color: #4a6fa5; }
-    .status-paid { background: rgba(94,128,104,0.14); color: #4f735c; }
-    .status-voided { background: rgba(180,84,75,0.1); color: #a84a43; }
+    .status-sent { background: var(--color-accent-soft); color: var(--color-warning); }
+    .status-approved { background: var(--color-accent-soft); color: var(--color-accent); }
+    .status-returned { background: var(--color-warning-soft); color: var(--color-warning); }
+    .status-partial { background: var(--color-accent-soft); color: var(--color-accent); }
+    .status-paid { background: var(--color-success-soft); color: var(--color-success); }
+    .status-voided { background: var(--color-danger-soft); color: var(--color-danger); }
     .field { margin-bottom: 10px; }
     .field label { display: block; font-size: 0.8rem; color: var(--color-text-muted); margin-bottom: 4px; }
     .field input, .field select { width: 100%; padding: 10px; border: 1px solid var(--color-border); border-radius: 10px; font: inherit; background: var(--color-bg); color: var(--color-text-primary); }
     .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
-    .message { min-height: 22px; font-size: 0.9rem; color: #4f735c; }
-    .message.error { color: #a84a43; }
+    .message { min-height: 22px; font-size: 0.9rem; color: var(--color-success); }
+    .message.error { color: var(--color-danger); }
     .muted { color: var(--color-text-muted); font-size: 0.82rem; }
     .money-lg { font-size: 1.7rem; font-weight: 700; color: var(--color-midnight-navy); }
     .kv { display: flex; justify-content: space-between; padding: 4px 0; font-size: 0.88rem; }
@@ -126,7 +126,7 @@
   </div>
 
   <script src="../../assets/js/i18n.js"></script>
-  <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/edit-dialog.js"></script><script src="../../assets/js/api.js"></script>
   <script src="../../assets/js/print.js"></script>
   <script>
     const $ = (id) => document.getElementById(id);
@@ -199,8 +199,11 @@
         btn.className = 'btn';
         btn.type = 'button';
         btn.textContent = 'إقفال';
-        btn.addEventListener('click', () => {
-          const value = window.prompt(`رصيد إقفال ${s.userName}`, money(s.expectedBalance));
+        btn.addEventListener('click', async () => {
+          const value = await HospitalEdit.ask({
+            title: `إقفال وردية ${s.userName}`, label: 'رصيد الإقفال الفعلي (ج.م)', value: money(s.expectedBalance),
+            hint: `المتوقع: ${money(s.expectedBalance)} ج.م`, saveLabel: 'إقفال الوردية', type: 'number', min: 0, step: '0.01'
+          });
           if (value == null) return;
           run(btn, async () => {
             const closed = await api(`/shifts/${s.id}/close`, { closingBalance: String(value) },
@@ -235,8 +238,11 @@
         close.textContent = 'إقفال الوردية';
         close.disabled = !canCloseShift;
         close.title = canCloseShift ? '' : 'يقفل الوردية مشرف الخزينة (فصل مهام)';
-        close.addEventListener('click', () => {
-          const value = window.prompt('رصيد الإقفال الفعلي', money(shift.expectedBalance));
+        close.addEventListener('click', async () => {
+          const value = await HospitalEdit.ask({
+            title: 'إقفال الوردية', label: 'رصيد الإقفال الفعلي (ج.م)', value: money(shift.expectedBalance),
+            hint: `المتوقع: ${money(shift.expectedBalance)} ج.م`, saveLabel: 'إقفال الوردية', type: 'number', min: 0, step: '0.01'
+          });
           if (value == null) return;
           run(close, async () => {
             const closed = await api(`/shifts/${shift.id}/close`, { closingBalance: String(value) },
@@ -366,7 +372,7 @@
         yes.textContent = paid ? `تأكيد الإلغاء ورد ${money(r.paidAmount)}` : 'تأكيد الإلغاء';
         yes.addEventListener('click', () => run(yes, async () => {
           if (paid && !returned.checked) throw new Error('استلم الإيصال الأصلي من المريض ثم أكد ذلك');
-          if (!window.confirm(`تأكيد إلغاء الفاتورة ${r.invoiceNumber}؟`)) return;
+          if (!await HospitalEdit.confirm(`تأكيد إلغاء الفاتورة ${r.invoiceNumber}؟`, { danger: true, confirmLabel: 'تأكيد الإلغاء' })) return;
           const out = await api(`/invoices/cancel-requests/${r.id}/approve`,
             paid ? { refundMethod: refundMethod.value, originalReceiptReturned: true } : {}, { idempotencyKey: newKey() });
           notify(out.refund
@@ -380,7 +386,7 @@
         no.type = 'button';
         no.textContent = 'رفض';
         no.addEventListener('click', () => run(no, async () => {
-          const note = window.prompt('سبب رفض الإلغاء (يظهر للاستقبال)');
+          const note = await HospitalEdit.ask({ title: 'رفض طلب الإلغاء', label: 'سبب الرفض (يظهر للاستقبال)', type: 'textarea', maxLength: 500, saveLabel: 'رفض الطلب' });
           if (!note || !note.trim()) return;
           await api(`/invoices/cancel-requests/${r.id}/reject`, { note: note.trim() }, { idempotencyKey: newKey() });
           notify('تم رفض طلب الإلغاء، الفاتورة كما هي');
@@ -513,7 +519,7 @@
     }
 
     async function returnToReception() {
-      const reason = window.prompt('سبب الإرجاع للاستقبال');
+      const reason = await HospitalEdit.ask({ title: 'إرجاع الفاتورة للاستقبال', label: 'سبب الإرجاع', type: 'textarea', maxLength: 500, saveLabel: 'إرجاع' });
       if (!reason || !reason.trim()) return;
       await api(`/invoices/${selected.id}/return`, { reason: reason.trim() },
         { idempotencyKey: newKey(), ifMatch: selected.version });
@@ -522,19 +528,24 @@
     }
 
     async function refund() {
-      const amount = window.prompt('مبلغ الاسترداد', money(selected.paidAmount));
-      if (amount == null) return;
-      const reason = window.prompt('سبب الاسترداد');
-      if (!reason || !reason.trim()) return;
+      const input = await HospitalEdit.form({
+        title: 'استرداد مبلغ',
+        saveLabel: 'تسجيل الاسترداد',
+        fields: [
+          { name: 'amount', label: 'مبلغ الاسترداد (ج.م)', type: 'number', min: 0.01, max: Number(selected.paidAmount) || undefined, step: '0.01', required: true, value: money(selected.paidAmount), hint: `المدفوع: ${money(selected.paidAmount)} ج.م` },
+          { name: 'reason', label: 'سبب الاسترداد', type: 'textarea', required: true, maxLength: 500 }
+        ]
+      });
+      if (!input || !input.reason.trim()) return;
       await api(`/invoices/${selected.id}/refund`, {
-        amount: String(amount), method: $('payMethod').value, reason: reason.trim()
+        amount: String(input.amount), method: $('payMethod').value, reason: input.reason.trim()
       }, { idempotencyKey: newKey(), ifMatch: selected.version });
       notify('تم تسجيل الاسترداد');
       await openInvoice(selected.id);
     }
 
     async function voidInvoice() {
-      const reason = window.prompt('سبب إلغاء الفاتورة');
+      const reason = await HospitalEdit.ask({ title: 'إلغاء الفاتورة', label: 'سبب الإلغاء', type: 'textarea', maxLength: 500, saveLabel: 'إلغاء الفاتورة' });
       if (!reason || !reason.trim()) return;
       await api(`/invoices/${selected.id}/void`, { reason: reason.trim() },
         { idempotencyKey: newKey(), ifMatch: selected.version });

@@ -2,6 +2,12 @@
  * Shared edit dialog: HospitalEdit.open({ title, fields, onSave })
  * field: { name, label, type = 'text' | 'textarea' | 'select' | 'date' | 'time' | 'number' | 'tel', value, options: [[value, label]], required, hint }
  * onSave(values) may throw; the message is shown inside the dialog and it stays open.
+ *
+ * Replacements for the browser's prompt/confirm/alert (they are unvalidated, unstyled and do not work in Electron):
+ *   await HospitalEdit.form({ title, fields })            -> { name: value } or null when cancelled
+ *   await HospitalEdit.ask({ title, label, type, ... })   -> the entered string or null when cancelled
+ *   await HospitalEdit.confirm(message, { danger })       -> true / false
+ *   await HospitalEdit.notice(message)                    -> resolves when closed
  */
 (function (global) {
   function build(field) {
@@ -23,6 +29,8 @@
       input.type = field.type || 'text';
       if (field.type === 'number') input.step = field.step || 'any';
       if (field.min != null) input.min = field.min;
+      if (field.max != null) input.max = field.max;
+      if (field.type === 'number') input.inputMode = 'decimal';
     }
     input.id = id;
     input.name = field.name;
@@ -128,5 +136,78 @@
     });
   }
 
-  global.HospitalEdit = { open, changed, patient };
+  /** Promise wrapper around open(): resolves with the values, or null if the dialog is dismissed. */
+  function form({ title, fields, saveLabel = 'تأكيد' }) {
+    return new Promise((resolve) => {
+      let saved = false;
+      const dialog = open({
+        title,
+        fields,
+        saveLabel,
+        onSave: async (values) => { saved = true; resolve(values); }
+      });
+      dialog.addEventListener('close', () => { if (!saved) resolve(null); });
+    });
+  }
+
+  /** One field. Amounts: { type: 'number', min: 0, step: '0.01' } so the browser validates them. */
+  async function ask({ title, label, type = 'text', value = '', required = true, hint, min, max, step, maxLength, saveLabel }) {
+    const out = await form({
+      title,
+      saveLabel,
+      fields: [{ name: 'value', label: label || title, type, value, required, hint, min, max, step, maxLength }]
+    });
+    return out ? out.value : null;
+  }
+
+  function messageDialog(message, { title, buttons }) {
+    return new Promise((resolve) => {
+      const dialog = document.createElement('dialog');
+      dialog.className = 'edit-dialog edit-dialog-compact';
+      dialog.setAttribute('role', 'alertdialog');
+      const box = document.createElement('div');
+      if (title) {
+        const head = document.createElement('h2');
+        head.textContent = title;
+        box.append(head);
+      }
+      const text = document.createElement('p');
+      text.className = 'edit-dialog-message';
+      text.textContent = message;
+      const actions = document.createElement('div');
+      actions.className = 'actions';
+      let result = buttons[buttons.length - 1].value;
+      for (const b of buttons) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = b.className;
+        btn.textContent = b.label;
+        btn.addEventListener('click', () => { result = b.value; dialog.close(); });
+        actions.append(btn);
+      }
+      box.append(text, actions);
+      dialog.append(box);
+      dialog.addEventListener('close', () => { dialog.remove(); resolve(result); });
+      document.body.append(dialog);
+      dialog.showModal();
+      // Focus the safe choice (the last button is the cancel / close button).
+      actions.lastElementChild.focus();
+    });
+  }
+
+  function confirmDialog(message, { title = 'تأكيد', confirmLabel = 'تأكيد', cancelLabel = 'إلغاء', danger = false } = {}) {
+    return messageDialog(message, {
+      title,
+      buttons: [
+        { label: confirmLabel, value: true, className: danger ? 'btn btn-danger' : 'btn btn-primary' },
+        { label: cancelLabel, value: false, className: 'btn' }
+      ]
+    });
+  }
+
+  function notice(message, { title, closeLabel = 'إغلاق' } = {}) {
+    return messageDialog(String(message), { title, buttons: [{ label: closeLabel, value: undefined, className: 'btn btn-primary' }] });
+  }
+
+  global.HospitalEdit = { open, changed, patient, form, ask, confirm: confirmDialog, notice };
 })(window);

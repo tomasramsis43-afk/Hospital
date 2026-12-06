@@ -8,13 +8,13 @@
     .cs-bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:16px}
     .cs-bar h1{margin:0;font-size:1.3rem;flex:1;min-width:180px}
     .cs-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:14px;margin-bottom:28px}
-    .cs-card{background:var(--surface,#fff);border:1px solid var(--border,#dfe6df);border-radius:16px;padding:16px;display:grid;gap:8px;border-inline-start:5px solid #3E5C4C}
-    .cs-card.absent{border-inline-start-color:#b3412f}.cs-card.covered{border-inline-start-color:#CDA62F}
+    .cs-card{background:var(--color-surface);border:1px solid var(--color-border);border-radius:16px;padding:16px;display:grid;gap:8px;border-inline-start:5px solid var(--color-success)}
+    .cs-card.absent{border-inline-start-color:var(--color-danger)}.cs-card.covered{border-inline-start-color:var(--color-warning)}
     .cs-card header{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
-    .cs-card h3{margin:0;font-size:1.02rem}.cs-card small,.muted{color:var(--muted,#66756b)}
-    .cs-badge{font-size:.78rem;padding:3px 10px;border-radius:999px;background:#e8f0ea;color:#2E4A3B;white-space:nowrap}
-    .absent .cs-badge{background:#f8e3df;color:#8f2e20}.covered .cs-badge{background:#f6efd5;color:#7a6212}
-    .cs-warn{background:#fbeceA;color:#8f2e20;border-radius:10px;padding:8px 10px;font-size:.88rem}
+    .cs-card h3{margin:0;font-size:1.02rem}.cs-card small,.muted{color:var(--color-text-muted)}
+    .cs-badge{font-size:.78rem;padding:3px 10px;border-radius:999px;background:var(--color-success-soft);color:var(--color-success);white-space:nowrap}
+    .absent .cs-badge{background:var(--color-danger-soft);color:var(--color-danger)}.covered .cs-badge{background:var(--color-warning-soft);color:var(--color-warning)}
+    .cs-warn{background:var(--color-danger-soft);color:var(--color-danger);border-radius:10px;padding:8px 10px;font-size:.88rem}
     .cs-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}
     .cs-form{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px 14px;align-items:end;margin-top:10px}
     .cs-form label{display:grid;gap:5px;font-size:.85rem;font-weight:600;min-width:0}
@@ -22,10 +22,10 @@
     .cs-form select:disabled{opacity:.6;cursor:not-allowed}
     .cs-form .cs-submit{height:40px;width:100%}
     table.cs-table{width:100%;border-collapse:collapse;font-size:.92rem}
-    .cs-table th,.cs-table td{padding:8px 10px;border-bottom:1px solid var(--border,#e3e9e3);text-align:start}
+    .cs-table th,.cs-table td{padding:8px 10px;border-bottom:1px solid var(--color-border);text-align:start}
     .cs-table tr.off{opacity:.5}
-    #msg{min-height:22px;margin-bottom:8px}#msg.error{color:#9d2d2d}#msg.success{color:#276542}
-    dialog{border:1px solid var(--border,#dfe6df);border-radius:16px;padding:20px;min-width:min(380px,92vw)}
+    #msg{min-height:22px;margin-bottom:8px}#msg.error{color:var(--color-danger)}#msg.success{color:var(--color-success)}
+    dialog{border:1px solid var(--color-border);border-radius:16px;padding:20px;min-width:min(380px,92vw)}
     dialog::backdrop{background:rgba(20,30,25,.35)}dialog form{display:grid;gap:12px}
     dialog label{display:grid;gap:4px;font-size:.9rem}
   </style>
@@ -69,7 +69,7 @@
     <div class="cs-actions"><button class="btn btn-primary" value="ok" id="dOk">حفظ</button><button class="btn btn-secondary" value="cancel" formnovalidate>إغلاق</button></div>
   </form></dialog>
 </div></main></div>
-<script src="../../assets/js/i18n.js"></script><script src="../../assets/js/api.js"></script><script src="../../assets/js/nav.js"></script>
+<script src="../../assets/js/i18n.js"></script><script src="../../assets/js/edit-dialog.js"></script><script src="../../assets/js/api.js"></script><script src="../../assets/js/nav.js"></script>
 <script>
   const $ = (id) => document.getElementById(id);
   const WEEKDAYS = { 1: 'الاثنين', 2: 'الثلاثاء', 3: 'الأربعاء', 4: 'الخميس', 5: 'الجمعة', 6: 'السبت', 7: 'الأحد' };
@@ -142,7 +142,7 @@
     const b = ev.target.closest('[data-act]'); if (!b) return;
     const row = rows.find((r) => r.id === Number(b.dataset.id)); if (!row) return;
     if (b.dataset.act === 'restore') {
-      if (!confirm(`تأكيد: ${row.doctorName} حضر وتعود مواعيده له؟`)) return;
+      if (!await HospitalEdit.confirm(`تأكيد: ${row.doctorName} حضر وتعود مواعيده له؟`)) return;
       try { const res = await api(`/clinic-absences/${row.absenceId}/restore`, {}); say(`تم إلغاء الغياب وإرجاع ${res.movedBack} موعد`); loadDay(); } catch (e) { say(e.message, 'error'); }
       return;
     }

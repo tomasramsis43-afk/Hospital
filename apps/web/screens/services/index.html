@@ -45,8 +45,8 @@
     .row-actions { display: flex; flex-wrap: wrap; gap: 6px; }
     .row-actions .btn { padding: 6px 12px; font-size: 0.8rem; }
     #msg { min-height: 1.4em; margin-bottom: 12px; font-size: 0.9rem; }
-    #msg.error { color: #b42318; }
-    #msg.ok { color: #027a48; }
+    #msg.error { color: var(--color-danger); }
+    #msg.ok { color: var(--color-success); }
     @media (max-width: 960px) { .services-layout { grid-template-columns: 1fr; } }
   </style>
   <link rel="stylesheet" href="../../assets/css/theme.css" />
@@ -161,61 +161,12 @@
       </div>
     </main>
   </div>
-  <script src="../../assets/js/i18n.js">
-  async function fillSpecialtyList() {
-    try {
-      const list = await api('/specialties');
-      const dl = document.getElementById('specialtyList');
-      if (!dl || !Array.isArray(list)) return;
-      dl.replaceChildren(...list.map((s) => { const o = document.createElement('option'); o.value = s; return o; }));
-    } catch (_) {}
-  }
-  if (typeof session !== 'undefined' && session.token) fillSpecialtyList();
-</script>
-  <script>document.getElementById('printPageBtn')?.addEventListener('click',()=>window.print());
-  async function fillSpecialtyList() {
-    try {
-      const list = await api('/specialties');
-      const dl = document.getElementById('specialtyList');
-      if (!dl || !Array.isArray(list)) return;
-      dl.replaceChildren(...list.map((s) => { const o = document.createElement('option'); o.value = s; return o; }));
-    } catch (_) {}
-  }
-  if (typeof session !== 'undefined' && session.token) fillSpecialtyList();
-</script>
-  <script src="../../assets/js/api.js">
-  async function fillSpecialtyList() {
-    try {
-      const list = await api('/specialties');
-      const dl = document.getElementById('specialtyList');
-      if (!dl || !Array.isArray(list)) return;
-      dl.replaceChildren(...list.map((s) => { const o = document.createElement('option'); o.value = s; return o; }));
-    } catch (_) {}
-  }
-  if (typeof session !== 'undefined' && session.token) fillSpecialtyList();
-</script>
-  <script src="../../assets/js/edit.js">
-  async function fillSpecialtyList() {
-    try {
-      const list = await api('/specialties');
-      const dl = document.getElementById('specialtyList');
-      if (!dl || !Array.isArray(list)) return;
-      dl.replaceChildren(...list.map((s) => { const o = document.createElement('option'); o.value = s; return o; }));
-    } catch (_) {}
-  }
-  if (typeof session !== 'undefined' && session.token) fillSpecialtyList();
-</script>
-  <script src="../../assets/js/print.js">
-  async function fillSpecialtyList() {
-    try {
-      const list = await api('/specialties');
-      const dl = document.getElementById('specialtyList');
-      if (!dl || !Array.isArray(list)) return;
-      dl.replaceChildren(...list.map((s) => { const o = document.createElement('option'); o.value = s; return o; }));
-    } catch (_) {}
-  }
-  if (typeof session !== 'undefined' && session.token) fillSpecialtyList();
-</script>
+  <script src="../../assets/js/i18n.js"></script>
+  <script>document.getElementById('printPageBtn')?.addEventListener('click',()=>window.print());</script>
+  <script src="../../assets/js/edit-dialog.js"></script>
+  <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/edit.js"></script>
+  <script src="../../assets/js/print.js"></script>
   <script>
     const $ = (id) => document.getElementById(id);
     const cats = {
@@ -302,12 +253,17 @@
         btnPrice.className = 'btn';
         btnPrice.textContent = 'تغيير السعر';
         btnPrice.addEventListener('click', async () => {
-          const p = prompt('السعر الجديد (ج.م)', x.price);
-          if (p === null) return;
-          const reason = prompt('سبب التغيير');
-          if (!reason || !reason.trim()) { msg('يجب كتابة سبب التغيير', true); return; }
+          const input = await HospitalEdit.form({
+            title: 'تغيير سعر الخدمة',
+            saveLabel: 'تسجيل السعر',
+            fields: [
+              { name: 'price', label: 'السعر الجديد (ج.م)', type: 'number', min: 0, step: '0.01', required: true, value: x.price },
+              { name: 'reason', label: 'سبب التغيير', type: 'textarea', required: true, maxLength: 500 }
+            ]
+          });
+          if (!input) return;
           try {
-            await api('/services/' + x.id + '/price', { price: p, reason: reason.trim() }, { method: 'PUT' });
+            await api('/services/' + x.id + '/price', { price: input.price, reason: input.reason }, { method: 'PUT' });
             msg('تم تسجيل السعر الجديد');
             await load();
           } catch (e) { msg(e.message || 'فشل التحديث', true); }
@@ -317,14 +273,19 @@
         btnVat.className = 'btn';
         btnVat.textContent = 'تغيير الضريبة';
         btnVat.addEventListener('click', async () => {
-          const v = prompt('نسبة الضريبة (%)، اكتب 0 للمعفاة', x.vatRate ?? 0);
-          if (v === null) return;
-          const rate = Number(v);
+          const input = await HospitalEdit.form({
+            title: 'تغيير نسبة الضريبة',
+            saveLabel: 'تسجيل النسبة',
+            fields: [
+              { name: 'vat', label: 'نسبة الضريبة (%)', type: 'number', min: 0, max: 100, step: '0.01', required: true, value: x.vatRate ?? 0, hint: 'اكتب 0 للخدمة المعفاة' },
+              { name: 'reason', label: 'سبب التغيير', type: 'textarea', required: true, maxLength: 500 }
+            ]
+          });
+          if (!input) return;
+          const rate = Number(input.vat);
           if (!Number.isFinite(rate) || rate < 0 || rate > 100) { msg('النسبة يجب أن تكون بين 0 و100', true); return; }
-          const reason = prompt('سبب التغيير');
-          if (!reason || !reason.trim()) { msg('يجب كتابة سبب التغيير', true); return; }
           try {
-            await api('/services/' + x.id + '/vat', { vatRate: rate, reason: reason.trim() }, { method: 'PUT' });
+            await api('/services/' + x.id + '/vat', { vatRate: rate, reason: input.reason }, { method: 'PUT' });
             msg('تم تسجيل نسبة الضريبة');
             await load();
           } catch (e) { msg(e.message || 'فشل التحديث', true); }
@@ -336,8 +297,8 @@
         btnHist.addEventListener('click', async () => {
           try {
             const history = await api('/services/' + x.id + '/history');
-            if (!history.length) { alert('لا يوجد سجل أسعار لهذه الخدمة.'); return; }
-            alert(history.map((v) => (String(v.old_price ?? '—') + ' ← ' + v.new_price + ' | ' + (v.reason || ''))).join('\\n'));
+            if (!history.length) { await HospitalEdit.notice('لا يوجد سجل أسعار لهذه الخدمة.', { title: 'سجل الأسعار' }); return; }
+            await HospitalEdit.notice(history.map((v) => (String(v.old_price ?? '—') + ' ← ' + v.new_price + ' | ' + (v.reason || ''))).join('\n'), { title: 'سجل الأسعار' });
           } catch (e) { msg(e.message || 'فشل جلب السجل', true); }
         });
         const btnEdit = document.createElement('button');

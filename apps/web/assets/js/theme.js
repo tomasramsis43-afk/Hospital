@@ -13,6 +13,10 @@
     const saved = localStorage.getItem('theme') || 'light';
     apply(saved);
     if (button) {
+      // The button only shows an icon, so give it an accessible name.
+      const name = document.documentElement.lang === 'en' ? 'Toggle light / dark mode' : 'تبديل الوضع الفاتح / الداكن';
+      button.setAttribute('aria-label', name);
+      button.title = name;
       button.innerHTML = saved === 'dark' ? SUN : MOON;
       button.addEventListener('click', () => {
         const current = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';

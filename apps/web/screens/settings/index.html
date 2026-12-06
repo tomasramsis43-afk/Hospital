@@ -19,7 +19,7 @@
     .badge{display:inline-block;padding:2px 8px;border-radius:999px;background:var(--color-bg);font-size:.72rem;margin:1px}
     .badge.off{opacity:.5;text-decoration:line-through}
     #msg{min-height:1.3em;margin-bottom:10px}
-    #msg.error{color:#b42318}#msg.ok{color:#027a48}
+    #msg.error{color:var(--color-danger)}#msg.ok{color:var(--color-success)}
     .filters{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px;align-items:end}
     .filters .field{margin:0;min-width:140px}
     @media(max-width:960px){.two-col{grid-template-columns:1fr}}
@@ -57,13 +57,13 @@
             <form id="staffForm">
               <input type="hidden" id="editId" />
               <div class="field-row">
-                <div class="field"><label>اسم المستخدم *</label><input id="username" required autocomplete="off" /></div>
-                <div class="field"><label>الاسم الكامل *</label><input id="fullName" required /></div>
+                <div class="field"><label for="username">اسم المستخدم *</label><input id="username" required autocomplete="off" /></div>
+                <div class="field"><label for="fullName">الاسم الكامل *</label><input id="fullName" required /></div>
               </div>
               <div class="field-row">
-                <div class="field"><label id="passwordLabel">كلمة المرور * (12+)</label><input id="password" type="password" minlength="12" autocomplete="new-password" /></div>
+                <div class="field"><label id="passwordLabel" for="password">كلمة المرور * (12+)</label><input id="password" type="password" minlength="12" autocomplete="new-password" /></div>
                 <div class="field">
-                  <label>التخصصات (للأطباء — من قائمة النظام)</label>
+                  <label for="specialties">التخصصات (للأطباء — من قائمة النظام)</label>
                   <input id="specialties" list="specialtyList" maxlength="500" placeholder="باطنة، أطفال" />
                   <datalist id="specialtyList"></datalist>
                 </div>
@@ -95,11 +95,11 @@
               <button class="btn" type="button" id="refreshUsers">تحديث</button>
             </div>
             <div class="filters">
-              <div class="field"><label>بحث</label><input id="q" placeholder="اسم أو مستخدم" /></div>
-              <div class="field"><label>الدور</label>
+              <div class="field"><label for="q">بحث</label><input id="q" placeholder="اسم أو مستخدم" /></div>
+              <div class="field"><label for="roleFilter">الدور</label>
                 <select id="roleFilter"><option value="">الكل</option></select>
               </div>
-              <div class="field"><label>الحالة</label>
+              <div class="field"><label for="activeFilter">الحالة</label>
                 <select id="activeFilter">
                   <option value="">الكل</option>
                   <option value="true">نشط</option>

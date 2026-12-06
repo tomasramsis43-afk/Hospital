@@ -16,18 +16,18 @@
     <p class="list-meta" style="margin-bottom:16px">سيتم مراجعة الطلب من الاستقبال وتأكيده</p>
     <p id="msg" role="status"></p>
     <form id="form">
-      <div class="field"><label>الاسم الكامل *</label><input id="fullName" required maxlength="200" /></div>
-      <div class="field"><label>الهاتف *</label><input id="phone" required maxlength="30" /></div>
-      <div class="field"><label>الرقم القومي</label><input id="nationalId" maxlength="30" /></div>
-      <div class="field"><label>التخصص *</label>
+      <div class="field"><label for="fullName">الاسم الكامل *</label><input id="fullName" required maxlength="200" /></div>
+      <div class="field"><label for="phone">الهاتف *</label><input id="phone" required maxlength="30" /></div>
+      <div class="field"><label for="nationalId">الرقم القومي</label><input id="nationalId" maxlength="30" /></div>
+      <div class="field"><label for="specialty">التخصص *</label>
         <select id="specialty" required>
           <option value="عام">عام</option><option value="باطنة">باطنة</option>
           <option value="أطفال">أطفال</option><option value="نساء وتوليد">نساء وتوليد</option>
           <option value="عظام">عظام</option><option value="قلب">قلب</option>
         </select>
       </div>
-      <div class="field"><label>الوقت المفضل</label><input id="preferredAt" type="datetime-local" /></div>
-      <div class="field"><label>ملاحظات</label><textarea id="notes" rows="2"></textarea></div>
+      <div class="field"><label for="preferredAt">الوقت المفضل</label><input id="preferredAt" type="datetime-local" /></div>
+      <div class="field"><label for="notes">ملاحظات</label><textarea id="notes" rows="2"></textarea></div>
       <div class="actions"><button class="btn btn-primary" type="submit">إرسال الطلب</button></div>
     </form>
   </div>
@@ -44,10 +44,10 @@
         const res=await fetch('/api/appointments/online',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
         const data=await res.json().catch(()=>({}));
         if(!res.ok) throw new Error(data.error?.message||'فشل الإرسال');
-        msgEl.style.color='#027a48';
+        msgEl.style.color='var(--color-success)';
         msgEl.textContent='تم إرسال الطلب رقم '+data.id+' بنجاح. سيتم التواصل معك.';
         $('form').reset();
-      }catch(err){msgEl.style.color='#b42318';msgEl.textContent=err.message;}
+      }catch(err){msgEl.style.color='var(--color-danger)';msgEl.textContent=err.message;}
     };
   </script>
 </body>

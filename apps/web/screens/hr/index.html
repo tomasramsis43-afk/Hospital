@@ -15,8 +15,8 @@
     table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
     th, td { text-align: right; padding: 8px; border-bottom: 1px solid var(--color-border); }
     .muted { color: var(--color-text-muted); }
-    .msg { min-height: 22px; color: #4f735c; }
-    .msg.error { color: #a84a43; }
+    .msg { min-height: 22px; color: var(--color-success); }
+    .msg.error { color: var(--color-danger); }
     .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; }
     .field { margin: 0; }
     .field label { display: block; font-size: 0.78rem; color: var(--color-text-muted); margin-bottom: 4px; }
@@ -29,8 +29,8 @@
     .employee-filters .field.search { flex: 2 1 240px; }
     .employee-filter-meta { margin: 4px 0 8px; }
     .employee-status { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: .78rem; }
-    .employee-status.active { color: #027a48; background: #ecfdf3; }
-    .employee-status.inactive { color: #b42318; background: #fef3f2; }
+    .employee-status.active { color: var(--color-success); background: var(--color-success-soft); }
+    .employee-status.inactive { color: var(--color-danger); background: var(--color-danger-soft); }
     .pf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px 14px; align-items: end; }
     .pf-grid .field input, .pf-grid .field select { width: 100%; box-sizing: border-box; min-width: 0; height: 40px; }
     .pf-grid .wide { grid-column: 1 / -1; }
@@ -51,19 +51,19 @@
             <h2>موظف جديد</h2>
             <form id="empForm" class="stack">
               <div class="row">
-                <div class="field"><label>الكود</label><input id="code" maxlength="40" placeholder="يُولَّد تلقائياً" /></div>
-                <div class="field"><label>الاسم *</label><input id="name" required maxlength="200" /></div>
+                <div class="field"><label for="code">الكود</label><input id="code" maxlength="40" placeholder="يُولَّد تلقائياً" /></div>
+                <div class="field"><label for="name">الاسم *</label><input id="name" required maxlength="200" /></div>
               </div>
               <div class="row">
-                <div class="field"><label>القسم</label><input id="dept" value="عام" maxlength="80" /></div>
-                <div class="field"><label>المسمى</label><input id="title" maxlength="120" /></div>
-                <div class="field"><label>الهاتف</label><input id="phone" maxlength="30" /></div>
+                <div class="field"><label for="dept">القسم</label><input id="dept" value="عام" maxlength="80" /></div>
+                <div class="field"><label for="title">المسمى</label><input id="title" maxlength="120" /></div>
+                <div class="field"><label for="phone">الهاتف</label><input id="phone" maxlength="30" /></div>
                 <div class="field"><label><input id="isDoctor" type="checkbox" /> طبيب</label></div>
-                <div class="field"><label>التخصصات (افصل بفاصلة — من قائمة النظام)</label>
+                <div class="field"><label for="specialties">التخصصات (افصل بفاصلة — من قائمة النظام)</label>
                   <input id="specialties" list="specialtyList" maxlength="500" placeholder="باطنة، أطفال" />
                   <datalist id="specialtyList"></datalist>
                 </div>
-                <div class="field"><label>الراتب الأساسي</label><input id="salary" type="number" min="0" step="0.01" value="0" /></div>
+                <div class="field"><label for="salary">الراتب الأساسي</label><input id="salary" type="number" min="0" step="0.01" value="0" /></div>
               </div>
               <button class="btn btn-primary" type="submit">حفظ الموظف</button>
             </form>
@@ -117,7 +117,7 @@
               <div class="pf-grid" id="endForm">
                 <div class="field"><label for="pEndDate">تاريخ انتهاء الخدمة</label><input id="pEndDate" type="date" /></div>
                 <div class="field"><label for="pEndReason">السبب</label><select id="pEndReason"><option>استقالة</option><option>انتهاء عقد</option><option>إنهاء خدمة</option><option>بلوغ سن المعاش</option><option>نقل</option><option>وفاة</option><option>أخرى</option></select></div>
-                <div class="field"><label>&nbsp;</label><button class="btn" type="button" id="endConfirm" style="height:40px;color:#a84a43">إنهاء الخدمة</button></div>
+                <div class="field"><label>&nbsp;</label><button class="btn" type="button" id="endConfirm" style="height:40px;color:var(--color-danger)">إنهاء الخدمة</button></div>
               </div>
               <div class="pf-hint" id="endHint"></div>
             </div>
@@ -127,16 +127,16 @@
               <h3>عقود العمل</h3>
               <form id="contractForm" class="stack">
                 <div class="row">
-                  <div class="field"><label>رقم العقد *</label><input id="contractNumber" required maxlength="80" /></div>
-                  <div class="field"><label>نوع العقد *</label><input id="contractType" required maxlength="60" placeholder="دائم، محدد المدة…" /></div>
+                  <div class="field"><label for="contractNumber">رقم العقد *</label><input id="contractNumber" required maxlength="80" /></div>
+                  <div class="field"><label for="contractType">نوع العقد *</label><input id="contractType" required maxlength="60" placeholder="دائم، محدد المدة…" /></div>
                 </div>
                 <div class="row">
-                  <div class="field"><label>بداية العقد *</label><input id="contractStart" type="date" required /></div>
-                  <div class="field"><label>نهاية العقد</label><input id="contractEnd" type="date" /></div>
-                  <div class="field"><label>الراتب التعاقدي</label><input id="contractSalary" type="number" min="0" step="0.01" value="0" required /></div>
-                  <div class="field"><label>الحالة</label><select id="contractStatus"><option value="active">ساري</option><option value="draft">مسودة</option><option value="expired">منتهي</option><option value="terminated">موقوف</option></select></div>
+                  <div class="field"><label for="contractStart">بداية العقد *</label><input id="contractStart" type="date" required /></div>
+                  <div class="field"><label for="contractEnd">نهاية العقد</label><input id="contractEnd" type="date" /></div>
+                  <div class="field"><label for="contractSalary">الراتب التعاقدي</label><input id="contractSalary" type="number" min="0" step="0.01" value="0" required /></div>
+                  <div class="field"><label for="contractStatus">الحالة</label><select id="contractStatus"><option value="active">ساري</option><option value="draft">مسودة</option><option value="expired">منتهي</option><option value="terminated">موقوف</option></select></div>
                 </div>
-                <div class="field"><label>ملاحظات</label><input id="contractNotes" maxlength="2000" /></div>
+                <div class="field"><label for="contractNotes">ملاحظات</label><input id="contractNotes" maxlength="2000" /></div>
                 <button class="btn btn-primary" type="submit">إضافة عقد</button>
               </form>
               <div id="contractList" class="muted" style="margin-top:12px">اختر موظفًا لعرض العقود</div>
@@ -145,10 +145,10 @@
               <h3>مستندات الموظف</h3>
               <form id="documentForm" class="stack">
                 <div class="row">
-                  <div class="field"><label>نوع المستند</label><select id="documentType"><option value="employment_contract">عقد عمل</option><option value="national_id">هوية</option><option value="qualification">مؤهل دراسي</option><option value="license">ترخيص مهني</option><option value="certificate">شهادة</option><option value="other">أخرى</option></select></div>
-                  <div class="field"><label>الملف (PDF / PNG / JPEG، حتى 5MB)</label><input id="documentFile" type="file" accept="application/pdf,image/png,image/jpeg" required /></div>
+                  <div class="field"><label for="documentType">نوع المستند</label><select id="documentType"><option value="employment_contract">عقد عمل</option><option value="national_id">هوية</option><option value="qualification">مؤهل دراسي</option><option value="license">ترخيص مهني</option><option value="certificate">شهادة</option><option value="other">أخرى</option></select></div>
+                  <div class="field"><label for="documentFile">الملف (PDF / PNG / JPEG، حتى 5MB)</label><input id="documentFile" type="file" accept="application/pdf,image/png,image/jpeg" required /></div>
                 </div>
-                <div class="field"><label>وصف</label><input id="documentDescription" maxlength="500" /></div>
+                <div class="field"><label for="documentDescription">وصف</label><input id="documentDescription" maxlength="500" /></div>
                 <button class="btn btn-primary" type="submit">رفع مستند مشفّر</button>
               </form>
               <div id="documentList" class="muted" style="margin-top:12px">اختر موظفًا لعرض المستندات</div>
@@ -179,9 +179,9 @@
         <section class="panel">
           <h2>مسير الرواتب</h2>
           <div class="row" style="margin-bottom:12px">
-            <div class="field"><label>سنة</label><input id="py" type="number" min="2020" max="2100" /></div>
-            <div class="field"><label>شهر</label><input id="pm" type="number" min="1" max="12" /></div>
-            <div class="field"><label>أيام العمل</label><input id="pwd" type="number" min="1" max="31" value="30" /></div>
+            <div class="field"><label for="py">سنة</label><input id="py" type="number" min="2020" max="2100" /></div>
+            <div class="field"><label for="pm">شهر</label><input id="pm" type="number" min="1" max="12" /></div>
+            <div class="field"><label for="pwd">أيام العمل</label><input id="pwd" type="number" min="1" max="31" value="30" /></div>
             <button class="btn btn-primary" type="button" id="genPay">توليد مسير</button>
           </div>
           <div id="payList" class="muted">—</div>
@@ -192,6 +192,7 @@
   </div>
   <script src="../../assets/js/i18n.js"></script>
   <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/edit-dialog.js"></script>
   <script src="../../assets/js/edit.js"></script>
   <script src="../../assets/js/print.js"></script>
   <script src="../../assets/js/theme.js"></script>
@@ -315,7 +316,7 @@
       } catch (err) { $('profileErr').textContent = err.message; } finally { $('profileSave').disabled = false; }
     });
     $('endConfirm').addEventListener('click', async () => {
-      if (!fileEmployee || !confirm(`تأكيد إنهاء خدمة ${fileEmployee.fullName}؟ يبقى ملفه محفوظاً ويخرج من الحضور والرواتب.`)) return;
+      if (!fileEmployee || !await HospitalEdit.confirm(`تأكيد إنهاء خدمة ${fileEmployee.fullName}؟ يبقى ملفه محفوظاً ويخرج من الحضور والرواتب.`, { danger: true, confirmLabel: 'إنهاء الخدمة' })) return;
       try {
         const r = await api(`/hr/employees/${fileEmployee.id}/terminate`, { date: $('pEndDate').value || undefined, reason: $('pEndReason').value });
         msg('تم إنهاء الخدمة' + (r.accountStillActive ? ' · الموظف له حساب على النظام، أوقفه من الإعدادات' : ''));
@@ -361,7 +362,7 @@
         const act = (label, path, confirmText) => {
           const b = document.createElement('button'); b.className = 'btn'; b.type = 'button'; b.textContent = label;
           b.onclick = async () => {
-            if (confirmText && !confirm(confirmText)) return;
+            if (confirmText && !await HospitalEdit.confirm(confirmText, { confirmLabel: label })) return;
             try { await api(`/hr/leaves/${l.id}/${path}`, {}); msg(label + ': تم'); await Promise.all([loadLeaves(), showLeaveBalance()]); }
             catch (err) { $('leaveErr').textContent = err.message; }
           };
@@ -593,7 +594,7 @@
 
     async function disburse(id, method) {
       const label = method === 'cash' ? 'الصندوق' : 'البنك';
-      if (!confirm('تأكيد صرف المسير من ' + label + ' وترحيل القيد؟')) return;
+      if (!await HospitalEdit.confirm('تأكيد صرف المسير من ' + label + ' وترحيل القيد؟', { confirmLabel: 'تأكيد الصرف' })) return;
       try {
         const res = await api('/hr/payroll/' + id + '/pay', { method });
         msg('تم الصرف' + (res.journal ? ' · قيد ' + res.journal : ''));

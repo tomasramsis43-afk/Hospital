@@ -12,7 +12,7 @@
     .two-col{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:var(--space-6);align-items:start}
     table{width:100%;border-collapse:collapse} th,td{padding:10px 12px;border-bottom:1px solid var(--color-border);text-align:right;font-size:.9rem}
     th{color:var(--color-text-muted);font-size:.78rem}
-    #msg{min-height:1.3em;margin-bottom:10px} #msg.error{color:#b42318} #msg.ok{color:#027a48}
+    #msg{min-height:1.3em;margin-bottom:10px} #msg.error{color:var(--color-danger)} #msg.ok{color:var(--color-success)}
     .summary-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:16px}
     .sum-card{background:var(--color-surface-soft);border:1px solid var(--color-border);border-radius:12px;padding:12px;text-align:center}
     .sum-card strong{display:block;font-size:1.3rem;color:var(--color-accent)}
@@ -30,18 +30,18 @@
     <section class="panel"><h2>عقد جديد</h2>
       <form id="form">
         <div class="field-row">
-          <div class="field"><label>اسم الشركة *</label><input id="companyName" required maxlength="200" /></div>
-          <div class="field"><label>رقم العقد *</label><input id="contractNumber" required maxlength="100" /></div>
+          <div class="field"><label for="companyName">اسم الشركة *</label><input id="companyName" required maxlength="200" /></div>
+          <div class="field"><label for="contractNumber">رقم العقد *</label><input id="contractNumber" required maxlength="100" /></div>
         </div>
         <div class="field-row">
-          <div class="field"><label>من *</label><input id="startDate" type="date" required /></div>
-          <div class="field"><label>إلى *</label><input id="endDate" type="date" required /></div>
+          <div class="field"><label for="startDate">من *</label><input id="startDate" type="date" required /></div>
+          <div class="field"><label for="endDate">إلى *</label><input id="endDate" type="date" required /></div>
         </div>
         <div class="field-row">
-          <div class="field"><label>تحمل الشركة %</label><input id="coveragePercent" type="number" min="0" max="100" value="70" /></div>
-          <div class="field"><label>تحمل المستشفى %</label><input id="hospitalSharePercent" type="number" min="0" max="100" value="10" /></div>
-          <div class="field"><label>تحمل المريض % (تلقائي)</label><input id="patientSharePercent" type="number" value="20" readonly /></div>
-          <div class="field"><label>حد أقصى لتحمل الشركة</label><input id="maxCoverageAmount" inputmode="decimal" /></div>
+          <div class="field"><label for="coveragePercent">تحمل الشركة %</label><input id="coveragePercent" type="number" min="0" max="100" value="70" /></div>
+          <div class="field"><label for="hospitalSharePercent">تحمل المستشفى %</label><input id="hospitalSharePercent" type="number" min="0" max="100" value="10" /></div>
+          <div class="field"><label for="patientSharePercent">تحمل المريض % (تلقائي)</label><input id="patientSharePercent" type="number" value="20" readonly /></div>
+          <div class="field"><label for="maxCoverageAmount">حد أقصى لتحمل الشركة</label><input id="maxCoverageAmount" inputmode="decimal" /></div>
         </div>
         <div class="actions"><button class="btn btn-primary" type="submit">حفظ</button></div>
       </form>
@@ -49,10 +49,10 @@
     <section class="panel"><h2>ربط مريض</h2>
       <form id="linkForm">
         <div class="field-row">
-          <div class="field"><label>معرّف المريض *</label><input id="patientId" required inputmode="numeric" /></div>
-          <div class="field"><label>معرّف العقد *</label><input id="linkContractId" required inputmode="numeric" /></div>
+          <div class="field"><label for="patientId">معرّف المريض *</label><input id="patientId" required inputmode="numeric" /></div>
+          <div class="field"><label for="linkContractId">معرّف العقد *</label><input id="linkContractId" required inputmode="numeric" /></div>
         </div>
-        <div class="field"><label>رقم العضوية</label><input id="membershipNumber" /></div>
+        <div class="field"><label for="membershipNumber">رقم العضوية</label><input id="membershipNumber" /></div>
         <div class="actions"><button class="btn btn-primary" type="submit">ربط</button></div>
       </form>
     </section>
@@ -60,20 +60,20 @@
     <section class="panel"><h2>سعر خدمة للعقد</h2>
       <form id="priceForm">
         <div class="field-row">
-          <div class="field"><label>معرّف العقد *</label><input id="priceContractId" required inputmode="numeric" /></div>
-          <div class="field"><label>معرّف الخدمة *</label><input id="priceServiceId" required inputmode="numeric" /></div>
+          <div class="field"><label for="priceContractId">معرّف العقد *</label><input id="priceContractId" required inputmode="numeric" /></div>
+          <div class="field"><label for="priceServiceId">معرّف الخدمة *</label><input id="priceServiceId" required inputmode="numeric" /></div>
         </div>
-        <div class="field"><label>السعر *</label><input id="priceValue" required inputmode="decimal" /></div>
+        <div class="field"><label for="priceValue">السعر *</label><input id="priceValue" required inputmode="decimal" /></div>
         <div class="actions"><button class="btn btn-primary" type="submit">حفظ السعر</button></div>
       </form>
     </section>
     <section class="panel"><h2>مطالبة شهرية</h2>
       <form id="claimForm">
         <div class="field-row">
-          <div class="field"><label>معرّف العقد *</label><input id="claimContractId" required inputmode="numeric" /></div>
-          <div class="field"><label>السنة *</label><input id="claimYear" required type="number" /></div>
+          <div class="field"><label for="claimContractId">معرّف العقد *</label><input id="claimContractId" required inputmode="numeric" /></div>
+          <div class="field"><label for="claimYear">السنة *</label><input id="claimYear" required type="number" /></div>
         </div>
-        <div class="field"><label>الشهر *</label><input id="claimMonth" required type="number" min="1" max="12" /></div>
+        <div class="field"><label for="claimMonth">الشهر *</label><input id="claimMonth" required type="number" min="1" max="12" /></div>
         <div class="actions"><button class="btn btn-primary" type="submit">إنشاء / تحديث المطالبة</button></div>
       </form>
       <div id="claimsList" style="margin-top:12px"></div>
