@@ -16,6 +16,7 @@ const outbox = require('../../jobs/outbox-relay');
 const ledger = require('../ledger/ledger.service');
 const auth = require('../auth/auth.service');
 const contracts = require('../contracts/contracts.service');
+const { nextQueueNumber } = require('../visits/visits.service');
 
 function requireDb() {
   if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'الفواتير تحتاج قاعدة بيانات', 503);
@@ -219,20 +220,20 @@ async function createInvoice({ visitId = null, patientId = null, specialty = nul
       const open = await client.query(
         `SELECT id, patient_id, branch_id FROM visits
          WHERE patient_id = $1 AND branch_id = $2 AND status = 'open'
-           AND ($3::int IS NULL OR (doctor_id = $3 AND opened_at::date = CURRENT_DATE))
+           AND ($3::int IS NULL OR (doctor_id = $3 AND (opened_at AT TIME ZONE 'Africa/Cairo')::date = (NOW() AT TIME ZONE 'Africa/Cairo')::date))
          ORDER BY opened_at DESC LIMIT 1 FOR UPDATE`,
         [pid, branchOf(user), doctorId]);
       if (open.rows[0]) {
         visit = open.rows[0];
       } else {
         const spec = (specialty && String(specialty).trim()) || 'عام';
+        // Same locked per-day counter (Cairo time) the rest of the system uses, so two desks never share a number
+        const queueNumber = await nextQueueNumber(client, branchOf(user), spec);
         const ins = await client.query(
           `INSERT INTO visits (visit_number, patient_id, specialty, visit_type, branch_id, opened_by, doctor_id, queue_number)
-           VALUES ('VIS' || lpad(nextval('visit_seq')::text, 8, '0'), $1, $2::text, 'clinic', $3::int, $4, $5,
-             COALESCE((SELECT COALESCE(MAX(queue_number),0)+1 FROM visits
-                       WHERE branch_id = $3::int AND specialty = $2::text AND opened_at::date = CURRENT_DATE), 1))
+           VALUES ('VIS' || lpad(nextval('visit_seq')::text, 8, '0'), $1, $2::text, 'clinic', $3::int, $4, $5, $6)
            RETURNING id, patient_id, branch_id`,
-          [pid, spec, branchOf(user), userId(user), doctorId]);
+          [pid, spec, branchOf(user), userId(user), doctorId, queueNumber]);
         visit = ins.rows[0];
       }
     } else {
