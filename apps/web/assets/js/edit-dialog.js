@@ -40,7 +40,7 @@
     return wrap;
   }
 
-  function open({ title, fields, onSave, saveLabel = 'حفظ التعديلات' }) {
+  function open({ title, fields, onSave, saveLabel = 'حفظ التعديلات', message }) {
     const dialog = document.createElement('dialog');
     dialog.className = 'edit-dialog';
     const form = document.createElement('form');
@@ -49,6 +49,12 @@
     head.textContent = title;
     const body = document.createElement('div');
     body.className = 'edit-dialog-body';
+    if (message) {
+      const note = document.createElement('p');
+      note.className = 'edit-dialog-message';
+      note.textContent = message;
+      body.append(note);
+    }
     fields.forEach((f) => body.append(build(f)));
     const error = document.createElement('p');
     error.className = 'edit-dialog-error';
@@ -128,5 +134,27 @@
     });
   }
 
-  global.HospitalEdit = { open, changed, patient };
+  /** Resolves with the typed values, or null when the person cancels. Replaces window.prompt. */
+  function ask({ title, fields, saveLabel = 'تأكيد', message }) {
+    return new Promise((resolve) => {
+      let result = null;
+      const dialog = open({ title, fields, saveLabel, message, onSave: async (values) => { result = values; } });
+      dialog.addEventListener('close', () => resolve(result));
+    });
+  }
+
+  /** Resolves true or false. Replaces window.confirm. */
+  async function confirm({ title, message, confirmLabel = 'تأكيد' }) {
+    return !!(await ask({ title, message, fields: [], saveLabel: confirmLabel }));
+  }
+
+  /** Read-only information box. Replaces window.alert. */
+  async function notice({ title, message }) {
+    await ask({ title, message, fields: [], saveLabel: 'إغلاق' });
+  }
+
+  const reasonField = (label = 'السبب') => ({ name: 'reason', label, type: 'textarea', required: true, maxLength: 500 });
+  const amountField = (label, value) => ({ name: 'amount', label, type: 'number', step: '0.01', min: 0, required: true, value });
+
+  global.HospitalEdit = { open, changed, patient, ask, confirm, notice, reasonField, amountField };
 })(window);
