@@ -1205,8 +1205,15 @@ test('ER and inpatient: cumulative charges become a payment request for the cash
   assert.strictEqual(pay.status, 201);
   assert.strictEqual(Number(pay.body.total), 360);
   assert.strictEqual(pay.body.status, 'sent');
-  assert.strictEqual((await call(`/api/er/tickets/${ticket.body.id}/payment-request`, {}, reception)).status, 409);
-  assert.strictEqual((await call(`/api/er/tickets/${ticket.body.id}/charges`, { serviceId: erSvc }, reception)).status, 409);
+  // nothing new to collect: no empty batch
+  assert.strictEqual((await call(`/api/er/tickets/${ticket.body.id}/payment-request`, {}, reception)).status, 400);
+  // the account stays open: a new service after the first batch is accepted and only it goes to the cashier
+  const addAfter = await call(`/api/er/tickets/${ticket.body.id}/charges`, { serviceId: erSvc }, reception);
+  assert.strictEqual(addAfter.status, 201, JSON.stringify(addAfter.body));
+  const pay2 = await call(`/api/er/tickets/${ticket.body.id}/payment-request`, {}, reception);
+  assert.strictEqual(pay2.status, 201, JSON.stringify(pay2.body));
+  assert.notStrictEqual(pay2.body.id, pay.body.id);
+  assert.strictEqual(Number(pay2.body.total), 200, 'second batch holds only the new ER service');
 
   // --- inpatient: room days accrue once per day, extra charges, discharge sends the final invoice
   const p2 = await call('/api/patients', { fullName: 'مريض تراكمي', phone: '01077770002' }, reception);

@@ -96,3 +96,11 @@ button.is-loading { opacity: .85; cursor: wait; }
 }
 
 .table-wrap { overflow-x: auto; }
+
+/* Data table (ui.renderTable) — mirrors the former inline cashier operations table */
+.data-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+.data-table th,
+.data-table td { text-align: start; padding: 6px; border-bottom: 1px solid var(--color-border, #d8ded4); }
+.data-table.is-clickable tbody tr { cursor: pointer; }
+.data-table.is-clickable tbody tr:hover { background: rgba(0, 0, 0, 0.03); }
+[data-theme="dark"] .data-table.is-clickable tbody tr:hover { background: rgba(255, 255, 255, 0.05); }

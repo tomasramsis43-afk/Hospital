@@ -282,7 +282,7 @@
       scroller.className = 'scroll-box';
       const table = document.createElement('table');
       table.className = 'services-table';
-      table.innerHTML = '<thead><tr><th>الخدمة</th><th>الكود</th><th>السعر</th><th>الضريبة</th><th>إجراءات</th></tr></thead>';
+      table.innerHTML = '<thead><tr><th>الخدمة</th><th>الكود</th><th>السعر</th><th>الضريبة</th><th>نصيب الطبيب</th><th>إجراءات</th></tr></thead>';
       const tbody = document.createElement('tbody');
       for (const x of catRows) {
         const tr = document.createElement('tr');
@@ -296,6 +296,9 @@
         tdPrice.textContent = money(x.price) + ' ج.م';
         const tdVat = document.createElement('td');
         tdVat.textContent = Number(x.vatRate) > 0 ? Number(x.vatRate) + '%' : 'معفاة';
+        const tdShare = document.createElement('td');
+        tdShare.textContent = x.doctorShareType === 'percent' ? Number(x.doctorShareValue) + '%'
+          : x.doctorShareType === 'fixed' ? money(x.doctorShareValue) + ' ج.م' : '—';
         const tdAct = document.createElement('td');
         const actions = document.createElement('div');
         actions.className = 'row-actions';
@@ -326,6 +329,24 @@
           try {
             await api('/services/' + x.id + '/vat', { vatRate: rate, reason: vals.reason }, { method: 'PUT' });
             msg('تم تسجيل نسبة الضريبة');
+            await load();
+          } catch (e) { msg(e.message || 'فشل التحديث', true); }
+        });
+        const btnShare = document.createElement('button');
+        btnShare.type = 'button';
+        btnShare.className = 'btn';
+        btnShare.textContent = 'نصيب الطبيب';
+        btnShare.addEventListener('click', async () => {
+          const vals = await HospitalEdit.ask({ title: 'نصيب الطبيب · ' + (x.nameAr || ''), saveLabel: 'حفظ النصيب',
+            fields: [
+              { name: 'type', label: 'نوع النصيب', type: 'select', value: x.doctorShareType || 'none',
+                options: [['none', 'بدون'], ['percent', 'نسبة مئوية %'], ['fixed', 'مبلغ ثابت (ج.م)']] },
+              { name: 'value', label: 'القيمة (نسبة أو مبلغ)', type: 'number', step: '0.01', min: 0, value: x.doctorShareValue ?? 0 },
+              HospitalEdit.reasonField('سبب التغيير')] });
+          if (!vals) return;
+          try {
+            await api('/services/' + x.id + '/doctor-share', { type: vals.type, value: Number(vals.value || 0), reason: vals.reason }, { method: 'PUT' });
+            msg('تم حفظ نصيب الطبيب');
             await load();
           } catch (e) { msg(e.message || 'فشل التحديث', true); }
         });
@@ -361,9 +382,9 @@
             if (r) { msg('تم تعديل الخدمة'); await load(); }
           } catch (e) { msg(e.message || 'فشل التعديل', true); }
         });
-        actions.append(btnPrice, btnVat, btnHist, btnEdit);
+        actions.append(btnPrice, btnVat, btnShare, btnHist, btnEdit);
         tdAct.append(actions);
-        tr.append(tdName, tdCode, tdPrice, tdVat, tdAct);
+        tr.append(tdName, tdCode, tdPrice, tdVat, tdShare, tdAct);
         tbody.append(tr);
       }
       table.append(tbody);

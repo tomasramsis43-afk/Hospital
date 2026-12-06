@@ -170,6 +170,9 @@ const schemas = {
     vatRate: z.number().min(0).max(100).optional()
   }),
   servicePrice: z.object({ price: moneyOrZero, reason: text(300) }),
+  serviceDoctorShare: z.object({
+    type: z.enum(['percent', 'fixed', 'none']), value: z.coerce.number().min(0).max(1000000).default(0), reason: text(300)
+  }).refine((d) => d.type !== 'percent' || d.value <= 100, { message: 'النسبة لا تزيد عن 100%', path: ['value'] }),
   serviceVat: z.object({ vatRate: z.number().min(0).max(100), reason: text(300) }),
   payment: z.object({ amount: money, method, bookReceiptNumber: text(60) }),
   voidInvoice: z.object({ reason: text(500) }),

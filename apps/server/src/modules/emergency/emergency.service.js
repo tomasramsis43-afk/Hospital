@@ -189,6 +189,7 @@ async function listTickets(user, status = 'active') {
          LEFT JOIN users u ON u.id = t.doctor_id
         WHERE t.branch_id = $1
           AND (CASE WHEN $2::boolean THEN t.status NOT IN ('discharged','admitted','left')
+                    WHEN $3 = 'recent' THEN COALESCE(t.closed_at, t.created_at) > NOW() - INTERVAL '3 days'
                     ELSE t.status = $3 END)
         ORDER BY CASE WHEN $2::boolean THEN COALESCE(t.triage_level, 6) END,
                  t.created_at`, [branchOf(user), active, status]);
