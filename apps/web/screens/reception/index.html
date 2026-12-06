@@ -37,6 +37,13 @@
       padding: 10px 12px; border-radius: 12px; border: 1px solid var(--color-border);
       background: var(--color-surface);
     }
+    .svc-combo { position: relative; margin-bottom: 4px; }
+    .svc-combo #svcList {
+      display: none; position: absolute; inset-inline: 0; top: 100%; margin-top: 4px; z-index: 20;
+      padding: 6px; background: var(--color-surface); border: 1px solid var(--color-border);
+      border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.12); overscroll-behavior: contain;
+    }
+    .svc-combo.open #svcList { display: flex; }
     .svc-item:hover { background: var(--color-surface-soft); cursor: pointer; }
     .svc-item .price { font-weight: 700; white-space: nowrap; }
     .muted { color: var(--color-text-muted); font-size: 0.85rem; }
@@ -149,11 +156,13 @@
               <div class="panel-title"><span>3) خدمات أخرى</span>
                               </div>
               <div class="chips" id="catChips" role="group" aria-label="تصنيف الخدمة"></div>
-              <div class="field">
-                <label for="svcFilter">بحث خدمة</label>
-                <input id="svcFilter" placeholder="اسم الخدمة…" />
+              <div class="svc-combo" id="svcCombo">
+                <div class="field">
+                  <label for="svcFilter">بحث خدمة</label>
+                  <input id="svcFilter" placeholder="اختر أو اكتب اسم الخدمة…" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="svcList" />
+                </div>
+                <div class="svc-list" id="svcList"><div class="muted">جاري تحميل الخدمات…</div></div>
               </div>
-              <div class="svc-list" id="svcList"><div class="muted">جاري تحميل الخدمات…</div></div>
 
               <h3 style="margin:16px 0 8px;font-size:0.95rem" id="draftTitle">بنود الفاتورة</h3>
               <div class="draft-list" id="draftList"><div class="muted">أضف خدمة من القائمة أعلاه</div></div>
@@ -876,7 +885,16 @@
         notify(`تم تسجيل ${p.fullName} · ${p.mrn}`);
       });
     });
-    $('svcFilter').addEventListener('input', renderServices);
+    const setSvcOpen = (open) => {
+      $('svcCombo').classList.toggle('open', open);
+      $('svcFilter').setAttribute('aria-expanded', String(open));
+    };
+    $('svcFilter').addEventListener('input', () => { renderServices(); setSvcOpen(true); });
+    $('svcFilter').addEventListener('focus', () => setSvcOpen(true));
+    $('svcFilter').addEventListener('click', () => setSvcOpen(true));
+    $('svcList').addEventListener('click', () => { $('svcFilter').value = ''; renderServices(); setSvcOpen(false); });
+    document.addEventListener('click', (e) => { if (!$('svcCombo').contains(e.target)) setSvcOpen(false); });
+    $('svcFilter').addEventListener('keydown', (e) => { if (e.key === 'Escape') setSvcOpen(false); });
     $('discount').addEventListener('input', renderDraft);
     $('refreshQueue').addEventListener('click', (e) => run(e.currentTarget, loadQueue));
     $('retBar').addEventListener('click', () => $('invList').scrollIntoView({ behavior: 'smooth' }));

@@ -19,9 +19,9 @@
   </style>
 </head>
 <body data-page="organization">
-  <div id="app-shell"></div>
-  <main class="app-main">
-    <div class="page-header"><div><p class="eyebrow">الإدارة</p><h1>الهيكل التنظيمي والتكليفات</h1><p class="muted">إدارة الأقسام والتكليفات الفعالة دون منح صلاحيات خارج نطاق القسم.</p></div></div>
+  <div class="app-layout"><main class="main-content">
+    <header class="top-header"><div><h1>الهيكل التنظيمي والتكليفات</h1><span class="list-meta">إدارة الأقسام والتكليفات الفعالة دون منح صلاحيات خارج نطاق القسم.</span></div><div class="header-actions"></div></header>
+    <div class="page-content">
     <div id="message" role="status"></div>
     <section class="org-grid">
       <article class="org-card"><h2>الأقسام</h2><ul id="departments" class="org-list"><li>جارٍ التحميل…</li></ul></article>
@@ -29,7 +29,8 @@
     </section>
     <section class="org-card" style="margin-top:16px"><div class="org-toolbar"><div><h2 style="margin-bottom:4px">التكليفات الحالية</h2><small>تنتهي تلقائياً بعد تاريخ النهاية ولا تمنح وصولاً دائماً.</small></div><button id="refresh" class="btn btn-secondary">تحديث</button></div><div class="table-wrap"><table class="assignment-table"><thead><tr><th>الموظف</th><th>القسم</th><th>البداية</th><th>النهاية</th><th>الحالة</th><th></th></tr></thead><tbody id="assignments"><tr><td colspan="6">جارٍ التحميل…</td></tr></tbody></table></div></section>
     <section class="org-card" style="margin-top:16px"><h2>إضافة تكليف قسم</h2><form id="assignmentForm" class="org-form"><label>معرف المستخدم<input name="userId" type="number" min="1" required /></label><label>معرف القسم<input name="departmentId" type="number" min="1" required /></label><label>يبدأ في<input name="startsAt" type="date" /></label><label>ينتهي في<input name="endsAt" type="date" /></label><label class="checkbox"><input name="isPrimary" type="checkbox" /> القسم الأساسي</label><button class="btn btn-primary">حفظ التكليف</button></form></section>
-  </main>
+    </div>
+  </main></div>
   <script src="../../assets/js/i18n.js"></script><script src="../../assets/js/api.js"></script><script src="../../assets/js/edit.js"></script><script src="../../assets/js/nav.js"></script>
   <script>
     const $ = (id) => document.getElementById(id);
