@@ -1,37 +1,66 @@
 /**
- * Contracts & Master Edit routes
+ * Contracts, insurance & master-record edit routes
  */
-const express = require('express');
-const { rateLimit } = require('express-rate-limit');
-const { AppError, ErrorCodes } = require('../core/errors/AppError');
-const { isDatabaseMock, getPool } = require('../core/db/pool');
 const { authenticate } = require('../middleware/authenticate');
 const { requirePermission, requireAnyPermission } = require('../middleware/rbac');
 const { validate } = require('../middleware/validate');
-const { idempotent } = require('../middleware/idempotency');
 const contracts = require('../modules/contracts/contracts.service');
 const masterEdit = require('../modules/master/master-edit');
-const { intParam, employeeParam, ifMatch, wrap, limitOf, ok } = require('./helpers');
+const { intParam, wrap } = require('./helpers');
 
 function registerContractsRoutes(r) {
   // ---------- Contracts & Insurance (Phase 9) ----------
   r.get('/contracts', authenticate, requirePermission('contracts:read'), wrap(async (req, res) => {
-    res.json(await contracts.list(req.query, req.user));
+    res.json(await contracts.listContracts(req.user));
   }));
   r.post('/contracts', authenticate, requirePermission('contracts:manage'), validate('contractCreate'), wrap(async (req, res) => {
-    res.status(201).json(await contracts.create(req.body, req.user));
+    res.status(201).json(await contracts.createContract(req.body, req.user));
   }));
   r.post('/contracts/link-patient', authenticate, requirePermission('contracts:manage'), validate('contractLinkPatient'), wrap(async (req, res) => {
-    res.json(await contracts.linkPatient(req.body, req.user));
+    res.json(await contracts.linkPatientToContract(req.body.patientId, req.body.contractId, req.body.membershipNumber, req.user));
   }));
-  r.get('/patients/:id/contract', authenticate, requireAnyPermission('contracts:read', 'patient:read', 'invoice:create'), intParam, wrap(async (req, res) => {
-    res.json(await contracts.getPatientContract(req.params.id, req.user));
+  r.post('/contracts/:id/prices', authenticate, requirePermission('contracts:manage'), intParam, wrap(async (req, res) => {
+    res.status(201).json(await contracts.setServicePrice(Number(req.params.id), Number(req.body.serviceId), req.body.price, req.user));
+  }));
+  r.get('/contracts/:id/prices', authenticate, requirePermission('contracts:read'), intParam, wrap(async (req, res) => {
+    res.json(await contracts.listServicePrices(Number(req.params.id), req.user));
+  }));
+  r.post('/contracts/:id/claims', authenticate, requirePermission('contracts:manage'), intParam, wrap(async (req, res) => {
+    res.status(201).json(await contracts.generateMonthlyClaim(Number(req.params.id), req.body.year, req.body.month, req.user));
+  }));
+  r.get('/contracts/claims', authenticate, requirePermission('contracts:read'), wrap(async (req, res) => {
+    res.json(await contracts.listClaims(req.user));
+  }));
+  r.post('/contracts/claims/:id/status', authenticate, requirePermission('contracts:manage'), intParam, wrap(async (req, res) => {
+    res.json(await contracts.updateClaimStatus(req.params.id, req.body.status, req.user));
   }));
 
   // ---------- Edit any master record (whitelisted fields, audited) ----------
-  r.patch('/master/:entity/:id', authenticate, requirePermission('settings:prices'), intParam, validate('masterEdit'), wrap(async (req, res) => {
-    res.json(await masterEdit.edit(req.params.entity, req.params.id, req.body, req.user, ifMatch(req)));
-  }));
+  [
+    ['services', 'services', 'settings:prices'],
+    ['hr/employees', 'employees', 'hr:manage'],
+    ['pharmacy/suppliers', 'suppliers', 'inventory:manage'],
+    ['inventory/items', 'inventoryItems', 'inventory:manage'],
+    ['equipment', 'equipment', 'inventory:manage'],
+    ['contracts', 'contracts', 'contracts:manage']
+  ].forEach(([path, key, perm]) => {
+    r.patch(`/${path}/:id`, authenticate, requirePermission(perm), intParam, wrap(async (req, res) => {
+      res.json(await masterEdit.updateEntity(key, req.params.id, req.body || {}, req.user));
+    }));
+  });
+  [
+    ['organization/departments', 'departments', requireAnyPermission('user:manage', 'hr:manage', 'department:manage')],
+    ['quality/indicators', 'qualityIndicators', requirePermission('quality:record')],
+    ['quality/incidents', 'qualityIncidents', requirePermission('quality:record')],
+    ['blood/units', 'bloodUnits', requirePermission('blood:manage')],
+    ['radiology/reports', 'radiologyReports', requirePermission('radiology:report')],
+    ['emr/notes', 'emrNotes', requirePermission('emr:write')],
+    ['admissions', 'admissions', requirePermission('admission:create')]
+  ].forEach(([path, key, guard]) => {
+    r.patch(`/${path}/:id`, authenticate, guard, intParam, wrap(async (req, res) => {
+      res.json(await masterEdit.updateEntity(key, req.params.id, req.body || {}, req.user));
+    }));
+  });
 }
 
 module.exports = { registerContractsRoutes };

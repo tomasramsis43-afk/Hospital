@@ -2,73 +2,215 @@
  * Accounting, HR, Organization & Approvals routes
  */
 const express = require('express');
-const { rateLimit } = require('express-rate-limit');
 const { AppError, ErrorCodes } = require('../core/errors/AppError');
-const { isDatabaseMock, getPool } = require('../core/db/pool');
 const { authenticate } = require('../middleware/authenticate');
 const { requirePermission, requireAnyPermission } = require('../middleware/rbac');
 const { validate } = require('../middleware/validate');
-const { idempotent } = require('../middleware/idempotency');
 const ledger = require('../modules/ledger/ledger.service');
 const hr = require('../modules/hr/hr.service');
 const employeeFiles = require('../modules/hr/employee-files.service');
 const leaves = require('../modules/hr/leaves.service');
 const organization = require('../modules/organization/organization.service');
 const approvals = require('../modules/approvals/approval.service');
-const { intParam, employeeParam, ifMatch, wrap, limitOf, ok } = require('./helpers');
+const masterEdit = require('../modules/master/master-edit');
+const { intParam, employeeParam, wrap } = require('./helpers');
 
 function registerAdminRoutes(r) {
+  // ---------- Clinic schedules (weekly template, one-day absence and cover) ----------
+  r.get('/hr/doctors', authenticate, requirePermission('appointment:read'), wrap(async (req, res) => {
+    res.json(await hr.listDoctors(req.user));
+  }));
   // ---------- Accounting ----------
-  r.get('/ledger/accounts', authenticate, requirePermission('accounting:manage'), wrap(async (req, res) => {
-    res.json(await ledger.listAccounts(req.user));
-  }));
-  r.post('/ledger/entries', authenticate, requirePermission('accounting:manage'), validate('journalEntry'), wrap(async (req, res) => {
-    res.status(201).json(await ledger.postEntry(req.body, req.user));
-  }));
-  r.get('/ledger/trial-balance', authenticate, requirePermission('report:financial'), wrap(async (req, res) => {
-    res.json(await ledger.trialBalance(req.query, req.user));
-  }));
-  r.get('/ledger/income-statement', authenticate, requirePermission('report:financial'), wrap(async (req, res) => {
-    res.json(await ledger.incomeStatement(req.query, req.user));
-  }));
 
   // ---------- HR ----------
-  r.get('/hr/employees', authenticate, requirePermission('employee:read'), wrap(async (req, res) => {
-    res.json(await hr.listEmployees(req.query, req.user));
+  // ---------- Organization, assignments & dynamic RBAC ----------
+  const orgAccess = requireAnyPermission('user:manage', 'hr:manage', 'department:manage');
+  r.get('/organization/departments', authenticate, orgAccess, wrap(async (req, res) => {
+    res.json(await organization.listDepartments(req.user, { includeInactive: req.query.all === '1' }));
   }));
-  r.post('/hr/employees', authenticate, requirePermission('employee:manage'), validate('employee'), wrap(async (req, res) => {
-    res.status(201).json(await hr.createEmployee(req.body, req.user));
+  r.post('/organization/departments', authenticate, orgAccess, wrap(async (req, res) => {
+    res.status(201).json(await organization.upsertDepartment(req.body, req.user));
   }));
-  r.get('/hr/employees/:id', authenticate, requirePermission('employee:read'), intParam, wrap(async (req, res) => {
-    res.json(await hr.getEmployee(req.params.id, req.user));
+  r.get('/organization/roles', authenticate, orgAccess, wrap(async (req, res) => {
+    res.json(await organization.listRoles(req.user));
   }));
-  r.patch('/hr/employees/:id', authenticate, requirePermission('employee:manage'), intParam, validate('employeeUpdate'), wrap(async (req, res) => {
-    res.json(await hr.updateEmployee(req.params.id, req.body, req.user));
+  r.get('/organization/assignments', authenticate, orgAccess, wrap(async (req, res) => {
+    res.json(await organization.listAssignments(req.user, {
+      departmentId: req.query.departmentId, userId: req.query.userId
+    }));
   }));
+  r.post('/organization/assignments', authenticate, orgAccess, wrap(async (req, res) => {
+    res.status(201).json(await organization.assignUserDepartment(req.body, req.user));
+  }));
+  r.post('/organization/assignments/:id/end', authenticate, orgAccess, intParam, wrap(async (req, res) => {
+    res.json(await organization.endAssignment(req.params.id, req.user));
+  }));
+  r.post('/organization/role-assignments', authenticate, requireAnyPermission('user:manage', 'role:assign'), wrap(async (req, res) => {
+    res.status(201).json(await organization.assignUserRole(req.body, req.user));
+  }));
+  r.get('/organization/temporary-permissions', authenticate, requireAnyPermission('user:manage', 'role:assign', 'department:manage'), wrap(async (req, res) => {
+    res.json(await organization.listTemporaryPermissions(req.user, { userId: req.query.userId, activeOnly: req.query.all !== '1' }));
+  }));
+  r.post('/organization/temporary-permissions', authenticate, requireAnyPermission('user:manage', 'role:assign', 'department:manage'), wrap(async (req, res) => {
+    res.status(201).json(await organization.grantTemporaryPermission(req.body || {}, req.user));
+  }));
+  r.post('/organization/temporary-permissions/:id/revoke', authenticate, requireAnyPermission('user:manage', 'role:assign', 'department:manage'), intParam, wrap(async (req, res) => {
+    res.json(await organization.revokeTemporaryPermission(req.params.id, req.user));
+  }));
+  r.post('/organization/role-assignments/:id/end', authenticate, requireAnyPermission('user:manage', 'role:assign'), intParam, wrap(async (req, res) => {
+    res.json(await organization.endRoleAssignment(req.params.id, req.user));
+  }));
+  r.get('/approvals/workflows', authenticate, requireAnyPermission('approval:manage', 'approval:request', 'approval:act'), wrap(async (req, res) => {
+    res.json(await approvals.listWorkflows(req.user));
+  }));
+  r.post('/approvals/workflows', authenticate, requirePermission('approval:manage'), validate('approvalWorkflow'), wrap(async (req, res) => {
+    res.status(201).json(await approvals.createWorkflow(req.body, req.user));
+  }));
+  r.post('/approvals/requests', authenticate, requirePermission('approval:request'), validate('approvalRequest'), wrap(async (req, res) => {
+    res.status(201).json(await approvals.createRequest(req.body, req.user));
+  }));
+  r.get('/approvals/requests', authenticate, requireAnyPermission('approval:act', 'approval:manage'), wrap(async (req, res) => {
+    res.json(await approvals.listRequests(req.user, { status: req.query.status, limit: req.query.limit }));
+  }));
+  r.post('/approvals/requests/:id/resubmit', authenticate, requirePermission('approval:request'), intParam, wrap(async (req, res) => {
+    res.json(await approvals.resubmit(req.params.id, req.body || {}, req.user));
+  }));
+  r.post('/approvals/requests/:id/cancel', authenticate, requirePermission('approval:request'), intParam, wrap(async (req, res) => {
+    res.json(await approvals.act(req.params.id, 'cancel', (req.body || {}).note, req.user, { ownerOnly: true }));
+  }));
+  r.post('/approvals/requests/:id/action', authenticate, requirePermission('approval:act'), intParam, validate('approvalAction'), wrap(async (req, res) => {
+    res.json(await approvals.act(req.params.id, req.body.action, req.body.note, req.user));
+  }));
+
+  r.get('/hr/employees', authenticate, requirePermission('hr:read'), wrap(async (req, res) => {
+    res.json(await hr.listEmployees(req.user, { activeOnly: req.query.all !== '1' }));
+  }));
+  r.post('/hr/employees', authenticate, requirePermission('hr:manage'), wrap(async (req, res) => {
+    res.status(201).json(await hr.upsertEmployee(req.body, req.user));
+  }));
+  r.patch('/hr/employees/:employeeId', authenticate, requirePermission('hr:manage'), employeeParam, wrap(async (req, res) => {
+    const existing = (await hr.listEmployees(req.user, { activeOnly: false })).find((e) => e.id === req.params.employeeId);
+    if (!existing) throw new AppError(ErrorCodes.NOT_FOUND, 'الموظف غير موجود', 404);
+    res.json(await hr.upsertEmployee({ ...existing, ...req.body, id: req.params.employeeId }, req.user));
+  }));
+  r.get('/hr/employees/:employeeId/profile', authenticate, requirePermission('hr:manage'), employeeParam, wrap(async (req, res) => {
+    res.json(await hr.getEmployeeProfile(req.params.employeeId, req.user));
+  }));
+  r.post('/hr/employees/:employeeId/terminate', authenticate, requirePermission('hr:manage'), employeeParam, wrap(async (req, res) => {
+    res.json(await hr.terminateEmployee(req.params.employeeId, req.body || {}, req.user));
+  }));
+  r.get('/hr/employees/:employeeId/contracts', authenticate, requirePermission('hr:read'), employeeParam, wrap(async (req, res) => {
+    res.json(await employeeFiles.listContracts(req.params.employeeId, req.user));
+  }));
+  r.post('/hr/employees/:employeeId/contracts', authenticate, requirePermission('hr:manage'), employeeParam, wrap(async (req, res) => {
+    res.status(201).json(await employeeFiles.addContract(req.params.employeeId, req.body || {}, req.user));
+  }));
+  r.get('/hr/employees/:employeeId/documents', authenticate, requirePermission('hr:read'), employeeParam, wrap(async (req, res) => {
+    res.json(await employeeFiles.listDocuments(req.params.employeeId, req.user));
+  }));
+  r.post('/hr/employees/:employeeId/documents', authenticate, requirePermission('hr:manage'), employeeParam,
+    express.raw({ type: ['application/pdf', 'image/png', 'image/jpeg'], limit: '5mb' }), wrap(async (req, res) => {
+      let fileName = req.get('x-file-name') || 'document';
+      try { fileName = decodeURIComponent(fileName); } catch { /* service sanitizes the raw header */ }
+      let description = req.query.description || null;
+      try { if (description) description = decodeURIComponent(description); } catch { /* validation truncates the raw value */ }
+      const document = await employeeFiles.addDocument(req.params.employeeId, {
+        buffer: req.body, fileName, contentType: req.get('content-type'),
+        documentType: req.get('x-document-type'), description
+      }, req.user);
+      res.status(201).json(document);
+    }));
+  r.get('/hr/employees/:employeeId/documents/:documentId/download', authenticate, requirePermission('hr:read'), employeeParam,
+    (req, res, next) => { req.params.id = req.params.documentId; next(); }, intParam, wrap(async (req, res) => {
+      const { document, bytes } = await employeeFiles.getDocument(req.params.employeeId, req.params.id, req.user);
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Content-Type', document.contentType);
+      res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(document.fileName)}`);
+      res.send(bytes);
+    }));
   r.get('/hr/leaves', authenticate, requirePermission('hr:read'), wrap(async (req, res) => {
-    res.json(await leaves.list(req.query, req.user));
+    res.json(await leaves.listLeaves(req.user, {
+      status: req.query.status || null, employeeId: parseInt(req.query.employeeId, 10) || null, year: parseInt(req.query.year, 10) || null }));
   }));
-  r.post('/hr/leaves', authenticate, requirePermission('hr:manage'), validate('leave'), wrap(async (req, res) => {
-    res.status(201).json(await leaves.create(req.body, req.user));
+  r.get('/hr/leaves/types', authenticate, requirePermission('hr:read'), wrap(async (req, res) => {
+    res.json(Object.entries(leaves.LEAVE_TYPES).map(([id, name]) => ({ id, name })));
+  }));
+  r.get('/hr/leaves/balance/:employeeId', authenticate, requirePermission('hr:read'), employeeParam, wrap(async (req, res) => {
+    res.json(await leaves.getBalance(req.params.employeeId, req.query.year, req.user));
+  }));
+  r.post('/hr/leaves', authenticate, requirePermission('hr:manage'), wrap(async (req, res) => {
+    res.status(201).json(await leaves.requestLeave(req.body || {}, req.user));
+  }));
+  r.post('/hr/leaves/:id/approve', authenticate, requirePermission('hr:manage'), intParam, wrap(async (req, res) => {
+    res.json(await leaves.decide(req.params.id, 'approve', (req.body || {}).note, req.user));
+  }));
+  r.post('/hr/leaves/:id/reject', authenticate, requirePermission('hr:manage'), intParam, wrap(async (req, res) => {
+    res.json(await leaves.decide(req.params.id, 'reject', (req.body || {}).note, req.user));
+  }));
+  r.post('/hr/leaves/:id/cancel', authenticate, requirePermission('hr:manage'), intParam, wrap(async (req, res) => {
+    res.json(await leaves.cancelLeave(req.params.id, req.user));
+  }));
+  r.get('/hr/attendance', authenticate, requirePermission('hr:read'), wrap(async (req, res) => {
+    res.json(await hr.listAttendance(req.user, { date: req.query.date }));
+  }));
+  r.post('/hr/attendance/check-in', authenticate, requirePermission('hr:manage'), wrap(async (req, res) => {
+    res.json(await hr.checkIn(Number(req.body.employeeId), req.user));
+  }));
+  r.post('/hr/attendance/check-out', authenticate, requirePermission('hr:manage'), wrap(async (req, res) => {
+    res.json(await hr.checkOut(Number(req.body.employeeId), req.user));
+  }));
+  r.post('/hr/attendance/absent', authenticate, requirePermission('hr:manage'), wrap(async (req, res) => {
+    res.json(await hr.markAbsent(Number(req.body.employeeId), req.user, req.body.notes));
+  }));
+  r.get('/hr/payroll', authenticate, requirePermission('hr:read'), wrap(async (req, res) => {
+    res.json(await hr.listPayrollRuns(req.user));
+  }));
+  r.get('/hr/payroll/:id', authenticate, requirePermission('hr:read'), intParam, wrap(async (req, res) => {
+    res.json(await hr.getPayrollRun(req.params.id, req.user));
+  }));
+  r.post('/hr/payroll/generate', authenticate, requirePermission('hr:manage'), wrap(async (req, res) => {
+    res.status(201).json(await hr.generatePayroll(req.body, req.user));
+  }));
+  r.post('/hr/payroll/:id/approve', authenticate, requirePermission('hr:manage'), intParam, wrap(async (req, res) => {
+    res.json(await hr.approvePayroll(req.params.id, req.user));
+  }));
+  r.post('/hr/payroll/:id/pay', authenticate, requirePermission('accounting:manage'), intParam, wrap(async (req, res) => {
+    res.json(await hr.payPayroll(req.params.id, req.body || {}, req.user));
   }));
 
-  // ---------- Organization ----------
-  r.get('/organization/departments', authenticate, requirePermission('department:manage'), wrap(async (req, res) => {
-    res.json(await organization.listDepartments(req.user));
+  r.get('/accounting/dashboard', authenticate, requireAnyPermission('report:financial', 'accounting:manage'), wrap(async (req, res) => {
+    res.json(await ledger.dashboard(req.user));
   }));
-  r.post('/organization/assignments', authenticate, requirePermission('permission:manage'), validate('assignment'), wrap(async (req, res) => {
-    res.status(201).json(await organization.createAssignment(req.body, req.user));
+  r.get('/accounting/accounts', authenticate, requireAnyPermission('report:financial', 'accounting:manage'), wrap(async (req, res) => {
+    res.json(await ledger.listAccounts({ includeInactive: req.query.all === '1' }));
+  }));
+  r.post('/accounting/accounts', authenticate, requirePermission('accounting:manage'), wrap(async (req, res) => {
+    res.status(201).json(await ledger.upsertAccount(req.body, req.user));
+  }));
+  r.post('/accounting/journals', authenticate, requirePermission('accounting:manage'), wrap(async (req, res) => {
+    res.status(201).json(await ledger.postJournal(req.body, req.user));
+  }));
+  r.get('/accounting/journals', authenticate, requireAnyPermission('report:financial', 'accounting:manage'), wrap(async (req, res) => {
+    res.json(await ledger.listJournals({ from: req.query.from, to: req.query.to, limit: req.query.limit }, req.user));
+  }));
+  r.get('/accounting/journals/:id', authenticate, requireAnyPermission('report:financial', 'accounting:manage'), intParam, wrap(async (req, res) => {
+    res.json(await ledger.getJournal(req.params.id, req.user));
+  }));
+  r.get('/accounting/trial-balance', authenticate, requireAnyPermission('report:financial', 'accounting:manage'), wrap(async (req, res) => {
+    res.json(await ledger.trialBalance({ from: req.query.from, to: req.query.to }, req.user));
+  }));
+  r.get('/accounting/income-statement', authenticate, requireAnyPermission('report:financial', 'accounting:manage'), wrap(async (req, res) => {
+    res.json(await ledger.incomeStatement({ from: req.query.from, to: req.query.to }, req.user));
+  }));
+  r.get('/accounting/accounts/:code/statement', authenticate, requireAnyPermission('report:financial', 'accounting:manage'), wrap(async (req, res) => {
+    res.json(await ledger.accountStatement(req.params.code, { from: req.query.from, to: req.query.to }, req.user));
   }));
 
-  // ---------- Approvals ----------
-  r.post('/approvals', authenticate, requirePermission('approval:request'), validate('approvalRequest'), wrap(async (req, res) => {
-    res.status(201).json(await approvals.create(req.body, req.user));
-  }));
-  r.get('/approvals', authenticate, requireAnyPermission('approval:act', 'approval:request'), wrap(async (req, res) => {
-    res.json(await approvals.list(req.query, req.user));
-  }));
-  r.post('/approvals/:id/act', authenticate, requirePermission('approval:act'), intParam, validate('approvalAct'), wrap(async (req, res) => {
-    res.json(await approvals.act(req.params.id, req.body, req.user));
+// ---------- Pharmacy ----------
+  r.patch('/accounting/accounts/:code', authenticate, requirePermission('accounting:manage'), wrap(async (req, res) => {
+    if (!/^[A-Za-z0-9._-]{1,20}$/.test(req.params.code)) return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'رمز الحساب غير صحيح' } });
+    res.json(await masterEdit.updateEntity('accounts', req.params.code, req.body || {}, req.user));
   }));
 }
 

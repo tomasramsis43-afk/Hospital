@@ -1,86 +1,104 @@
 /**
- * Quality, Blood Bank, Equipment, Audit & Reports routes
+ * Quality, Blood bank, Equipment, Reports & Audit routes
  */
-const express = require('express');
-const { rateLimit } = require('express-rate-limit');
-const { AppError, ErrorCodes } = require('../core/errors/AppError');
-const { isDatabaseMock, getPool } = require('../core/db/pool');
+const { getPool } = require('../core/db/pool');
 const { authenticate } = require('../middleware/authenticate');
 const { requirePermission, requireAnyPermission } = require('../middleware/rbac');
 const { validate } = require('../middleware/validate');
-const { idempotent } = require('../middleware/idempotency');
 const quality = require('../modules/quality/quality.service');
 const bloodBank = require('../modules/blood-bank/blood-bank.service');
 const equipment = require('../modules/equipment/equipment.service');
 const reports = require('../modules/reports/reports.service');
-const breakGlass = require('../modules/emr/break-glass.service');
-const emr = require('../modules/emr/emr.service');
-const { intParam, employeeParam, ifMatch, wrap, limitOf, ok } = require('./helpers');
+const { intParam, wrap, limitOf } = require('./helpers');
 
 function registerQualityRoutes(r) {
-  // ---------- Quality & Accreditation (Phase 10) ----------
-  r.get('/quality/indicators', authenticate, requirePermission('quality:read'), wrap(async (req, res) => {
-    res.json(await quality.listIndicators(req.query, req.user));
+  // Equipment
+  r.get('/equipment', authenticate, requirePermission('inventory:read'), wrap(async (req, res) => {
+    res.json(await equipment.listAssets(req.user));
   }));
+  r.get('/equipment/:id', authenticate, requirePermission('inventory:read'), intParam, wrap(async (req, res) => {
+    res.json(await equipment.getAsset(req.params.id, req.user));
+  }));
+  r.delete('/equipment/:id', authenticate, requirePermission('inventory:manage'), intParam, wrap(async (req, res) => {
+    res.json(await equipment.deleteAsset(req.params.id, req.user));
+  }));
+  r.post('/equipment', authenticate, requirePermission('inventory:manage'), validate('equipmentUpsert'), wrap(async (req, res) => {
+    res.status(201).json(await equipment.upsertAsset(req.body, req.user));
+  }));
+  r.post('/equipment/maintenance', authenticate, requirePermission('inventory:manage'), validate('maintenanceRecord'), wrap(async (req, res) => {
+    res.status(201).json(await equipment.recordMaintenance(req.body, req.user));
+  }));
+  r.get('/equipment/maintenance', authenticate, requirePermission('inventory:read'), wrap(async (req, res) => {
+    res.json(await equipment.listMaintenance(req.user));
+  }));
+
+  // ---------- Quality & Accreditation (Phase 10) ----------
   r.post('/quality/indicators', authenticate, requirePermission('quality:record'), validate('qualityIndicator'), wrap(async (req, res) => {
     res.status(201).json(await quality.recordIndicator(req.body, req.user));
   }));
-  r.get('/quality/incidents', authenticate, requirePermission('quality:read'), wrap(async (req, res) => {
-    res.json(await quality.listIncidents(req.query, req.user));
+  r.get('/quality/indicators', authenticate, requirePermission('quality:read'), wrap(async (req, res) => {
+    res.json(await quality.listIndicators(req.query.code || null, req.user));
   }));
-  r.post('/quality/incidents', authenticate, requirePermission('quality:record'), validate('incident'), wrap(async (req, res) => {
-    res.status(201).json(await quality.createIncident(req.body, req.user));
+  r.get('/quality/summary', authenticate, requirePermission('quality:read'), wrap(async (req, res) => {
+    res.json(await quality.getIndicatorSummary(req.user));
   }));
 
   // Blood bank
   r.get('/blood/units', authenticate, requirePermission('blood:read'), wrap(async (req, res) => {
     res.json(await bloodBank.listUnits(req.query, req.user));
   }));
-  r.post('/blood/units', authenticate, requirePermission('blood:manage'), validate('bloodUnit'), wrap(async (req, res) => {
-    res.status(201).json(await bloodBank.createUnit(req.body, req.user));
+  r.get('/blood/summary', authenticate, requirePermission('blood:read'), wrap(async (req, res) => {
+    res.json(await bloodBank.getStockSummary(req.user));
+  }));
+  r.get('/blood/available', authenticate, requirePermission('blood:read'), wrap(async (req, res) => {
+    res.json(await bloodBank.getAvailableByType(req.query.bloodType || null, req.user));
+  }));
+  r.post('/blood/units', authenticate, requirePermission('blood:manage'), validate('bloodUnitAdd'), wrap(async (req, res) => {
+    res.status(201).json(await bloodBank.addUnit(req.body, req.user));
+  }));
+  r.post('/blood/issue', authenticate, requirePermission('blood:manage'), validate('bloodIssue'), wrap(async (req, res) => {
+    res.json(await bloodBank.issueUnit(req.body.unitId, req.body.patientId, req.user));
   }));
 
-  // Equipment
-  r.get('/equipment', authenticate, requireAnyPermission('report:operational', 'inventory:read'), wrap(async (req, res) => {
-    res.json(await equipment.list(req.query, req.user));
+  // Quality incidents
+  r.get('/quality/incidents', authenticate, requirePermission('quality:read'), wrap(async (req, res) => {
+    res.json(await quality.listIncidents(req.query, req.user));
+  }));
+  r.post('/quality/incidents', authenticate, requirePermission('quality:record'), validate('qualityIncident'), wrap(async (req, res) => {
+    res.status(201).json(await quality.reportIncident(req.body, req.user));
+  }));
+  r.post('/quality/incidents/:id/resolve', authenticate, requirePermission('quality:record'), intParam, validate('qualityResolve'), wrap(async (req, res) => {
+    res.json(await quality.resolveIncident(req.params.id, req.body.resolutionNotes, req.user));
   }));
 
   // ---------- Audit ----------
   r.get('/audit', authenticate, requirePermission('audit:read'), wrap(async (req, res) => {
-    res.json(await reports.auditLog(req.query, req.user));
+    const limit = limitOf(req.query.limit, 50, 200);
+    const before = parseInt(req.query.before, 10) || null;
+    const { rows } = await getPool().query(
+      'SELECT * FROM audit_log WHERE ($1::bigint IS NULL OR id < $1) ORDER BY id DESC LIMIT $2', [before, limit]);
+    res.json(rows);
   }));
 
   // ---------- Reports ----------
-  r.get('/reports/financial', authenticate, requirePermission('report:financial'), wrap(async (req, res) => {
-    res.json(await reports.financial(req.query, req.user));
+  r.get('/reports/daily-revenue', authenticate, requirePermission('report:financial'), wrap(async (req, res) => {
+    res.json(await reports.dailyRevenueReport(req.query.date, req.user));
+  }));
+  r.get('/reports/patient-flow', authenticate, requireAnyPermission('report:financial', 'patient:read'), wrap(async (req, res) => {
+    res.json(await reports.patientFlowReport(req.query.from, req.query.to, req.user));
   }));
   r.get('/reports/occupancy', authenticate, requirePermission('report:financial'), wrap(async (req, res) => {
-    res.json(await reports.occupancy(req.query, req.user));
+    res.json(await reports.occupancyReport(req.user));
   }));
-  r.post('/emr/attachments', authenticate, requirePermission('emr:write'), wrap(async (req, res) => {
-    res.status(201).json(await emr.addAttachment(req.body, req.user));
-  }));
-  r.get('/patients/:id/attachments', authenticate, requirePermission('emr:read'), intParam, wrap(async (req, res) => {
-    res.json(await emr.getAttachments(req.params.id, req.user));
-  }));
-  r.post('/emr/drug-interactions', authenticate, requireAnyPermission('emr:write', 'order:create'), wrap(async (req, res) => {
-    res.json(await emr.checkDrugInteractions(req.body, req.user));
-  }));
-  r.post('/patients/:id/break-glass', authenticate, requireAnyPermission('emr:read', 'emr:write'), intParam, validate('breakGlass'), wrap(async (req, res) => {
-    res.json(await breakGlass.request(req.params.id, req.body, req.user));
-  }));
-  r.get('/break-glass/events', authenticate, requirePermission('audit:read'), wrap(async (req, res) => {
-    res.json(await breakGlass.listEvents(req.query, req.user));
-  }));
-  r.post('/break-glass/events/:id/review', authenticate, requirePermission('audit:read'), intParam, validate('breakGlassReview'), wrap(async (req, res) => {
-    res.json(await breakGlass.review(req.params.id, req.body, req.user));
-  }));
+  
   r.get('/reports/stock-alerts', authenticate, requireAnyPermission('report:operational', 'inventory:read'), wrap(async (req, res) => {
     res.json(await reports.stockAlertsReport(req.user));
   }));
+
   r.get('/reports/kpis', authenticate, requireAnyPermission('report:financial', 'report:operational'), wrap(async (req, res) => {
     res.json(await reports.kpis(req.user));
   }));
+
   r.get('/reports/dashboard', authenticate, requireAnyPermission('report:financial', 'report:operational'), wrap(async (req, res) => {
     res.json(await reports.dashboard(req.user));
   }));

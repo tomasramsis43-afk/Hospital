@@ -39,11 +39,24 @@ function ok(data) {
   return data;
 }
 
+// Rate-limit handler shared by the login, 2FA and public booking limiters
+const limited = (req, res, next) => next(new AppError(ErrorCodes.FORBIDDEN, 'محاولات كثيرة، حاول لاحقاً', 429));
+
+// YYYY-MM-DD only; anything else is a validation error
+const isoDate = (v) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) || Number.isNaN(Date.parse(`${v}T00:00:00Z`))) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'بيانات غير صحيحة: التاريخ', 400, { fields: ['date'] });
+  }
+  return String(v);
+};
+
 module.exports = {
   intParam,
   employeeParam,
   ifMatch,
   wrap,
   limitOf,
-  ok
+  ok,
+  limited,
+  isoDate
 };

@@ -1,19 +1,16 @@
 /**
  * Auth & Users routes
  */
-const express = require('express');
 const { rateLimit } = require('express-rate-limit');
-const { AppError, ErrorCodes } = require('../core/errors/AppError');
 const { isDatabaseMock, getPool } = require('../core/db/pool');
 const { authenticate } = require('../middleware/authenticate');
 const { requirePermission, requireAnyPermission } = require('../middleware/rbac');
 const { validate } = require('../middleware/validate');
 const auth = require('../modules/auth/auth.service');
-const { intParam, wrap } = require('./helpers');
+const { intParam, wrap, limited } = require('./helpers');
 
 function registerAuthRoutes(r) {
   // ---------- Auth ----------
-  const limited = (req, res, next) => next(new AppError(ErrorCodes.FORBIDDEN, 'محاولات كثيرة، حاول لاحقاً', 429));
   const loginLimit = rateLimit({ windowMs: 15 * 60000, limit: 30, skipSuccessfulRequests: true, handler: limited, standardHeaders: true, legacyHeaders: false });
   const mfaLimit = rateLimit({ windowMs: 15 * 60000, limit: 20, skipSuccessfulRequests: true, handler: limited, standardHeaders: true, legacyHeaders: false });
 

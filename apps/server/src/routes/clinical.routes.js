@@ -1,57 +1,81 @@
 /**
  * Inpatient, Surgery, CSSD & Emergency routes
  */
-const express = require('express');
-const { rateLimit } = require('express-rate-limit');
-const { AppError, ErrorCodes } = require('../core/errors/AppError');
-const { isDatabaseMock, getPool } = require('../core/db/pool');
 const { authenticate } = require('../middleware/authenticate');
-const { requirePermission, requireAnyPermission } = require('../middleware/rbac');
+const { requirePermission } = require('../middleware/rbac');
 const { validate } = require('../middleware/validate');
-const { idempotent } = require('../middleware/idempotency');
 const inpatient = require('../modules/inpatient/inpatient.service');
 const emergency = require('../modules/emergency/emergency.service');
 const charges = require('../modules/charges/charges.service');
 const surgery = require('../modules/surgery/surgery.service');
 const cssd = require('../modules/cssd/cssd.service');
-const { intParam, employeeParam, ifMatch, wrap, limitOf, ok } = require('./helpers');
+const { intParam, wrap } = require('./helpers');
 
 function registerClinicalRoutes(r) {
   // ---------- Inpatient: beds, admissions, nursing ----------
   r.get('/beds', authenticate, requirePermission('bed:read'), wrap(async (req, res) => {
-    res.json(await inpatient.listBeds(req.query, req.user));
+    res.json(await inpatient.getBeds(req.query.ward, req.user));
   }));
-  r.post('/admissions', authenticate, requirePermission('admission:create'), validate('admission'), wrap(async (req, res) => {
-    res.status(201).json(await inpatient.admit(req.body, req.user));
+  r.post('/beds/:id/status', authenticate, requirePermission('bed:manage'), intParam, validate('bedStatus'), wrap(async (req, res) => {
+    res.json(await inpatient.setBedStatus(req.params.id, req.body.status, req.user));
   }));
   r.get('/admissions', authenticate, requirePermission('admission:read'), wrap(async (req, res) => {
-    res.json(await inpatient.listAdmissions(req.query, req.user));
+    res.json(await inpatient.listAdmissions(req.user, req.query.status || 'active'));
   }));
-  r.post('/admissions/:id/discharge', authenticate, requirePermission('admission:discharge'), intParam, wrap(async (req, res) => {
-    res.json(await inpatient.discharge(req.params.id, req.body, req.user));
+  r.post('/admissions', authenticate, requirePermission('admission:create'), validate('admission'), wrap(async (req, res) => {
+    res.status(201).json(await inpatient.admitPatient(req.body, req.user));
   }));
-  r.post('/nursing/notes', authenticate, requirePermission('nursing:write'), validate('nursingNote'), wrap(async (req, res) => {
-    res.status(201).json(await inpatient.addNursingNote(req.body, req.user));
+  r.get('/admissions/:id', authenticate, requirePermission('admission:read'), intParam, wrap(async (req, res) => {
+    res.json(await inpatient.getAdmission(req.params.id, req.user));
   }));
-  r.get('/admissions/:id/nursing', authenticate, requirePermission('nursing:read'), intParam, wrap(async (req, res) => {
+  r.post('/admissions/:id/discharge', authenticate, requirePermission('admission:discharge'), intParam, validate('discharge'), wrap(async (req, res) => {
+    res.json(await inpatient.approveDischarge(req.params.id, req.user, req.body.reason, req.body.type));
+  }));
+  r.get('/admissions/:id/charges', authenticate, requirePermission('admission:read'), intParam, wrap(async (req, res) => {
+    await charges.accrueDaily(req.params.id, req.user);
+    res.json(await charges.listCharges({ admissionId: req.params.id }, req.user));
+  }));
+  r.post('/admissions/:id/charges', authenticate, requirePermission('nursing:write'), intParam, validate('charge'), wrap(async (req, res) => {
+    res.status(201).json(await charges.addCharge({ admissionId: Number(req.params.id) }, req.body, req.user));
+  }));
+  r.post('/admissions/:id/final-invoice', authenticate, requirePermission('admission:discharge'), intParam, wrap(async (req, res) => {
+    res.status(201).json(await charges.requestPayment({ admissionId: Number(req.params.id) }, req.user));
+  }));
+  r.post('/admissions/:id/notes', authenticate, requirePermission('nursing:write'), intParam, validate('nursingNote'), wrap(async (req, res) => {
+    res.status(201).json(await inpatient.addNursingNote(req.params.id, req.body, req.user));
+  }));
+  r.get('/admissions/:id/notes', authenticate, requirePermission('nursing:read'), intParam, wrap(async (req, res) => {
     res.json(await inpatient.getNursingNotes(req.params.id, req.user));
   }));
 
   // ---------- Operating rooms & CSSD ----------
+  r.get('/or/rooms', authenticate, requirePermission('surgery:read'), wrap(async (req, res) => {
+    res.json(await surgery.listRooms(req.user));
+  }));
+  r.get('/or/staff', authenticate, requirePermission('surgery:schedule'), wrap(async (req, res) => {
+    res.json(await surgery.listStaff(req.user));
+  }));
+  r.get('/or/fees', authenticate, requirePermission('settings:prices'), wrap(async (req, res) => {
+    res.json(await surgery.getFees());
+  }));
+  r.put('/or/fees', authenticate, requirePermission('settings:prices'), validate('surgeryFees'), wrap(async (req, res) => {
+    res.json(await surgery.setFees(req.body, req.user));
+  }));
   r.get('/surgeries', authenticate, requirePermission('surgery:read'), wrap(async (req, res) => {
-    res.json(await surgery.list(req.query, req.user));
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(req.query.date || '') ? req.query.date : null;
+    res.json(await surgery.listSurgeries(req.user, { date }));
   }));
   r.post('/surgeries', authenticate, requirePermission('surgery:schedule'), validate('surgery'), wrap(async (req, res) => {
     res.status(201).json(await surgery.schedule(req.body, req.user));
   }));
   r.get('/surgeries/:id', authenticate, requirePermission('surgery:read'), intParam, wrap(async (req, res) => {
-    res.json(await surgery.getById(req.params.id, req.user));
+    res.json(await surgery.getSurgery(req.params.id, req.user));
   }));
   r.post('/surgeries/:id/checklist', authenticate, requirePermission('surgery:checklist'), intParam, validate('surgeryChecklist'), wrap(async (req, res) => {
-    res.json(await surgery.checklist(req.params.id, req.body, req.user));
+    res.json(await surgery.signStage(req.params.id, req.body, req.user));
   }));
   r.post('/surgeries/:id/trays', authenticate, requirePermission('surgery:checklist'), intParam, validate('surgeryTray'), wrap(async (req, res) => {
-    res.json(await surgery.assignTray(req.params.id, req.body, req.user));
+    res.json(await surgery.attachTray(req.params.id, req.body.trayId, req.user));
   }));
   r.post('/surgeries/:id/start', authenticate, requirePermission('surgery:manage'), intParam, wrap(async (req, res) => {
     res.json(await surgery.start(req.params.id, req.user));
@@ -60,24 +84,24 @@ function registerClinicalRoutes(r) {
     res.json(await surgery.complete(req.params.id, req.user));
   }));
   r.post('/surgeries/:id/cancel', authenticate, requirePermission('surgery:schedule'), intParam, validate('surgeryCancel'), wrap(async (req, res) => {
-    res.json(await surgery.cancel(req.params.id, req.body, req.user));
+    res.json(await surgery.cancel(req.params.id, req.body.reason, req.user));
   }));
   r.get('/cssd/trays', authenticate, requirePermission('cssd:read'), wrap(async (req, res) => {
-    res.json(await cssd.listTrays(req.query, req.user));
+    res.json(await cssd.listTrays(req.user));
   }));
   r.post('/cssd/trays', authenticate, requirePermission('cssd:sterilize'), validate('tray'), wrap(async (req, res) => {
     res.status(201).json(await cssd.createTray(req.body, req.user));
   }));
   r.post('/cssd/trays/:id/cycles', authenticate, requirePermission('cssd:sterilize'), intParam, validate('sterilization'), wrap(async (req, res) => {
-    res.json(await cssd.addCycle(req.params.id, req.body, req.user));
+    res.status(201).json(await cssd.recordCycle(req.params.id, req.body, req.user));
   }));
 
   // ---------- Emergency ----------
   r.post('/er/tickets', authenticate, requirePermission('er:create'), validate('erTicket'), wrap(async (req, res) => {
-    res.status(201).json(await emergency.createTicket(req.body, req.user));
+    res.status(201).json(await emergency.openTicket(req.body, req.user));
   }));
   r.get('/er/tickets', authenticate, requirePermission('er:read'), wrap(async (req, res) => {
-    res.json(await emergency.listTickets(req.query, req.user));
+    res.json(await emergency.listTickets(req.user, req.query.status || 'active'));
   }));
   r.get('/er/tickets/:id', authenticate, requirePermission('er:read'), intParam, wrap(async (req, res) => {
     res.json(await emergency.getTicket(req.params.id, req.user));
@@ -89,10 +113,10 @@ function registerClinicalRoutes(r) {
     res.json(await emergency.triage(req.params.id, req.body, req.user));
   }));
   r.get('/er/tickets/:id/charges', authenticate, requirePermission('er:read'), intParam, wrap(async (req, res) => {
-    res.json(await charges.listForEr(req.params.id, req.user));
+    res.json(await charges.listCharges({ erTicketId: Number(req.params.id) }, req.user));
   }));
   r.post('/er/tickets/:id/charges', authenticate, requirePermission('er:create'), intParam, validate('charge'), wrap(async (req, res) => {
-    res.status(201).json(await charges.addErCharge(req.params.id, req.body, req.user));
+    res.status(201).json(await charges.addCharge({ erTicketId: Number(req.params.id) }, req.body, req.user));
   }));
   r.post('/er/tickets/:id/payment-request', authenticate, requirePermission('er:create'), intParam, wrap(async (req, res) => {
     res.status(201).json(await charges.requestPayment({ erTicketId: Number(req.params.id) }, req.user));
