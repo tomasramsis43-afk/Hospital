@@ -100,6 +100,7 @@
             <fieldset class="pf-group"><legend>وظيفية ومهنية</legend><div class="pf-grid">
               <div class="field"><label for="pType">نوع التوظيف</label><select id="pType"><option value="permanent">دائم</option><option value="contract">عقد</option><option value="part_time">جزئي</option><option value="visiting">زائر / استشاري</option><option value="trainee">متدرب</option></select></div>
               <div class="field"><label for="pInsurance">رقم التأمينات</label><input id="pInsurance" maxlength="40" /></div>
+              <div class="field"><label for="pLeaveDays">رصيد الإجازة السنوية (يوم)</label><input id="pLeaveDays" type="number" min="0" max="60" step="1" value="21" /></div>
               <div class="field"><label for="pLicense">رقم القيد بالنقابة / الترخيص</label><input id="pLicense" maxlength="60" /></div>
               <div class="field"><label for="pLicenseEnd">انتهاء الترخيص</label><input id="pLicenseEnd" type="date" /></div>
               <div class="field wide"><label for="pQual">المؤهل</label><input id="pQual" maxlength="400" /></div>
@@ -153,6 +154,27 @@
               <div id="documentList" class="muted" style="margin-top:12px">اختر موظفًا لعرض المستندات</div>
             </div>
           </div>
+        </section>
+        <section class="panel" id="leavePanel">
+          <h2>الإجازات</h2>
+          <p class="muted" style="margin:6px 0 0">تُسجَّل هنا لأي موظف، وبعد الاعتماد تظهر في الحضور. السنوية والعارضة تُخصم من الرصيد، والمرضية والوضع بمرتب، وبدون مرتب تُحسب غياباً في الراتب.</p>
+          <p class="msg error" id="leaveErr" role="alert"></p>
+          <form id="leaveForm" novalidate>
+            <div class="pf-grid">
+              <div class="field"><label for="lvEmp">الموظف</label><select id="lvEmp"></select></div>
+              <div class="field"><label for="lvType">نوع الإجازة</label><select id="lvType"></select></div>
+              <div class="field"><label for="lvFrom">من</label><input id="lvFrom" type="date" /></div>
+              <div class="field"><label for="lvTo">إلى</label><input id="lvTo" type="date" /></div>
+              <div class="field wide"><label for="lvReason">السبب (اختياري)</label><input id="lvReason" maxlength="300" /></div>
+            </div>
+            <div class="pf-hint" id="lvBalance"></div>
+            <div class="row" style="margin-top:10px"><button class="btn btn-primary" type="submit" id="lvSave">تسجيل طلب الإجازة</button></div>
+          </form>
+          <div class="toolbar" style="margin-top:16px">
+            <div class="field"><label for="lvStatus">عرض</label>
+              <select id="lvStatus"><option value="pending">في انتظار القرار</option><option value="approved">المعتمدة</option><option value="rejected">المرفوضة</option><option value="cancelled">الملغاة</option><option value="">الكل</option></select></div>
+          </div>
+          <div id="leaveList" class="muted">جارٍ التحميل…</div>
         </section>
         <section class="panel">
           <h2>مسير الرواتب</h2>
@@ -262,6 +284,7 @@
       $('pNid').value = p.nationalId || ''; $('pBirth').value = p.birthDate || ''; $('pGender').value = p.gender || '';
       $('pMarital').value = p.maritalStatus || ''; $('pEmail').value = p.email || ''; $('pAddress').value = p.address || '';
       $('pType').value = p.employmentType || 'permanent'; $('pInsurance').value = p.insuranceNumber || '';
+      $('pLeaveDays').value = p.annualLeaveDays ?? 21;
       $('pLicense').value = p.licenseNumber || ''; $('pLicenseEnd').value = p.licenseExpiry || ''; $('pQual').value = p.qualifications || '';
       $('pEmName').value = p.emergencyName || ''; $('pEmPhone').value = p.emergencyPhone || ''; $('pEmRel').value = p.emergencyRelation || '';
       $('pNotes').value = p.notes || '';
@@ -284,7 +307,7 @@
         await api('/hr/employees/' + fileEmployee.id, {
           nationalId: nid, birthDate: $('pBirth').value, gender: $('pGender').value, maritalStatus: $('pMarital').value,
           email: $('pEmail').value, address: $('pAddress').value, employmentType: $('pType').value,
-          insuranceNumber: $('pInsurance').value, licenseNumber: $('pLicense').value, licenseExpiry: $('pLicenseEnd').value,
+          insuranceNumber: $('pInsurance').value, annualLeaveDays: $('pLeaveDays').value === '' ? undefined : Number($('pLeaveDays').value), licenseNumber: $('pLicense').value, licenseExpiry: $('pLicenseEnd').value,
           qualifications: $('pQual').value, emergencyName: $('pEmName').value, emergencyPhone: $('pEmPhone').value,
           emergencyRelation: $('pEmRel').value, notes: $('pNotes').value
         }, { method: 'PATCH' });
@@ -298,6 +321,74 @@
         msg('تم إنهاء الخدمة' + (r.accountStillActive ? ' · الموظف له حساب على النظام، أوقفه من الإعدادات' : ''));
         await Promise.all([loadEmployees(), loadProfile(fileEmployee)]);
       } catch (err) { $('profileErr').textContent = err.message; }
+    });
+
+    // ---- leaves ----
+    const LV_STATUS = { pending: 'في الانتظار', approved: 'معتمدة', rejected: 'مرفوضة', cancelled: 'ملغاة' };
+    function fillLeaveEmployees() {
+      const sel = $('lvEmp'); const keep = sel.value;
+      const active = employees.filter((e) => e.isActive).sort((a, b) => String(a.fullName).localeCompare(String(b.fullName), 'ar'));
+      sel.replaceChildren(new Option('— اختر الموظف —', ''), ...active.map((e) => new Option(`${e.fullName} · ${e.employeeCode}`, e.id)));
+      sel.value = keep;
+    }
+    async function loadLeaveTypes() {
+      const types = await api('/hr/leaves/types');
+      $('lvType').replaceChildren(...types.map((t) => new Option(t.name, t.id)));
+    }
+    async function showLeaveBalance() {
+      const id = $('lvEmp').value;
+      if (!id) { $('lvBalance').textContent = ''; return; }
+      const year = ($('lvFrom').value || new Date().toLocaleDateString('en-CA')).slice(0, 4);
+      try {
+        const b = await api(`/hr/leaves/balance/${id}?year=${year}`);
+        $('lvBalance').textContent = `رصيد الإجازة السنوية ${year}: المتبقي ${b.remaining} من ${b.entitlement} يوم (مستخدم ${b.used}، في الانتظار ${b.pending})`;
+      } catch (_) { $('lvBalance').textContent = ''; }
+    }
+    $('lvEmp').addEventListener('change', showLeaveBalance);
+    $('lvFrom').addEventListener('change', () => { if (!$('lvTo').value || $('lvTo').value < $('lvFrom').value) $('lvTo').value = $('lvFrom').value; showLeaveBalance(); });
+    async function loadLeaves() {
+      const box = $('leaveList');
+      const st = $('lvStatus').value;
+      const list = await api('/hr/leaves' + (st ? '?status=' + st : ''));
+      if (!list.length) { box.textContent = 'لا توجد طلبات'; return; }
+      const table = document.createElement('table');
+      table.innerHTML = '<thead><tr><th>الموظف</th><th>النوع</th><th>من</th><th>إلى</th><th>الأيام</th><th>الحالة</th><th></th></tr></thead>';
+      const tb = document.createElement('tbody');
+      for (const l of list) {
+        const tr = document.createElement('tr');
+        tr.innerHTML = html`<td><strong>${l.employeeName}</strong><div class="muted">${l.reason || ''}</div></td><td>${l.typeName}</td><td>${l.startDate}</td><td>${l.endDate}</td><td>${l.days}</td><td><span class="badge ${l.status === 'approved' ? 'acc' : (l.status === 'pending' ? '' : 'off')}">${LV_STATUS[l.status]}</span></td>`;
+        const td = document.createElement('td'); td.style.whiteSpace = 'nowrap';
+        const act = (label, path, confirmText) => {
+          const b = document.createElement('button'); b.className = 'btn'; b.type = 'button'; b.textContent = label;
+          b.onclick = async () => {
+            if (confirmText && !confirm(confirmText)) return;
+            try { await api(`/hr/leaves/${l.id}/${path}`, {}); msg(label + ': تم'); await Promise.all([loadLeaves(), showLeaveBalance()]); }
+            catch (err) { $('leaveErr').textContent = err.message; }
+          };
+          return b;
+        };
+        if (l.status === 'pending') td.append(act('اعتماد', 'approve'), act('رفض', 'reject'), act('إلغاء', 'cancel', 'إلغاء طلب الإجازة؟'));
+        if (l.status === 'approved') td.append(act('إلغاء', 'cancel', 'إلغاء الإجازة المعتمدة؟ ترجع الأيام لرصيد الموظف.'));
+        tr.append(td); tb.append(tr);
+      }
+      table.append(tb);
+      const wrap = document.createElement('div'); wrap.style.overflowX = 'auto'; wrap.append(table);
+      box.replaceChildren(wrap);
+    }
+    $('lvStatus').addEventListener('change', () => loadLeaves().catch((e) => { $('leaveErr').textContent = e.message; }));
+    $('leaveForm').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      $('leaveErr').textContent = '';
+      if (!$('lvEmp').value) { $('leaveErr').textContent = 'اختر الموظف'; return; }
+      if (!$('lvFrom').value || !$('lvTo').value) { $('leaveErr').textContent = 'حدد بداية الإجازة ونهايتها'; return; }
+      $('lvSave').disabled = true;
+      try {
+        await api('/hr/leaves', { employeeId: Number($('lvEmp').value), type: $('lvType').value, startDate: $('lvFrom').value, endDate: $('lvTo').value, reason: $('lvReason').value });
+        msg('تم تسجيل طلب الإجازة، وفي انتظار الاعتماد');
+        $('lvReason').value = '';
+        $('lvStatus').value = 'pending';
+        await Promise.all([loadLeaves(), showLeaveBalance()]);
+      } catch (err) { $('leaveErr').textContent = err.message; } finally { $('lvSave').disabled = false; }
     });
 
     const normalizeEmployeeSearch = (value) => String(value ?? '').normalize('NFKC').toLocaleLowerCase('ar-EG').replace(/\s+/g, ' ').trim();
@@ -378,6 +469,7 @@
       departmentSelect.replaceChildren(new Option('كل الأقسام', ''), ...departments.map((d) => new Option(d, d)));
       if (departments.includes(selectedDepartment)) departmentSelect.value = selectedDepartment;
       renderEmployees();
+      fillLeaveEmployees();
     }
 
     $('empSearch').addEventListener('input', renderEmployees);
@@ -542,6 +634,7 @@
         } catch (_) {}
       }
       await loadSpecialtyList();
+      loadLeaveTypes().then(loadLeaves).catch((e) => { $('leaveErr').textContent = e.message; });
       return Promise.all([loadEmployees(), loadPayroll()]);
     }).catch((e) => msg(e.message, true));
   </script>
