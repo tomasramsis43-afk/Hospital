@@ -75,10 +75,11 @@ async function book(data, user) {
         await assertDoctorPresent(client, doctorId, start);
       } else if (doctorEmployeeId) {
         const doc = await client.query(
-          `SELECT id, full_name FROM employees WHERE id = $1 AND branch_id = $2 AND is_active = true AND is_doctor = true AND $3 = ANY(specialties)`,
-          [doctorEmployeeId, branchId, specialty]);
+          `SELECT id, full_name FROM employees
+            WHERE id = $1 AND branch_id = $2 AND is_active = true AND is_doctor = true`,
+          [doctorEmployeeId, branchId]);
         doctor = doc.rows[0];
-        if (!doctor) throw new AppError(ErrorCodes.NOT_FOUND, 'طبيب HR غير موجود أو لا يملك هذا التخصص', 404);
+        if (!doctor) throw new AppError(ErrorCodes.NOT_FOUND, 'طبيب HR غير موجود أو غير مفعّل', 404);
         await assertEmployeeDoctorPresent(client, doctorEmployeeId, start);
       }
       const { rows } = await client.query(
@@ -136,9 +137,9 @@ async function availability({ doctorId = null, doctorEmployeeId = null, specialt
     // Do not expose a free/busy calendar for an inactive, out-of-branch, or mismatched HR physician.
     if (doctorEmployeeId) {
       const doctor = await client.query(
-        `SELECT id FROM employees WHERE id = $1 AND branch_id = $2 AND is_active = true AND is_doctor = true AND $3 = ANY(specialties)`,
-        [doctorEmployeeId, branchId, specialty]);
-      if (!doctor.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'طبيب HR غير موجود أو لا يملك هذا التخصص', 404);
+        `SELECT id FROM employees WHERE id = $1 AND branch_id = $2 AND is_active = true AND is_doctor = true`,
+        [doctorEmployeeId, branchId]);
+      if (!doctor.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'طبيب HR غير موجود أو غير مفعّل', 404);
     }
     // Hours come from the doctor's clinic schedule (own or covered); no schedule keeps the old 09:00-17:00 default
     const session = doctorEmployeeId
@@ -213,11 +214,11 @@ async function update(id, data, user) {
           "SELECT id FROM users WHERE id = $1 AND is_active = true AND 'doctor' = ANY(roles)", [doctorId]);
         if (!doc.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'الطبيب غير موجود', 404);
       }
-      if (doctorEmployeeId && (doctorEmployeeId !== row.doctor_employee_id || data.specialty !== undefined)) {
+      if (doctorEmployeeId && doctorEmployeeId !== row.doctor_employee_id) {
         const doc = await client.query(
-          `SELECT id FROM employees WHERE id = $1 AND branch_id = $2 AND is_active = true AND is_doctor = true AND $3 = ANY(specialties)`,
-          [doctorEmployeeId, user?.branchId || 1, data.specialty || row.specialty]);
-        if (!doc.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'طبيب HR غير موجود أو لا يملك هذا التخصص', 404);
+          `SELECT id FROM employees WHERE id = $1 AND branch_id = $2 AND is_active = true AND is_doctor = true`,
+          [doctorEmployeeId, user?.branchId || 1]);
+        if (!doc.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'طبيب HR غير موجود أو غير مفعّل', 404);
       }
       const start = data.scheduledAt ? new Date(data.scheduledAt) : new Date(row.scheduled_at);
       if (data.scheduledAt && start.getTime() < Date.now() - 5 * 60000) {
