@@ -661,6 +661,12 @@ function buildApiRouter() {
     if (!existing) throw new AppError(ErrorCodes.NOT_FOUND, 'الموظف غير موجود', 404);
     res.json(await hr.upsertEmployee({ ...existing, ...req.body, id: req.params.employeeId }, req.user));
   }));
+  r.get('/hr/employees/:employeeId/profile', authenticate, requirePermission('hr:manage'), employeeParam, wrap(async (req, res) => {
+    res.json(await hr.getEmployeeProfile(req.params.employeeId, req.user));
+  }));
+  r.post('/hr/employees/:employeeId/terminate', authenticate, requirePermission('hr:manage'), employeeParam, wrap(async (req, res) => {
+    res.json(await hr.terminateEmployee(req.params.employeeId, req.body || {}, req.user));
+  }));
   r.get('/hr/employees/:employeeId/contracts', authenticate, requirePermission('hr:read'), employeeParam, wrap(async (req, res) => {
     res.json(await employeeFiles.listContracts(req.params.employeeId, req.user));
   }));

@@ -6,6 +6,8 @@ const { isDatabaseMock, withTransaction, withUserContext } = require('../../core
 const audit = require('../../core/audit/audit');
 const ledger = require('../ledger/ledger.service');
 const egyptPayroll = require('../../core/egypt/payrollRules');
+const { encrypt, decrypt, blindIndex } = require('../../core/crypto/fieldCrypto');
+const { parseNationalId } = require('../../core/egypt/nationalId');
 
 const branchOf = (user) => user?.branchId || 1;
 function requireDb() {
@@ -46,7 +48,11 @@ const mapEmp = (r) => ({
   baseSalary: r.base_salary != null ? Number(r.base_salary) : 0,
   isDoctor: !!r.is_doctor,
   specialties: r.catalog_specialties?.length ? r.catalog_specialties : (r.specialties || []),
-  specialtyCodes: r.specialty_codes || []
+  specialtyCodes: r.specialty_codes || [],
+  hasAccount: !!r.user_id,
+  employmentType: r.employment_type || 'permanent',
+  terminationDate: dateOnly(r.termination_date),
+  terminationReason: r.termination_reason || null
 });
 
 const mapAtt = (r) => ({
@@ -131,9 +137,122 @@ async function syncEmployeeSpecialtyAssignments(client, employee) {
   };
 }
 
+// ---- personal file: personal, professional and emergency data, kept apart from the list payload ----
+const EMPLOYMENT_TYPES = ['permanent', 'contract', 'part_time', 'visiting', 'trainee'];
+const MARITAL = ['single', 'married', 'divorced', 'widowed'];
+const dateOnly = (v) => (v ? (v instanceof Date ? v.toLocaleDateString('en-CA') : String(v).slice(0, 10)) : null);
+const blankToNull = (v) => (v === undefined ? undefined : (v === null || String(v).trim() === '' ? null : String(v).trim()));
+
+function mapProfile(r) {
+  return {
+    id: r.id,
+    employeeCode: r.employee_code,
+    fullName: r.full_name,
+    nationalId: r.national_id_enc ? decrypt(r.national_id_enc) : null,
+    birthDate: dateOnly(r.birth_date),
+    gender: r.gender || null,
+    maritalStatus: r.marital_status || null,
+    address: r.address || null,
+    email: r.email || null,
+    emergencyName: r.emergency_name || null,
+    emergencyPhone: r.emergency_phone || null,
+    emergencyRelation: r.emergency_relation || null,
+    employmentType: r.employment_type || 'permanent',
+    insuranceNumber: r.insurance_number || null,
+    licenseNumber: r.license_number || null,
+    licenseExpiry: dateOnly(r.license_expiry),
+    qualifications: r.qualifications || null,
+    notes: r.notes || null,
+    isActive: r.is_active,
+    hasAccount: !!r.user_id,
+    terminationDate: dateOnly(r.termination_date),
+    terminationReason: r.termination_reason || null
+  };
+}
+
+/** Validates the personal part of a payload. Only the keys that were sent are returned (partial update). */
+function readPersonal(data) {
+  const out = {};
+  const bad = (msg, field) => { throw new AppError(ErrorCodes.VALIDATION_ERROR, msg, 400, { fields: [field] }); };
+  const text = { address: 'address', email: 'email', emergencyName: 'emergency_name', emergencyPhone: 'emergency_phone',
+    emergencyRelation: 'emergency_relation', insuranceNumber: 'insurance_number', licenseNumber: 'license_number',
+    qualifications: 'qualifications', notes: 'notes', birthDate: 'birth_date', licenseExpiry: 'license_expiry' };
+  for (const [key, col] of Object.entries(text)) {
+    const v = blankToNull(data[key]);
+    if (v !== undefined) out[col] = v;
+  }
+  if (out.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(out.email)) bad('البريد الإلكتروني غير صحيح', 'email');
+  for (const col of ['birth_date', 'license_expiry']) {
+    if (out[col] && !/^\d{4}-\d{2}-\d{2}$/.test(out[col])) bad('تاريخ غير صحيح', col === 'birth_date' ? 'birthDate' : 'licenseExpiry');
+  }
+  const g = blankToNull(data.gender);
+  if (g !== undefined) { if (g && !['male', 'female'].includes(g)) bad('النوع غير صحيح', 'gender'); out.gender = g; }
+  const m = blankToNull(data.maritalStatus);
+  if (m !== undefined) { if (m && !MARITAL.includes(m)) bad('الحالة الاجتماعية غير صحيحة', 'maritalStatus'); out.marital_status = m; }
+  const t = blankToNull(data.employmentType);
+  if (t !== undefined) { if (t && !EMPLOYMENT_TYPES.includes(t)) bad('نوع التوظيف غير صحيح', 'employmentType'); out.employment_type = t || 'permanent'; }
+
+  // national ID: the lists never carry it, but a client may echo a masked value back: ignore that
+  const nid = blankToNull(data.nationalId);
+  if (nid !== undefined && !(nid && nid.includes('*'))) {
+    if (nid) {
+      const info = parseNationalId(nid);
+      if (!info) bad('الرقم القومي غير صحيح', 'nationalId');
+      if (out.birth_date === undefined) out.birth_date = info.dateOfBirth;
+      if (out.gender === undefined) out.gender = info.gender;
+      out.national_id_enc = encrypt(nid);
+      out.national_id_bidx = blindIndex(nid);
+    } else {
+      out.national_id_enc = null; out.national_id_bidx = null;
+    }
+  }
+  return out;
+}
+
+async function applyPersonal(client, employeeId, fields) {
+  const keys = Object.keys(fields);
+  if (!keys.length) return;
+  await client.query(
+    `UPDATE employees SET ${keys.map((k, i) => `${k} = $${i + 2}`).join(', ')}, updated_at = NOW() WHERE id = $1`,
+    [employeeId, ...keys.map((k) => fields[k])]);
+}
+
+async function nextEmployeeCode(client, branchId) {
+  await client.query('SELECT pg_advisory_xact_lock($1)', [770000 + Number(branchId)]);
+  const { rows } = await client.query(
+    `SELECT COALESCE(MAX(substring(employee_code FROM 5)::bigint), 0) + 1 AS n
+       FROM employees WHERE branch_id = $1 AND employee_code ~ '^EMP-[0-9]{1,15}$'`, [branchId]);
+  return `EMP-${String(rows[0].n).padStart(4, '0')}`;
+}
+
+/** One employee's personal file (full national ID: the route is hr:manage only). */
+async function getEmployeeProfile(id, user) {
+  requireDb();
+  return withUserContext(user, async (client) => {
+    const { rows } = await client.query('SELECT * FROM employees WHERE id = $1 AND branch_id = $2', [id, branchOf(user)]);
+    if (!rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'الموظف غير موجود', 404);
+    return mapProfile(rows[0]);
+  });
+}
+
+/** End of service: the file stays, the employee leaves attendance and payroll. */
+async function terminateEmployee(id, { date = null, reason = null } = {}, user) {
+  requireDb();
+  return withTransaction(async (client) => {
+    const { rows } = await client.query(
+      `UPDATE employees SET is_active = false, termination_date = COALESCE($3::date, CURRENT_DATE),
+              termination_reason = $4, updated_at = NOW()
+        WHERE id = $1 AND branch_id = $2 AND is_active = true RETURNING *`,
+      [id, branchOf(user), blankToNull(date) || null, blankToNull(reason) || null]);
+    if (!rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'الموظف غير موجود أو منتهي الخدمة', 404);
+    await audit.record(client, { user, action: 'hr.employee_terminate', entity: 'employee', entityId: id });
+    return { ...mapProfile(rows[0]), accountStillActive: !!rows[0].user_id };
+  }, user);
+}
+
 async function upsertEmployee(data, user) {
   requireDb();
-  const {
+  let {
     id = null,
     employeeCode,
     fullName,
@@ -147,9 +266,10 @@ async function upsertEmployee(data, user) {
     isDoctor = false,
     specialties = []
   } = data;
-  if (!employeeCode || !fullName) {
+  if (!fullName || (id && !employeeCode)) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'كود الموظف والاسم مطلوبان', 400);
   }
+  const personal = readPersonal(data);
   const doctorSpecialties = Array.isArray(specialties)
     ? [...new Set(specialties.map((x) => String(x).trim()).filter(Boolean))].slice(0, 20)
     : [];
@@ -160,6 +280,14 @@ async function upsertEmployee(data, user) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'أدخل تخصصًا واحدًا على الأقل للطبيب', 400, { fields: ['specialties'] });
   }
   return withTransaction(async (client) => {
+    if (!id && !employeeCode) employeeCode = await nextEmployeeCode(client, branchOf(user));
+    if (userId) {
+      const taken = await client.query(
+        `SELECT id FROM employees WHERE user_id = $1 AND id IS DISTINCT FROM $2
+            AND NOT (branch_id = $3 AND employee_code = $4)`,
+        [userId, id, branchOf(user), employeeCode]);
+      if (taken.rows[0]) throw new AppError(ErrorCodes.CONFLICT, 'هذا الحساب مربوط بموظف آخر', 409, { fields: ['userId'] });
+    }
     if (id) {
       const { rows } = await client.query(
         `UPDATE employees SET
@@ -171,6 +299,7 @@ async function upsertEmployee(data, user) {
       );
       if (!rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'الموظف غير موجود', 404);
       const catalog = await syncEmployeeSpecialtyAssignments(client, rows[0]);
+      await applyPersonal(client, rows[0].id, personal);
       await audit.record(client, { user, action: 'hr.employee_update', entity: 'employee', entityId: id });
       return mapEmp({ ...rows[0], ...catalog });
     }
@@ -193,9 +322,15 @@ async function upsertEmployee(data, user) {
       [employeeCode, fullName, department, jobTitle, phone, hireDate, userId, isActive, branchOf(user), Number(baseSalary) || 0, !!isDoctor, doctorSpecialties]
     );
     const catalog = await syncEmployeeSpecialtyAssignments(client, rows[0]);
+    await applyPersonal(client, rows[0].id, personal);
     await audit.record(client, { user, action: 'hr.employee_upsert', entity: 'employee', entityId: rows[0].id });
     return mapEmp({ ...rows[0], ...catalog });
-  }, user);
+  }, user).catch((err) => {
+    if (err.code === '23505' && err.constraint === 'uq_employee_national_id') {
+      throw new AppError(ErrorCodes.CONFLICT, 'الرقم القومي مسجل لموظف آخر', 409, { fields: ['nationalId'] });
+    }
+    throw err;
+  });
 }
 
 
@@ -548,6 +683,6 @@ async function payPayroll(id, { method = 'bank' } = {}, user) {
 }
 
 module.exports = {
-  listEmployees, listDoctors, upsertEmployee, listAttendance, checkIn, checkOut, markAbsent,
+  listEmployees, listDoctors, getEmployeeProfile, terminateEmployee, upsertEmployee, listAttendance, checkIn, checkOut, markAbsent,
   generatePayroll, listPayrollRuns, getPayrollRun, approvePayroll, payPayroll
 };
