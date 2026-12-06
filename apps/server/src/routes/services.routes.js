@@ -45,6 +45,9 @@ function registerServicesRoutes(r) {
   r.put('/services/:id/vat', authenticate, requirePermission('settings:prices'), intParam, validate('serviceVat'), wrap(async (req, res) => {
     res.json(await serviceCatalog.changeVat(req.params.id, req.body, req.user));
   }));
+  r.put('/services/:id/doctor-share', authenticate, requirePermission('settings:prices'), intParam, validate('serviceDoctorShare'), wrap(async (req, res) => {
+    res.json(await serviceCatalog.changeDoctorShare(req.params.id, req.body, req.user));
+  }));
   r.get('/services/:id/history', authenticate, requirePermission('settings:prices'), intParam, wrap(async (req, res) => {
     res.json(await serviceCatalog.getPriceHistory(req.params.id, req.user));
   }));

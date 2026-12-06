@@ -221,6 +221,13 @@
               <div class="actions"><button class="btn btn-primary" type="submit" id="erSubmit">تسجيل حالة طوارئ</button></div>
             </form>
 
+
+            <div class="box-section" id="erOpenPane" hidden>
+              <div class="panel-title"><span>حالات الطوارئ المفتوحة</span>
+                <label class="muted" style="font-weight:400"><input type="checkbox" id="erRecent" /> أظهر المغلقة خلال 3 أيام</label></div>
+              <div id="erCases"><div class="muted">لا توجد حالات</div></div>
+            </div>
+
             <div class="box-section" id="otherPane" hidden>
               <div class="panel-title"><span id="otherTitle">خدمات</span>
                               </div>
@@ -906,6 +913,8 @@
       document.querySelectorAll('#svcTabs .svc-tab').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
       $('consultForm').hidden = tab !== 'clinic';
       $('erForm').hidden = tab !== 'emergency';
+      $('erOpenPane').hidden = tab !== 'emergency';
+      if (tab === 'emergency') run(null, loadErCases);
       $('otherPane').hidden = !OTHER_TITLES[tab];
       if (OTHER_TITLES[tab]) {
         category = tab;
@@ -993,6 +1002,63 @@
       await Promise.all([loadSlots(), loadAppts()]);
       renderVisitSummary();
     }
+    // ---- open ER cases: add services any time (even after payment) and send only the new items to the cashier ----
+    const ER_STATUS = { waiting: 'ينتظر', triaged: 'تم الفرز', in_treatment: 'قيد العلاج', admitted: 'دخول', discharged: 'خروج', left: 'انصراف' };
+    const openErCaseIds = new Set();
+    async function loadErCases() {
+      const status = $('erRecent').checked ? 'recent' : 'active';
+      const tickets = await api(`/er/tickets?status=${status}`).catch(() => []);
+      const box = $('erCases');
+      box.replaceChildren();
+      if (!tickets.length) { const d = document.createElement('div'); d.className = 'muted'; d.textContent = 'لا توجد حالات'; box.append(d); return; }
+      for (const t of tickets) {
+        const card = document.createElement('div'); card.className = 'box-section';
+        const head = document.createElement('div'); head.className = 'panel-title';
+        const title = document.createElement('b'); title.dir = 'auto';
+        title.textContent = `${t.patientName || ''} · ${t.ticketNumber} · ${ER_STATUS[t.status] || t.status}`;
+        const toggle = document.createElement('button'); toggle.type = 'button'; toggle.className = 'btn';
+        toggle.textContent = openErCaseIds.has(t.id) ? 'إخفاء' : 'الخدمات';
+        const body = document.createElement('div'); body.hidden = !openErCaseIds.has(t.id);
+        toggle.addEventListener('click', () => {
+          body.hidden = !body.hidden; toggle.textContent = body.hidden ? 'الخدمات' : 'إخفاء';
+          if (body.hidden) openErCaseIds.delete(t.id); else { openErCaseIds.add(t.id); run(null, () => renderErCase(t, body)); }
+        });
+        head.append(title, toggle); card.append(head, body); box.append(card);
+        if (!body.hidden) renderErCase(t, body).catch((e) => notify(e.message, true));
+      }
+    }
+    async function renderErCase(t, body) {
+      const data = await api(`/er/tickets/${t.id}/charges`);
+      body.replaceChildren();
+      for (const c of data.charges) {
+        const row = document.createElement('div');
+        row.textContent = `${c.serviceName} × ${c.quantity} = ${c.lineTotal}${c.invoiceId ? ' ✓ أُرسلت للخزنة' : ' · لم تُرسل بعد'}`;
+        body.append(row);
+      }
+      const total = document.createElement('strong'); total.textContent = `الإجمالي: ${data.runningTotal}`; body.append(total);
+      const pending = data.charges.filter((c) => !c.invoiceId);
+      const sel = document.createElement('select');
+      sel.append(...services.filter((sv) => sv.isActive !== false).map((sv) => new Option(`${sv.nameAr} — ${sv.price}`, sv.id)));
+      const qty = document.createElement('input'); qty.type = 'number'; qty.min = '1'; qty.value = '1'; qty.style.width = '70px';
+      const add = document.createElement('button'); add.type = 'button'; add.className = 'btn'; add.textContent = 'إضافة خدمة';
+      add.addEventListener('click', () => run(add, async () => {
+        const serviceId = Number(sel.value); const quantity = Number(qty.value);
+        if (!serviceId) throw new Error('اختر الخدمة');
+        if (!Number.isInteger(quantity) || quantity < 1) throw new Error('الكمية غير صحيحة');
+        const svc = services.find((x) => x.id === serviceId);
+        await api(`/er/tickets/${t.id}/charges`, { serviceId, quantity, chargeType: svc && ['lab', 'radiology'].includes(svc.category) ? svc.category : 'service' });
+        await renderErCase(t, body);
+      }));
+      const send = document.createElement('button'); send.type = 'button'; send.className = 'btn btn-primary';
+      send.textContent = pending.length ? `تحويل للخزنة (${pending.length} بند جديد)` : 'تحويل للخزنة'; send.disabled = !pending.length;
+      send.addEventListener('click', () => run(send, async () => {
+        const inv = await api(`/er/tickets/${t.id}/payment-request`, {});
+        notify(`أُرسل للخزنة ${inv.invoiceNumber} · ${money(inv.total)}`);
+        await Promise.all([renderErCase(t, body), loadInvoices()]);
+      }));
+      const bar = document.createElement('div'); bar.className = 'field-row'; bar.append(sel, qty, add, send); body.append(bar);
+    }
+
     async function sendEr() {
       const complaint = $('erComplaint').value.trim();
       if (!complaint) throw new Error('الشكوى الرئيسية مطلوبة');
@@ -1011,7 +1077,7 @@
       triageLevel = null;
       document.querySelectorAll('#triageBtns button').forEach((x) => x.setAttribute('aria-pressed', 'false'));
       await setPatient(null);
-      await loadQueue();
+      await Promise.all([loadQueue(), loadErCases()]);
     }
 
     async function sendVisit() {
@@ -1278,6 +1344,7 @@
     document.addEventListener('click', (e) => { if (!$('svcCombo').contains(e.target)) setSvcOpen(false); });
     $('svcFilter').addEventListener('keydown', (e) => { if (e.key === 'Escape') setSvcOpen(false); });
     $('discount').addEventListener('input', renderDraft);
+    $('erRecent').addEventListener('change', () => run(null, loadErCases));
     $('refreshQueue').addEventListener('click', (e) => run(e.currentTarget, loadQueue));
     $('retBar').addEventListener('click', () => $('invList').scrollIntoView({ behavior: 'smooth' }));
     $('searchQ').addEventListener('keydown', (e) => {
