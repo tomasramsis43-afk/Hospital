@@ -45,7 +45,8 @@ const mapEmp = (r) => ({
   branchId: r.branch_id,
   baseSalary: r.base_salary != null ? Number(r.base_salary) : 0,
   isDoctor: !!r.is_doctor,
-  specialties: r.specialties || []
+  specialties: r.catalog_specialties?.length ? r.catalog_specialties : (r.specialties || []),
+  specialtyCodes: r.specialty_codes || []
 });
 
 const mapAtt = (r) => ({
@@ -65,13 +66,69 @@ async function listEmployees(user, { activeOnly = true } = {}) {
   requireDb();
   return withUserContext(user, async (client) => {
     const { rows } = await client.query(
-      `SELECT * FROM employees
-        WHERE branch_id = $1 AND ($2::boolean = false OR is_active = true)
-        ORDER BY department, full_name`,
+      `SELECT e.*, catalog.catalog_specialties, catalog.specialty_codes
+         FROM employees e
+         LEFT JOIN LATERAL (
+           SELECT array_agg(ref.name_ar ORDER BY ref.sort_order, ref.name_ar) AS catalog_specialties,
+                  array_agg(ref.code ORDER BY ref.sort_order, ref.name_ar) AS specialty_codes
+             FROM (
+               SELECT DISTINCT m.code, m.name_ar, m.sort_order
+                 FROM employee_specialty_assignments esa
+                 JOIN medical_specialties m ON m.code = esa.specialty_code AND m.is_active = true
+                WHERE esa.employee_id = e.id
+             ) ref
+         ) catalog ON true
+        WHERE e.branch_id = $1 AND ($2::boolean = false OR e.is_active = true)
+        ORDER BY e.department, e.full_name`,
       [branchOf(user), activeOnly]
     );
     return rows.map(mapEmp);
   });
+}
+
+async function syncEmployeeSpecialtyAssignments(client, employee) {
+  await client.query('DELETE FROM employee_specialty_assignments WHERE employee_id = $1', [employee.id]);
+  const labels = [];
+  const assigned = new Map();
+  const jobTitle = String(employee.job_title || '').trim();
+  const department = String(employee.department || '').trim();
+  if (jobTitle === 'طبيب' && department && !['طوارئ', 'الطوارئ', 'الطواريء'].includes(department)) {
+    labels.push({ value: department, source: 'department', primary: true });
+  }
+  for (const value of employee.specialties || []) {
+    const label = String(value || '').trim();
+    if (label && !['طوارئ', 'الطوارئ', 'الطواريء'].includes(label)) {
+      labels.push({ value: label, source: 'specialties', primary: false });
+    }
+  }
+  for (const label of labels) {
+    const { rows } = await client.query(
+      `SELECT m.code, m.name_ar
+         FROM medical_specialties m
+        WHERE m.is_active
+          AND (LOWER(BTRIM(m.name_ar)) = LOWER($1)
+            OR EXISTS (SELECT 1 FROM medical_specialty_aliases a
+                        WHERE a.specialty_code = m.code AND LOWER(BTRIM(a.alias_text)) = LOWER($1)))
+        ORDER BY (LOWER(BTRIM(m.name_ar)) = LOWER($1)) DESC, m.sort_order, m.code
+        LIMIT 1`,
+      [label.value]
+    );
+    if (!rows[0]) continue;
+    await client.query(
+      `INSERT INTO employee_specialty_assignments
+         (employee_id, specialty_code, source_column, source_value, is_primary)
+       VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (employee_id, specialty_code, source_column)
+       DO UPDATE SET source_value = EXCLUDED.source_value, is_primary = EXCLUDED.is_primary`,
+      [employee.id, rows[0].code, label.source, label.value, label.primary]
+    );
+    assigned.set(rows[0].code, rows[0].name_ar);
+  }
+  const specialties = [...assigned.entries()];
+  return {
+    catalog_specialties: specialties.map(([, name]) => name),
+    specialty_codes: specialties.map(([code]) => code)
+  };
 }
 
 async function upsertEmployee(data, user) {
@@ -113,8 +170,9 @@ async function upsertEmployee(data, user) {
         [id, employeeCode, fullName, department, jobTitle, phone, hireDate, userId, isActive, Number(baseSalary) || 0, !!isDoctor, doctorSpecialties, branchOf(user)]
       );
       if (!rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'الموظف غير موجود', 404);
+      const catalog = await syncEmployeeSpecialtyAssignments(client, rows[0]);
       await audit.record(client, { user, action: 'hr.employee_update', entity: 'employee', entityId: id });
-      return mapEmp(rows[0]);
+      return mapEmp({ ...rows[0], ...catalog });
     }
     const { rows } = await client.query(
       `INSERT INTO employees
@@ -134,8 +192,9 @@ async function upsertEmployee(data, user) {
        RETURNING *`,
       [employeeCode, fullName, department, jobTitle, phone, hireDate, userId, isActive, branchOf(user), Number(baseSalary) || 0, !!isDoctor, doctorSpecialties]
     );
+    const catalog = await syncEmployeeSpecialtyAssignments(client, rows[0]);
     await audit.record(client, { user, action: 'hr.employee_upsert', entity: 'employee', entityId: rows[0].id });
-    return mapEmp(rows[0]);
+    return mapEmp({ ...rows[0], ...catalog });
   }, user);
 }
 
@@ -146,7 +205,19 @@ async function listDoctors(user) {
   // Previously excluded employees linked to a user with role doctor, which hid most HR doctors.
   return withUserContext(user, async (client) => {
     const { rows } = await client.query(
-      `SELECT e.id, e.full_name, e.specialties, e.user_id FROM employees e
+      `SELECT e.id, e.full_name, e.specialties, e.user_id,
+              catalog.catalog_specialties, catalog.specialty_codes
+         FROM employees e
+         LEFT JOIN LATERAL (
+           SELECT array_agg(ref.name_ar ORDER BY ref.sort_order, ref.name_ar) AS catalog_specialties,
+                  array_agg(ref.code ORDER BY ref.sort_order, ref.name_ar) AS specialty_codes
+             FROM (
+               SELECT DISTINCT m.code, m.name_ar, m.sort_order
+                 FROM employee_specialty_assignments esa
+                 JOIN medical_specialties m ON m.code = esa.specialty_code AND m.is_active = true
+                WHERE esa.employee_id = e.id
+             ) ref
+         ) catalog ON true
         WHERE e.branch_id = $1 AND e.is_active = true AND e.is_doctor = true
         ORDER BY e.full_name`, [branchOf(user)]);
     return rows.map((r) => ({
@@ -154,7 +225,8 @@ async function listDoctors(user) {
       employeeId: Number(r.id),
       doctorType: 'employee',
       fullName: r.full_name,
-      specialties: r.specialties || [],
+      specialties: r.catalog_specialties?.length ? r.catalog_specialties : (r.specialties || []),
+      specialtyCodes: r.specialty_codes || [],
       userId: r.user_id ? Number(r.user_id) : null
     }));
   });
