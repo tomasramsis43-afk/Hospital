@@ -18,7 +18,7 @@ const DEFAULT_CLINIC_PRICES = {
 
 async function checklist(user) {
   requireDb();
-  const specialties = clinics.listSpecialties();
+  const specialties = await clinics.listSpecialties(user);
   return withUserContext(user, async (client) => {
     const branch = branchOf(user);
     const doctors = await client.query(
@@ -105,7 +105,7 @@ async function checklist(user) {
 /** Create exam + consultation clinic services for every specialty missing them */
 async function seedClinicServices(user, { priceExam = DEFAULT_CLINIC_PRICES.exam, priceConsult = DEFAULT_CLINIC_PRICES.consultation } = {}) {
   requireDb();
-  const specialties = clinics.listSpecialties();
+  const specialties = await clinics.listSpecialties(user);
   return withTransaction(async (client) => {
     const branch = branchOf(user);
     let created = 0;
