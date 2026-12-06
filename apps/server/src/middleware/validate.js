@@ -103,6 +103,17 @@ const schemas = {
     notes: z.union([z.literal(''), text(1000)]).optional()
   }).refine((o) => !(o.doctorId && o.doctorEmployeeId), { message: 'اختر طبيبًا واحدًا فقط' }),
   appointmentCancel: z.object({ reason: text(300) }),
+  specialtyCreate: z.object({
+    nameAr: text(50),
+    nameEn: optional(text(120)),
+    sortOrder: z.coerce.number().int().min(0).max(32000).default(500)
+  }),
+  specialtyUpdate: z.object({
+    nameEn: z.union([z.literal(''), text(120), z.null()]).optional(),
+    sortOrder: z.coerce.number().int().min(0).max(32000).optional(),
+    isActive: z.boolean().optional()
+  }).refine((o) => Object.keys(o).length > 0, { message: 'لا يوجد ما يُحدَّث' }),
+  specialtyAlias: z.object({ alias: text(120) }),
   clinicSchedule: z.object({
     doctorId: optional(id),
     doctorEmployeeId: optional(id),
