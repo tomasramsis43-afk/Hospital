@@ -171,7 +171,7 @@
   });
 
   // Specialty -> doctors of that specialty only -> clinic names of that specialty
-  const FALLBACK_SPECS = ['عام', 'باطنة', 'أطفال', 'جراحة', 'عظام', 'نساء وتوليد', 'جلدية'];
+  let FALLBACK_SPECS = ['عام', 'باطنة', 'أطفال', 'جراحة', 'عظام', 'نساء وتوليد', 'جلدية'];
   const opt = (value, text) => { const o = document.createElement('option'); o.value = value; o.textContent = text; return o; };
   function renderSpecs() {
     // Specialties from doctors + clinic catalog + defaults so the list is never empty
@@ -225,6 +225,10 @@
   (async () => {
     $('day').value = todayCairo();
     $('fWeekday').innerHTML = Object.entries(WEEKDAYS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
+    try {
+      const specs = await api('/specialties');
+      if (Array.isArray(specs) && specs.length) FALLBACK_SPECS = specs;
+    } catch (_) {}
     // Doctors come from HR only (employees with is_doctor)
     let hrErr = null;
     const hrDoctors = await api('/hr/doctors').catch((e) => { hrErr = e; return []; });
