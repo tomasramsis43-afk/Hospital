@@ -619,7 +619,57 @@
         const fileButton = document.createElement('button');
         fileButton.className = 'btn'; fileButton.type = 'button'; fileButton.textContent = 'ملف الموظف';
         fileButton.onclick = () => openEmployeeFile(e);
-        td.append(ed, fileButton);
+        const acct = document.createElement('div');
+        acct.className = 'muted';
+        acct.style.cssText = 'font-size:.75rem;margin-top:4px';
+        acct.textContent = e.account ? `🔑 ${e.account.username}${e.account.isActive ? '' : ' (معطّل)'}` : 'بدون حساب دخول';
+        const accBtns = [];
+        const mkBtn = (text, fn) => { const b = document.createElement('button'); b.className = 'btn'; b.type = 'button'; b.textContent = text; b.onclick = fn; accBtns.push(b); };
+        const ROLE_CHOICES = [['doctor', 'طبيب'], ['nurse', 'تمريض'], ['reception', 'استقبال'], ['cashier', 'خزنة'], ['lab_tech', 'فني معمل'], ['radiology_tech', 'فني أشعة'], ['pharmacist', 'صيدلي'], ['storekeeper', 'أمين مخزن'], ['accountant', 'محاسب'], ['quality', 'جودة']];
+        if (!e.account) {
+          mkBtn('إنشاء حساب', async () => {
+            try {
+              const r = await Edit.open({
+                title: 'إنشاء حساب دخول لـ ' + e.fullName,
+                sendAll: true,
+                values: { role: e.isDoctor ? 'doctor' : '' },
+                fields: [
+                  { key: 'username', label: 'اسم المستخدم', required: true, maxLength: 50 },
+                  { key: 'password', label: 'كلمة المرور (12 حرفًا فأكثر)', type: 'password', required: true },
+                  { key: 'role', label: 'الدور', type: 'select', required: true, options: [['', 'اختر الدور'], ...ROLE_CHOICES] }
+                ],
+                save: (v) => api('/hr/employees/' + e.id + '/account', { username: v.username, password: v.password, roles: [v.role] })
+              });
+              if (r) { msg('تم إنشاء الحساب وربطه بالموظف'); await loadEmployees(); }
+            } catch (err) { msg(err.message, true); }
+          });
+          mkBtn('ربط بحساب', async () => {
+            try {
+              const users = (await api('/users?active=true&limit=300')).filter((u) => !u.employee);
+              if (!users.length) { msg('لا توجد حسابات غير مرتبطة بموظف', true); return; }
+              const r = await Edit.open({
+                title: 'ربط حساب دخول بالموظف ' + e.fullName,
+                sendAll: true,
+                values: { userId: '' , addDoctorRole: !!e.isDoctor },
+                fields: [
+                  { key: 'userId', label: 'الحساب', type: 'select', required: true, options: [['', 'اختر الحساب'], ...users.map((u) => [String(u.id), `${u.fullName} (${u.username})`])] },
+                  ...(e.isDoctor ? [{ key: 'addDoctorRole', label: 'إضافة دور طبيب للحساب', type: 'checkbox', wide: true }] : [])
+                ],
+                save: (v) => api('/hr/employees/' + e.id + '/account', { userId: Number(v.userId), addDoctorRole: !!v.addDoctorRole }, { method: 'PUT' })
+              });
+              if (r) { msg('تم ربط الحساب'); await loadEmployees(); }
+            } catch (err) { msg(err.message, true); }
+          });
+        } else {
+          mkBtn('فك الربط', async () => {
+            if (!window.confirm('فك ربط الحساب ' + e.account.username + ' عن هذا الموظف؟ الحساب نفسه لا يُحذف.')) return;
+            try {
+              await api('/hr/employees/' + e.id + '/account', { userId: null }, { method: 'PUT' });
+              msg('تم فك الربط'); await loadEmployees();
+            } catch (err) { msg(err.message, true); }
+          });
+        }
+        td.append(ed, fileButton, ...accBtns, acct);
         tr.append(td);
         tb.append(tr);
       }

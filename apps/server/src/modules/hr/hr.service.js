@@ -2,8 +2,9 @@
  * HR MVP — employees + attendance check-in/out
  */
 const { AppError, ErrorCodes } = require('../../core/errors/AppError');
-const { isDatabaseMock, withTransaction, withUserContext } = require('../../core/db/pool');
+const { isDatabaseMock, getPool, withTransaction, withUserContext } = require('../../core/db/pool');
 const audit = require('../../core/audit/audit');
+const auth = require('../auth/auth.service');
 const ledger = require('../ledger/ledger.service');
 const egyptPayroll = require('../../core/egypt/payrollRules');
 const { encrypt, decrypt, blindIndex } = require('../../core/crypto/fieldCrypto');
@@ -53,7 +54,10 @@ const mapEmp = (r) => ({
   hasAccount: !!r.user_id,
   employmentType: r.employment_type || 'permanent',
   terminationDate: dateOnly(r.termination_date),
-  terminationReason: r.termination_reason || null
+  terminationReason: r.termination_reason || null,
+  account: r.user_id && r.account_username
+    ? { username: r.account_username, isActive: r.account_active !== false, roles: r.account_roles || [] }
+    : null
 });
 
 const mapAtt = (r) => ({
@@ -73,8 +77,10 @@ async function listEmployees(user, { activeOnly = true } = {}) {
   requireDb();
   return withUserContext(user, async (client) => {
     const { rows } = await client.query(
-      `SELECT e.*, catalog.catalog_specialties, catalog.specialty_codes
+      `SELECT e.*, catalog.catalog_specialties, catalog.specialty_codes,
+              au.username AS account_username, au.is_active AS account_active, au.roles AS account_roles
          FROM employees e
+         LEFT JOIN users au ON au.id = e.user_id
          LEFT JOIN LATERAL (
            SELECT array_agg(ref.name_ar ORDER BY ref.sort_order, ref.name_ar) AS catalog_specialties,
                   array_agg(ref.code ORDER BY ref.sort_order, ref.name_ar) AS specialty_codes
@@ -99,12 +105,12 @@ async function syncEmployeeSpecialtyAssignments(client, employee) {
   const assigned = new Map();
   const jobTitle = String(employee.job_title || '').trim();
   const department = String(employee.department || '').trim();
-  if (jobTitle === 'طبيب' && department && !['طوارئ', 'الطوارئ', 'الطواريء'].includes(department)) {
+  if (jobTitle === 'طبيب' && department) {
     labels.push({ value: department, source: 'department', primary: true });
   }
   for (const value of employee.specialties || []) {
     const label = String(value || '').trim();
-    if (label && !['طوارئ', 'الطوارئ', 'الطواريء'].includes(label)) {
+    if (label) {
       labels.push({ value: label, source: 'specialties', primary: false });
     }
   }
@@ -320,6 +326,7 @@ async function upsertEmployee(data, user) {
       if (!rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'الموظف غير موجود', 404);
       const catalog = await syncEmployeeSpecialtyAssignments(client, rows[0]);
       await applyPersonal(client, rows[0].id, personal);
+      await syncUserSpecialties(client, rows[0].id, rows[0].user_id);
       await audit.record(client, { user, action: 'hr.employee_update', entity: 'employee', entityId: id });
       return mapEmp({ ...rows[0], ...catalog });
     }
@@ -354,6 +361,72 @@ async function upsertEmployee(data, user) {
   });
 }
 
+
+// Keep users.specialties (legacy readers such as /users/doctors) in step with the HR catalog assignments.
+async function syncUserSpecialties(client, employeeId, userId) {
+  if (!userId) return [];
+  const { rows } = await client.query(
+    `SELECT COALESCE(array_agg(d.name_ar ORDER BY d.sort_order, d.name_ar), ARRAY[]::text[]) AS names
+       FROM (SELECT DISTINCT m.code, m.name_ar, m.sort_order
+               FROM employee_specialty_assignments a
+               JOIN medical_specialties m ON m.code = a.specialty_code AND m.is_active
+              WHERE a.employee_id = $1) d`, [employeeId]);
+  const names = rows[0].names || [];
+  await client.query('UPDATE users SET specialties = $2 WHERE id = $1', [userId, names]);
+  return names;
+}
+
+/** Link (or unlink with userId = null) a login account to an HR employee. */
+async function linkAccount(employeeId, { userId = null, addDoctorRole = false } = {}, actor) {
+  requireDb();
+  return withTransaction(async (client) => {
+    const { rows: emp } = await client.query(
+      'SELECT * FROM employees WHERE id = $1 AND branch_id = $2 FOR UPDATE', [employeeId, branchOf(actor)]);
+    if (!emp[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'الموظف غير موجود', 404);
+    if (userId == null) {
+      await client.query('UPDATE employees SET user_id = NULL WHERE id = $1', [employeeId]);
+      await audit.record(client, { user: actor, action: 'hr.account_unlink', entity: 'employee', entityId: employeeId,
+        before: { userId: emp[0].user_id } });
+      return { employeeId, userId: null };
+    }
+    const { rows: usr } = await client.query('SELECT id, roles, is_active FROM users WHERE id = $1 FOR UPDATE', [userId]);
+    if (!usr[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'المستخدم غير موجود', 404);
+    const { rows: taken } = await client.query(
+      'SELECT id, full_name FROM employees WHERE user_id = $1 AND id <> $2', [userId, employeeId]);
+    if (taken[0]) {
+      throw new AppError(ErrorCodes.VALIDATION_ERROR, `هذا الحساب مرتبط بالموظف ${taken[0].full_name}`, 409);
+    }
+    await client.query('UPDATE employees SET user_id = $2 WHERE id = $1', [employeeId, userId]);
+    if (addDoctorRole && emp[0].is_doctor && !(usr[0].roles || []).includes('doctor')) {
+      await client.query("UPDATE users SET roles = array_append(roles, 'doctor') WHERE id = $1", [userId]);
+    }
+    const specialties = await syncUserSpecialties(client, employeeId, userId);
+    await audit.record(client, { user: actor, action: 'hr.account_link', entity: 'employee', entityId: employeeId,
+      before: { userId: emp[0].user_id }, after: { userId, addDoctorRole: !!addDoctorRole } });
+    return { employeeId, userId, specialties };
+  }, actor);
+}
+
+/** Create a login account for an HR employee and link it in one step. */
+async function createAccount(employeeId, { username, password, roles = null } = {}, actor) {
+  requireDb();
+  const { rows } = await getPool().query(
+    'SELECT * FROM employees WHERE id = $1 AND branch_id = $2', [employeeId, branchOf(actor)]);
+  const emp = rows[0];
+  if (!emp) throw new AppError(ErrorCodes.NOT_FOUND, 'الموظف غير موجود', 404);
+  if (emp.user_id) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'الموظف لديه حساب بالفعل', 409);
+  const finalRoles = Array.isArray(roles) && roles.length ? roles : (emp.is_doctor ? ['doctor'] : []);
+  if (!finalRoles.length) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'اختر دورًا واحدًا على الأقل للحساب', 400);
+  const created = await auth.createUser(
+    { username, password, fullName: emp.full_name, roles: finalRoles, branchId: emp.branch_id }, actor);
+  try {
+    await linkAccount(employeeId, { userId: created.id }, actor);
+  } catch (e) {
+    await auth.setUserActive(created.id, false, actor).catch(() => {});
+    throw e;
+  }
+  return { employeeId, userId: created.id, username: created.username, roles: finalRoles };
+}
 
 async function listDoctors(user) {
   requireDb();
@@ -706,6 +779,6 @@ async function payPayroll(id, { method = 'bank' } = {}, user) {
 }
 
 module.exports = {
-  listEmployees, listDoctors, getEmployeeProfile, terminateEmployee, upsertEmployee, listAttendance, checkIn, checkOut, markAbsent,
+  listEmployees, listDoctors, getEmployeeProfile, terminateEmployee, upsertEmployee, linkAccount, createAccount, listAttendance, checkIn, checkOut, markAbsent,
   generatePayroll, listPayrollRuns, getPayrollRun, approvePayroll, payPayroll
 };

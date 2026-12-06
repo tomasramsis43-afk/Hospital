@@ -224,23 +224,28 @@ async function listUsers({ role, q, active, limit = 100 } = {}, actor) {
   const where = ['1=1'];
   if (role) {
     params.push(role);
-    where.push(`$${params.length} = ANY(roles)`);
+    where.push(`$${params.length} = ANY(u.roles)`);
   }
   if (q) {
     params.push(`%${String(q).trim()}%`);
-    where.push(`(username ILIKE $${params.length} OR full_name ILIKE $${params.length})`);
+    where.push(`(u.username ILIKE $${params.length} OR u.full_name ILIKE $${params.length})`);
   }
-  if (active === true || active === 'true') where.push('is_active = true');
-  if (active === false || active === 'false') where.push('is_active = false');
+  if (active === true || active === 'true') where.push('u.is_active = true');
+  if (active === false || active === 'false') where.push('u.is_active = false');
   params.push(Math.min(Number(limit) || 100, 300));
   const { rows } = await getPool().query(
-    `SELECT id, username, full_name, roles, branch_id, is_active, specialties, mfa_required, last_login_at, created_at
-       FROM users WHERE ${where.join(' AND ')}
-       ORDER BY full_name ASC LIMIT $${params.length}`, params);
+    `SELECT u.id, u.username, u.full_name, u.roles, u.branch_id, u.is_active, u.specialties, u.mfa_required, u.last_login_at, u.created_at,
+            emp.id AS employee_id, emp.employee_code, emp.job_title, emp.department AS employee_department, emp.is_doctor AS employee_is_doctor
+       FROM users u
+       LEFT JOIN employees emp ON emp.user_id = u.id
+      WHERE ${where.join(' AND ')}
+      ORDER BY u.full_name ASC LIMIT $${params.length}`, params);
   return rows.map((r) => ({
     id: r.id, username: r.username, fullName: r.full_name, roles: r.roles || [],
     branchId: r.branch_id, isActive: r.is_active, specialties: r.specialties || [],
-    mfaRequired: r.mfa_required, lastLoginAt: r.last_login_at, createdAt: r.created_at
+    mfaRequired: r.mfa_required, lastLoginAt: r.last_login_at, createdAt: r.created_at,
+    employee: r.employee_id ? { id: r.employee_id, code: r.employee_code, jobTitle: r.job_title,
+      department: r.employee_department, isDoctor: !!r.employee_is_doctor } : null
   }));
 }
 
@@ -260,7 +265,10 @@ async function updateUser(id, data, actor) {
     const params = [];
     if (fullName != null) { params.push(String(fullName).trim()); sets.push(`full_name = $${params.length}`); }
     if (roles != null) { params.push(roles); sets.push(`roles = $${params.length}`); }
-    if (specialties != null) { params.push(specialties); sets.push(`specialties = $${params.length}`); }
+    if (specialties != null) {
+      const { rows: linked } = await client.query('SELECT 1 FROM employees WHERE user_id = $1 LIMIT 1', [id]);
+      if (!linked[0]) { params.push(specialties); sets.push(`specialties = $${params.length}`); }
+    }
     if (branchId != null) { params.push(branchId); sets.push(`branch_id = $${params.length}`); }
     if (password) {
       if (String(password).length < 12) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'كلمة المرور 12 حرفاً على الأقل', 400);

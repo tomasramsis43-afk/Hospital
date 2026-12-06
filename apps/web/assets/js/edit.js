@@ -91,7 +91,7 @@
     }
   }
 
-  function open({ title, fields, values = {}, save }) {
+  function open({ title, fields, values = {}, save, sendAll = false }) {
     ensureStyle();
     return new Promise((resolve) => {
       const back = document.createElement('div');
@@ -136,7 +136,7 @@
         const payload = {};
         for (const { f, input, initial } of inputs) {
           const v = read(f, input);
-          if (JSON.stringify(v) !== JSON.stringify(initial)) payload[f.key] = (v === '' ? null : v);
+          if (sendAll || JSON.stringify(v) !== JSON.stringify(initial)) payload[f.key] = (v === '' ? null : v);
         }
         if (!Object.keys(payload).length) { close(null); return; }
         ok.disabled = true;

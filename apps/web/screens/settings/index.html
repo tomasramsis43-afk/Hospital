@@ -80,11 +80,7 @@
               </div>
               <div class="field-row">
                 <div class="field"><label id="passwordLabel">كلمة المرور * (12+)</label><input id="password" type="password" minlength="12" autocomplete="new-password" /></div>
-                <div class="field">
-                  <label>التخصصات (للأطباء — من قائمة النظام)</label>
-                  <input id="specialties" list="specialtyList" maxlength="500" placeholder="باطنة، أطفال" />
-                  <datalist id="specialtyList"></datalist>
-                </div>
+                <div class="field"><label>الموظف المرتبط والتخصصات</label><div id="employeeInfo" class="list-meta">يُربط الحساب بالموظف من شاشة الموارد البشرية، والتخصصات تؤخذ منه تلقائيًا.</div></div>
               </div>
               <div class="field">
                 <label>قوالب سريعة</label>
@@ -244,6 +240,7 @@
       $('passwordLabel').textContent = 'كلمة المرور * (12+)';
       $('formTitle').textContent = 'موظف جديد';
       $('saveBtn').textContent = 'حفظ الموظف';
+      $('employeeInfo').textContent = 'يُربط الحساب بالموظف من شاشة الموارد البشرية، والتخصصات تؤخذ منه تلقائيًا.';
     }
 
     function fillEdit(u) {
@@ -254,7 +251,9 @@
       $('password').value = '';
       $('password').required = false;
       $('passwordLabel').textContent = 'كلمة مرور جديدة (اختياري)';
-      $('specialties').value = (u.specialties || []).join('، ');
+      $('employeeInfo').textContent = u.employee
+        ? `${u.employee.code} · ${u.employee.jobTitle || 'موظف'} · ${u.employee.department || ''} — التخصصات: ${(u.specialties || []).join('، ') || 'غير محددة'}`
+        : 'غير مرتبط بموظف — اربطه من شاشة الموارد البشرية لتظهر التخصصات.';
       document.querySelectorAll('#roleGrid input').forEach((inp) => {
         inp.checked = (u.roles || []).includes(inp.value);
       });
@@ -282,6 +281,11 @@
         const roles = (u.roles || []).map((r) => html`<span class="badge">${ROLE_LABELS[r] || r}</span>`).join(' ');
         const status = u.isActive === false ? '<span class="badge off">معطّل</span>' : '<span class="badge">نشط</span>';
         const td1 = document.createElement('td'); td1.textContent = u.fullName || '';
+        if (u.employee) {
+          const sub = document.createElement('div'); sub.className = 'list-meta';
+          sub.textContent = `${u.employee.jobTitle || 'موظف'} · ${u.employee.department || ''}`;
+          td1.append(sub);
+        }
         const td2 = document.createElement('td'); td2.textContent = u.username || '';
         const td3 = document.createElement('td'); td3.innerHTML = roles || '—';
         const td4 = document.createElement('td'); td4.innerHTML = status;
@@ -310,6 +314,7 @@
       try {
         const list = await api('/specialties');
         const dl = $('specialtyList');
+        if (!dl) return; // specialties now come from the linked HR employee
         dl.replaceChildren();
         (list || []).forEach((s) => {
           const opt = document.createElement('option');
@@ -507,11 +512,10 @@
       e.preventDefault();
       const roles = selectedRoles();
       if (!roles.length) return msg('اختر دوراً واحداً على الأقل', true);
-      const specialties = ($('specialties').value || '').split(/[,،]/).map((s) => s.trim()).filter(Boolean);
       const editId = $('editId').value;
       try {
         if (editId) {
-          const body = { fullName: $('fullName').value.trim(), roles, specialties };
+          const body = { fullName: $('fullName').value.trim(), roles };
           if ($('password').value) body.password = $('password').value;
           await api(`/users/${editId}`, body, { method: 'PATCH' });
           msg('تم تحديث الموظف');
@@ -523,8 +527,7 @@
             username: $('username').value.trim(),
             password: $('password').value,
             fullName: $('fullName').value.trim(),
-            roles,
-            specialties
+            roles
           });
           msg('تم إنشاء الموظف');
         }

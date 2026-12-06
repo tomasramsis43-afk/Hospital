@@ -234,7 +234,8 @@
       api('/hr/doctors').catch((e) => { loadErr = loadErr || e; return []; })
     ]);
     const userList = Array.isArray(systemDoctors) ? systemDoctors : [];
-    const hrList = Array.isArray(hrDoctors) ? hrDoctors : [];
+    const userIds = new Set(userList.map((d) => d.id));
+    const hrList = (Array.isArray(hrDoctors) ? hrDoctors : []).filter((d) => !(d.userId && userIds.has(d.userId)));
     doctors = userList;
     providers = [
       ...userList.map((d) => ({ ...d, doctorType: 'user' })),

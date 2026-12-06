@@ -38,7 +38,6 @@ function registerContractsRoutes(r) {
   // ---------- Edit any master record (whitelisted fields, audited) ----------
   [
     ['services', 'services', 'settings:prices'],
-    ['hr/employees', 'employees', 'hr:manage'],
     ['pharmacy/suppliers', 'suppliers', 'inventory:manage'],
     ['inventory/items', 'inventoryItems', 'inventory:manage'],
     ['equipment', 'equipment', 'inventory:manage'],

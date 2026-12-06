@@ -1,0 +1,130 @@
+/**
+ * HR employee <-> login account link: create/link/unlink, one-to-one rule,
+ * specialties synced from the HR catalog, and a linked doctor sees the patients
+ * booked under his HR record.
+ */
+const test = require('node:test');
+const assert = require('node:assert');
+const crypto = require('crypto');
+
+process.env.JWT_SECRET = process.env.JWT_SECRET || crypto.randomBytes(32).toString('hex');
+
+const { initDb, getPool, isDatabaseMock } = require('../src/core/db/pool');
+const { createApp } = require('../src/app');
+const auth = require('../src/modules/auth/auth.service');
+
+const password = 'Test-password-123';
+const suffix = crypto.randomBytes(3).toString('hex');
+let server; let base; let adminToken;
+
+async function call(path, body, tok, method) {
+  const res = await fetch(base + path, {
+    method: method || (body ? 'POST' : 'GET'),
+    headers: { 'Content-Type': 'application/json', ...(tok && { Authorization: `Bearer ${tok}` }) },
+    body: body && JSON.stringify(body)
+  });
+  return { status: res.status, body: await res.json().catch(() => ({})) };
+}
+const login = async (username, pw = password) => {
+  const r = await call('/api/auth/login', { username, password: pw });
+  assert.strictEqual(r.status, 200, `login ${username}: ${JSON.stringify(r.body)}`);
+  return r.body.token;
+};
+const digits = () => String(parseInt(crypto.randomBytes(3).toString('hex'), 16) % 100000).padStart(5, '0');
+
+test.before(async () => {
+  await initDb({});
+  assert.ok(!isDatabaseMock(), 'tests need a real database');
+  await auth.createUser({ username: `hl_admin_${suffix}`, password, fullName: 'Link Admin', roles: ['super_admin'] });
+  const app = createApp();
+  await new Promise((resolve) => { server = app.listen(0, resolve); });
+  base = `http://127.0.0.1:${server.address().port}`;
+  adminToken = await login(`hl_admin_${suffix}`);
+});
+test.after(async () => {
+  if (server) await new Promise((resolve) => server.close(resolve));
+  await getPool().end().catch(() => {});
+});
+
+async function newDoctorEmployee(code, department = 'باطنة') {
+  const e = await call('/api/hr/employees', {
+    employeeCode: code, fullName: `د. ${code}`, department, jobTitle: 'طبيب', isDoctor: true, specialties: [department]
+  }, adminToken);
+  assert.strictEqual(e.status, 201, JSON.stringify(e.body));
+  return e.body;
+}
+
+test('catalog: emergency is a specialty and the hash codes got readable names', async () => {
+  const { rows } = await getPool().query("SELECT code FROM medical_specialties WHERE code IN ('EMERGENCY')");
+  assert.strictEqual(rows.length, 1);
+  const { rows: hashed } = await getPool().query("SELECT code FROM medical_specialties WHERE code LIKE 'HR\\_%' AND name_ar IN ('رمد','قلب','كلي','مسالك')");
+  assert.strictEqual(hashed.length, 0, 'known HR specialties must not keep hash codes');
+});
+
+test('create an account from the employee, specialties follow HR, one account per employee', async () => {
+  const emp = await newDoctorEmployee(`DOC-${suffix}-1`);
+  assert.ok(Array.isArray(emp.specialties) && emp.specialties.includes('باطنة'), JSON.stringify(emp));
+
+  const created = await call(`/api/hr/employees/${emp.id}/account`, { username: `doc_${suffix}_1`, password }, adminToken);
+  assert.strictEqual(created.status, 201, JSON.stringify(created.body));
+  assert.deepStrictEqual(created.body.roles, ['doctor']);
+
+  const { rows } = await getPool().query('SELECT specialties, roles FROM users WHERE id = $1', [created.body.userId]);
+  assert.deepStrictEqual(rows[0].specialties, ['باطنة']);
+
+  const list = await call('/api/hr/employees', null, adminToken);
+  const row = list.body.find((x) => x.id === emp.id);
+  assert.strictEqual(row.userId, created.body.userId);
+  assert.strictEqual(row.account.username, `doc_${suffix}_1`);
+
+  // second account for the same employee is refused
+  const again = await call(`/api/hr/employees/${emp.id}/account`, { username: `doc_${suffix}_x`, password }, adminToken);
+  assert.strictEqual(again.status, 409);
+
+  // the same login cannot be attached to another employee
+  const other = await newDoctorEmployee(`DOC-${suffix}-2`, 'أطفال');
+  const dup = await call(`/api/hr/employees/${other.id}/account`, { userId: created.body.userId }, adminToken, 'PUT');
+  assert.strictEqual(dup.status, 409, JSON.stringify(dup.body));
+
+  // unlink then link to the other employee; specialties follow the new employee
+  assert.strictEqual((await call(`/api/hr/employees/${emp.id}/account`, { userId: null }, adminToken, 'PUT')).status, 200);
+  const moved = await call(`/api/hr/employees/${other.id}/account`, { userId: created.body.userId }, adminToken, 'PUT');
+  assert.strictEqual(moved.status, 200, JSON.stringify(moved.body));
+  const after = await getPool().query('SELECT specialties FROM users WHERE id = $1', [created.body.userId]);
+  assert.deepStrictEqual(after.rows[0].specialties, ['أطفال']);
+});
+
+test('users list shows the linked employee and ignores free-text specialties for linked users', async () => {
+  const emp = await newDoctorEmployee(`DOC-${suffix}-3`, 'جراحة');
+  const acc = await call(`/api/hr/employees/${emp.id}/account`, { username: `doc_${suffix}_3`, password }, adminToken);
+  assert.strictEqual(acc.status, 201);
+  const users = await call(`/api/users?q=doc_${suffix}_3`, null, adminToken);
+  const u = users.body.find((x) => x.id === acc.body.userId);
+  assert.ok(u && u.employee && u.employee.id === emp.id, JSON.stringify(users.body));
+  const upd = await call(`/api/users/${u.id}`, { fullName: 'اسم جديد', specialties: ['حاجة تانية'] }, adminToken, 'PATCH');
+  assert.strictEqual(upd.status, 200, JSON.stringify(upd.body));
+  const { rows } = await getPool().query('SELECT specialties FROM users WHERE id = $1', [u.id]);
+  assert.deepStrictEqual(rows[0].specialties, ['جراحة'], 'HR stays the source of specialties');
+});
+
+test('a linked doctor can open patients booked under his HR record; others cannot', async () => {
+  const emp = await newDoctorEmployee(`DOC-${suffix}-4`, 'باطنة');
+  const acc = await call(`/api/hr/employees/${emp.id}/account`, { username: `doc_${suffix}_4`, password }, adminToken);
+  assert.strictEqual(acc.status, 201);
+  await auth.createUser({ username: `doc_${suffix}_other`, password, fullName: 'Other Doctor', roles: ['doctor'] });
+
+  const p = await call('/api/patients', { fullName: `Scope Patient ${suffix}`, phone: `01${digits()}77` }, adminToken);
+  assert.strictEqual(p.status, 201, JSON.stringify(p.body));
+  const v = await call('/api/visits', { patientId: p.body.id, specialty: 'باطنة', doctorEmployeeId: emp.id }, adminToken);
+  assert.strictEqual(v.status, 201, JSON.stringify(v.body));
+
+  const note = await call('/api/emr/notes', { visitId: v.body.id, chiefComplaint: 'صداع', diagnosis: ['صداع'], plan: 'راحة', specialty: 'باطنة' }, adminToken);
+  assert.strictEqual(note.status, 201, JSON.stringify(note.body));
+
+  const mine = await call(`/api/patients/${p.body.id}/notes`, null, await login(`doc_${suffix}_4`));
+  assert.strictEqual(mine.status, 200, JSON.stringify(mine.body));
+  assert.strictEqual((mine.body.items || mine.body).length, 1, 'the linked doctor must see the note');
+  const theirs = await call(`/api/patients/${p.body.id}/notes`, null, await login(`doc_${suffix}_other`));
+  const theirList = theirs.status === 200 ? (theirs.body.items || theirs.body) : [];
+  assert.strictEqual(theirList.length, 0, 'an unrelated doctor must not see this patient');
+});

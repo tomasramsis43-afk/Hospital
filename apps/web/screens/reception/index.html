@@ -444,9 +444,10 @@
       const [userDocs, hrDocs] = await Promise.all([
         api('/users/doctors').catch(() => []), api('/hr/doctors').catch(() => [])
       ]);
+      const linkedUserIds = new Set(userDocs.map((d) => d.id));
       const providers = [
         ...userDocs.map((d) => ({ key: `user:${d.id}`, fullName: d.fullName })),
-        ...hrDocs.map((d) => ({ key: `employee:${d.employeeId || d.id}`, fullName: `${d.fullName} — HR` }))
+        ...hrDocs.filter((d) => !(d.userId && linkedUserIds.has(d.userId))).map((d) => ({ key: `employee:${d.employeeId || d.id}`, fullName: `${d.fullName} — HR` }))
       ];
       const currentProvider = a.doctorEmployeeId ? `employee:${a.doctorEmployeeId}` : a.doctorId ? `user:${a.doctorId}` : '';
       if (currentProvider && !providers.some((d) => d.key === currentProvider)) {
@@ -760,6 +761,7 @@
       for (const d of [...fromUsers, ...fromHr]) {
         const k = (d.fullName || '').trim();
         if (k && seen.has(k) && d.doctorType === 'employee') continue;
+        if (d.doctorType === 'employee' && d.userId && fromUsers.some((u) => u.userId === d.userId)) continue;
         if (k) seen.add(k);
         visitDoctors.push(d);
       }

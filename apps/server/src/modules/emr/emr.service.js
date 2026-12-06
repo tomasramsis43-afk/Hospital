@@ -34,7 +34,7 @@ function clinicalScope(alias, user, params, patientExpr = `${alias}.patient_id`)
   }
   const idParam = params.push(userId(user));
   const carePredicate = roles.includes('doctor')
-    ? `EXISTS (SELECT 1 FROM visits scope_v WHERE scope_v.patient_id = ${patientExpr} AND scope_v.branch_id = $${branchParam} AND scope_v.doctor_id = $${idParam})`
+    ? `EXISTS (SELECT 1 FROM visits scope_v WHERE scope_v.patient_id = ${patientExpr} AND scope_v.branch_id = $${branchParam} AND (scope_v.doctor_id = $${idParam} OR scope_v.doctor_employee_id IN (SELECT le.id FROM employees le WHERE le.user_id = $${idParam})))`
     : roles.includes('nurse')
       ? `EXISTS (SELECT 1 FROM admissions scope_a WHERE scope_a.patient_id = ${patientExpr} AND scope_a.branch_id = $${branchParam} AND scope_a.status = 'active')`
       : 'FALSE';

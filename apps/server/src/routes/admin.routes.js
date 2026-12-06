@@ -97,6 +97,13 @@ function registerAdminRoutes(r) {
     if (body.staffCategory !== undefined && body.isDoctor === undefined) body.isDoctor = body.staffCategory === 'doctor';
     res.json(await hr.upsertEmployee({ ...existing, ...body, id: req.params.employeeId }, req.user));
   }));
+  // Login account <-> HR employee (the employee is the source of truth for specialty and job)
+  r.put('/hr/employees/:employeeId/account', authenticate, requirePermission('hr:manage'), requirePermission('user:manage'), employeeParam, wrap(async (req, res) => {
+    res.json(await hr.linkAccount(req.params.employeeId, req.body || {}, req.user));
+  }));
+  r.post('/hr/employees/:employeeId/account', authenticate, requirePermission('hr:manage'), requirePermission('user:manage'), employeeParam, wrap(async (req, res) => {
+    res.status(201).json(await hr.createAccount(req.params.employeeId, req.body || {}, req.user));
+  }));
   r.get('/hr/employees/:employeeId/profile', authenticate, requirePermission('hr:manage'), employeeParam, wrap(async (req, res) => {
     res.json(await hr.getEmployeeProfile(req.params.employeeId, req.user));
   }));
