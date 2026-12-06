@@ -8,7 +8,7 @@ const { Money } = require('../../core/money/Money');
 const { isDatabaseMock, getPool, withTransaction } = require('../../core/db/pool');
 const audit = require('../../core/audit/audit');
 
-const Accounts = { CASH: '1100', BANK: '1200', REVENUE: '4100', AR: '1300', AP: '2100', INV: '1400', PHARM_REV: '4200' };
+const Accounts = { VAT: '2200', CASH: '1100', BANK: '1200', REVENUE: '4100', AR: '1300', AP: '2100', INV: '1400', PHARM_REV: '4200' };
 const LEGACY_MAP = { cash: '1100', bank: '1200', revenue: '4100' };
 
 const branchOf = (user) => user?.branchId || 1;
@@ -65,19 +65,20 @@ async function hasAccrual(client, invoiceId) {
   }
 }
 
-async function postInvoiceAccrual(client, { invoiceId, invoiceNumber, total, branchId, createdBy }) {
+async function postInvoiceAccrual(client, { invoiceId, invoiceNumber, total, vatTotal = 0, branchId, createdBy }) {
   if (await hasAccrual(client, invoiceId)) return null;
+  const lines = [
+    { accountCode: Accounts.AR, debit: total, memo: `ذمم فاتورة ${invoiceNumber}` },
+    { accountCode: Accounts.REVENUE, credit: Money.subtract(total, vatTotal), memo: `إيراد فاتورة ${invoiceNumber}` }
+  ];
+  if (Number(vatTotal) > 0) lines.push({ accountCode: Accounts.VAT, credit: vatTotal, memo: `ضريبة قيمة مضافة ${invoiceNumber}` });
   return postBalancedJournal(client, {
     description: `استحقاق فاتورة ${invoiceNumber}`,
-    referenceType: 'invoice_issue', referenceId: invoiceId, branchId, createdBy,
-    lines: [
-      { accountCode: Accounts.AR, debit: total, memo: `ذمم فاتورة ${invoiceNumber}` },
-      { accountCode: Accounts.REVENUE, credit: total, memo: `إيراد فاتورة ${invoiceNumber}` }
-    ]
+    referenceType: 'invoice_issue', referenceId: invoiceId, branchId, createdBy, lines
   });
 }
 
-async function reverseInvoiceAccrual(client, { invoiceId, invoiceNumber, total, branchId, createdBy }) {
+async function reverseInvoiceAccrual(client, { invoiceId, invoiceNumber, total, vatTotal = 0, branchId, createdBy }) {
   if (!(await hasAccrual(client, invoiceId))) return null;
   const { rows } = await client.query(
     `SELECT 1 FROM journal_entries WHERE reference_type = 'invoice_void' AND reference_id = $1 AND status = 'posted' LIMIT 1`,
@@ -87,25 +88,36 @@ async function reverseInvoiceAccrual(client, { invoiceId, invoiceNumber, total, 
     description: `عكس استحقاق فاتورة ملغاة ${invoiceNumber}`,
     referenceType: 'invoice_void', referenceId: invoiceId, branchId, createdBy,
     lines: [
-      { accountCode: Accounts.REVENUE, debit: total, memo: `عكس إيراد ${invoiceNumber}` },
+      { accountCode: Accounts.REVENUE, debit: Money.subtract(total, vatTotal), memo: `عكس إيراد ${invoiceNumber}` },
+      ...(Number(vatTotal) > 0 ? [{ accountCode: Accounts.VAT, debit: vatTotal, memo: `عكس ضريبة ${invoiceNumber}` }] : []),
       { accountCode: Accounts.AR, credit: total, memo: `عكس ذمم ${invoiceNumber}` }
     ]
   });
 }
 
-async function adjustInvoiceAccrual(client, { invoiceId, invoiceNumber, oldTotal, newTotal, branchId, createdBy }) {
+async function adjustInvoiceAccrual(client, { invoiceId, invoiceNumber, oldTotal, newTotal, oldVat = 0, newVat = 0, branchId, createdBy }) {
   if (!(await hasAccrual(client, invoiceId))) return null;
-  const diff = Money.subtract(newTotal, oldTotal);
-  if (Number(diff) === 0) return null;
-  const amount = diff.replace('-', '');
-  const [debit, credit] = Number(diff) > 0 ? [Accounts.AR, Accounts.REVENUE] : [Accounts.REVENUE, Accounts.AR];
+  const totalDelta = Money.subtract(newTotal, oldTotal);
+  const vatDelta = Money.subtract(newVat, oldVat);
+  const revenueDelta = Money.subtract(totalDelta, vatDelta);
+  const abs = (v) => v.replace('-', '');
+  const lines = [];
+  // receivable is a debit-side account; revenue and VAT are credit-side
+  if (Number(totalDelta) !== 0) {
+    lines.push(Number(totalDelta) > 0
+      ? { accountCode: Accounts.AR, debit: abs(totalDelta), memo: `تعديل ${invoiceNumber}` }
+      : { accountCode: Accounts.AR, credit: abs(totalDelta), memo: `تعديل ${invoiceNumber}` });
+  }
+  for (const [code, delta] of [[Accounts.REVENUE, revenueDelta], [Accounts.VAT, vatDelta]]) {
+    if (Number(delta) === 0) continue;
+    lines.push(Number(delta) > 0
+      ? { accountCode: code, credit: abs(delta), memo: `تعديل ${invoiceNumber}` }
+      : { accountCode: code, debit: abs(delta), memo: `تعديل ${invoiceNumber}` });
+  }
+  if (!lines.length) return null;
   return postBalancedJournal(client, {
     description: `تسوية تعديل فاتورة ${invoiceNumber}`,
-    referenceType: 'invoice_adjust', referenceId: invoiceId, branchId, createdBy,
-    lines: [
-      { accountCode: debit, debit: amount, memo: `تعديل ${invoiceNumber}` },
-      { accountCode: credit, credit: amount, memo: `تعديل ${invoiceNumber}` }
-    ]
+    referenceType: 'invoice_adjust', referenceId: invoiceId, branchId, createdBy, lines
   });
 }
 

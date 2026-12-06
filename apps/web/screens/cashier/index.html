@@ -408,6 +408,9 @@
       if (Number(inv.discount) > 0) {
         details.append(kv(`خصم ${inv.discountPercent}%`, `- ${money(inv.discount)} ج.م`));
       }
+      if (Number(inv.vatTotal) > 0) {
+        details.append(kv('ضريبة القيمة المضافة', `${money(inv.vatTotal)} ج.م`));
+      }
       details.append(kv('المطلوب', `${money(inv.total)} ج.م`, true), kv('المدفوع', `${money(inv.paidAmount)} ج.م`),
         kv('المتبقي', `${money(inv.remaining)} ج.م`, true));
       if (Number(inv.companyShare) > 0 || Number(inv.hospitalShare) > 0) {

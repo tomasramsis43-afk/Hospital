@@ -155,9 +155,11 @@ const schemas = {
   serviceCreate: z.object({
     code: text(40).transform((v) => v.toUpperCase()), nameAr: text(160), nameEn: optional(text(160)),
     category: z.enum(['clinic','emergency','lab','radiology','pharmacy','inpatient','intermediate','icu','nursery','dialysis','procedure','other','room','nursing']),
-    price: moneyOrZero, specialty: optional(text(50)), visitKind: optional(z.enum(['exam', 'consultation']))
+    price: moneyOrZero, specialty: optional(text(50)), visitKind: optional(z.enum(['exam', 'consultation'])),
+    vatRate: z.number().min(0).max(100).optional()
   }),
   servicePrice: z.object({ price: moneyOrZero, reason: text(300) }),
+  serviceVat: z.object({ vatRate: z.number().min(0).max(100), reason: text(300) }),
   payment: z.object({ amount: money, method, bookReceiptNumber: text(60) }),
   voidInvoice: z.object({ reason: text(500) }),
   returnInvoice: z.object({ reason: text(500) }),

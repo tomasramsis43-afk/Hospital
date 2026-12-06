@@ -113,6 +113,8 @@ test('payroll: accrue on approve, pay from bank once, block the wrong roles', as
   assert.ok(byKey['payroll_accrual:5300'].debit >= 3000);
   assert.ok(byKey['payroll_accrual:2410'].credit >= 2670);
   assert.ok(byKey['payroll_accrual:2420'].credit >= 330);
+  assert.ok(byKey['payroll_accrual:5310'].debit >= 562.5, 'employer insurance expense');
+  assert.ok(byKey['payroll_accrual:2430'].credit >= 562.5, 'employer insurance payable');
   assert.strictEqual(byKey['payroll_payment:2410'].debit, byKey['payroll_accrual:2410'].credit);
   assert.strictEqual(byKey['payroll_payment:1200'].credit, byKey['payroll_payment:2410'].debit);
 });

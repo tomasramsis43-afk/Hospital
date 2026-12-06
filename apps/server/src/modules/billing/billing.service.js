@@ -43,7 +43,7 @@ const branchOf = (user) => {
 
 const rowToInvoice = (r) => ({
   id: r.id, invoiceNumber: r.invoice_number, visitId: r.visit_id, patientId: r.patient_id,
-  subtotal: r.subtotal, discount: r.discount, discountPercent: r.discount_percent,
+  subtotal: r.subtotal, vatTotal: r.vat_total, discount: r.discount, discountPercent: r.discount_percent,
   discountReason: r.discount_reason, discountApprovedBy: r.discount_approved_by,
   total: r.total, paidAmount: r.paid_amount, remaining: r.remaining ?? undefined,
   status: r.status, version: r.version, branchId: r.branch_id, createdAt: r.created_at,
@@ -125,7 +125,7 @@ async function resolveDiscount(user, percent, reason, approvalUsername, approval
 async function writeItemsAndTotals(client, { invoiceId, patientId, branchId, items, discountPercent }, user) {
   const serviceIds = [...new Set(items.map((item) => item.serviceId))];
   const catalog = await client.query(
-    `SELECT id, name_ar, price FROM services WHERE id = ANY($1::int[])
+    `SELECT id, name_ar, price, vat_rate FROM services WHERE id = ANY($1::int[])
      AND branch_id = $2 AND is_active = true FOR SHARE`, [serviceIds, branchId]);
   const byId = new Map(catalog.rows.map((service) => [service.id, service]));
   if (byId.size !== serviceIds.length || items.some((item) => !byId.has(item.serviceId))) {
@@ -147,19 +147,22 @@ async function writeItemsAndTotals(client, { invoiceId, patientId, branchId, ite
     const amount = contractId
       ? await contracts.resolveServicePrice(client, contractId, service.id, service.price)
       : service.price;
-    resolved.push({ serviceId: service.id, description: service.name_ar, amount, quantity: item.quantity });
+    resolved.push({ serviceId: service.id, description: service.name_ar, amount, quantity: item.quantity, vatRate: service.vat_rate });
   }
   await client.query(
-    `INSERT INTO invoice_items (invoice_id, service_id, description, amount, quantity)
-     SELECT $1, sid, d, a::numeric, q FROM unnest($2::int[], $3::text[], $4::text[], $5::int[]) AS t(sid,d,a,q)`,
-    [invoiceId, resolved.map(i=>i.serviceId), resolved.map(i=>i.description), resolved.map(i=>i.amount), resolved.map(i=>i.quantity)]);
+    `INSERT INTO invoice_items (invoice_id, service_id, description, amount, quantity, vat_rate)
+     SELECT $1, sid, d, a::numeric, q, v::numeric FROM unnest($2::int[], $3::text[], $4::text[], $5::int[], $6::text[]) AS t(sid,d,a,q,v)`,
+    [invoiceId, resolved.map(i=>i.serviceId), resolved.map(i=>i.description), resolved.map(i=>i.amount), resolved.map(i=>i.quantity), resolved.map(i=>i.vatRate)]);
   const upd = await client.query(
     `WITH s AS (
-       SELECT COALESCE(SUM(amount * quantity), 0) AS subtotal FROM invoice_items WHERE invoice_id = $1
+       SELECT COALESCE(SUM(amount * quantity), 0) AS subtotal,
+              COALESCE(SUM(amount * quantity * vat_rate / 100), 0) AS vat_raw
+         FROM invoice_items WHERE invoice_id = $1
      )
      UPDATE invoices SET subtotal = s.subtotal,
        discount = round(s.subtotal * $2::numeric / 100, 2),
-       total = s.subtotal - round(s.subtotal * $2::numeric / 100, 2),
+       vat_total = round(s.vat_raw * (100 - $2::numeric) / 100, 2),
+       total = s.subtotal - round(s.subtotal * $2::numeric / 100, 2) + round(s.vat_raw * (100 - $2::numeric) / 100, 2),
        discount_approved_at = CASE WHEN discount_approved_by IS NULL THEN NULL ELSE NOW() END,
        contract_id = $3,
        coverage_percent = $4,
@@ -255,7 +258,7 @@ async function createInvoice({ visitId = null, patientId = null, specialty = nul
     const inv = await writeItemsAndTotals(client, {
       invoiceId, patientId: visit.patient_id, branchId: visit.branch_id, items, discountPercent: discount.percent }, user);
     await ledger.postInvoiceAccrual(client, {
-      invoiceId, invoiceNumber: inv.invoice_number, total: inv.total,
+      invoiceId, invoiceNumber: inv.invoice_number, total: inv.total, vatTotal: inv.vat_total,
       branchId: visit.branch_id, createdBy: userId(user) });
     await audit.record(client, { user, action: 'invoice.send', entity: 'invoice', entityId: invoiceId,
       after: { invoiceNumber: inv.invoice_number, subtotal: inv.subtotal,
@@ -286,14 +289,14 @@ async function getInvoice(id, user) {
     const inv = rows[0];
     if (!inv || inv.branch_id !== branchOf(user)) throw new AppError(ErrorCodes.NOT_FOUND, 'الفاتورة غير موجودة', 404);
     const [items, payments] = await Promise.all([
-      client.query('SELECT service_id, description, amount, quantity, amount * quantity AS line_total FROM invoice_items WHERE invoice_id = $1 ORDER BY id', [id]),
+      client.query('SELECT service_id, description, amount, quantity, vat_rate, amount * quantity AS line_total FROM invoice_items WHERE invoice_id = $1 ORDER BY id', [id]),
       client.query('SELECT * FROM payments WHERE invoice_id = $1 ORDER BY id', [id])
     ]);
     const entries = payments.rows.length ? await ledger.getEntriesByReference('payment', payments.rows.map((p) => p.id)) : [];
     await audit.recordAccess(user, [inv.patient_id], 'invoice.view');
     return {
       ...rowToInvoice(inv),
-      items: items.rows.map((i) => ({ serviceId: i.service_id, description: i.description, amount: i.amount, quantity: i.quantity, lineTotal: i.line_total })),
+      items: items.rows.map((i) => ({ serviceId: i.service_id, description: i.description, amount: i.amount, quantity: i.quantity, vatRate: i.vat_rate, lineTotal: i.line_total })),
       payments: payments.rows.map(rowToPayment),
       ledger: entries
     };
@@ -497,7 +500,7 @@ async function voidInvoice(invoiceId, reason, user, ifMatch) {
       `UPDATE invoices SET status = 'voided', voided_at = NOW(), void_reason = $2, voided_by = $3, version = version + 1
        WHERE id = $1 RETURNING *, total - paid_amount AS remaining`, [invoiceId, reason, userId(user)]);
     await ledger.reverseInvoiceAccrual(client, {
-      invoiceId, invoiceNumber: inv.invoice_number, total: inv.total, branchId: inv.branch_id, createdBy: userId(user) });
+      invoiceId, invoiceNumber: inv.invoice_number, total: inv.total, vatTotal: inv.vat_total, branchId: inv.branch_id, createdBy: userId(user) });
     await releaseVoidedInvoice(client, inv);
     await audit.record(client, { user, action: 'invoice.void', entity: 'invoice', entityId: invoiceId,
       before: { status: inv.status }, after: { status: 'voided', reason } });
@@ -700,7 +703,7 @@ async function decideCancellation(requestId, { approve, note = null, refundMetho
          WHERE id = $1 RETURNING *, total - paid_amount AS remaining`, [inv.id, req.reason, userId(user)]);
       invoice = upd.rows[0];
       await ledger.reverseInvoiceAccrual(client, {
-        invoiceId: inv.id, invoiceNumber: inv.invoice_number, total: inv.total,
+        invoiceId: inv.id, invoiceNumber: inv.invoice_number, total: inv.total, vatTotal: inv.vat_total,
         branchId: inv.branch_id, createdBy: userId(user) });
     }
     const { rows } = await client.query(
@@ -750,7 +753,7 @@ async function editReturned(invoiceId, { items, discountPercent = 0, discountRea
     const updated = await writeItemsAndTotals(client, {
       invoiceId, patientId: inv.patient_id, branchId: inv.branch_id, items, discountPercent: discount.percent }, user);
     await ledger.adjustInvoiceAccrual(client, {
-      invoiceId, invoiceNumber: inv.invoice_number, oldTotal: inv.total, newTotal: updated.total,
+      invoiceId, invoiceNumber: inv.invoice_number, oldTotal: inv.total, newTotal: updated.total, oldVat: inv.vat_total, newVat: updated.vat_total,
       branchId: inv.branch_id, createdBy: userId(user) });
     await audit.record(client, { user, action: 'invoice.edit', entity: 'invoice', entityId: invoiceId,
       before: { items: before.rows, discountPercent: inv.discount_percent, total: inv.total },

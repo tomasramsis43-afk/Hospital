@@ -36,7 +36,7 @@ async function getWaitingReceipt(invoiceId, user) {
     const i = info.rows[0];
     return {
       invoiceNumber: inv.invoice_number,
-      subtotal: inv.subtotal, discount: inv.discount, discountPercent: inv.discount_percent,
+      subtotal: inv.subtotal, vatTotal: inv.vat_total, discount: inv.discount, discountPercent: inv.discount_percent,
       total: inv.total, paidAmount: inv.paid_amount,
       patient: { mrn: i.mrn, fullName: i.full_name },
       visit: { visitNumber: i.visit_number, specialty: i.specialty, queueNumber: i.queue_number },

@@ -142,6 +142,7 @@
       <table class="totals">
         <tr><td>المجموع الفرعي</td><td>${money(inv.subtotal ?? inv.total)} ج.م</td></tr>
         ${Number(inv.discount) > 0 ? `<tr><td>خصم ${esc(inv.discountPercent || '')}%</td><td>- ${money(inv.discount)} ج.م</td></tr>` : ''}
+        ${Number(inv.vatTotal) > 0 ? `<tr><td>ضريبة القيمة المضافة</td><td>${money(inv.vatTotal)} ج.م</td></tr>` : ''}
         <tr><td>الإجمالي</td><td>${money(inv.total)} ج.م</td></tr>
         <tr><td>المدفوع</td><td>${money(inv.paidAmount)} ج.م</td></tr>
         <tr><td>المتبقي</td><td>${money(inv.remaining != null ? inv.remaining : (Number(inv.total) - Number(inv.paidAmount || 0)))} ج.م</td></tr>

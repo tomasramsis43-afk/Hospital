@@ -566,6 +566,9 @@ function buildApiRouter() {
   r.put('/services/:id/price', authenticate, requirePermission('settings:prices'), intParam, validate('servicePrice'), wrap(async (req, res) => {
     res.json(await serviceCatalog.changePrice(req.params.id, req.body, req.user));
   }));
+  r.put('/services/:id/vat', authenticate, requirePermission('settings:prices'), intParam, validate('serviceVat'), wrap(async (req, res) => {
+    res.json(await serviceCatalog.changeVat(req.params.id, req.body, req.user));
+  }));
   r.get('/services/:id/history', authenticate, requirePermission('settings:prices'), intParam, wrap(async (req, res) => {
     res.json(await serviceCatalog.getPriceHistory(req.params.id, req.user));
   }));

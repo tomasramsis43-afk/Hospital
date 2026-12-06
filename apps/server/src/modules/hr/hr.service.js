@@ -451,11 +451,24 @@ async function approvePayroll(id, user) {
     if (Math.abs(money(gross - net - deductions)) > 0.02) {
       throw new AppError(ErrorCodes.CONFLICT, 'مسير غير متوازن: الإجمالي لا يساوي الصافي والاستقطاعات', 409);
     }
+    const parts = (await client.query(
+      `SELECT COALESCE(SUM(absence_deduction),0) AS absence, COALESCE(SUM(insurance_employee + income_tax),0) AS withheld,
+              COALESCE(SUM(insurance_employer),0) AS employer
+         FROM payroll_lines WHERE run_id = $1`, [id])).rows[0];
+    const absence = money(parts.absence);
+    const withheld = money(parts.withheld);
+    const employer = money(parts.employer);
+    // Salary expense is what was earned; absence is never an expense or a liability.
+    const expense = money(gross - absence);
     let journal = null;
     if (gross > 0) {
-      const lines = [{ accountCode: '5300', debit: gross, memo: 'مصروف رواتب وأجور' }];
+      const lines = [{ accountCode: '5300', debit: expense, memo: 'مصروف رواتب وأجور' }];
       if (net > 0) lines.push({ accountCode: '2410', credit: net, memo: 'مستحقات رواتب الموظفين' });
-      if (deductions > 0) lines.push({ accountCode: '2420', credit: deductions, memo: 'استقطاعات رواتب' });
+      if (withheld > 0) lines.push({ accountCode: '2420', credit: withheld, memo: 'تأمينات وضريبة كسب العمل المستقطعة' });
+      if (employer > 0) {
+        lines.push({ accountCode: '5310', debit: employer, memo: 'حصة صاحب العمل في التأمينات' });
+        lines.push({ accountCode: '2430', credit: employer, memo: 'تأمينات اجتماعية مستحقة' });
+      }
       if (lines.length < 2) {
         throw new AppError(ErrorCodes.CONFLICT, 'لا يمكن ترحيل مسير بلا طرف دائن', 409);
       }

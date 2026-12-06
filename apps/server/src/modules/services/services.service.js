@@ -3,19 +3,19 @@ const { isDatabaseMock, getPool, withTransaction, withUserContext } = require('.
 const audit = require('../../core/audit/audit');
 const branchOf = (user) => user?.branchId || 1;
 function requireDb(){if(isDatabaseMock())throw new AppError(ErrorCodes.INTERNAL_ERROR,'إدارة الخدمات تحتاج قاعدة بيانات',503)}
-const mapService=s=>({id:s.id,code:s.code,nameAr:s.name_ar,nameEn:s.name_en,category:s.category,price:s.price,specialty:s.specialty,visitKind:s.visit_kind,effectiveFrom:s.effective_from,isActive:s.is_active});
+const mapService=s=>({id:s.id,code:s.code,nameAr:s.name_ar,nameEn:s.name_en,category:s.category,price:s.price,vatRate:s.vat_rate,specialty:s.specialty,visitKind:s.visit_kind,effectiveFrom:s.effective_from,isActive:s.is_active});
 async function listServices(category,user){
  if(isDatabaseMock())return [];
  const p=[branchOf(user)];let c='';if(category){p.push(category);c='AND category = $2'}
  return withUserContext(user, async (client) => {
-  const {rows}=await client.query(`SELECT id,code,name_ar,name_en,category,price,specialty,visit_kind,effective_from,is_active FROM services WHERE branch_id=$1 AND is_active=true ${c} ORDER BY category,name_ar`,p);
+  const {rows}=await client.query(`SELECT id,code,name_ar,name_en,category,price,vat_rate,specialty,visit_kind,effective_from,is_active FROM services WHERE branch_id=$1 AND is_active=true ${c} ORDER BY category,name_ar`,p);
   return rows.map(mapService);
  });
 }
 async function createService(data,user){
  requireDb();
  return withTransaction(async client=>{
-  const {rows}=await client.query(`INSERT INTO services(code,name_ar,name_en,category,price,specialty,branch_id,created_by,visit_kind) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,[data.code,data.nameAr,data.nameEn||null,data.category,data.price,data.specialty||null,branchOf(user),user.id,data.category==='clinic'?(data.visitKind||'exam'):null]);
+  const {rows}=await client.query(`INSERT INTO services(code,name_ar,name_en,category,price,specialty,branch_id,created_by,visit_kind,vat_rate) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,[data.code,data.nameAr,data.nameEn||null,data.category,data.price,data.specialty||null,branchOf(user),user.id,data.category==='clinic'?(data.visitKind||'exam'):null,data.vatRate||0]);
   const s=rows[0];
   await client.query(`INSERT INTO service_price_history(service_id,branch_id,old_price,new_price,changed_by,reason) VALUES($1,$2,NULL,$3,$4,'إنشاء الخدمة')`,[s.id,branchOf(user),s.price,user.id]);
   await audit.record(client,{user,action:'service.create',entity:'service',entityId:s.id,after:{code:s.code,category:s.category,price:s.price}});
@@ -34,6 +34,17 @@ async function changePrice(id,{price,reason},user){
   return mapService(upd.rows[0]);
  },user);
 }
+async function changeVat(id,{vatRate,reason},user){
+ requireDb();
+ return withTransaction(async client=>{
+  const {rows}=await client.query('SELECT * FROM services WHERE id=$1 AND branch_id=$2 AND is_active=true FOR UPDATE',[id,branchOf(user)]);
+  const s=rows[0];if(!s)throw new AppError(ErrorCodes.NOT_FOUND,'الخدمة غير موجودة',404);
+  if(Number(s.vat_rate)===Number(vatRate))throw new AppError(ErrorCodes.CONFLICT,'النسبة الجديدة مطابقة للنسبة الحالية',409);
+  const upd=await client.query('UPDATE services SET vat_rate=$2 WHERE id=$1 RETURNING *',[id,vatRate]);
+  await audit.record(client,{user,action:'service.vat_changed',entity:'service',entityId:id,before:{vatRate:s.vat_rate},after:{vatRate,reason}});
+  return mapService(upd.rows[0]);
+ },user);
+}
 async function getPriceHistory(id,user){
  requireDb();
  const {rows:found}=await getPool().query('SELECT id FROM services WHERE id=$1 AND branch_id=$2',[id,branchOf(user)]);
@@ -41,4 +52,4 @@ async function getPriceHistory(id,user){
  const {rows}=await getPool().query('SELECT old_price,new_price,reason,changed_by,created_at FROM service_price_history WHERE service_id=$1 AND branch_id=$2 ORDER BY id DESC',[id,branchOf(user)]);
  return rows;
 }
-module.exports={listServices,createService,changePrice,getPriceHistory};
+module.exports={listServices,createService,changePrice,changeVat,getPriceHistory};
