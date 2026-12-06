@@ -61,6 +61,44 @@
             <div id="attList" class="muted">جارٍ التحميل…</div>
           </section>
         </div>
+        <section class="panel" id="employeeFilePanel" style="display:none">
+          <div class="row" style="justify-content:space-between;align-items:center">
+            <h2 id="employeeFileTitle" style="margin:0">ملف الموظف</h2>
+            <button class="btn" type="button" id="closeEmployeeFile">إغلاق</button>
+          </div>
+          <div class="hr-grid" style="margin-top:16px">
+            <div>
+              <h3>عقود العمل</h3>
+              <form id="contractForm" class="stack">
+                <div class="row">
+                  <div class="field"><label>رقم العقد *</label><input id="contractNumber" required maxlength="80" /></div>
+                  <div class="field"><label>نوع العقد *</label><input id="contractType" required maxlength="60" placeholder="دائم، محدد المدة…" /></div>
+                </div>
+                <div class="row">
+                  <div class="field"><label>بداية العقد *</label><input id="contractStart" type="date" required /></div>
+                  <div class="field"><label>نهاية العقد</label><input id="contractEnd" type="date" /></div>
+                  <div class="field"><label>الراتب التعاقدي</label><input id="contractSalary" type="number" min="0" step="0.01" value="0" required /></div>
+                  <div class="field"><label>الحالة</label><select id="contractStatus"><option value="active">ساري</option><option value="draft">مسودة</option><option value="expired">منتهي</option><option value="terminated">موقوف</option></select></div>
+                </div>
+                <div class="field"><label>ملاحظات</label><input id="contractNotes" maxlength="2000" /></div>
+                <button class="btn btn-primary" type="submit">إضافة عقد</button>
+              </form>
+              <div id="contractList" class="muted" style="margin-top:12px">اختر موظفًا لعرض العقود</div>
+            </div>
+            <div>
+              <h3>مستندات الموظف</h3>
+              <form id="documentForm" class="stack">
+                <div class="row">
+                  <div class="field"><label>نوع المستند</label><select id="documentType"><option value="employment_contract">عقد عمل</option><option value="national_id">هوية</option><option value="qualification">مؤهل دراسي</option><option value="license">ترخيص مهني</option><option value="certificate">شهادة</option><option value="other">أخرى</option></select></div>
+                  <div class="field"><label>الملف (PDF / PNG / JPEG، حتى 5MB)</label><input id="documentFile" type="file" accept="application/pdf,image/png,image/jpeg" required /></div>
+                </div>
+                <div class="field"><label>وصف</label><input id="documentDescription" maxlength="500" /></div>
+                <button class="btn btn-primary" type="submit">رفع مستند مشفّر</button>
+              </form>
+              <div id="documentList" class="muted" style="margin-top:12px">اختر موظفًا لعرض المستندات</div>
+            </div>
+          </div>
+        </section>
         <section class="panel">
           <h2>مسير الرواتب</h2>
           <div class="row" style="margin-bottom:12px">
@@ -84,6 +122,66 @@
     const $ = (id) => document.getElementById(id);
     const msg = (t, err) => { $('msg').textContent = t || ''; $('msg').className = 'msg' + (err ? ' error' : ''); };
     let employees = [];
+    let fileEmployee = null;
+
+    async function refreshEmployeeFile() {
+      if (!fileEmployee) return;
+      const [contracts, documents] = await Promise.all([
+        api('/hr/employees/' + fileEmployee.id + '/contracts'),
+        api('/hr/employees/' + fileEmployee.id + '/documents')
+      ]);
+      const contractBox = $('contractList');
+      if (!contracts.length) contractBox.textContent = 'لا توجد عقود مسجلة';
+      else {
+        const table = document.createElement('table');
+        table.innerHTML = '<thead><tr><th>رقم العقد</th><th>النوع</th><th>الفترة</th><th>الراتب</th><th>الحالة</th></tr></thead>';
+        const body = document.createElement('tbody');
+        for (const c of contracts) {
+          const row = document.createElement('tr');
+          row.innerHTML = html`<td>${c.contractNumber}</td><td>${c.contractType}</td><td>${c.startDate}${c.endDate ? ' — ' + c.endDate : ' — مفتوح'}</td><td>${Number(c.baseSalary).toFixed(2)}</td><td>${c.status}</td>`;
+          body.append(row);
+        }
+        table.append(body); contractBox.replaceChildren(table);
+      }
+      const documentBox = $('documentList');
+      if (!documents.length) documentBox.textContent = 'لا توجد مستندات محفوظة';
+      else {
+        const table = document.createElement('table');
+        table.innerHTML = '<thead><tr><th>النوع</th><th>الملف</th><th>الحجم</th><th>تاريخ الرفع</th><th></th></tr></thead>';
+        const body = document.createElement('tbody');
+        for (const d of documents) {
+          const row = document.createElement('tr');
+          row.innerHTML = html`<td>${d.documentType}</td><td>${d.fileName}</td><td>${(d.sizeBytes / 1024).toFixed(1)} KB</td><td>${new Date(d.uploadedAt).toLocaleDateString('ar-EG')}</td>`;
+          const cell = document.createElement('td');
+          const button = document.createElement('button');
+          button.type = 'button'; button.className = 'btn'; button.textContent = 'تنزيل';
+          button.onclick = async () => {
+            try {
+              const res = await fetch('/api/hr/employees/' + fileEmployee.id + '/documents/' + d.id + '/download', {
+                headers: { Authorization: 'Bearer ' + session.token }
+              });
+              if (!res.ok) {
+                const error = await res.json().catch(() => ({}));
+                throw new Error(error.error?.message || 'تعذر تنزيل المستند');
+              }
+              const url = URL.createObjectURL(await res.blob());
+              const a = document.createElement('a'); a.href = url; a.download = d.fileName; a.click();
+              setTimeout(() => URL.revokeObjectURL(url), 30000);
+            } catch (err) { msg(err.message, true); }
+          };
+          cell.append(button); row.append(cell); body.append(row);
+        }
+        table.append(body); documentBox.replaceChildren(table);
+      }
+    }
+
+    async function openEmployeeFile(employee) {
+      fileEmployee = employee;
+      $('employeeFileTitle').textContent = 'ملف الموظف: ' + employee.fullName + ' · ' + employee.employeeCode;
+      $('employeeFilePanel').style.display = 'block';
+      try { await refreshEmployeeFile(); $('employeeFilePanel').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+      catch (err) { msg(err.message, true); }
+    }
 
     async function loadEmployees() {
       employees = await api('/hr/employees');
@@ -125,7 +223,10 @@
             if (r) { msg('تم تعديل بيانات الموظف'); await loadEmployees(); }
           } catch (err) { msg(err.message, true); }
         };
-        td.append(cin, cout, abs, ed);
+        const fileButton = document.createElement('button');
+        fileButton.className = 'btn'; fileButton.type = 'button'; fileButton.textContent = 'ملف الموظف';
+        fileButton.onclick = () => openEmployeeFile(e);
+        td.append(cin, cout, abs, ed, fileButton);
         tr.append(td);
         tb.append(tr);
       }
@@ -183,6 +284,41 @@
         msg('تم تسجيل غياب جميع الموظفين');
         await loadAttendance();
       } catch (e) { msg(e.message, true); }
+    });
+
+    $('closeEmployeeFile').addEventListener('click', () => {
+      $('employeeFilePanel').style.display = 'none'; fileEmployee = null;
+    });
+    $('contractForm').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      if (!fileEmployee) return;
+      try {
+        await api('/hr/employees/' + fileEmployee.id + '/contracts', {
+          contractNumber: $('contractNumber').value.trim(), contractType: $('contractType').value.trim(),
+          startDate: $('contractStart').value, endDate: $('contractEnd').value || null,
+          baseSalary: Number($('contractSalary').value), status: $('contractStatus').value,
+          notes: $('contractNotes').value.trim() || null
+        });
+        ev.target.reset(); $('contractSalary').value = '0'; $('contractStatus').value = 'active';
+        msg('تم تسجيل عقد العمل'); await refreshEmployeeFile();
+      } catch (err) { msg(err.message, true); }
+    });
+    $('documentForm').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      if (!fileEmployee) return;
+      const file = $('documentFile').files[0];
+      if (!file) return msg('اختر ملفًا أولاً', true);
+      if (file.size > 5 * 1024 * 1024) return msg('الحد الأقصى لحجم الملف 5 ميجابايت', true);
+      try {
+        const url = '/api/hr/employees/' + fileEmployee.id + '/documents?description=' + encodeURIComponent($('documentDescription').value.trim());
+        const res = await fetch(url, { method: 'POST', headers: {
+          Authorization: 'Bearer ' + session.token, 'Content-Type': file.type,
+          'X-File-Name': encodeURIComponent(file.name), 'X-Document-Type': $('documentType').value
+        }, body: file });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error?.message || 'تعذر رفع المستند');
+        ev.target.reset(); msg('تم رفع المستند وحفظه مشفّرًا'); await refreshEmployeeFile();
+      } catch (err) { msg(err.message, true); }
     });
 
     $('empForm').addEventListener('submit', async (ev) => {
