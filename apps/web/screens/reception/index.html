@@ -115,15 +115,16 @@
     .triage .t3 { border-color: var(--rc-gold); color: var(--rc-gold); } .triage .t3[aria-pressed="true"] { background: var(--rc-s-g); }
     .triage .t4 { border-color: var(--rc-ok); color: var(--rc-ok); } .triage .t4[aria-pressed="true"] { background: var(--rc-s-ok); }
     .triage .t5 { border-color: var(--rc-blue); color: var(--rc-blue); } .triage .t5[aria-pressed="true"] { background: var(--rc-s-b); }
-    #message.error { color: var(--rc-er); }
-    #message.ok { color: var(--rc-ok); }
+    /* compact empty states inside the side panels */
+    .empty-state { padding: 0.9rem 0.5rem; }
+    .empty-icon { font-size: 1.4rem; margin-bottom: 0.25rem; }
+    .empty-title { font-size: 0.95rem; }
   </style>
 </head>
 <body class="reception-page">
   <div class="app-layout">
     <main class="main-content">
       <div class="page-content">
-        <p class="message" id="message" role="status"></p>
         <div class="kpis" id="kpis"></div>
         <div class="retbar" id="retBar" hidden></div>
 
@@ -302,6 +303,7 @@
   <script src="../../assets/js/i18n.js"></script>
   <script src="../../assets/js/api.js"></script>
   <script src="../../assets/js/toast.js"></script>
+  <script src="../../assets/js/ui.js"></script>
   <script src="../../assets/js/edit.js"></script>
   <script src="../../assets/js/print.js"></script>
   <script src="../../assets/js/edit-dialog.js"></script>
@@ -1054,7 +1056,7 @@
       const box = $('invList');
       box.replaceChildren();
       if (!list.length) {
-        box.append(Object.assign(document.createElement('div'), { className: 'muted', textContent: 'لا فواتير بعد' }));
+        ui.emptyState(box, { title: 'لا فواتير بعد', icon: '🧾' });
         return;
       }
       for (const inv of list.slice(0, 25)) {
@@ -1136,7 +1138,7 @@
       const list = await api(`/appointments?date=${encodeURIComponent(date)}`).catch(() => []);
       window.__apptCount = list.length; window.__appts = list; renderKpis();
       const box = $('apptList');
-      if (!list.length) { box.textContent = 'لا مواعيد لهذا اليوم'; box.className = 'muted'; return; }
+      if (!list.length) { box.className = ''; ui.emptyState(box, { title: 'لا مواعيد لهذا اليوم', icon: '📅' }); return; }
       box.className = '';
       box.replaceChildren();
       for (const a of list.slice(0, 30)) {
@@ -1207,7 +1209,7 @@
       const list = await api('/appointments/online?status=pending').catch(() => []);
       const box = $('onlineList');
       box.replaceChildren();
-      if (!list.length) { box.textContent = 'لا طلبات'; box.className = 'muted'; return; }
+      if (!list.length) { box.className = ''; ui.emptyState(box, { title: 'لا طلبات', icon: '📥' }); return; }
       box.className = '';
       for (const r of list) {
         const row = document.createElement('div');
