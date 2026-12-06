@@ -29,7 +29,7 @@ const config = {
   },
 
   security: {
-    jwtSecret: process.env.JWT_SECRET || 'change-me-in-production-very-long-secret',
+    jwtSecret: process.env.JWT_SECRET || '',
     jwtExpiresIn: process.env.JWT_EXPIRES_IN || '8h',
     mfaChallengeExpiresIn: process.env.MFA_CHALLENGE_EXPIRES_IN || '5m',
     // Mandatory 2FA for privileged roles. Off by default so a fresh install

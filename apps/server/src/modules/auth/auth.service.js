@@ -407,33 +407,13 @@ async function setMfaRequired(userId, required, actor) {  if (isDatabaseMock()) 
 }
 
 async function ensureBootstrapAdmin() {
-  const password = process.env.ADMIN_PASSWORD || (isDatabaseMock() ? 'Admin12345678' : '');
+  const password = process.env.ADMIN_PASSWORD;
   const username = process.env.ADMIN_USERNAME || 'admin';
-  if (isDatabaseMock()) {
-    if (!users.has(username)) {
-      await createUserMem({
-        username,
-        password: password || 'Admin12345678',
-        fullName: process.env.ADMIN_FULL_NAME || 'مدير النظام',
-        roles: ['super_admin']
-      });
-      // Operational demo users (memory only)
-      for (const u of [
-        { username: 'reception', password: 'Reception1234', fullName: 'موظف استقبال', roles: ['reception'] },
-        { username: 'cashier', password: 'Cashier123456', fullName: 'موظف خزنة', roles: ['cashier'] },
-        { username: 'doctor', password: 'Doctor1234567', fullName: 'طبيب', roles: ['doctor'] }
-      ]) {
-        if (!users.has(u.username)) await createUserMem(u);
-      }
-      logger.info('Mock admin + demo users ready', { username, hint: 'password from ADMIN_PASSWORD or Admin12345678' });
-    }
-    return;
+  if (!password) {
+    throw new Error('ADMIN_PASSWORD is required to initialize the first administrator. No default or demo credentials are allowed.');
   }
   const { rows } = await getPool().query('SELECT COUNT(*)::int AS n FROM users');
   if (rows[0].n > 0) return;
-  if (!password) {
-    throw new Error('ADMIN_PASSWORD is required to initialize the first administrator on an empty database');
-  }
   await createUser({
     username,
     password,

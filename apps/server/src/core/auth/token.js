@@ -4,12 +4,10 @@
 const crypto = require('crypto');
 const { config } = require('../../config');
 
-const DEFAULT_SECRET = 'change-me-in-production-very-long-secret';
-
 function getSecret() {
   const secret = config.security.jwtSecret;
-  if (config.env === 'production' && (!secret || secret === DEFAULT_SECRET || secret.length < 32)) {
-    throw new Error('JWT_SECRET must be set to a strong value in production');
+  if (!secret || secret.length < 32) {
+    throw new Error('JWT_SECRET must be set to a strong value (32+ characters) before starting the server');
   }
   return secret;
 }

@@ -4,7 +4,7 @@ services:
   db:
     image: postgres:16
     environment:
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-hospital_dev_password}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     ports: ["5432:5432"]
     volumes: [pgdata:/var/lib/postgresql/data]
     healthcheck:
@@ -13,14 +13,16 @@ services:
       retries: 10
   api:
     build: .
-    command: sh -c "node scripts/init-schema.js && node scripts/seed-demo.js && npm start"
+    command: sh -c "node scripts/init-schema.js && npm start"
     environment:
-      NODE_ENV: development
-      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-hospital_dev_password}@db:5432/postgres?sslmode=disable
+      NODE_ENV: production
+      DATABASE_SSL: "true"
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/postgres?sslmode=require
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env}
-      ENABLE_DEMO_SEED: "true"
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
       FIELD_ENCRYPTION_KEY: ${FIELD_ENCRYPTION_KEY:?Set FIELD_ENCRYPTION_KEY in .env}
+      REQUIRE_2FA: "false"
       PORT: "3000"
     ports: ["3000:3000"]
     depends_on:
