@@ -1079,11 +1079,11 @@
           cancelReq.title = (inv.status === 'paid' || Number(inv.paidAmount) > 0) ? 'الفاتورة مدفوعة: يرسل طلب للخزنة للاسترداد ثم الإلغاء' : 'يرسل للخزنة للموافقة';
           cancelReq.addEventListener('click', () => run(cancelReq, async () => {
             const isPaid = inv.status === 'paid' || Number(inv.paidAmount) > 0;
-            const reason = window.prompt(isPaid
-              ? 'سبب طلب الإلغاء/الاسترداد (الفاتورة مدفوعة وسيتم إرجاع المبلغ من الخزنة)'
-              : 'سبب طلب الإلغاء');
-            if (!reason || !reason.trim()) return;
-            await api(`/invoices/${inv.id}/cancel-request`, { reason: reason.trim() }, {
+            const vals = await HospitalEdit.ask({ title: isPaid ? 'طلب إلغاء/استرداد' : 'طلب إلغاء', saveLabel: 'إرسال الطلب',
+              message: isPaid ? 'الفاتورة مدفوعة وسيتم إرجاع المبلغ من الخزنة.' : undefined,
+              fields: [HospitalEdit.reasonField('سبب الطلب')] });
+            if (!vals) return;
+            await api(`/invoices/${inv.id}/cancel-request`, { reason: vals.reason }, {
               idempotencyKey: crypto.randomUUID ? crypto.randomUUID() : String(Date.now())
             });
             notify(isPaid ? 'تم إرسال طلب الإلغاء/الاسترداد للخزنة' : 'تم إرسال طلب الإلغاء للخزنة');
@@ -1175,8 +1175,9 @@
           cancel.type = 'button';
           cancel.textContent = 'إلغاء';
           cancel.addEventListener('click', () => run(cancel, async () => {
-            const reason = window.prompt('سبب الإلغاء') || 'إلغاء من الاستقبال';
-            await api(`/appointments/${a.id}/cancel`, { reason });
+            const vals = await HospitalEdit.ask({ title: 'إلغاء الموعد', saveLabel: 'إلغاء الموعد', fields: [HospitalEdit.reasonField('سبب الإلغاء')] });
+            if (!vals) return;
+            await api(`/appointments/${a.id}/cancel`, { reason: vals.reason });
             notify('تم إلغاء الموعد');
             await loadAppts();
           }));
@@ -1228,7 +1229,10 @@
         const no = document.createElement('button');
         no.className = 'btn'; no.type = 'button'; no.textContent = 'رفض';
         no.addEventListener('click', () => run(no, async () => {
-          const note = window.prompt('سبب الرفض (اختياري)') || '';
+          const vals = await HospitalEdit.ask({ title: 'رفض طلب الحجز', saveLabel: 'رفض',
+            fields: [{ name: 'note', label: 'سبب الرفض (اختياري)', type: 'textarea', maxLength: 500 }] });
+          if (!vals) return;
+          const note = vals.note;
           await api(`/appointments/online/${r.id}/decide`, { decision: 'rejected', note });
           notify('تم رفض الطلب'); await loadOnline();
         }));

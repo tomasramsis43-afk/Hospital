@@ -127,6 +127,7 @@
 
   <script src="../../assets/js/i18n.js"></script>
   <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/edit-dialog.js"></script>
   <script src="../../assets/js/print.js"></script>
   <script>
     const $ = (id) => document.getElementById(id);
@@ -199,9 +200,11 @@
         btn.className = 'btn';
         btn.type = 'button';
         btn.textContent = 'إقفال';
-        btn.addEventListener('click', () => {
-          const value = window.prompt(`رصيد إقفال ${s.userName}`, money(s.expectedBalance));
-          if (value == null) return;
+        btn.addEventListener('click', async () => {
+          const vals = await HospitalEdit.ask({ title: `إقفال وردية ${s.userName}`, saveLabel: 'إقفال',
+            fields: [HospitalEdit.amountField('رصيد الإقفال الفعلي (ج.م)', money(s.expectedBalance))] });
+          if (!vals) return;
+          const value = vals.amount;
           run(btn, async () => {
             const closed = await api(`/shifts/${s.id}/close`, { closingBalance: String(value) },
               { idempotencyKey: newKey() });
@@ -235,9 +238,11 @@
         close.textContent = 'إقفال الوردية';
         close.disabled = !canCloseShift;
         close.title = canCloseShift ? '' : 'يقفل الوردية مشرف الخزينة (فصل مهام)';
-        close.addEventListener('click', () => {
-          const value = window.prompt('رصيد الإقفال الفعلي', money(shift.expectedBalance));
-          if (value == null) return;
+        close.addEventListener('click', async () => {
+          const vals = await HospitalEdit.ask({ title: 'إقفال الوردية', saveLabel: 'إقفال',
+            fields: [HospitalEdit.amountField('رصيد الإقفال الفعلي (ج.م)', money(shift.expectedBalance))] });
+          if (!vals) return;
+          const value = vals.amount;
           run(close, async () => {
             const closed = await api(`/shifts/${shift.id}/close`, { closingBalance: String(value) },
               { idempotencyKey: newKey() });
@@ -366,7 +371,7 @@
         yes.textContent = paid ? `تأكيد الإلغاء ورد ${money(r.paidAmount)}` : 'تأكيد الإلغاء';
         yes.addEventListener('click', () => run(yes, async () => {
           if (paid && !returned.checked) throw new Error('استلم الإيصال الأصلي من المريض ثم أكد ذلك');
-          if (!window.confirm(`تأكيد إلغاء الفاتورة ${r.invoiceNumber}؟`)) return;
+          if (!(await HospitalEdit.confirm({ title: 'إلغاء الفاتورة', message: `تأكيد إلغاء الفاتورة ${r.invoiceNumber}؟`, confirmLabel: 'تأكيد الإلغاء' }))) return;
           const out = await api(`/invoices/cancel-requests/${r.id}/approve`,
             paid ? { refundMethod: refundMethod.value, originalReceiptReturned: true } : {}, { idempotencyKey: newKey() });
           notify(out.refund
@@ -380,9 +385,9 @@
         no.type = 'button';
         no.textContent = 'رفض';
         no.addEventListener('click', () => run(no, async () => {
-          const note = window.prompt('سبب رفض الإلغاء (يظهر للاستقبال)');
-          if (!note || !note.trim()) return;
-          await api(`/invoices/cancel-requests/${r.id}/reject`, { note: note.trim() }, { idempotencyKey: newKey() });
+          const vals = await HospitalEdit.ask({ title: 'رفض طلب الإلغاء', saveLabel: 'رفض', fields: [HospitalEdit.reasonField('سبب الرفض (يظهر للاستقبال)')] });
+          if (!vals) return;
+          await api(`/invoices/cancel-requests/${r.id}/reject`, { note: vals.reason }, { idempotencyKey: newKey() });
           notify('تم رفض طلب الإلغاء، الفاتورة كما هي');
           await Promise.all([loadCancelRequests(), loadInvoices()]);
           if (selected?.id === r.invoiceId) await openInvoice(r.invoiceId);
@@ -513,30 +518,29 @@
     }
 
     async function returnToReception() {
-      const reason = window.prompt('سبب الإرجاع للاستقبال');
-      if (!reason || !reason.trim()) return;
-      await api(`/invoices/${selected.id}/return`, { reason: reason.trim() },
+      const vals = await HospitalEdit.ask({ title: 'إرجاع الفاتورة للاستقبال', saveLabel: 'إرجاع', fields: [HospitalEdit.reasonField('سبب الإرجاع')] });
+      if (!vals) return;
+      await api(`/invoices/${selected.id}/return`, { reason: vals.reason },
         { idempotencyKey: newKey(), ifMatch: selected.version });
       notify('تم إرجاع الفاتورة للاستقبال');
       await openInvoice(selected.id);
     }
 
     async function refund() {
-      const amount = window.prompt('مبلغ الاسترداد', money(selected.paidAmount));
-      if (amount == null) return;
-      const reason = window.prompt('سبب الاسترداد');
-      if (!reason || !reason.trim()) return;
+      const vals = await HospitalEdit.ask({ title: 'استرداد مبلغ', saveLabel: 'تسجيل الاسترداد',
+        fields: [HospitalEdit.amountField('مبلغ الاسترداد (ج.م)', money(selected.paidAmount)), HospitalEdit.reasonField('سبب الاسترداد')] });
+      if (!vals) return;
       await api(`/invoices/${selected.id}/refund`, {
-        amount: String(amount), method: $('payMethod').value, reason: reason.trim()
+        amount: String(vals.amount), method: $('payMethod').value, reason: vals.reason
       }, { idempotencyKey: newKey(), ifMatch: selected.version });
       notify('تم تسجيل الاسترداد');
       await openInvoice(selected.id);
     }
 
     async function voidInvoice() {
-      const reason = window.prompt('سبب إلغاء الفاتورة');
-      if (!reason || !reason.trim()) return;
-      await api(`/invoices/${selected.id}/void`, { reason: reason.trim() },
+      const vals = await HospitalEdit.ask({ title: 'إلغاء الفاتورة', saveLabel: 'إلغاء الفاتورة', fields: [HospitalEdit.reasonField('سبب إلغاء الفاتورة')] });
+      if (!vals) return;
+      await api(`/invoices/${selected.id}/void`, { reason: vals.reason },
         { idempotencyKey: newKey(), ifMatch: selected.version });
       notify('تم إلغاء الفاتورة');
       await openInvoice(selected.id);

@@ -194,6 +194,7 @@
   }
   if (typeof session !== 'undefined' && session.token) fillSpecialtyList();
 </script>
+  <script src="../../assets/js/edit-dialog.js"></script>
   <script src="../../assets/js/edit.js">
   async function fillSpecialtyList() {
     try {
@@ -302,12 +303,11 @@
         btnPrice.className = 'btn';
         btnPrice.textContent = 'تغيير السعر';
         btnPrice.addEventListener('click', async () => {
-          const p = prompt('السعر الجديد (ج.م)', x.price);
-          if (p === null) return;
-          const reason = prompt('سبب التغيير');
-          if (!reason || !reason.trim()) { msg('يجب كتابة سبب التغيير', true); return; }
+          const vals = await HospitalEdit.ask({ title: 'تغيير السعر · ' + (x.name || ''), saveLabel: 'حفظ السعر',
+            fields: [HospitalEdit.amountField('السعر الجديد (ج.م)', Number(x.price || 0).toFixed(2)), HospitalEdit.reasonField('سبب التغيير')] });
+          if (!vals) return;
           try {
-            await api('/services/' + x.id + '/price', { price: p, reason: reason.trim() }, { method: 'PUT' });
+            await api('/services/' + x.id + '/price', { price: vals.amount, reason: vals.reason }, { method: 'PUT' });
             msg('تم تسجيل السعر الجديد');
             await load();
           } catch (e) { msg(e.message || 'فشل التحديث', true); }
@@ -317,14 +317,13 @@
         btnVat.className = 'btn';
         btnVat.textContent = 'تغيير الضريبة';
         btnVat.addEventListener('click', async () => {
-          const v = prompt('نسبة الضريبة (%)، اكتب 0 للمعفاة', x.vatRate ?? 0);
-          if (v === null) return;
-          const rate = Number(v);
+          const vals = await HospitalEdit.ask({ title: 'تغيير الضريبة · ' + (x.name || ''), saveLabel: 'حفظ الضريبة',
+            fields: [{ name: 'rate', label: 'نسبة الضريبة (%) — 0 للمعفاة', type: 'number', step: '0.01', min: 0, required: true, value: x.vatRate ?? 0 }, HospitalEdit.reasonField('سبب التغيير')] });
+          if (!vals) return;
+          const rate = Number(vals.rate);
           if (!Number.isFinite(rate) || rate < 0 || rate > 100) { msg('النسبة يجب أن تكون بين 0 و100', true); return; }
-          const reason = prompt('سبب التغيير');
-          if (!reason || !reason.trim()) { msg('يجب كتابة سبب التغيير', true); return; }
           try {
-            await api('/services/' + x.id + '/vat', { vatRate: rate, reason: reason.trim() }, { method: 'PUT' });
+            await api('/services/' + x.id + '/vat', { vatRate: rate, reason: vals.reason }, { method: 'PUT' });
             msg('تم تسجيل نسبة الضريبة');
             await load();
           } catch (e) { msg(e.message || 'فشل التحديث', true); }
@@ -336,8 +335,8 @@
         btnHist.addEventListener('click', async () => {
           try {
             const history = await api('/services/' + x.id + '/history');
-            if (!history.length) { alert('لا يوجد سجل أسعار لهذه الخدمة.'); return; }
-            alert(history.map((v) => (String(v.old_price ?? '—') + ' ← ' + v.new_price + ' | ' + (v.reason || ''))).join('\\n'));
+            if (!history.length) { await HospitalEdit.notice({ title: 'سجل الأسعار', message: 'لا يوجد سجل أسعار لهذه الخدمة.' }); return; }
+            await HospitalEdit.notice({ title: 'سجل الأسعار · ' + (x.name || ''), message: history.map((v) => String(v.old_price ?? '—') + ' ← ' + v.new_price + (v.reason ? ' | ' + v.reason : '')).join('\n') });
           } catch (e) { msg(e.message || 'فشل جلب السجل', true); }
         });
         const btnEdit = document.createElement('button');
