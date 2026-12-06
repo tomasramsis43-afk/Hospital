@@ -43,9 +43,9 @@
     <h2>الجدول الأسبوعي للعيادات</h2>
     <p class="muted">الدكتور يعمل في عيادة واحدة فقط في اليوم الواحد.</p>
     <form id="schForm" class="cs-form">
+      <label>التخصص<select id="fSpec" required></select></label>
       <label>الدكتور<select id="fDoctor" required></select></label>
-      <label>التخصص<input id="fSpec" required maxlength="50" placeholder="باطنة" /></label>
-      <label>اسم العيادة<input id="fName" maxlength="120" /></label>
+      <label>اسم العيادة<select id="fName"></select></label>
       <label>الغرفة<input id="fRoom" maxlength="40" /></label>
       <label>اليوم<select id="fWeekday"></select></label>
       <label>من<input type="time" id="fStart" value="09:00" required /></label>
@@ -75,7 +75,7 @@
   const can = (...r) => roles.includes('super_admin') || r.some((x) => roles.includes(x));
   const canOverride = can('general_manager', 'medical_director', 'reception_supervisor');
   const canManage = can('general_manager', 'medical_director');
-  let doctors = []; let rows = []; let pending = null;
+  let doctors = []; let rows = []; let pending = null; let clinicCatalog = [];
 
   const say = (text, kind = 'success') => { $('msg').className = kind; $('msg').textContent = text; setTimeout(() => { $('msg').textContent = ''; }, 5000); };
   const todayCairo = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
@@ -158,13 +158,30 @@
   $('schForm').addEventListener('submit', async (ev) => {
     ev.preventDefault();
     try {
+      if (!$('fSpec').value || !$('fDoctor').value) { say('اختر التخصص ثم الدكتور', 'error'); return; }
       await api('/clinic-schedules', { doctorId: Number($('fDoctor').value), specialty: $('fSpec').value, clinicName: $('fName').value || undefined,
         room: $('fRoom').value || undefined, weekday: Number($('fWeekday').value), startTime: $('fStart').value, endTime: $('fEnd').value, slotMinutes: Number($('fSlot').value) });
       say('تمت إضافة العيادة للجدول'); loadTemplates(); loadDay();
     } catch (e) { say(e.message, 'error'); }
   });
 
-  $('fDoctor').addEventListener('change', () => { const d = doctors.find((x) => String(x.id) === $('fDoctor').value); if (d?.specialties?.[0] && !$('fSpec').value) $('fSpec').value = d.specialties[0]; });
+  // Specialty -> doctors of that specialty only -> clinic names of that specialty
+  const opt = (value, text) => { const o = document.createElement('option'); o.value = value; o.textContent = text; return o; };
+  function renderSpecs() {
+    const specs = [...new Set(doctors.flatMap((d) => d.specialties || []))].sort((a, b) => a.localeCompare(b, 'ar'));
+    $('fSpec').replaceChildren(opt('', specs.length ? '— اختر التخصص —' : 'لا يوجد أطباء لهم تخصص مسجل'), ...specs.map((x) => opt(x, x)));
+    renderSpecDoctors();
+  }
+  function renderSpecDoctors() {
+    const spec = $('fSpec').value;
+    const list = spec ? doctors.filter((d) => (d.specialties || []).includes(spec)) : [];
+    $('fDoctor').replaceChildren(opt('', spec ? '— اختر الدكتور —' : 'اختر التخصص أولاً'), ...list.map((d) => opt(String(d.id), d.fullName)));
+    $('fDoctor').disabled = !spec;
+    const names = clinicCatalog.filter((c) => c.specialty === spec).map((c) => c.name);
+    $('fName').replaceChildren(opt('', names.length ? '— اختر العيادة —' : 'بدون اسم'), ...names.map((n) => opt(n, n)));
+    if (names.length === 1) $('fName').value = names[0];
+  }
+  $('fSpec').addEventListener('change', renderSpecDoctors);
   $('day').addEventListener('change', loadDay);
   $('prev').onclick = () => { $('day').value = shift($('day').value, -1); loadDay(); };
   $('next').onclick = () => { $('day').value = shift($('day').value, 1); loadDay(); };
@@ -174,7 +191,9 @@
     $('day').value = todayCairo();
     $('fWeekday').innerHTML = Object.entries(WEEKDAYS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
     doctors = await api('/users/doctors').catch(() => []);
-    $('fDoctor').innerHTML = doctors.map((d) => html`<option value="${d.id}">${d.fullName}</option>`).join('');
+    const cat = await api('/clinics').catch(() => []);
+    clinicCatalog = Array.isArray(cat) ? cat : (cat.data || []);
+    renderSpecs();
     if (canManage) { $('templates').hidden = false; loadTemplates().catch((e) => say(e.message, 'error')); }
     loadDay();
   })();
