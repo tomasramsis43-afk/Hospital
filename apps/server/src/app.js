@@ -550,10 +550,13 @@ function buildApiRouter() {
 
   // ---------- Services & settings ----------
   r.get('/clinics', authenticate, wrap(async (req, res) => {
-    res.json(ok(clinicsCatalog.listClinics().map((c) => ({ ...c, template: clinicsCatalog.getTemplate(c.specialty) }))));
+    res.json(ok(await clinicsCatalog.listClinics(req.user)));
   }));
   r.get('/specialties', authenticate, wrap(async (req, res) => {
-    res.json(clinicsCatalog.listSpecialties());
+    res.json(await clinicsCatalog.listSpecialties(req.user));
+  }));
+  r.get('/specialties/catalog', authenticate, wrap(async (req, res) => {
+    res.json(await clinicsCatalog.listSpecialtyCatalog(req.user));
   }));
   r.get('/setup/checklist', authenticate, wrap(async (req, res) => {
     res.json(await setupService.checklist(req.user));
