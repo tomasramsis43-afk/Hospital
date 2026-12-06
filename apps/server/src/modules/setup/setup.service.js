@@ -22,12 +22,17 @@ async function checklist(user) {
   return withUserContext(user, async (client) => {
     const branch = branchOf(user);
     const doctors = await client.query(
-      `SELECT COUNT(*)::int AS n FROM employees
-        WHERE branch_id = $1 AND is_active = true AND is_doctor = true`, [branch]);
+      `SELECT (
+          (SELECT COUNT(*) FROM employees WHERE branch_id = $1 AND is_active = true AND is_doctor = true)
+          + (SELECT COUNT(*) FROM users WHERE is_active = true AND 'doctor' = ANY(roles))
+        )::int AS n`, [branch]);
     const doctorsWithSpec = await client.query(
-      `SELECT COUNT(*)::int AS n FROM employees
-        WHERE branch_id = $1 AND is_active = true AND is_doctor = true
-          AND cardinality(COALESCE(specialties, ARRAY[]::text[])) > 0`, [branch]);
+      `SELECT (
+          (SELECT COUNT(*) FROM employees WHERE branch_id = $1 AND is_active = true AND is_doctor = true
+             AND cardinality(COALESCE(specialties, ARRAY[]::text[])) > 0)
+          + (SELECT COUNT(*) FROM users WHERE is_active = true AND 'doctor' = ANY(roles)
+             AND cardinality(COALESCE(specialties, ARRAY[]::text[])) > 0)
+        )::int AS n`, [branch]);
     const clinicServices = await client.query(
       `SELECT COUNT(*)::int AS n FROM services
         WHERE branch_id = $1 AND is_active = true AND category = 'clinic'`, [branch]);
@@ -50,11 +55,11 @@ async function checklist(user) {
       },
       {
         id: 'doctors',
-        title: 'أطباء الموارد البشرية',
+        title: 'الأطباء',
         done: (doctors.rows[0].n || 0) > 0,
         detail: `${doctors.rows[0].n} طبيب نشط · ${doctorsWithSpec.rows[0].n} بتخصصات`,
         link: '/screens/hr/',
-        action: 'أضف موظفاً ← فعّل «طبيب» ← أدخل التخصصات'
+        action: 'من الإعدادات (حساب بدور doctor) أو الموارد البشرية مع التخصصات'
       },
       {
         id: 'prices',
