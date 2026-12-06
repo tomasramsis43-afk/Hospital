@@ -1366,7 +1366,7 @@
     $('apptDate').addEventListener('change', () => loadAppts().catch(() => {}));
 
     if (!session.token) session.logout();
-    i18n.ready.then(() => {
+    i18n.ready.then(async () => {
       initTheme(null);
       document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
       $('apptDate').value = new Date().toLocaleDateString('en-CA');
