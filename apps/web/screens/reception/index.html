@@ -734,15 +734,32 @@
       loadSlots().catch(() => {});
     }
     async function loadVisitDoctors() {
-      // Doctors from HR only (employees flagged is_doctor)
-      const employees = await api('/hr/doctors').catch(() => []);
-      const list = Array.isArray(employees) ? employees : [];
-      visitDoctors = list.map((d) => ({
+      // أي طبيب مسجّل في النظام: حساب دخول بدور doctor أو موظف بعلامة طبيب
+      const [users, employees] = await Promise.all([
+        api('/users/doctors').catch(() => []),
+        api('/hr/doctors').catch(() => [])
+      ]);
+      const fromUsers = (Array.isArray(users) ? users : []).map((d) => ({
+        ...d,
+        key: `user:${d.id}`,
+        doctorType: 'user',
+        userId: d.id
+      }));
+      const fromHr = (Array.isArray(employees) ? employees : []).map((d) => ({
         ...d,
         key: `employee:${d.employeeId || d.id}`,
         doctorType: 'employee',
         employeeId: d.employeeId || d.id
       }));
+      // لو نفس الشخص موجود مرتين (حساب + ملف موظف) نفضّل مرة واحدة بالاسم
+      const seen = new Set();
+      visitDoctors = [];
+      for (const d of [...fromUsers, ...fromHr]) {
+        const k = (d.fullName || '').trim();
+        if (k && seen.has(k) && d.doctorType === 'employee') continue;
+        if (k) seen.add(k);
+        visitDoctors.push(d);
+      }
       renderSpecFilter();
     }
     function renderSpecFilter() {
