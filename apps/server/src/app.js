@@ -507,6 +507,12 @@ function buildApiRouter() {
       doctorId: parseInt(req.query.doctorId, 10) || undefined, specialty: req.query.specialty,
       includeInactive: req.query.includeInactive === 'true' }, req.user));
   }));
+  r.get('/clinic-schedules/upcoming', authenticate, requirePermission('appointment:read'), wrap(async (req, res) => {
+    res.json(await clinicSchedules.upcoming({
+      specialty: req.query.specialty || null,
+      from: req.query.from ? isoDate(req.query.from) : null,
+      days: req.query.days }, req.user));
+  }));
   r.get('/clinic-schedules/day', authenticate, requirePermission('appointment:read'), wrap(async (req, res) => {
     res.json(await clinicSchedules.dayView(isoDate(req.query.date), req.user));
   }));
