@@ -1,2 +1,1315 @@
 <!DOCTYPE html>
-<!-- content too large for this message - will use alternative -->
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>الاستقبال | محطة العمل</title>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../assets/css/tokens.css" />
+  <link rel="stylesheet" href="../../assets/css/dashboard.css" />
+  <link rel="stylesheet" href="../../assets/css/forms.css" />
+  <link rel="stylesheet" href="../../assets/css/theme.css" />
+  <style>
+    [hidden] { display: none !important; }
+    .desk { display: flex; flex-direction: column; gap: var(--space-5); min-width: 0; }
+    .box-section + .box-section {
+      margin-top: var(--space-5); padding-top: var(--space-5);
+      border-top: 1px solid var(--color-border);
+    }
+    .patient-bar {
+      display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+      padding: 12px 14px; border-radius: 14px;
+      background: var(--color-surface-soft); border: 1px solid var(--color-border);
+    }
+    .patient-bar strong { font-size: 1.05rem; }
+    .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 12px; }
+    .chip {
+      border: 1px solid var(--color-border); background: var(--color-surface);
+      border-radius: 999px; padding: 8px 14px; font: inherit; font-weight: 600;
+      cursor: pointer; color: var(--color-text-secondary);
+    }
+    .chip[aria-pressed="true"] {
+      background: #2e4a3b; color: #fff; border-color: transparent;
+    }
+    .svc-list, .draft-list, .inv-list { display: flex; flex-direction: column; gap: 6px; max-height: 280px; overflow: auto; }
+    .svc-item, .draft-item, .inv-item {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      padding: 10px 12px; border-radius: 12px; border: 1px solid var(--color-border);
+      background: var(--color-surface);
+    }
+    .svc-combo { position: relative; margin-bottom: 4px; }
+    .svc-combo #svcList {
+      display: none; position: absolute; inset-inline: 0; top: 100%; margin-top: 4px; z-index: 20;
+      padding: 6px; background: var(--color-surface); border: 1px solid var(--color-border);
+      border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.12); overscroll-behavior: contain;
+    }
+    .svc-combo.open #svcList { display: flex; }
+    .svc-item:hover { background: var(--color-surface-soft); cursor: pointer; }
+    .svc-item .price { font-weight: 700; white-space: nowrap; }
+    .muted { color: var(--color-text-muted); font-size: 0.85rem; }
+    .badge {
+      font-size: 0.72rem; padding: 2px 10px; border-radius: 999px; font-weight: 600;
+      background: rgba(205,166,47,0.18); color: #8a6f18;
+    }
+    .badge.paid { background: rgba(94,128,104,0.16); color: #4f735c; }
+    .badge.returned { background: rgba(245,158,11,0.18); color: #92400e; }
+    .totals {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 12px 0 4px; font-weight: 700; font-size: 1.05rem;
+    }
+    .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin-bottom:var(--space-4)}
+    .kpi{background:var(--color-surface);border:1px solid var(--color-border);border-radius:14px;padding:10px 12px}
+    .kpi b{display:block;font-size:1.3rem}
+    .tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+    .tag{font-size:.72rem;padding:2px 10px;border-radius:999px;font-weight:600;border:1px solid}
+    .tag.er{color:#a84a43;border-color:#a84a43}.tag.ok{color:#4f735c;border-color:#4f735c}.tag.wr{color:#92400e;border-color:#92400e}
+    .step{display:flex;align-items:center;gap:4px}
+    .step button{width:28px;height:28px;border-radius:8px;border:1px solid var(--color-border);background:var(--color-surface);cursor:pointer;color:inherit}
+    .sumbox{background:var(--color-surface-soft);border-radius:12px;padding:10px;margin-top:8px}
+    .sumbox div{display:flex;justify-content:space-between;padding:3px 0}
+    .sumbox .tot{font-weight:700;border-top:1px dashed var(--color-border);margin-top:4px;padding-top:6px}
+    .hint{display:flex;flex-wrap:wrap;gap:10px;font-size:.78rem;color:var(--color-text-muted);margin-top:6px}
+    kbd{border:1px solid var(--color-border);border-radius:6px;padding:0 6px;font-size:.72rem}
+    .qboard{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+    .qboard h4{margin:0 0 6px;font-size:.78rem;color:var(--color-text-muted)}
+    .qcard{border:1px solid var(--color-border);border-radius:10px;padding:6px 8px;margin-bottom:6px;font-size:.8rem;background:var(--color-surface)}
+    .retbar{background:rgba(168,74,67,.12);border:1px solid #a84a43;color:#a84a43;border-radius:12px;padding:8px 12px;display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:var(--space-4);cursor:pointer}
+    .svc-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+    .svc-tab { border: 1px solid var(--color-border); background: var(--color-surface); border-radius: 12px;
+      padding: 10px 18px; font: inherit; font-weight: 700; cursor: pointer; color: var(--color-text-secondary); }
+    .svc-tab[aria-selected="true"] { background: #2e4a3b; color: #fff; border-color: transparent; }
+    .svc-tab.er { border-color: #a84a43; color: #a84a43; }
+    .svc-tab.er[aria-selected="true"] { background: #a84a43; color: #fff; }
+    .modebar { display: flex; gap: 8px; margin-bottom: 10px; }
+    .slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 6px; margin: 6px 0 10px; }
+    .slot { border: 1px solid #4f735c; color: #4f735c; background: rgba(94,128,104,.10); border-radius: 10px;
+      padding: 6px 0; font: inherit; font-weight: 600; cursor: pointer; }
+    .slot[disabled] { border-color: var(--color-border); color: var(--color-text-muted); background: var(--color-surface-soft); cursor: not-allowed; text-decoration: line-through; }
+    .slot[aria-pressed="true"] { background: #2e4a3b; color: #fff; border-color: transparent; }
+    .cdays { border: 1px solid var(--color-border); border-radius: 12px; padding: 8px 10px; margin: 6px 0 12px; background: var(--color-surface-soft); }
+    .cday { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; border-bottom: 1px solid var(--color-border); }
+    .cday:last-child { border-bottom: 0; }
+    .cday-label { min-width: 118px; font-weight: 700; font-size: .9rem; }
+    .cday-label small { display: block; font-weight: 400; color: var(--color-text-muted); }
+    .cday-docs { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; }
+    .cdoc { border: 1px solid #4f735c; color: #4f735c; background: rgba(94,128,104,.10); border-radius: 10px; padding: 5px 10px; font: inherit; font-size: .88rem; cursor: pointer; text-align: start; }
+    .cdoc small { display: block; font-size: .76rem; opacity: .85; }
+    .cdoc[aria-pressed="true"] { background: #2e4a3b; color: #fff; border-color: transparent; }
+    .cdoc.cover { border-style: dashed; }
+    .cdoc[disabled] { border-color: var(--color-border); color: var(--color-text-muted); background: transparent; cursor: not-allowed; }
+    .cdoc.absent { text-decoration: line-through; }
+    .triage { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+    .triage button { width: 42px; height: 42px; border-radius: 10px; border: 2px solid; font: inherit; font-weight: 800; cursor: pointer; background: var(--color-surface); }
+    .triage button[aria-pressed="true"] { color: #fff; }
+    .triage .t1 { border-color: #a84a43; color: #a84a43; } .triage .t1[aria-pressed="true"] { background: #a84a43; }
+    .triage .t2 { border-color: #c2762b; color: #c2762b; } .triage .t2[aria-pressed="true"] { background: #c2762b; }
+    .triage .t3 { border-color: #b59a1f; color: #8a6f18; } .triage .t3[aria-pressed="true"] { background: #b59a1f; }
+    .triage .t4 { border-color: #4f735c; color: #4f735c; } .triage .t4[aria-pressed="true"] { background: #4f735c; }
+    .triage .t5 { border-color: #5b7ea6; color: #5b7ea6; } .triage .t5[aria-pressed="true"] { background: #5b7ea6; }
+    #message.error { color: #a84a43; }
+    #message.ok { color: #4f735c; }
+  </style>
+</head>
+<body class="reception-page">
+  <div class="app-layout">
+    <main class="main-content">
+      <div class="page-content">
+        <p class="message" id="message" role="status"></p>
+        <div class="kpis" id="kpis"></div>
+        <div class="retbar" id="retBar" hidden></div>
+
+        <div class="desk">
+          <section class="panel" id="mainBox">
+            <div class="box-section">
+              <div class="panel-title"><span>1) المريض</span>
+                <button class="btn" type="button" id="toggleNew">＋ مريض جديد</button>
+              </div>
+              <div class="field">
+                <label for="searchQ">بحث بالاسم / الهاتف / الرقم الطبي</label>
+                <input id="searchQ" type="search" autocomplete="off" placeholder="اكتب للبحث…" />
+              </div>
+              <div class="hint"><span><kbd>F2</kbd> بحث</span><span><kbd>F4</kbd> مريض جديد</span><span><kbd>Enter</kbd> اختيار أول نتيجة</span><span><kbd>Ctrl</kbd>+<kbd>Enter</kbd> إرسال للخزنة</span><span><kbd>Esc</kbd> تفريغ</span></div>
+              <div id="searchResults"></div>
+              <div class="patient-bar" id="patientBar" hidden>
+                <div>
+                  <strong id="pName"></strong>
+                  <div class="muted" id="pMeta"></div>
+                  <div class="tags" id="pTags"></div>
+                </div>
+                <button class="btn" type="button" id="editPatient">تعديل البيانات</button>
+                <button class="btn" type="button" id="printPatientCard">طباعة البطاقة</button>
+                <button class="btn" type="button" id="clearPatient">تغيير</button>
+                <a class="btn" id="openFile" href="#">ملف المريض</a>
+              </div>
+              <form id="newPatient" hidden>
+                <div class="field-row">
+                  <div class="field"><label>الاسم الكامل *</label><input name="fullName" required maxlength="200" /></div>
+                  <div class="field"><label>الهاتف *</label><input name="phone" required maxlength="20" /></div>
+                </div>
+                <div class="field-row">
+                  <div class="field"><label>رقم الهوية</label><input name="nationalId" maxlength="20" /></div>
+                  <div class="field"><label>العنوان</label><input name="address" maxlength="500" /></div>
+                </div>
+                <div class="actions">
+                  <button class="btn btn-primary" type="submit">حفظ المريض</button>
+                  <button class="btn" type="button" id="cancelNew">إلغاء</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="box-section">
+              <div class="panel-title"><span>2) الخدمة</span></div>
+              <div class="svc-tabs" id="svcTabs" role="tablist" aria-label="نوع الخدمة">
+                <button class="svc-tab" type="button" role="tab" data-tab="clinic" aria-selected="true">عيادات خارجية <kbd>F3</kbd></button>
+                <button class="svc-tab er" type="button" role="tab" data-tab="emergency" aria-selected="false">طوارئ <kbd>F1</kbd></button>
+                <button class="svc-tab" type="button" role="tab" data-tab="lab" aria-selected="false">معمل</button>
+                <button class="svc-tab" type="button" role="tab" data-tab="radiology" aria-selected="false">أشعة</button>
+                <button class="svc-tab" type="button" role="tab" data-tab="procedure" aria-selected="false">إجراءات</button>
+              </div>
+            </div>
+
+            <form class="box-section" id="consultForm">
+              <div class="modebar" role="group" aria-label="طريقة الكشف">
+                <button class="chip" type="button" id="modeNow" aria-pressed="true">كشف الآن (بدون حجز)</button>
+                <button class="chip" type="button" id="modeBook" aria-pressed="false">حجز موعد لاحق</button>
+              </div>
+              <div class="field-row">
+                <div class="field"><label for="visitSpecFilter">التخصص</label><select id="visitSpecFilter"></select></div>
+                <div class="field"><label for="visitDoctor">الطبيب</label><select id="visitDoctor"></select></div>
+                <div class="field"><label for="visitSpecialty">تخصص الزيارة</label><select id="visitSpecialty" disabled></select></div>
+              </div>
+              <div class="cdays" id="clinicDays" hidden aria-label="أطباء العيادة اليوم والأيام القادمة"></div>
+              <div class="field-row">
+                <div class="field"><label for="visitDate">التاريخ</label><input id="visitDate" type="date" readonly /></div>
+                <div class="field"><label for="visitKind">نوع الكشف</label>
+                  <select id="visitKind"><option value="exam">كشف</option><option value="consultation">استشارة</option></select>
+                </div>
+                <div class="field"><label for="visitPrice">القيمة</label><input id="visitPrice" readonly /></div>
+              </div>
+              <div id="slotBox" hidden>
+                <div class="muted" id="slotHint">اختر الطبيب والتاريخ لعرض الأوقات المتاحة</div>
+                <div class="slots" id="slotGrid" role="group" aria-label="الأوقات المتاحة"></div>
+              </div>
+              <div class="sumbox" id="visitSummary" hidden></div>
+              <div class="actions"><button class="btn btn-primary" type="submit" id="visitSubmit">إرسال للخزنة (Enter)</button></div>
+            </form>
+
+            <form class="box-section" id="erForm" hidden>
+              <div class="muted" style="margin-bottom:8px">الطوارئ لا تحتاج موعداً ولا طبيباً، والدفع لا يمنع التسجيل.</div>
+              <label class="muted">درجة الفرز (1 الأخطر ← 5 الأخف)</label>
+              <div class="triage" id="triageBtns" role="group" aria-label="درجة الفرز">
+                <button type="button" class="t1" data-level="1" aria-pressed="false">1</button>
+                <button type="button" class="t2" data-level="2" aria-pressed="false">2</button>
+                <button type="button" class="t3" data-level="3" aria-pressed="false">3</button>
+                <button type="button" class="t4" data-level="4" aria-pressed="false">4</button>
+                <button type="button" class="t5" data-level="5" aria-pressed="false">5</button>
+              </div>
+              <div class="field"><label for="erComplaint">الشكوى الرئيسية *</label><input id="erComplaint" maxlength="2000" /></div>
+              <div class="field-row">
+                <div class="field"><label for="erCompanion">اسم المرافق</label><input id="erCompanion" maxlength="160" /></div>
+                <div class="field"><label for="erUnknown">مريض مجهول (بدون اختيار مريض)</label>
+                  <select id="erUnknown"><option value="">لا، المريض مختار فوق</option><option value="1">نعم، سجّله كمجهول</option></select></div>
+              </div>
+              <div class="actions"><button class="btn btn-primary" type="submit" id="erSubmit">تسجيل حالة طوارئ</button></div>
+            </form>
+
+            <div class="box-section" id="otherPane" hidden>
+              <div class="panel-title"><span id="otherTitle">خدمات</span>
+                              </div>
+              <div class="chips" id="catChips" role="group" aria-label="تصنيف الخدمة" hidden></div>
+              <div class="svc-combo" id="svcCombo">
+                <div class="field">
+                  <label for="svcFilter">بحث خدمة</label>
+                  <input id="svcFilter" placeholder="اختر أو اكتب اسم الخدمة…" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="svcList" />
+                </div>
+                <div class="svc-list" id="svcList"><div class="muted">جاري تحميل الخدمات…</div></div>
+              </div>
+
+              <h3 style="margin:16px 0 8px;font-size:0.95rem" id="draftTitle">بنود الفاتورة</h3>
+              <div class="draft-list" id="draftList"><div class="muted">أضف خدمة من القائمة أعلاه</div></div>
+              <div class="totals"><span>الإجمالي قبل الخصم</span><span id="draftTotal">0.00</span></div>
+              <div class="sumbox" id="sumBox" hidden></div>
+              <div class="field-row">
+                <div class="field"><label>خصم %</label><input id="discount" type="number" min="0" max="100" step="0.01" value="0" /></div>
+                <div class="field"><label>سبب الخصم</label><input id="discountReason" maxlength="200" /></div>
+              </div>
+              <details id="approvalBox">
+                <summary class="muted">خصم أعلى من حدك؟ بيانات مشرف الاعتماد</summary>
+                <div class="field-row">
+                  <div class="field"><label>مشرف</label><input id="approver" autocomplete="off" /></div>
+                  <div class="field"><label>كلمة المرور</label><input id="approverPass" type="password" autocomplete="off" /></div>
+                </div>
+              </details>
+              <div class="actions">
+                <button class="btn btn-primary" type="button" id="sendBill">إرسال الفاتورة للخزنة</button>
+                <button class="btn" type="button" id="clearDraft">تفريغ البنود</button>
+                <button class="btn" type="button" id="cancelEditInv" hidden>إلغاء تعديل الفاتورة</button>
+              </div>
+            </div>
+
+            <div class="box-section">
+              <div class="panel-title"><span>مواعيد اليوم</span>
+                <div class="actions" style="margin:0">
+                  <input id="apptDate" type="date" />
+                  <button class="btn" type="button" id="refreshAppt">تحديث</button>
+                </div>
+              </div>
+              <div id="apptList" class="muted">—</div>
+            </div>
+          </section>
+
+          <section class="panel" id="qPanel">
+            <div class="box-section">
+              <div class="panel-title"><span>لوحة الانتظار المباشرة</span>
+                <button class="btn" type="button" id="refreshQueue">تحديث</button>
+              </div>
+              <div class="qboard" id="qBoard"><div class="muted">—</div></div>
+            </div>
+          </section>
+
+          <section class="panel" id="queueBox">
+            <div class="box-section">
+              <div class="panel-title"><span>صندوق الصادر للخزنة</span>
+                <button class="btn" type="button" id="refreshInv">تحديث</button>
+              </div>
+              <p class="muted">الفواتير «المرسلة» تظهر هنا وفي الخزنة (بانتظار الاعتماد).</p>
+              <div class="inv-list" id="invList"><div class="muted">—</div></div>
+            </div>
+          </section>
+
+          <section class="panel" id="onlineBox">
+            <div class="box-section">
+              <div class="panel-title"><span>طلبات حجز أونلاين</span>
+                <button class="btn" type="button" id="refreshOnline">تحديث</button>
+              </div>
+              <div id="onlineList" class="muted">—</div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script src="../../assets/js/i18n.js"></script>
+  <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/edit.js"></script>
+  <script src="../../assets/js/print.js"></script>
+  <script src="../../assets/js/edit-dialog.js"></script>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const money = (v) => Number(v || 0).toFixed(2);
+    const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : `k-${Date.now()}-${Math.random()}`);
+    let patient = null;
+    let services = [];
+    let category = 'all';
+    let draft = [];
+    let coverPct = 0;
+    let openVisits = [];
+    let editingInvoice = null;
+    const SPECIALTIES = ['عام', 'باطنة', 'أطفال', 'جراحة', 'عظام', 'نساء وتوليد', 'جلدية'];
+    window.__invs = [];
+    window.__apptCount = 0;
+    const cats = [
+      { id: 'all', label: 'الكل' },
+      { id: 'clinic', label: 'عيادات' },
+      { id: 'lab', label: 'معمل' },
+      { id: 'radiology', label: 'أشعة' },
+      { id: 'procedure', label: 'إجراءات' },
+      { id: 'emergency', label: 'طوارئ' },
+      { id: 'other', label: 'أخرى' }
+    ];
+
+    function notify(text, isError) {
+      const el = $('message');
+      el.textContent = text || '';
+      el.classList.toggle('error', !!isError);
+      el.classList.toggle('ok', !!text && !isError);
+    }
+    async function run(btn, fn) {
+      if (btn) btn.disabled = true;
+      notify('');
+      try { await fn(); }
+      catch (e) { notify(e.message || String(e), true); }
+      finally { if (btn) btn.disabled = false; }
+    }
+
+    async function setPatient(p) {
+      patient = p;
+      $('patientBar').hidden = !p;
+      $('pTags').replaceChildren();
+      coverPct = 0;
+      if (!p) { renderDraft(); return; }
+      $('pName').textContent = p.fullName;
+      $('pMeta').textContent = `${p.mrn || ''} · ${p.phone || ''}`;
+      $('openFile').href = `../patient-file/?id=${p.id}`;
+      const tag = (cls, text) => { const t = document.createElement('span'); t.className = 'tag ' + cls; t.textContent = text; $('pTags').append(t); };
+      if (Array.isArray(p.allergies) && p.allergies.length) tag('er', '⚠ حساسية: ' + p.allergies.join('، '));
+      if (openVisits.some((v) => v.patientId === p.id)) tag('ok', 'زيارة مفتوحة اليوم');
+      if ((window.__appts || []).some((a) => a.patientId === p.id && a.status === 'booked')) tag('wr', 'عنده موعد محجوز اليوم');
+      try {
+        const cov = await api(`/patients/${p.id}/contract`);
+        if (cov && cov.contract) {
+          const c = cov.contract;
+          coverPct = Number(c.coveragePercent || 0);
+          $('pMeta').textContent += ` · تأمين: ${c.companyName || ''} (${c.coveragePercent || 0}%)`;
+          tag('ok', `تأمين ${c.companyName || ''} · ${coverPct}%`);
+        }
+      } catch (_) { /* no contract */ }
+      renderDraft();
+      renderVisitSummary();
+    }
+
+    async function editPatient() {
+      if (!patient) throw new Error('اختر المريض أولاً');
+      await HospitalEdit.patient(patient.id, async (updated) => {
+        await setPatient({ ...patient, ...updated });
+        notify(`تم تعديل بيانات ${updated.fullName}`);
+      });
+    }
+
+    async function printPatientCard() {
+      if (!patient) throw new Error('اختر المريض أولاً');
+      HospitalPrint.printPatientCard(await api(`/patients/${patient.id}/card`));
+    }
+
+    async function printInvoice(inv) {
+      HospitalPrint.printInvoice(await api(`/invoices/${inv.id}`));
+    }
+
+    async function startInvoiceEdit(inv) {
+      const full = await api(`/invoices/${inv.id}`);
+      const p = await api(`/patients/${full.patientId}`);
+      await setPatient(p);
+      draft = (full.items || []).map((it) => {
+        const svc = services.find((s) => s.id === it.serviceId);
+        return { serviceId: it.serviceId, nameAr: it.description, price: Number(svc ? svc.price : it.amount), quantity: Number(it.quantity), specialty: svc?.specialty || null };
+      });
+      if (draft.some((d) => !d.serviceId)) throw new Error('هذه الفاتورة قديمة ولا تحتوي على رموز الخدمات، اطلب إلغاءها وأنشئ فاتورة جديدة');
+      editingInvoice = full;
+      $('discount').value = full.discountPercent || 0;
+      $('discountReason').value = full.discountReason || '';
+      setEditMode();
+      renderDraft();
+      $('draftList').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      notify(`تعديل ${full.invoiceNumber}: عدّل البنود ثم اضغط «حفظ وإعادة الإرسال»`);
+    }
+
+    function setEditMode() {
+      const on = !!editingInvoice;
+      $('draftTitle').textContent = on ? `تعديل بنود ${editingInvoice.invoiceNumber}` : 'بنود الفاتورة';
+      $('sendBill').textContent = on ? 'حفظ وإعادة الإرسال للخزنة' : 'إرسال الفاتورة للخزنة';
+      $('cancelEditInv').hidden = !on;
+    }
+
+    function endInvoiceEdit() {
+      editingInvoice = null;
+      draft = [];
+      $('discount').value = '0';
+      $('discountReason').value = '';
+      setEditMode();
+      renderDraft();
+    }
+
+    function apptTimeParts(iso) {
+      const d = new Date(iso);
+      return { date: d.toLocaleDateString('en-CA'), time: d.toTimeString().slice(0, 5) };
+    }
+
+    async function editAppointment(a) {
+      const { date, time } = apptTimeParts(a.scheduledAt);
+      const [userDocs, hrDocs] = await Promise.all([
+        api('/users/doctors').catch(() => []), api('/hr/doctors').catch(() => [])
+      ]);
+      const providers = [
+        ...userDocs.map((d) => ({ key: `user:${d.id}`, fullName: d.fullName })),
+        ...hrDocs.map((d) => ({ key: `employee:${d.employeeId || d.id}`, fullName: `${d.fullName} — HR` }))
+      ];
+      const currentProvider = a.doctorEmployeeId ? `employee:${a.doctorEmployeeId}` : a.doctorId ? `user:${a.doctorId}` : '';
+      if (currentProvider && !providers.some((d) => d.key === currentProvider)) {
+        providers.push({ key: currentProvider, fullName: `${a.doctorName || 'طبيب HR'} — غير نشط` });
+      }
+      const specialties = [...new Set([...SPECIALTIES, a.specialty])];
+      HospitalEdit.open({
+        title: `تعديل موعد ${a.patientName || ''}`,
+        fields: [
+          { name: 'date', label: 'التاريخ', type: 'date', required: true, value: date },
+          { name: 'time', label: 'الوقت', type: 'time', required: true, value: time },
+          { name: 'specialty', label: 'التخصص', type: 'select', options: specialties.map((s) => [s, s]), value: a.specialty },
+          { name: 'provider', label: 'الطبيب', type: 'select', options: [['', 'بدون'], ...providers.map((d) => [d.key, d.fullName])], value: currentProvider },
+          { name: 'notes', label: 'ملاحظات', type: 'textarea', maxLength: 1000, value: a.notes || '' }
+        ],
+        onSave: async (v) => {
+          const body = {};
+          if (v.date !== date || v.time !== time) body.scheduledAt = new Date(`${v.date}T${v.time}`).toISOString();
+          if (v.specialty !== a.specialty) body.specialty = v.specialty;
+          if (v.provider !== currentProvider) {
+            const [kind, rawId] = v.provider ? v.provider.split(':') : ['', ''];
+            if (kind === 'employee') body.doctorEmployeeId = Number(rawId);
+            else body.doctorId = rawId ? Number(rawId) : null;
+          }
+          if (v.notes !== (a.notes || '')) body.notes = v.notes;
+          if (!Object.keys(body).length) return;
+          await api(`/appointments/${a.id}`, body, { method: 'PATCH' });
+          notify('تم تعديل الموعد');
+          await loadAppts();
+        }
+      });
+    }
+
+    function printAppointment(a) {
+      const { date, time } = apptTimeParts(a.scheduledAt);
+      HospitalPrint.printSlip({
+        title: 'تأكيد حجز موعد',
+        rows: [['المريض', a.patientName], ['الرقم الطبي', a.patientMrn], ['التخصص', a.specialty],
+          ['الطبيب', a.doctorName], ['التاريخ', date], ['الوقت', time]],
+        note: 'يرجى الحضور قبل الموعد بـ 15 دقيقة'
+      });
+    }
+
+    function printQueueTicket({ patientName, patientMrn, specialty, doctorName, queueNumber, visitNumber }) {
+      HospitalPrint.printSlip({
+        title: 'تذكرة دور',
+        big: queueNumber,
+        rows: [['المريض', patientName], ['الرقم الطبي', patientMrn], ['العيادة', specialty], ['الطبيب', doctorName], ['رقم الزيارة', visitNumber]],
+        note: 'انتظر النداء على رقمك'
+      });
+    }
+
+    function renderSearch(rows) {
+      const box = $('searchResults');
+      box.replaceChildren();
+      if (!rows.length) {
+        box.append(Object.assign(document.createElement('div'), { className: 'muted', textContent: 'لا نتائج' }));
+        return;
+      }
+      for (const p of rows) {
+        const row = document.createElement('div');
+        row.className = 'svc-item';
+        const info = document.createElement('div');
+        const name = document.createElement('strong');
+        name.dir = 'auto';
+        name.textContent = p.fullName;
+        const meta = document.createElement('div');
+        meta.className = 'muted';
+        meta.textContent = `${p.mrn || ''} · ${p.phone || ''}`;
+        info.append(name, meta);
+        const btn = document.createElement('button');
+        btn.className = 'btn btn-primary';
+        btn.type = 'button';
+        btn.textContent = 'اختيار';
+        btn.addEventListener('click', () => { setPatient(p); box.replaceChildren(); $('searchQ').value = ''; notify(`تم اختيار ${p.fullName}`); });
+        row.append(info, btn);
+        box.append(row);
+      }
+    }
+
+    function renderChips() {
+      const box = $('catChips');
+      box.replaceChildren();
+      for (const c of cats) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'chip';
+        b.textContent = c.label;
+        b.setAttribute('aria-pressed', String(c.id === category));
+        b.addEventListener('click', () => { category = c.id; renderChips(); renderServices(); });
+        box.append(b);
+      }
+    }
+
+    function filteredServices() {
+      const q = ($('svcFilter').value || '').trim();
+      return services.filter((s) => {
+        if (category !== 'all' && s.category !== category) return false;
+        if (q && !(s.nameAr || '').includes(q) && !(s.code || '').includes(q)) return false;
+        return true;
+      });
+    }
+
+    function renderServices() {
+      const list = filteredServices();
+      const box = $('svcList');
+      box.replaceChildren();
+      if (!services.length) {
+        box.append(Object.assign(document.createElement('div'), {
+          className: 'muted',
+          textContent: 'لا توجد خدمات. ادخل كمدير وافتح «إدارة الخدمات والأسعار» أو أعد docker compose مع seed.'
+        }));
+        return;
+      }
+      if (!list.length) {
+        box.append(Object.assign(document.createElement('div'), { className: 'muted', textContent: 'لا نتائج لهذا التصنيف' }));
+        return;
+      }
+      for (const s of list.slice(0, 40)) {
+        const row = document.createElement('div');
+        row.className = 'svc-item';
+        const left = document.createElement('div');
+        const title = document.createElement('div');
+        title.dir = 'auto';
+        title.textContent = s.nameAr;
+        const meta = document.createElement('div');
+        meta.className = 'muted';
+        meta.textContent = `${s.category || ''} · ${s.code || ''}`;
+        left.append(title, meta);
+        const price = document.createElement('div');
+        price.className = 'price';
+        price.textContent = money(s.price);
+        row.append(left, price);
+        row.addEventListener('click', () => addDraft(s));
+        box.append(row);
+      }
+    }
+
+    function addDraft(s) {
+      const existing = draft.find((d) => d.serviceId === s.id);
+      if (existing) existing.quantity += 1;
+      else draft.push({ serviceId: s.id, nameAr: s.nameAr, price: Number(s.price), quantity: 1, specialty: s.specialty || null });
+      renderDraft();
+    }
+
+    function renderDraft() {
+      const box = $('draftList');
+      box.replaceChildren();
+      const sum = $('sumBox');
+      if (!draft.length) {
+        box.append(Object.assign(document.createElement('div'), { className: 'muted', textContent: 'أضف خدمة من القائمة أعلاه' }));
+        $('draftTotal').textContent = '0.00';
+        sum.hidden = true;
+        return;
+      }
+      let total = 0;
+      draft.forEach((d, i) => {
+        const line = d.price * d.quantity;
+        total += line;
+        const row = document.createElement('div');
+        row.className = 'draft-item';
+        const left = document.createElement('div');
+        left.dir = 'auto';
+        left.textContent = d.nameAr;
+        const step = document.createElement('div');
+        step.className = 'step';
+        const minus = document.createElement('button'); minus.type = 'button'; minus.textContent = '−'; minus.setAttribute('aria-label', 'إنقاص');
+        const qty = document.createElement('b'); qty.textContent = d.quantity;
+        const plus = document.createElement('button'); plus.type = 'button'; plus.textContent = '+'; plus.setAttribute('aria-label', 'زيادة');
+        minus.addEventListener('click', () => { d.quantity -= 1; if (d.quantity < 1) draft.splice(i, 1); renderDraft(); });
+        plus.addEventListener('click', () => { d.quantity += 1; renderDraft(); });
+        step.append(minus, qty, plus);
+        const amount = document.createElement('div');
+        amount.textContent = money(line);
+        const rm = document.createElement('button');
+        rm.className = 'btn';
+        rm.type = 'button';
+        rm.textContent = 'حذف';
+        rm.addEventListener('click', () => { draft.splice(i, 1); renderDraft(); });
+        row.append(left, step, amount, rm);
+        box.append(row);
+      });
+      $('draftTotal').textContent = money(total);
+      const pct = Math.min(100, Math.max(0, Number($('discount').value || 0)));
+      const disc = total * pct / 100;
+      const net = total - disc;
+      const co = coverPct ? net * coverPct / 100 : 0;
+      sum.replaceChildren();
+      const line = (label, val, cls) => { const r = document.createElement('div'); if (cls) r.className = cls; const a = document.createElement('span'); a.textContent = label; const b = document.createElement('span'); b.textContent = val; r.append(a, b); sum.append(r); };
+      if (disc) line(`خصم ${pct}%`, '−' + money(disc));
+      if (co) line(`حصة شركة التأمين (${coverPct}%)`, '−' + money(co));
+      line('المستحق على المريض', money(net - co), 'tot');
+      sum.hidden = false;
+    }
+
+    function renderKpis() {
+      const inv = window.__invs || [];
+      const waiting = openVisits.filter((v) => v.queueStatus === 'waiting').length;
+      const items = [
+        [openVisits.length, 'زيارات مفتوحة'],
+        [waiting, 'في الانتظار'],
+        [inv.filter((i) => i.status === 'sent').length, 'بانتظار الخزنة'],
+        [inv.filter((i) => i.status === 'returned').length, 'فواتير مرتجعة'],
+        [window.__apptCount || 0, 'مواعيد اليوم']
+      ];
+      const box = $('kpis');
+      box.replaceChildren();
+      for (const [n, label] of items) {
+        const d = document.createElement('div'); d.className = 'kpi';
+        const b = document.createElement('b'); b.textContent = n;
+        const sp = document.createElement('span'); sp.className = 'muted'; sp.textContent = label;
+        d.append(b, sp); box.append(d);
+      }
+      const ret = inv.filter((i) => i.status === 'returned');
+      const bar = $('retBar');
+      bar.hidden = !ret.length;
+      if (ret.length) bar.textContent = `⚠ ${ret.length} فاتورة مرتجعة من الخزنة تحتاج تعديلاً وإعادة إرسال`;
+    }
+
+    async function loadQueue() {
+      openVisits = await api('/visits/open?limit=100').catch(() => []);
+      const cols = [['waiting', 'ينتظر'], ['called', 'في العيادة'], ['in_service', 'قيد الخدمة']];
+      const box = $('qBoard');
+      box.replaceChildren();
+      for (const [key, label] of cols) {
+        const col = document.createElement('div');
+        const h = document.createElement('h4'); h.textContent = label; col.append(h);
+        openVisits.filter((v) => (key === 'in_service' ? ['in_service'].includes(v.queueStatus) : v.queueStatus === key)).slice(0, 8).forEach((v) => {
+          const c = document.createElement('div'); c.className = 'qcard';
+          const n = document.createElement('b'); n.dir = 'auto'; n.textContent = v.patientName || '';
+          const m = document.createElement('div'); m.className = 'muted'; m.textContent = `${v.specialty || ''}${v.queueNumber ? ' · دور ' + v.queueNumber : ''}`;
+          c.append(n, m); col.append(c);
+        });
+        box.append(col);
+      }
+      renderKpis();
+    }
+
+    function statusBadge(st) {
+      const map = { sent: 'مرسلة للخزنة', approved: 'معتمدة', partial: 'جزئي', paid: 'مسددة', returned: 'مرتجعة', voided: 'ملغاة' };
+      const el = document.createElement('span');
+      el.className = 'badge' + (st === 'paid' ? ' paid' : st === 'returned' ? ' returned' : '');
+      el.textContent = map[st] || st;
+      return el;
+    }
+
+    async function loadServices() {
+      services = await api('/services').catch(() => []);
+      renderServices();
+      showVisitPrice();
+      // Refresh specialty filter once services (with clinic specialties) are known
+      if (visitDoctors.length) renderSpecFilter();
+    }
+
+    let visitDoctors = [];
+    function visitService() {
+      const specialty = $('visitSpecialty').value;
+      if (!specialty) return null;
+      return services.find((s) => s.category === 'clinic' && s.visitKind === $('visitKind').value && s.specialty === specialty) || null;
+    }
+    function showVisitPrice() {
+      const service = visitService();
+      $('visitPrice').value = service ? money(service.price) : '';
+      $('visitPrice').placeholder = $('visitDoctor').value && !service ? 'لا يوجد سعر لهذا التخصص' : '';
+      renderVisitSummary();
+    }
+    function showDoctorDetails() {
+      const doctor = visitDoctors.find((d) => d.key === $('visitDoctor').value);
+      const specialties = [...new Set((doctor?.specialties || []).filter(Boolean))];
+      const sel = $('visitSpecialty');
+      const prev = sel.value;
+      const want = $('visitSpecFilter').value;
+      sel.replaceChildren(...specialties.map((s) => new Option(s, s)));
+      // Always pick a visible specialty when the doctor has any
+      if (want && specialties.includes(want)) sel.value = want;
+      else if (prev && specialties.includes(prev)) sel.value = prev;
+      else if (specialties.length) sel.value = specialties[0];
+      // Disable only when there is nothing to choose (0 or 1 specialty)
+      sel.disabled = specialties.length <= 1;
+      if (!doctor) $('visitDate').value = '';
+      else if (visitMode === 'now' || !$('visitDate').value) $('visitDate').value = new Date().toLocaleDateString('en-CA');
+      showVisitPrice();
+      loadSlots().catch(() => {});
+    }
+    async function loadVisitDoctors() {
+      const [users, employees] = await Promise.all([
+        api('/users/doctors').catch(() => []), api('/hr/doctors').catch(() => [])
+      ]);
+      visitDoctors = [
+        ...users.map((d) => ({ ...d, key: `user:${d.id}`, doctorType: 'user', userId: d.id })),
+        ...employees.map((d) => ({ ...d, key: `employee:${d.employeeId || d.id}`, doctorType: 'employee', employeeId: d.employeeId || d.id }))
+      ];
+      renderSpecFilter();
+    }
+    function renderSpecFilter() {
+      // Collect specialties from doctors, clinic services, and the built-in list so the filter is never empty
+      const fromDocs = visitDoctors.flatMap((d) => d.specialties || []);
+      const fromServices = (services || []).filter((s) => s.category === 'clinic' && s.specialty).map((s) => s.specialty);
+      const all = [...new Set([...SPECIALTIES, ...fromDocs, ...fromServices].filter(Boolean))]
+        .sort((x, y) => x.localeCompare(y, 'ar'));
+      $('visitSpecFilter').replaceChildren(new Option('— كل التخصصات —', ''), ...all.map((x) => new Option(x, x)));
+      renderDoctorOptions();
+    }
+    function renderDoctorOptions() {
+      const spec = $('visitSpecFilter').value;
+      const docs = spec ? visitDoctors.filter((d) => (d.specialties || []).includes(spec)) : visitDoctors;
+      $('visitDoctor').replaceChildren(new Option('— اختر الطبيب —', ''), ...docs.map((d) => { const o = new Option(d.fullName + (d.doctorType === 'employee' ? ' — HR' : ''), d.key); o.dataset.name = d.fullName; return o; }));
+      showDoctorDetails();
+      loadClinicDays().catch(() => {});
+    }
+    // ---- clinic days: doctors working in the chosen specialty today and the next days ----
+    let clinicDays = [];
+    const DAY_OPTS = { weekday: 'long', timeZone: 'UTC' };
+    function dayTitle(date, i) {
+      const d = new Date(`${date}T12:00:00Z`);
+      const name = i === 0 ? 'اليوم' : i === 1 ? 'غداً' : d.toLocaleDateString('ar-EG', DAY_OPTS);
+      return { name, sub: d.toLocaleDateString('ar-EG-u-nu-latn', { day: 'numeric', month: 'numeric', timeZone: 'UTC' }) + (i < 2 ? ' · ' + d.toLocaleDateString('ar-EG', DAY_OPTS) : '') };
+    }
+    function todayStr() { return clinicDays[0]?.date || new Date().toLocaleDateString('en-CA'); }
+    // doctor shown for a clinic: the cover if the doctor is absent and someone covers, none if absent
+    function clinicDoctor(c) {
+      if (c.status === 'covered') return { id: `user:${c.coveringDoctorId}`, name: c.coveringDoctorName, cover: true, doctorType: 'user', doctorId: c.coveringDoctorId };
+      if (c.status === 'absent') return null;
+      if (c.doctorType === 'employee') return { id: `employee:${c.doctorEmployeeId}`, name: c.doctorName, cover: false, doctorType: 'employee', employeeId: c.doctorEmployeeId };
+      return { id: `user:${c.doctorId}`, name: c.doctorName, cover: false, doctorType: 'user', doctorId: c.doctorId };
+    }
+    function renderClinicDays() {
+      const box = $('clinicDays');
+      const spec = $('visitSpecFilter').value;
+      if (!spec) { box.hidden = true; box.replaceChildren(); return; }
+      box.replaceChildren();
+      const curDoc = $('visitDoctor').value;
+      const curDate = $('visitDate').value;
+      clinicDays.forEach((day, i) => {
+        const row = document.createElement('div'); row.className = 'cday';
+        const t = dayTitle(day.date, i);
+        const label = document.createElement('div'); label.className = 'cday-label';
+        label.textContent = t.name;
+        const sub = document.createElement('small'); sub.textContent = t.sub; label.append(sub);
+        const docs = document.createElement('div'); docs.className = 'cday-docs';
+        if (!day.clinics.length) {
+          const m = document.createElement('span'); m.className = 'muted'; m.textContent = 'لا توجد عيادة في هذا اليوم'; docs.append(m);
+        }
+        for (const c of day.clinics) {
+          const doc = clinicDoctor(c);
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'cdoc' + (doc?.cover ? ' cover' : '') + (!doc ? ' absent' : '');
+          const hours = `${c.startTime}–${c.endTime}${c.room ? ' · ' + c.room : ''}`;
+          const name = document.createElement('span'); name.textContent = doc ? doc.name : c.doctorName;
+          const meta = document.createElement('small');
+          meta.textContent = !doc ? `غائب · ${hours}` : doc.cover ? `بديل عن ${c.doctorName} · ${hours}` : (c.ended ? `انتهت · ${hours}` : hours);
+          b.append(name, meta);
+          if (!doc || c.ended) b.disabled = true;
+          else {
+            b.setAttribute('aria-pressed', String(String(doc.id) === curDoc && day.date === curDate));
+            b.addEventListener('click', () => pickClinic(doc, day.date, c.specialty));
+          }
+          docs.append(b);
+        }
+        row.append(label, docs);
+        box.append(row);
+      });
+      box.hidden = false;
+    }
+    async function loadClinicDays() {
+      const spec = $('visitSpecFilter').value;
+      if (!spec) { clinicDays = []; renderClinicDays(); return; }
+      clinicDays = await api(`/clinic-schedules/upcoming?specialty=${encodeURIComponent(spec)}&days=7`).catch(() => []);
+      if ($('visitSpecFilter').value !== spec) return; // the filter changed while loading
+      renderClinicDays();
+      markWorkingToday();
+    }
+    // In the doctor list, put the doctors working today first and say so
+    function markWorkingToday() {
+      const today = clinicDays[0];
+      if (!today) return;
+      const working = new Map();
+      for (const c of today.clinics) { const d = clinicDoctor(c); if (d && !c.ended) working.set(String(d.id), c); }
+      const sel = $('visitDoctor');
+      const keep = sel.value;
+      const opts = [...sel.options].filter((o) => o.value);
+      opts.sort((x, y) => (working.has(y.value) - working.has(x.value)) || x.dataset.name.localeCompare(y.dataset.name, 'ar'));
+      for (const o of opts) {
+        const c = working.get(o.value);
+        o.textContent = c ? `${o.dataset.name} — اليوم ${c.startTime}–${c.endTime}` : o.dataset.name;
+      }
+      sel.replaceChildren(sel.options[0], ...opts);
+      sel.value = keep;
+    }
+    function pickClinic(doc, date, specialty) {
+      const sel = $('visitDoctor');
+      if (![...sel.options].some((o) => o.value === String(doc.id))) {
+        // a cover doctor may not list this specialty on his profile
+        const o = new Option(doc.name, doc.id); o.dataset.name = doc.name; sel.append(o);
+        let known = visitDoctors.find((d) => d.key === doc.id);
+        if (!known) {
+          const [doctorType, rawId] = doc.id.split(':');
+          known = { key: doc.id, doctorType, userId: doctorType === 'user' ? Number(rawId) : null,
+            employeeId: doctorType === 'employee' ? Number(rawId) : null, fullName: doc.name, specialties: [] };
+          visitDoctors.push(known);
+        }
+        if (!known.specialties.includes(specialty)) known.specialties.push(specialty);
+      }
+      sel.value = String(doc.id);
+      setMode(date === todayStr() ? 'now' : 'book');
+      $('visitDate').value = date;
+      showDoctorDetails();
+    }
+
+    // ---- unified service flow: clinic (now / booked), emergency, other services ----
+    let visitMode = 'now';
+    let slotSeq = 0;
+    let activeTab = 'clinic';
+    let selectedSlot = null;
+    let triageLevel = null;
+    const OTHER_TITLES = { lab: 'معمل', radiology: 'أشعة', procedure: 'إجراءات' };
+
+    function setTab(tab) {
+      activeTab = tab;
+      document.querySelectorAll('#svcTabs .svc-tab').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
+      $('consultForm').hidden = tab !== 'clinic';
+      $('erForm').hidden = tab !== 'emergency';
+      $('otherPane').hidden = !OTHER_TITLES[tab];
+      if (OTHER_TITLES[tab]) {
+        category = tab;
+        $('otherTitle').textContent = OTHER_TITLES[tab];
+        renderServices();
+      }
+    }
+    function setMode(mode) {
+      visitMode = mode;
+      selectedSlot = null;
+      $('modeNow').setAttribute('aria-pressed', String(mode === 'now'));
+      $('modeBook').setAttribute('aria-pressed', String(mode === 'book'));
+      $('visitDate').readOnly = mode === 'now';
+      $('slotBox').hidden = mode === 'now';
+      $('visitSubmit').textContent = mode === 'now' ? 'إرسال للخزنة (Enter)' : 'تأكيد الحجز';
+      if (mode === 'now' && $('visitDoctor').value) $('visitDate').value = new Date().toLocaleDateString('en-CA');
+      loadSlots().catch(() => {});
+      renderVisitSummary();
+    }
+    async function loadSlots() {
+      const box = $('slotGrid');
+      const seq = ++slotSeq;
+      box.replaceChildren();
+      selectedSlot = null;
+      if (visitMode !== 'book') return;
+      const provider = $('visitDoctor').value;
+      const date = $('visitDate').value;
+      if (!provider || !date) { $('slotHint').textContent = 'اختر الطبيب والتاريخ لعرض الأوقات المتاحة'; return; }
+      const [providerType, rawId] = provider.split(':');
+      const doctorParam = providerType === 'employee' ? `doctorEmployeeId=${encodeURIComponent(rawId)}` : `doctorId=${encodeURIComponent(rawId)}`;
+      const slots = await api(`/appointments/availability?${doctorParam}&date=${encodeURIComponent(date)}`);
+      if (seq !== slotSeq) return; // a newer request replaced this one
+      const free = slots.filter((x) => x.status === 'free').length;
+      $('slotHint').textContent = free ? `${free} موعد متاح (الأخضر متاح، الرمادي محجوز أو فات)` : 'لا توجد مواعيد متاحة لهذا اليوم';
+      for (const sl of slots) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'slot';
+        b.disabled = sl.status !== 'free';
+        b.textContent = new Date(sl.startsAt).toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit' });
+        b.setAttribute('aria-pressed', 'false');
+        b.addEventListener('click', () => {
+          selectedSlot = sl;
+          box.querySelectorAll('.slot').forEach((x) => x.setAttribute('aria-pressed', 'false'));
+          b.setAttribute('aria-pressed', 'true');
+          renderVisitSummary();
+        });
+        box.append(b);
+      }
+    }
+    function renderVisitSummary() {
+      const box = $('visitSummary');
+      const doctor = visitDoctors.find((d) => d.key === $('visitDoctor').value);
+      const service = visitService();
+      if (!patient || !doctor) { box.hidden = true; return; }
+      box.replaceChildren();
+      const line = (label, val, cls) => { const r = document.createElement('div'); if (cls) r.className = cls; const x = document.createElement('span'); x.textContent = label; const y = document.createElement('span'); y.textContent = val; r.append(x, y); box.append(r); };
+      line('المريض', patient.fullName);
+      line('الطبيب', doctor.fullName);
+      if (visitMode === 'book') {
+        line('الموعد', selectedSlot ? `${$('visitDate').value} · ${new Date(selectedSlot.startsAt).toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit' })}` : 'لم يُحدد بعد');
+      }
+      if (service) {
+        const price = Number(service.price);
+        if (coverPct) line(`حصة التأمين (${coverPct}%)`, '−' + money(price * coverPct / 100));
+        line('المستحق على المريض', money(price - (coverPct ? price * coverPct / 100 : 0)), 'tot');
+      }
+      box.hidden = false;
+    }
+    async function bookVisit() {
+      if (!patient) throw new Error('اختر المريض أولاً');
+      if (!$('visitDoctor').value) throw new Error('اختر الطبيب');
+      if (!selectedSlot) throw new Error('اختر وقتاً متاحاً من الجدول');
+      const [providerType, rawId] = $('visitDoctor').value.split(':');
+      await api('/appointments', {
+        patientId: patient.id, specialty: $('visitSpecialty').value,
+        ...(providerType === 'employee' ? { doctorEmployeeId: Number(rawId) } : { doctorId: Number(rawId) }),
+        scheduledAt: selectedSlot.startsAt
+      });
+      notify(`تم حجز موعد ${patient.fullName}`);
+      selectedSlot = null;
+      await Promise.all([loadSlots(), loadAppts()]);
+      renderVisitSummary();
+    }
+    async function sendEr() {
+      const complaint = $('erComplaint').value.trim();
+      if (!complaint) throw new Error('الشكوى الرئيسية مطلوبة');
+      let target = patient;
+      if (!target) {
+        if (!$('erUnknown').value) throw new Error('اختر مريضاً أو فعّل «مريض مجهول»');
+        const stamp = new Date().toLocaleTimeString('en-GB');
+        target = await api('/patients', { fullName: `مريض مجهول ${stamp}`, phone: '0000000000', confirmNotDuplicate: true });
+      }
+      const body = { patientId: target.id, complaint };
+      if (triageLevel) body.triageLevel = triageLevel;
+      if ($('erCompanion').value.trim()) body.companionName = $('erCompanion').value.trim();
+      const t = await api('/er/tickets', body);
+      notify(`تم فتح حالة طوارئ ${t.ticketNumber || ''} · ${target.fullName}`);
+      $('erForm').reset();
+      triageLevel = null;
+      document.querySelectorAll('#triageBtns button').forEach((x) => x.setAttribute('aria-pressed', 'false'));
+      await setPatient(null);
+      await loadQueue();
+    }
+
+    async function sendVisit() {
+      if (!patient) throw new Error('اختر المريض أولاً');
+      if (!$('visitDoctor').value) throw new Error('اختر الطبيب');
+      const service = visitService();
+      if (!service) throw new Error('لا يوجد سعر لهذا التخصص ونوع الخدمة، أضفه من إدارة الخدمات والأسعار');
+      const [providerType, rawId] = $('visitDoctor').value.split(':');
+      const inv = await api('/invoices', {
+        patientId: patient.id,
+        ...(providerType === 'employee' ? { doctorEmployeeId: Number(rawId) } : { doctorId: Number(rawId) }),
+        specialty: $('visitSpecialty').value,
+        items: [{ serviceId: service.id, quantity: 1 }]
+      }, { idempotencyKey: newKey() });
+      notify(`تم إرسال ${inv.invoiceNumber} للخزنة · ${patient.fullName} · ${money(inv.total)}`);
+      await setPatient(null);
+      $('visitDoctor').value = '';
+      $('visitKind').value = 'exam';
+      showDoctorDetails();
+      renderClinicDays();
+      $('searchQ').focus();
+      await loadInvoices();
+    }
+
+    async function loadInvoices() {
+      const [sent, returned, paid, partial, approved, all] = await Promise.all([
+        api('/invoices?status=sent&limit=40').catch(() => []),
+        api('/invoices?status=returned&limit=40').catch(() => []),
+        api('/invoices?status=paid&limit=40').catch(() => []),
+        api('/invoices?status=partial&limit=40').catch(() => []),
+        api('/invoices?status=approved&limit=40').catch(() => []),
+        api('/invoices?limit=40').catch(() => [])
+      ]);
+      const map = new Map();
+      [...returned, ...sent, ...partial, ...approved, ...paid, ...all].forEach((i) => map.set(i.id, i));
+      const rank = (s) => (s === 'returned' ? 0 : s === 'sent' ? 1 : s === 'partial' ? 2 : 3);
+      const list = [...map.values()].sort((a, b) => rank(a.status) - rank(b.status) || (b.id || 0) - (a.id || 0));
+      window.__invs = list; renderKpis();
+      const box = $('invList');
+      box.replaceChildren();
+      if (!list.length) {
+        box.append(Object.assign(document.createElement('div'), { className: 'muted', textContent: 'لا فواتير بعد' }));
+        return;
+      }
+      for (const inv of list.slice(0, 25)) {
+        const row = document.createElement('div');
+        row.className = 'inv-item';
+        const left = document.createElement('div');
+        const title = document.createElement('div');
+        title.innerHTML = html`<strong>${inv.invoiceNumber}</strong> · ${money(inv.total)}`;
+        const m = document.createElement('div');
+        m.className = 'muted';
+        let meta = inv.patientName || '';
+        if (inv.status === 'returned' && inv.returnReason) meta += ` · سبب الإرجاع: ${inv.returnReason}`;
+        else if (inv.sentAt) meta += ` · ${new Date(inv.sentAt).toLocaleString('ar-EG-u-nu-latn')}`;
+        m.textContent = meta;
+        left.append(title, m);
+        row.append(left, statusBadge(inv.status));
+                const canRequestCancel = ['sent', 'approved', 'partial', 'returned', 'paid'].includes(inv.status) && !(inv.cancelRequest && inv.cancelRequest.status === 'pending');
+        if (canRequestCancel) {
+          const cancelReq = document.createElement('button');
+          cancelReq.className = 'btn';
+          cancelReq.type = 'button';
+          cancelReq.textContent = (inv.status === 'paid' || Number(inv.paidAmount) > 0) ? 'طلب إلغاء/استرداد' : 'طلب إلغاء';
+          cancelReq.title = (inv.status === 'paid' || Number(inv.paidAmount) > 0) ? 'الفاتورة مدفوعة: يرسل طلب للخزنة للاسترداد ثم الإلغاء' : 'يرسل للخزنة للموافقة';
+          cancelReq.addEventListener('click', () => run(cancelReq, async () => {
+            const isPaid = inv.status === 'paid' || Number(inv.paidAmount) > 0;
+            const reason = window.prompt(isPaid
+              ? 'سبب طلب الإلغاء/الاسترداد (الفاتورة مدفوعة وسيتم إرجاع المبلغ من الخزنة)'
+              : 'سبب طلب الإلغاء');
+            if (!reason || !reason.trim()) return;
+            await api(`/invoices/${inv.id}/cancel-request`, { reason: reason.trim() }, {
+              idempotencyKey: crypto.randomUUID ? crypto.randomUUID() : String(Date.now())
+            });
+            notify(isPaid ? 'تم إرسال طلب الإلغاء/الاسترداد للخزنة' : 'تم إرسال طلب الإلغاء للخزنة');
+            await loadInvoices();
+          }));
+          row.append(cancelReq);
+        }
+        if (inv.cancelRequest && inv.cancelRequest.status === 'pending') {
+          const pending = document.createElement('span');
+          pending.className = 'muted';
+          pending.textContent = 'بانتظار قرار الخزنة';
+          row.append(pending);
+        }
+        const print = document.createElement('button');
+        print.className = 'btn';
+        print.type = 'button';
+        print.textContent = 'طباعة';
+        print.addEventListener('click', () => run(print, () => printInvoice(inv)));
+        row.append(print);
+        if (inv.status === 'returned' && !(Number(inv.paidAmount) > 0)) {
+          const edit = document.createElement('button');
+          edit.className = 'btn';
+          edit.type = 'button';
+          edit.textContent = 'تعديل البنود';
+          edit.addEventListener('click', () => run(edit, () => startInvoiceEdit(inv)));
+          row.append(edit);
+        }
+        if (inv.status === 'returned') {
+          const resend = document.createElement('button');
+          resend.className = 'btn btn-primary';
+          resend.type = 'button';
+          resend.textContent = 'إعادة إرسال للخزنة';
+          resend.addEventListener('click', () => run(resend, async () => {
+            await api(`/invoices/${inv.id}/resend`, {}, {
+              idempotencyKey: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
+              ifMatch: inv.version
+            });
+            notify(`أُعيد إرسال ${inv.invoiceNumber} للخزنة`);
+            await loadInvoices();
+          }));
+          row.append(resend);
+        }
+        box.append(row);
+      }
+    }
+
+    async function loadAppts() {
+      const date = $('apptDate').value || new Date().toLocaleDateString('en-CA');
+      const list = await api(`/appointments?date=${encodeURIComponent(date)}`).catch(() => []);
+      window.__apptCount = list.length; window.__appts = list; renderKpis();
+      const box = $('apptList');
+      if (!list.length) { box.textContent = 'لا مواعيد لهذا اليوم'; box.className = 'muted'; return; }
+      box.className = '';
+      box.replaceChildren();
+      for (const a of list.slice(0, 30)) {
+        const div = document.createElement('div');
+        div.className = 'svc-item';
+        const left = document.createElement('div');
+        const time = a.scheduledAt ? new Date(a.scheduledAt).toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit' }) : '';
+        const title = document.createElement('div');
+        title.textContent = `${time} · ${a.patientName || ''} · ${a.specialty || ''}`;
+        const meta = document.createElement('div');
+        meta.className = 'muted';
+        meta.textContent = `حالة: ${a.status || ''}${a.doctorName ? ' · ' + a.doctorName : ''}`;
+        left.append(title, meta);
+        div.append(left);
+        if (a.status === 'booked') {
+          const print = document.createElement('button');
+          print.className = 'btn';
+          print.type = 'button';
+          print.textContent = 'طباعة';
+          print.addEventListener('click', () => printAppointment(a));
+          div.append(print);
+          const actions = document.createElement('div');
+          actions.style.display = 'flex';
+          actions.style.gap = '6px';
+          const cin = document.createElement('button');
+          cin.className = 'btn btn-primary';
+          cin.type = 'button';
+          cin.textContent = 'تسجيل وصول';
+          cin.addEventListener('click', () => run(cin, async () => {
+            const res = await api(`/appointments/${a.id}/check-in`, {});
+            notify(`تم الوصول · زيارة ${res.visitNumber || ''} · دور ${res.queueNumber || ''}`);
+            printQueueTicket({ ...a, ...res });
+            await loadAppts();
+          }));
+          const cancel = document.createElement('button');
+          cancel.className = 'btn';
+          cancel.type = 'button';
+          cancel.textContent = 'إلغاء';
+          cancel.addEventListener('click', () => run(cancel, async () => {
+            const reason = window.prompt('سبب الإلغاء') || 'إلغاء من الاستقبال';
+            await api(`/appointments/${a.id}/cancel`, { reason });
+            notify('تم إلغاء الموعد');
+            await loadAppts();
+          }));
+          const edit = document.createElement('button');
+          edit.className = 'btn';
+          edit.type = 'button';
+          edit.textContent = 'تعديل';
+          edit.addEventListener('click', () => run(edit, () => editAppointment(a)));
+          const ns = document.createElement('button');
+          ns.className = 'btn';
+          ns.type = 'button';
+          ns.textContent = 'لم يحضر';
+          ns.addEventListener('click', () => run(ns, async () => {
+            await api(`/appointments/${a.id}/no-show`, {});
+            notify('سُجّل عدم الحضور');
+            await loadAppts();
+          }));
+          actions.append(cin, edit, ns, cancel);
+          div.append(actions);
+        }
+        box.append(div);
+      }
+    }
+
+    async function loadOnline() {
+      const list = await api('/appointments/online?status=pending').catch(() => []);
+      const box = $('onlineList');
+      box.replaceChildren();
+      if (!list.length) { box.textContent = 'لا طلبات'; box.className = 'muted'; return; }
+      box.className = '';
+      for (const r of list) {
+        const row = document.createElement('div');
+        row.className = 'svc-item';
+        const left = document.createElement('div');
+        const n = document.createElement('strong');
+        n.dir = 'auto';
+        n.textContent = r.fullName;
+        const m = document.createElement('div');
+        m.className = 'muted';
+        m.textContent = `${r.phone || ''} · ${r.specialty || ''}`;
+        left.append(n, m);
+        const actions = document.createElement('div'); actions.style.display='flex'; actions.style.gap='6px';
+        const ok = document.createElement('button');
+        ok.className = 'btn btn-primary'; ok.type = 'button'; ok.textContent = 'قبول';
+        ok.addEventListener('click', () => run(ok, async () => {
+          await api(`/appointments/online/${r.id}/decide`, { decision: 'accepted' });
+          notify('تم قبول الطلب'); await loadOnline(); await loadAppts();
+        }));
+        const no = document.createElement('button');
+        no.className = 'btn'; no.type = 'button'; no.textContent = 'رفض';
+        no.addEventListener('click', () => run(no, async () => {
+          const note = window.prompt('سبب الرفض (اختياري)') || '';
+          await api(`/appointments/online/${r.id}/decide`, { decision: 'rejected', note });
+          notify('تم رفض الطلب'); await loadOnline();
+        }));
+        actions.append(ok,no);
+        row.append(left, actions);
+        box.append(row);
+      }
+    }
+
+    let searchTimer;
+    $('searchQ').addEventListener('input', () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => run(null, async () => {
+        const q = $('searchQ').value.trim();
+        if (!q) { $('searchResults').replaceChildren(); return; }
+        renderSearch(await api(`/patients?q=${encodeURIComponent(q)}`));
+      }), 280);
+    });
+    $('clearPatient').addEventListener('click', () => setPatient(null));
+    $('editPatient').addEventListener('click', (e) => run(e.currentTarget, editPatient));
+    $('printPatientCard').addEventListener('click', (e) => run(e.currentTarget, printPatientCard));
+    $('cancelEditInv').addEventListener('click', () => { endInvoiceEdit(); notify('أُلغي تعديل الفاتورة'); });
+    $('toggleNew').addEventListener('click', () => { $('newPatient').hidden = !$('newPatient').hidden; });
+    $('cancelNew').addEventListener('click', () => { $('newPatient').reset(); $('newPatient').hidden = true; });
+    $('newPatient').addEventListener('submit', (e) => {
+      e.preventDefault();
+      run(e.submitter, async () => {
+        const data = Object.fromEntries(new FormData(e.target));
+        const p = await api('/patients', data);
+        e.target.reset(); $('newPatient').hidden = true;
+        setPatient(p);
+        notify(`تم تسجيل ${p.fullName} · ${p.mrn}`);
+      });
+    });
+    const setSvcOpen = (open) => {
+      $('svcCombo').classList.toggle('open', open);
+      $('svcFilter').setAttribute('aria-expanded', String(open));
+    };
+    $('svcFilter').addEventListener('input', () => { renderServices(); setSvcOpen(true); });
+    $('svcFilter').addEventListener('focus', () => setSvcOpen(true));
+    $('svcFilter').addEventListener('click', () => setSvcOpen(true));
+    $('svcList').addEventListener('click', () => { $('svcFilter').value = ''; renderServices(); setSvcOpen(false); });
+    document.addEventListener('click', (e) => { if (!$('svcCombo').contains(e.target)) setSvcOpen(false); });
+    $('svcFilter').addEventListener('keydown', (e) => { if (e.key === 'Escape') setSvcOpen(false); });
+    $('discount').addEventListener('input', renderDraft);
+    $('refreshQueue').addEventListener('click', (e) => run(e.currentTarget, loadQueue));
+    $('retBar').addEventListener('click', () => $('invList').scrollIntoView({ behavior: 'smooth' }));
+    $('searchQ').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); const first = $('searchResults').querySelector('button'); if (first) first.click(); }
+    });
+    document.addEventListener('keydown', (e) => {
+      const tg = (e.target.tagName || '').toLowerCase();
+      if (e.key === 'F1') { e.preventDefault(); setTab('emergency'); $('erComplaint').focus(); }
+      else if (e.key === 'F3') { e.preventDefault(); setTab('clinic'); $('visitDoctor').focus(); }
+      else if (e.key === 'F2') { e.preventDefault(); $('searchQ').focus(); }
+      else if (e.key === 'F4') { e.preventDefault(); $('newPatient').hidden = false; const f = $('newPatient').querySelector('input'); if (f) f.focus(); }
+      else if (e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); $('sendBill').click(); }
+      else if (e.key === 'Escape' && tg !== 'input' && tg !== 'select' && tg !== 'textarea' && !document.querySelector('dialog[open]')) {
+        if (editingInvoice) endInvoiceEdit(); else { draft = []; renderDraft(); }
+      }
+    });
+    $('visitDoctor').addEventListener('change', () => { showDoctorDetails(); renderClinicDays(); });
+    $('visitSpecialty').addEventListener('change', showVisitPrice);
+    $('visitKind').addEventListener('change', showVisitPrice);
+    $('consultForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const button = e.target.querySelector('[type=submit]');
+      if (!button.disabled) run(button, visitMode === 'book' ? bookVisit : sendVisit);
+    });
+    document.querySelectorAll('#svcTabs .svc-tab').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab)));
+    $('modeNow').addEventListener('click', () => setMode('now'));
+    $('modeBook').addEventListener('click', () => setMode('book'));
+    $('visitSpecFilter').addEventListener('change', renderDoctorOptions);
+    $('visitDate').addEventListener('change', () => { renderClinicDays(); loadSlots().catch((e) => notify(e.message, true)); });
+    document.querySelectorAll('#triageBtns button').forEach((b) => b.addEventListener('click', () => {
+      triageLevel = triageLevel === Number(b.dataset.level) ? null : Number(b.dataset.level);
+      document.querySelectorAll('#triageBtns button').forEach((x) => x.setAttribute('aria-pressed', String(Number(x.dataset.level) === triageLevel)));
+    }));
+    $('erForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const button = e.target.querySelector('[type=submit]');
+      if (!button.disabled) run(button, sendEr);
+    });
+    // Selects do not submit on Enter by themselves
+    $('consultForm').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') { e.preventDefault(); e.currentTarget.requestSubmit(); }
+    });
+    $('clearDraft').addEventListener('click', () => { if (editingInvoice) endInvoiceEdit(); else { draft = []; renderDraft(); } });
+    $('sendBill').addEventListener('click', (e) => run(e.currentTarget, async () => {
+      if (!patient) throw new Error('اختر مريضاً أولاً');
+      if (!draft.length) throw new Error('أضف خدمة واحدة على الأقل');
+      if (!services.length) throw new Error('لا توجد خدمات في النظام');
+      const percent = Number($('discount').value || 0);
+      const payload = {
+        patientId: patient.id,
+        specialty: (draft.find((d) => d.specialty) || {}).specialty || 'عام',
+        items: draft.map((d) => ({ serviceId: d.serviceId, quantity: d.quantity }))
+      };
+      if (percent > 0) {
+        payload.discountPercent = percent;
+        payload.discountReason = $('discountReason').value.trim();
+        if ($('approver').value.trim()) {
+          payload.approvalUsername = $('approver').value.trim();
+          payload.approvalPassword = $('approverPass').value;
+        }
+      }
+      let inv;
+      try {
+        if (editingInvoice) {
+          const { patientId, specialty, ...changes } = payload;
+          const edited = await api(`/invoices/${editingInvoice.id}`, { discountPercent: 0, ...changes },
+            { method: 'PATCH', idempotencyKey: newKey(), ifMatch: editingInvoice.version });
+          inv = await api(`/invoices/${edited.id}/resend`, {}, { idempotencyKey: newKey(), ifMatch: edited.version });
+          editingInvoice = null;
+          setEditMode();
+        } else {
+          inv = await api('/invoices', payload, { idempotencyKey: newKey() });
+        }
+      } catch (err) {
+        if (err.details?.requiresApproval) $('approvalBox').open = true;
+        throw err;
+      }
+      if (!inv?.id) throw new Error('الخادم لم يُرجع فاتورة');
+      draft = [];
+      renderDraft();
+      $('discount').value = '0';
+      $('discountReason').value = '';
+      notify(`تم إرسال ${inv.invoiceNumber} للخزنة · الحالة: ${inv.status || 'sent'} · ${money(inv.total)}`);
+      await loadInvoices();
+    }));
+    $('refreshInv').addEventListener('click', (e) => run(e.currentTarget, loadInvoices));
+    $('refreshAppt').addEventListener('click', (e) => run(e.currentTarget, loadAppts));
+    $('refreshOnline').addEventListener('click', (e) => run(e.currentTarget, loadOnline));
+    $('apptDate').addEventListener('change', () => loadAppts().catch(() => {}));
+
+    if (!session.token) session.logout();
+    i18n.ready.then(() => {
+      initTheme(null);
+      document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
+      $('apptDate').value = new Date().toLocaleDateString('en-CA');
+      renderChips();
+      return Promise.all([loadQueue(), loadServices(), loadInvoices(), loadAppts(), loadVisitDoctors(), loadOnline()]);
+    }).catch((e) => notify(e.message, true));
+    setInterval(() => { if (!document.hidden) { loadInvoices().catch(() => {}); loadQueue().catch(() => {}); } }, 12000);
+  </script>
+</body>
+</html>
