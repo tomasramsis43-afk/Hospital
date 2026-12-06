@@ -19,7 +19,7 @@ const branchOf = (user) => user?.branchId || 1;
 function requireDb() { if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'إدارة المخازن تحتاج قاعدة بيانات', 503); }
 
 const mapItem = (r) => ({
-  id: r.id, sku: r.sku, name: r.name, category: r.category, unit: r.unit,
+  id: r.id, sku: r.sku, name: r.name, category: r.category, unit: r.unit, edaCode: r.eda_code || null, barcode: r.barcode || null,
   minStock: Number(r.min_stock), quantity: Number(r.quantity), expiryDate: r.expiry_date,
   unitCost: Number(r.unit_cost || 0), branchId: r.branch_id, updatedAt: r.updated_at
 });
@@ -28,7 +28,8 @@ async function upsertItem(data, user) {
   requireDb();
   const {
     sku, name, category = 'general', unit = 'piece', minStock = 10,
-    quantity = 0, expiryDate = null, unitCost = 0, branchId = branchOf(user)
+    quantity = 0, expiryDate = null, unitCost = 0, branchId = branchOf(user),
+    edaCode = null, barcode = null
   } = data;
   if (!sku || !name) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'الكود والاسم مطلوبان', 400);
   return withTransaction(async (client) => {
@@ -37,16 +38,17 @@ async function upsertItem(data, user) {
     if (existing.rows[0]) {
       const { rows } = await client.query(
         `UPDATE inventory_items SET name=$1,category=$2,unit=$3,min_stock=$4,
-          quantity=COALESCE(quantity,0)+$5,unit_cost=$6,updated_by=$7,updated_at=NOW()
+          quantity=COALESCE(quantity,0)+$5,unit_cost=$6,updated_by=$7,updated_at=NOW(),
+          eda_code=COALESCE($10,eda_code),barcode=COALESCE($11,barcode)
           WHERE branch_id=$8 AND sku=$9 RETURNING *`,
-        [name, category, unit, Number(minStock), Number(quantity), Money.normalize(unitCost), user?.id ?? null, branchId, sku]);
+        [name, category, unit, Number(minStock), Number(quantity), Money.normalize(unitCost), user?.id ?? null, branchId, sku, edaCode, barcode]);
       item = mapItem(rows[0]);
       await audit.record(client, { user, action: 'inventory.item_updated', entity: 'inventory_item', entityId: item.id, after: { sku, name, category, quantity: item.quantity } });
     } else {
       const { rows } = await client.query(
-        `INSERT INTO inventory_items (sku,name,category,unit,min_stock,quantity,unit_cost,branch_id,created_by,updated_by)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9) RETURNING *`,
-        [sku, name, category, unit, Number(minStock), Number(quantity), Money.normalize(unitCost), branchId, user?.id ?? null]);
+        `INSERT INTO inventory_items (sku,name,category,unit,min_stock,quantity,unit_cost,branch_id,created_by,updated_by,eda_code,barcode)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9,$10,$11) RETURNING *`,
+        [sku, name, category, unit, Number(minStock), Number(quantity), Money.normalize(unitCost), branchId, user?.id ?? null, edaCode, barcode]);
       item = mapItem(rows[0]);
       await audit.record(client, { user, action: 'inventory.item_created', entity: 'inventory_item', entityId: item.id, after: { sku, name, category, quantity: item.quantity } });
     }
@@ -136,12 +138,13 @@ async function getExpiringItems(withinDays = 90) {
   return result;
 }
 
-async function listItems({ category, lowStockOnly = false } = {}, user) {
+async function listItems({ category, lowStockOnly = false, q } = {}, user) {
   requireDb();
   const params = [branchOf(user)];
   let clause = '';
   if (category) { params.push(category); clause = `AND category = $2`; }
   if (lowStockOnly) clause += ` AND quantity <= min_stock`;
+  if (q) { params.push(`%${q}%`); clause += ` AND (sku ILIKE $${params.length} OR name ILIKE $${params.length} OR barcode ILIKE $${params.length} OR eda_code ILIKE $${params.length})`; }
   const { rows } = await getPool().query(
     `SELECT * FROM inventory_items WHERE branch_id = $1 AND is_active = true ${clause} ORDER BY name ASC`,
     params);

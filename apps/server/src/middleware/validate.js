@@ -304,7 +304,9 @@ const schemas = {
     minStock: z.preprocess((v) => (typeof v === 'number' ? String(v) : v), z.string().regex(/^\d{1,14}(\.\d{1,3})?$/).default('10')),
     quantity: z.preprocess((v) => (typeof v === 'number' ? String(v) : v), z.string().regex(/^\d{1,14}(\.\d{1,3})?$/).default('0')),
     unitCost: moneyOrZero.default('0'),
-    expiryDate: optional(z.string().regex(/^\d{4}-\d{2}-\d{2}$/))
+    expiryDate: optional(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)),
+    edaCode: optional(z.string().trim().regex(/^[A-Za-z0-9._-]{1,40}$/, 'كود هيئة الدواء غير صحيح')),
+    barcode: optional(z.string().trim().regex(/^[A-Za-z0-9._-]{1,64}$/, 'الباركود غير صحيح'))
   }),
   stockMove: z.object({
     sku: text(80),
@@ -318,7 +320,8 @@ const schemas = {
   }),
   inventoryList: z.object({
     category: optional(z.enum(['drug', 'supply', 'consumable', 'equipment', 'general'])),
-    lowStockOnly: z.preprocess((v) => v === 'true' || v === true, z.boolean().default(false))
+    lowStockOnly: z.preprocess((v) => v === 'true' || v === true, z.boolean().default(false)),
+    q: optional(text(100))
   }),
 
   // Equipment (Phase 8)

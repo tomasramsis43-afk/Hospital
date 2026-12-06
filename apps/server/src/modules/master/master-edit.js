@@ -51,6 +51,8 @@ const ENTITIES = {
       unit: ['unit', 'str', { max: 30, required: true }],
       min_stock: ['minStock', 'num', { min: 0 }],
       unit_cost: ['unitCost', 'num', { min: 0 }],
+      eda_code: ['edaCode', 'str', { max: 40, nullable: true }],
+      barcode: ['barcode', 'str', { max: 64, nullable: true }],
       is_active: ['isActive', 'bool']
     }
   },
