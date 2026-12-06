@@ -216,7 +216,7 @@ async function update(id, data, user) {
       if (doctorEmployeeId && (doctorEmployeeId !== row.doctor_employee_id || data.specialty !== undefined)) {
         const doc = await client.query(
           `SELECT id FROM employees WHERE id = $1 AND branch_id = $2 AND is_active = true AND is_doctor = true AND $3 = ANY(specialties)`,
-          [doctorEmployeeId, branchOf(user), data.specialty || row.specialty]);
+          [doctorEmployeeId, user?.branchId || 1, data.specialty || row.specialty]);
         if (!doc.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'طبيب HR غير موجود أو لا يملك هذا التخصص', 404);
       }
       const start = data.scheduledAt ? new Date(data.scheduledAt) : new Date(row.scheduled_at);

@@ -22,8 +22,9 @@
     .field { margin: 0; }
     .field label { display: block; font-size: 0.78rem; color: var(--color-text-muted); margin-bottom: 4px; }
     .field input, .field select { padding: 8px; border: 1px solid var(--color-border); border-radius: 8px; font: inherit; background: var(--color-bg); color: var(--color-text-primary); }
-    #attScroll { max-height: 420px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--color-border); border-radius: 8px; }
-    #attScroll table { margin: 0; }
+    #attScroll, #empList { max-height: min(420px, 55vh); overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--color-border); border-radius: 8px; scrollbar-gutter: stable; }
+    #attScroll table, #empList table { margin: 0; }
+    #attScroll thead th, #empList thead th { position: sticky; top: 0; background: var(--color-surface); z-index: 1; }
   </style>
 </head>
 <body>
