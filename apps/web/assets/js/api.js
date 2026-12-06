@@ -62,14 +62,18 @@ async function api(path, body, options = {}) {
 function initTheme(button) {
   const apply = (theme) => {
     document.documentElement.dataset.theme = theme;
-    button.textContent = theme === 'dark'
-      ? translate('theme.light', 'الوضع الفاتح')
-      : translate('theme.dark', 'الوضع الداكن');
+    if (button) {
+      button.textContent = theme === 'dark'
+        ? translate('theme.light', 'الوضع الفاتح')
+        : translate('theme.dark', 'الوضع الداكن');
+    }
   };
   apply(localStorage.getItem('theme') || 'light');
-  button.addEventListener('click', () => {
-    const theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-    localStorage.setItem('theme', theme);
-    apply(theme);
-  });
+  if (button) {
+    button.addEventListener('click', () => {
+      const theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+      localStorage.setItem('theme', theme);
+      apply(theme);
+    });
+  }
 }
