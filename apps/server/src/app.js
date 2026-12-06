@@ -3,6 +3,7 @@
  * Auth (JWT + 2FA) + RBAC + Patients + Visits/Queue + Billing + static screens.
  * Routes are defined in ./routes
  */
+const fs = require('fs');
 const path = require('path');
 const express = require('express');
 const helmet = require('helmet');
@@ -60,6 +61,14 @@ function createApp() {
 
   // API contract
   app.get('/openapi.yaml', (req, res) => res.type('text/yaml').sendFile(path.join(__dirname, '../../../docs/api/openapi.yaml')));
+
+  // React + Vite frontend (web-next), served at /next/ only when it has been built.
+  // Same origin as /screens/*, so the sessionStorage login is shared. No-op in the Docker image (dist is not copied).
+  const nextDist = path.join(__dirname, '../../../web-next/dist');
+  if (fs.existsSync(path.join(nextDist, 'index.html'))) {
+    app.use('/next', express.static(nextDist));
+    app.get('/next/*', (req, res) => res.sendFile(path.join(nextDist, 'index.html')));
+  }
 
   // Web screens
   app.use(express.static(path.join(__dirname, '../../web')));
