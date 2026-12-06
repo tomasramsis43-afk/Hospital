@@ -65,7 +65,7 @@
   </main></div>
   <script src="../../assets/js/i18n.js"></script>
   <script>document.getElementById('printPageBtn')?.addEventListener('click',()=>window.print());</script>
-  <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/api.js"></script><script src="../../assets/js/edit-dialog.js"></script>
   <script src="../../assets/js/edit.js"></script>
   <script src="../../assets/js/print.js"></script>
   <script>
@@ -87,7 +87,7 @@ async function loadAll(){
     [x.id,x.title,x.severity,x.status].forEach(v=>{const td=document.createElement('td');td.textContent=v;tr.append(td);});
     const td=document.createElement('td');
     if(x.status==='open'||x.status==='investigating'){const b=document.createElement('button');b.type='button';b.className='btn';b.textContent='إغلاق';
-      b.onclick=async()=>{const notes=prompt('ملاحظات الحل');try{await api('/quality/incidents/'+x.id+'/resolve',{resolutionNotes:notes||''},{method:'POST'});msg('تم الإغلاق');await loadAll();}catch(e){msg(e.message,true);}};td.append(b);}
+      b.onclick=async()=>{const vals=await HospitalEdit.ask({title:'إغلاق الحادثة',saveLabel:'إغلاق',fields:[{name:'notes',label:'ملاحظات الحل',type:'textarea',maxLength:1000}]});if(!vals)return;const notes=vals.notes;try{await api('/quality/incidents/'+x.id+'/resolve',{resolutionNotes:notes||''},{method:'POST'});msg('تم الإغلاق');await loadAll();}catch(e){msg(e.message,true);}};td.append(b);}
     const ed=document.createElement('button');ed.type='button';ed.className='btn';ed.textContent='تعديل';
     ed.onclick=async()=>{try{const r=await Edit.open({title:'تعديل الحادث #'+x.id,values:x,fields:[
       {key:'title',label:'العنوان',required:true,maxLength:200,wide:true},

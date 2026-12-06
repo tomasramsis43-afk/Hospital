@@ -69,7 +69,7 @@
     <div class="cs-actions"><button class="btn btn-primary" value="ok" id="dOk">حفظ</button><button class="btn btn-secondary" value="cancel" formnovalidate>إغلاق</button></div>
   </form></dialog>
 </div></main></div>
-<script src="../../assets/js/i18n.js"></script><script src="../../assets/js/api.js"></script><script src="../../assets/js/nav.js"></script>
+<script src="../../assets/js/i18n.js"></script><script src="../../assets/js/api.js"></script><script src="../../assets/js/edit-dialog.js"></script><script src="../../assets/js/nav.js"></script>
 <script>
   const $ = (id) => document.getElementById(id);
   const WEEKDAYS = { 1: 'الاثنين', 2: 'الثلاثاء', 3: 'الأربعاء', 4: 'الخميس', 5: 'الجمعة', 6: 'السبت', 7: 'الأحد' };
@@ -142,7 +142,7 @@
     const b = ev.target.closest('[data-act]'); if (!b) return;
     const row = rows.find((r) => r.id === Number(b.dataset.id)); if (!row) return;
     if (b.dataset.act === 'restore') {
-      if (!confirm(`تأكيد: ${row.doctorName} حضر وتعود مواعيده له؟`)) return;
+      if (!(await HospitalEdit.confirm({ title: 'إلغاء الغياب', message: `تأكيد: ${row.doctorName} حضر وتعود مواعيده له؟`, confirmLabel: 'تأكيد' }))) return;
       try { const res = await api(`/clinic-absences/${row.absenceId}/restore`, {}); say(`تم إلغاء الغياب وإرجاع ${res.movedBack} موعد`); loadDay(); } catch (e) { say(e.message, 'error'); }
       return;
     }
