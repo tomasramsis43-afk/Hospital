@@ -81,15 +81,15 @@
 .field select:focus,
 .field textarea:focus {
   background: var(--color-surface);
-  border-color: rgba(205, 166, 47, 0.7);
-  box-shadow: 0 0 0 4px rgba(205, 166, 47, 0.12);
+  border-color: rgba(14, 140, 155, 0.7);
+  box-shadow: 0 0 0 4px rgba(14, 140, 155, 0.12);
 }
 
 .field input:focus-visible,
 .field select:focus-visible,
 .field textarea:focus-visible,
 .btn:focus-visible {
-  outline: 2px solid rgba(205, 166, 47, 0.8);
+  outline: 2px solid rgba(14, 140, 155, 0.8);
   outline-offset: 2px;
 }
 
@@ -137,18 +137,18 @@
 }
 
 .btn-primary {
-  background: linear-gradient(160deg, #ddba52, #cda62f);
+  background: linear-gradient(160deg, #12a0b1, #0a7486);
   border-color: transparent;
-  color: #2c3d2f;
+  color: #ffffff;
   font-weight: 600;
-  box-shadow: 0 6px 16px rgba(205, 166, 47, 0.28);
+  box-shadow: 0 6px 16px rgba(10, 116, 134, 0.28);
 }
 
 .btn-primary:hover {
   background: linear-gradient(160deg, #e6c661, #d5ae36);
   border-color: transparent;
   color: #24331f;
-  box-shadow: 0 10px 22px rgba(205, 166, 47, 0.34);
+  box-shadow: 0 10px 22px rgba(14, 140, 155, 0.34);
 }
 
 .btn-ghost {
@@ -175,9 +175,9 @@
 }
 
 [data-theme="dark"] .btn-primary {
-  background: linear-gradient(160deg, #e0bd53, #cda62f);
+  background: linear-gradient(160deg, #12a0b1, #0a7486);
   border-color: transparent;
-  color: #223021;
+  color: #ffffff;
 }
 
 /* ========== Messages ========== */
@@ -321,8 +321,8 @@
   padding: var(--space-8);
   overflow: hidden;
   background:
-    radial-gradient(720px 460px at 82% 12%, rgba(62, 92, 76, 0.22), transparent 62%),
-    radial-gradient(620px 420px at 12% 88%, rgba(205, 166, 47, 0.16), transparent 60%),
+    radial-gradient(720px 460px at 82% 12%, rgba(10, 61, 74, 0.22), transparent 62%),
+    radial-gradient(620px 420px at 12% 88%, rgba(14, 140, 155, 0.18), transparent 60%),
     var(--color-bg);
 }
 
@@ -330,7 +330,7 @@
   content: "";
   position: absolute;
   inset: -40px;
-  background-image: radial-gradient(rgba(62, 92, 76, 0.22) 1px, transparent 1.4px);
+  background-image: radial-gradient(rgba(10, 61, 74, 0.22) 1px, transparent 1.4px);
   background-size: 16px 16px;
   -webkit-mask-image: radial-gradient(ellipse 55% 55% at 50% 50%, transparent 35%, #000 80%);
   mask-image: radial-gradient(ellipse 55% 55% at 50% 50%, transparent 35%, #000 80%);
@@ -346,8 +346,8 @@
   inset-inline-end: -180px;
   top: -160px;
   border-radius: 50%;
-  border: 1px solid rgba(62, 92, 76, 0.16);
-  box-shadow: 0 0 0 70px rgba(62, 92, 76, 0.04), 0 0 0 140px rgba(62, 92, 76, 0.03);
+  border: 1px solid rgba(10, 61, 74, 0.16);
+  box-shadow: 0 0 0 70px rgba(10, 61, 74, 0.04), 0 0 0 140px rgba(10, 61, 74, 0.03);
   pointer-events: none;
 }
 
@@ -358,7 +358,7 @@
   padding: 38px 36px 32px;
   border-radius: 28px;
   border: 1px solid rgba(255, 255, 255, 0.7);
-  box-shadow: 0 30px 80px rgba(46, 74, 58, 0.16), 0 2px 6px rgba(46, 74, 58, 0.06);
+  box-shadow: 0 30px 80px rgba(10, 61, 74, 0.16), 0 2px 6px rgba(10, 61, 74, 0.06);
 }
 
 [data-theme="dark"] .login-page .panel {
@@ -381,9 +381,9 @@
   place-items: center;
   border-radius: 18px;
   margin-bottom: 12px;
-  background: linear-gradient(150deg, #e2c15a, #cda62f);
-  color: #2c473a;
-  box-shadow: 0 12px 26px rgba(205, 166, 47, 0.32);
+  background: linear-gradient(150deg, #13a3b4, #0a6f80);
+  color: #ffffff;
+  box-shadow: 0 12px 26px rgba(10, 111, 128, 0.32);
 }
 
 .login-mark svg {

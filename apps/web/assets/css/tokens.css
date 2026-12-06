@@ -1,44 +1,44 @@
 /* =====================================================
    Hospital System — Design Tokens
-   Apple-style white theme · Readex Pro
+   Clinical theme (teal / medical blue) · Readex Pro
    ===================================================== */
 
 :root {
   /* Brand */
-  --color-midnight-navy: #17263c;
-  --color-deep-navy: #223650;
-  --color-warm-pearl: #f5f5f7;       /* page background */
+  --color-midnight-navy: #0a3d4a;
+  --color-deep-navy: #0f5566;
+  --color-warm-pearl: #f2f7f9;       /* page background (cool clinical white) */
   --color-pure-white: #ffffff;
-  --color-champagne-gold: #b79a70;   /* decorative only */
-  --color-soft-sage: #8fa99a;
-  --color-muted-blue: #8a9bb0;
-  --color-graphite: #3a3a3c;
-  --color-soft-gray: #e8e8ed;
+  --color-champagne-gold: #0e8c9b;   /* clinical teal — legacy token name, kept for compatibility */
+  --color-soft-sage: #5fa89a;
+  --color-muted-blue: #7ea3b3;
+  --color-graphite: #2b3b42;
+  --color-soft-gray: #e1eaee;
 
   /* Semantic */
   --color-bg: var(--color-warm-pearl);
   --color-surface: #ffffff;
-  --color-surface-soft: #fafafc;
-  --color-surface-tint: #f0f2f6;
-  --color-text-primary: #1d1d1f;
-  --color-text-secondary: #515154;
-  --color-text-muted: #6e6e73;
-  --color-border: #e8e8ed;
-  --color-border-strong: #d2d2d7;
+  --color-surface-soft: #f7fafb;
+  --color-surface-tint: #edf4f6;
+  --color-text-primary: #14262d;
+  --color-text-secondary: #45585f;
+  --color-text-muted: #62767d;
+  --color-border: #dbe6ea;
+  --color-border-strong: #c3d3d9;
   --color-accent: var(--color-midnight-navy);
-  --color-accent-soft: #eef1f6;
-  --color-success: #2f7d4f;
-  --color-warning: #a8741a;
-  --color-danger: #c0392b;
+  --color-accent-soft: #e4f1f3;
+  --color-success: #1f8a5b;
+  --color-warning: #b26a00;
+  --color-danger: #c8372d;
 
   /* Sidebar (light glass) */
   --sidebar-width: 264px;
   --sidebar-bg: rgba(255, 255, 255, 0.72);
   --sidebar-bg-deep: rgba(255, 255, 255, 0.72);
   --sidebar-active-bg: #ffffff;
-  --sidebar-text: #515154;
-  --sidebar-muted: #6e6e73;
-  --sidebar-active-text: #17263c;
+  --sidebar-text: #45585f;
+  --sidebar-muted: #62767d;
+  --sidebar-active-text: #0a3d4a;
 
   /* Cards */
   --card-radius: 24px;
@@ -84,21 +84,21 @@
 
 /* Dark Theme */
 [data-theme="dark"] {
-  --color-bg: #000000;
-  --color-surface: #1c1c1e;
-  --color-surface-soft: #232326;
-  --color-surface-tint: #2c2c2e;
+  --color-bg: #0a1418;
+  --color-surface: #12212a;
+  --color-surface-soft: #172a34;
+  --color-surface-tint: #1d343f;
   --color-text-primary: #f5f5f7;
   --color-text-secondary: #c7c7cc;
   --color-text-muted: #98989d;
-  --color-border: #2c2c2e;
-  --color-border-strong: #3a3a3c;
-  --color-accent: #e8d9bd;
-  --color-accent-soft: #2a2620;
+  --color-border: #223a46;
+  --color-border-strong: #2d4b59;
+  --color-accent: #7fd1dc;
+  --color-accent-soft: #123039;
   --color-danger: #ff8a80;
-  --sidebar-bg: rgba(28, 28, 30, 0.72);
-  --sidebar-bg-deep: rgba(28, 28, 30, 0.72);
-  --sidebar-active-bg: #2c2c2e;
+  --sidebar-bg: rgba(18, 33, 42, 0.8);
+  --sidebar-bg-deep: rgba(18, 33, 42, 0.8);
+  --sidebar-active-bg: #1d343f;
   --sidebar-text: #c7c7cc;
   --sidebar-muted: #98989d;
   --sidebar-active-text: #ffffff;

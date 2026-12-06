@@ -146,22 +146,10 @@
     </div>
 
     <div class="sidebar-nav">
-      <span class="sidebar-label" data-sidebar="sections">${t('nav.sections', tr('الأقسام', 'Sections'))}</span>
       <nav class="app-nav" aria-label="${t('nav.sections', tr('الأقسام', 'Sections'))}"></nav>
     </div>
 
     <div class="sidebar-footer">
-      <div class="sidebar-tip">
-        <small data-sidebar="summary">${t('sidebar.summary', tr('ملخص اليوم', 'Today at a glance'))}</small>
-        <strong data-sidebar="ready">${escapeHtml(t('sidebar.ready', tr(
-          isAdmin ? 'صلاحيات مدير النظام — كل الأقسام' : `صلاحياتك: ${(userRoles || []).join('، ') || 'محدودة'}`,
-          isAdmin ? 'Admin access — all modules' : `Your roles: ${(userRoles || []).join(', ') || 'limited'}`
-        )))}</strong>
-        <div class="sidebar-spark" aria-hidden="true">
-          <i style="height:35%"></i><i style="height:62%"></i><i style="height:48%"></i>
-          <i style="height:80%"></i><i style="height:58%"></i><i style="height:92%"></i><i style="height:66%"></i>
-        </div>
-      </div>
       <button class="sidebar-logout" type="button">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/>
@@ -172,7 +160,17 @@
   `;
 
   const nav = aside.querySelector('.app-nav');
-  for (const [path, ar, en] of screens) {
+  const groups = [
+    ['نظرة عامة', 'Overview', ['dashboard']],
+    ['الاستقبال والمرضى', 'Front desk & patients', ['reception', 'patient-file', 'waiting-receipt']],
+    ['العيادات والخدمات الطبية', 'Clinical services', ['doctor', 'lab', 'radiology', 'pharmacy', 'blood-bank']],
+    ['الطوارئ والتنويم والعمليات', 'Acute care', ['er', 'ward', 'or']],
+    ['المالية', 'Finance', ['cashier', 'accounting', 'contracts', 'services']],
+    ['الإدارة والدعم', 'Operations', ['inventory', 'equipment', 'quality', 'hr', 'reports', 'settings']]
+  ];
+  const byPath = new Map(screens.map((row) => [row[0], row]));
+  const placed = new Set();
+  const renderLink = ([path, ar, en]) => {
     const link = document.createElement('a');
     link.className = 'sidebar-link';
     link.href = `../${path}/`;
@@ -182,7 +180,17 @@
     link.title = tr(ar, en);
     if (path === current) link.setAttribute('aria-current', 'page');
     nav.append(link);
+  };
+  for (const [gAr, gEn, paths] of groups) {
+    const rows = paths.map((p) => byPath.get(p)).filter(Boolean);
+    if (!rows.length) continue;
+    const label = document.createElement('span');
+    label.className = 'sidebar-label nav-group';
+    label.textContent = tr(gAr, gEn);
+    nav.append(label);
+    rows.forEach((row) => { placed.add(row[0]); renderLink(row); });
   }
+  screens.filter((row) => !placed.has(row[0])).forEach(renderLink);
 
   aside.querySelector('.sidebar-logout').addEventListener('click', () => session.logout());
   layout.prepend(aside);
@@ -250,9 +258,6 @@
   const refreshLabels = () => {
     aside.querySelector('[data-sidebar="brand"]').textContent = t('app.name', tr('المستشفى التخصصي', 'Specialized Hospital'));
     aside.querySelector('[data-sidebar="tagline"]').textContent = t('app.tagline', tr('نظام إدارة المستشفيات', 'Hospital Management'));
-    aside.querySelector('[data-sidebar="sections"]').textContent = t('nav.sections', tr('الأقسام', 'Sections'));
-    aside.querySelector('[data-sidebar="summary"]').textContent = t('sidebar.summary', tr('ملخص اليوم', 'Today at a glance'));
-    aside.querySelector('[data-sidebar="ready"]').textContent = t('sidebar.ready', tr('كل الأقسام تحت السيطرة', 'All departments under control'));
     aside.querySelector('[data-sidebar="logout"]').textContent = t('nav.logout', tr('خروج', 'Sign out'));
     nav.querySelectorAll('.sidebar-link').forEach((link) => {
       link.querySelector('.label').textContent = t(`nav.${link.dataset.path}`, link.dataset.fallback);

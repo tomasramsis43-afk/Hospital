@@ -39,11 +39,7 @@
       </div>
       <p class="message error" id="message" role="alert"></p>
       <p class="list-meta" id="serverStatus" style="margin-top:12px;text-align:center"></p>
-      <p class="list-meta" style="margin-top:8px;text-align:center;font-size:0.8rem">
-        للتشغيل المحلي: docker compose up --build ثم افتح http://localhost:3000
-        <br>admin / Admin12345678 (أو ADMIN_PASSWORD)
-      </p>
-    </form>
+</form>
   </main>
   <script src="../../assets/js/i18n.js"></script>
   <script src="../../assets/js/api.js"></script>
@@ -64,7 +60,7 @@
         }
       } catch (_) {
         el.style.color = '#b42318';
-        el.textContent = 'لا يمكن الوصول للخادم. شغّل: npm start أو docker compose up';
+        el.textContent = 'تعذّر الاتصال بالخادم. تحقق من الشبكة أو تواصل مع قسم تقنية المعلومات.';
       }
     })();
     const form = document.getElementById('loginForm');

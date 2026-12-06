@@ -108,9 +108,9 @@ h1, h2, h3, .page-title, .panel-title, .metric-value, .top-header h1 {
   box-shadow: 0 6px 16px rgba(23, 38, 60, 0.22);
 }
 .btn-primary:hover { background: var(--color-deep-navy); color: #fff; box-shadow: 0 10px 22px rgba(23, 38, 60, 0.28); }
-[data-theme="dark"] .btn-primary { background: #e8d9bd; color: #1d1d1f; }
+[data-theme="dark"] .btn-primary { background: #7fd1dc; color: #1d1d1f; }
 .btn-ghost { background: transparent; border-color: transparent; }
-.btn:focus-visible { outline: 3px solid rgba(183, 154, 112, 0.55); outline-offset: 2px; }
+.btn:focus-visible { outline: 3px solid rgba(14, 140, 155, 0.5); outline-offset: 2px; }
 
 /* Badges & status */
 .badge { font-weight: var(--weight-semibold); border-radius: var(--radius-pill); }
