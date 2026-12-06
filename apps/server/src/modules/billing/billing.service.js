@@ -218,9 +218,9 @@ async function createInvoice({ visitId = null, patientId = null, specialty = nul
       }
       if (doctorEmployeeId) {
         const doctor = await client.query(
-          `SELECT id FROM employees WHERE id = $1 AND branch_id = $2 AND is_active = true AND is_doctor = true AND $3 = ANY(specialties)`,
-          [doctorEmployeeId, branchOf(user), specialty || 'عام']);
-        if (!doctor.rows[0]) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'طبيب HR غير موجود أو لا يملك هذا التخصص', 400, { fields: ['doctorEmployeeId'] });
+          `SELECT id FROM employees WHERE id = $1 AND branch_id = $2 AND is_active = true AND is_doctor = true`,
+          [doctorEmployeeId, branchOf(user)]);
+        if (!doctor.rows[0]) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'طبيب HR غير موجود أو غير مفعّل', 400, { fields: ['doctorEmployeeId'] });
       }
       // Reuse an open visit for same patient+branch, else open one (reception desk flow).
       // A chosen doctor only reuses today's visit with that same doctor.
