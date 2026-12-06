@@ -21,8 +21,11 @@
     .field { margin: 0; }
     .field label { display: block; font-size: 0.78rem; color: var(--color-text-muted); margin-bottom: 4px; }
     .field input, .field select { padding: 8px; border: 1px solid var(--color-border); border-radius: 8px; font: inherit; background: var(--color-bg); color: var(--color-text-primary); }
-    #empList { max-height: min(520px, 60vh); overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--color-border); border-radius: 8px; scrollbar-gutter: stable; }
+    #empList { display: flex; flex-direction: column; gap: var(--space-4); }
     #empList table { margin: 0; }
+    .emp-group { border: 1px solid var(--color-border); border-radius: 8px; overflow: hidden; }
+    .emp-group h4 { margin: 0; padding: 10px 14px; font-size: .95rem; background: var(--color-surface-soft); border-bottom: 1px solid var(--color-border); }
+    .emp-group-scroll { max-height: min(360px, 50vh); overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
     #empList thead th { position: sticky; top: 0; background: var(--color-surface); z-index: 1; }
     .employee-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin: 10px 0; }
     .employee-filters .field { flex: 1 1 145px; }
@@ -68,7 +71,7 @@
                 <div class="field"><label>القسم</label><input id="dept" value="عام" maxlength="80" /></div>
                 <div class="field"><label>المسمى</label><input id="title" maxlength="120" /></div>
                 <div class="field"><label>الهاتف</label><input id="phone" maxlength="30" /></div>
-                <div class="field"><label><input id="isDoctor" type="checkbox" /> طبيب</label></div>
+                <div class="field"><label for="staffCategory">الفئة</label><select id="staffCategory"></select></div>
                 <div class="field"><label>التخصصات (افصل بفاصلة — من قائمة النظام)</label>
                   <input id="specialties" list="specialtyList" maxlength="500" placeholder="باطنة، أطفال" />
                   <datalist id="specialtyList"></datalist>
@@ -77,12 +80,12 @@
               </div>
               <button class="btn btn-primary" type="submit">حفظ الموظف</button>
             </form>
-            <p class="muted" style="margin-top:8px">لا يشترط ربط الموظف بحساب دخول على النظام. الأطباء يُفعَّلون من هنا ويظهرون في الاستقبال وجداول العيادات.</p>
+            <p class="muted" style="margin-top:8px">لا يشترط ربط الموظف بحساب دخول على النظام. اختيار فئة «الأطباء» يُفعِّل الطبيب من هنا ويظهرون في الاستقبال وجداول العيادات.</p>
             <h3 style="margin-top:20px">قائمة الموظفين</h3>
             <div class="employee-filters" role="search" aria-label="بحث وتصفية الموظفين">
               <div class="field search"><label for="empSearch">بحث بالاسم أو الكود أو الهاتف أو التخصص</label><input id="empSearch" type="search" autocomplete="off" placeholder="اكتب اسمًا أو كودًا أو تخصصًا…" /></div>
               <div class="field"><label for="empDepartmentFilter">القسم</label><select id="empDepartmentFilter"><option value="">كل الأقسام</option></select></div>
-              <div class="field"><label for="empTypeFilter">الفئة</label><select id="empTypeFilter"><option value="">الكل</option><option value="doctor">الأطباء</option><option value="staff">باقي الموظفين</option></select></div>
+              <div class="field"><label for="empTypeFilter">الفئة</label><select id="empTypeFilter"><option value="">كل الفئات</option></select></div>
               <div class="field"><label for="empStatusFilter">الحالة</label><select id="empStatusFilter"><option value="active">على رأس العمل</option><option value="inactive">غير نشط</option><option value="">الكل</option></select></div>
               <div class="field"><label for="empSortFilter">الترتيب</label><select id="empSortFilter"><option value="default">القسم ثم الاسم</option><option value="name">الاسم</option><option value="code">الكود</option><option value="department">القسم</option></select></div>
               <button class="btn" type="button" id="clearEmpFilters">مسح الفلاتر</button>
@@ -540,6 +543,12 @@
 
     const normalizeEmployeeSearch = (value) => String(value ?? '').normalize('NFKC').toLocaleLowerCase('ar-EG').replace(/\s+/g, ' ').trim();
 
+    const STAFF_LABELS = { doctor: 'الأطباء', nursing: 'التمريض', technician: 'الفنيون (معمل وأشعة)', pharmacy: 'الصيادلة', admin: 'الإداريون', support: 'الخدمات المعاونة', other: 'أخرى' };
+    const STAFF_ORDER = Object.keys(STAFF_LABELS);
+    $('staffCategory').replaceChildren(...STAFF_ORDER.map((k) => new Option(STAFF_LABELS[k], k)));
+    $('staffCategory').value = 'admin';
+    $('empTypeFilter').replaceChildren(new Option('كل الفئات', ''), ...STAFF_ORDER.map((k) => new Option(STAFF_LABELS[k], k)));
+
     function renderEmployees() {
       const box = $('empList');
       const query = normalizeEmployeeSearch($('empSearch').value);
@@ -551,8 +560,7 @@
         const searchable = normalizeEmployeeSearch([e.employeeCode, e.fullName, e.department, e.jobTitle, e.phone, ...(e.specialties || [])].join(' '));
         if (query && !searchable.includes(query)) return false;
         if (department && (e.department || 'عام') !== department) return false;
-        if (type === 'doctor' && !e.isDoctor) return false;
-        if (type === 'staff' && e.isDoctor) return false;
+        if (type && e.staffCategory !== type) return false;
         if (status === 'active' && !e.isActive) return false;
         if (status === 'inactive' && e.isActive) return false;
         return true;
@@ -565,13 +573,24 @@
       $('empResultsCount').textContent = `عرض ${visibleEmployees.length} من ${employees.length} موظف`;
       if (!employees.length) { box.textContent = 'لا يوجد موظفون — أضف من النموذج (بدون الحاجة لحساب دخول)'; return; }
       if (!visibleEmployees.length) { box.textContent = 'لا توجد نتائج مطابقة للفلاتر الحالية.'; return; }
+      const groups = new Map(STAFF_ORDER.map((k) => [k, []]));
+      for (const e of visibleEmployees) (groups.get(e.staffCategory) || groups.get('other')).push(e);
+      const frag = document.createDocumentFragment();
+      for (const [catKey, catRows] of groups) {
+      if (!catRows.length) continue;
+      const sec = document.createElement('section');
+      sec.className = 'emp-group';
+      const heading = document.createElement('h4');
+      heading.textContent = `${STAFF_LABELS[catKey]} (${catRows.length})`;
+      const scroller = document.createElement('div');
+      scroller.className = 'emp-group-scroll';
       const table = document.createElement('table');
-      table.innerHTML = '<thead><tr><th>الكود</th><th>الاسم</th><th>القسم</th><th>المسمى</th><th>الفئة</th><th>الحالة</th><th>التخصصات</th><th>الراتب</th><th></th></tr></thead>';
+      table.innerHTML = '<thead><tr><th>الكود</th><th>الاسم</th><th>القسم</th><th>المسمى</th><th>الحالة</th><th>التخصصات</th><th>الراتب</th><th></th></tr></thead>';
       const tb = document.createElement('tbody');
-      for (const e of visibleEmployees) {
+      for (const e of catRows) {
         const tr = document.createElement('tr');
         const specs = (e.specialties || []).join('، ');
-        tr.innerHTML = html`<td>${e.employeeCode}</td><td>${e.fullName}</td><td>${e.department || ''}</td><td>${e.jobTitle || ''}</td><td>${e.isDoctor ? 'طبيب' : 'موظف'}</td><td><span class="employee-status ${e.isActive ? 'active' : 'inactive'}">${e.isActive ? 'نشط' : 'غير نشط'}</span></td><td>${specs || '—'}</td><td>${Number(e.baseSalary || 0).toFixed(2)}</td>`;
+        tr.innerHTML = html`<td>${e.employeeCode}</td><td>${e.fullName}</td><td>${e.department || ''}</td><td>${e.jobTitle || ''}</td><td><span class="employee-status ${e.isActive ? 'active' : 'inactive'}">${e.isActive ? 'نشط' : 'غير نشط'}</span></td><td>${specs || '—'}</td><td>${Number(e.baseSalary || 0).toFixed(2)}</td>`;
         const td = document.createElement('td');
         const ed = document.createElement('button');
         ed.className = 'btn'; ed.type = 'button'; ed.textContent = 'تعديل';
@@ -584,7 +603,7 @@
                 { key: 'fullName', label: 'الاسم', required: true, maxLength: 200 },
                 { key: 'department', label: 'القسم', required: true, maxLength: 80 },
                 { key: 'jobTitle', label: 'الوظيفة', maxLength: 120 },
-                { key: 'isDoctor', label: 'طبيب', type: 'checkbox', wide: true },
+                { key: 'staffCategory', label: 'الفئة', type: 'select', options: STAFF_ORDER.map((k) => [k, STAFF_LABELS[k]]) },
                 { key: 'specialties', label: 'التخصصات', type: 'tags', hint: 'أدخل تخصصًا أو أكثر' },
                 { key: 'phone', label: 'الهاتف', type: 'tel', maxLength: 30 },
                 { key: 'hireDate', label: 'تاريخ التعيين', type: 'date' },
@@ -604,7 +623,11 @@
         tb.append(tr);
       }
       table.append(tb);
-      box.replaceChildren(table);
+      scroller.append(table);
+      sec.append(heading, scroller);
+      frag.append(sec);
+      }
+      box.replaceChildren(frag);
     }
 
     async function loadEmployees() {
@@ -676,13 +699,14 @@
           jobTitle: $('title').value.trim() || undefined,
           phone: $('phone').value.trim() || undefined,
           baseSalary: Number($('salary').value || 0),
-          isDoctor: $('isDoctor').checked,
+          staffCategory: $('staffCategory').value,
+          isDoctor: $('staffCategory').value === 'doctor',
           specialties: $('specialties').value.split(/[,،]/).map((x) => x.trim()).filter(Boolean)
         });
         msg(`تم حفظ الموظف · ${created.employeeCode}. أكمل بياناته الشخصية من الملف أدناه`);
         ev.target.reset();
         $('dept').value = 'عام';
-        $('isDoctor').checked = false; $('specialties').value = '';
+        $('staffCategory').value = 'admin'; $('specialties').value = '';
         await loadEmployees();
         await openEmployeeFile(created);
       } catch (e) { msg(e.message, true); }
