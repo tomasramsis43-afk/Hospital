@@ -182,25 +182,37 @@
     $('fSpec').replaceChildren(opt('', '— اختر التخصص —'), ...specs.map((x) => opt(x, x)));
     renderSpecDoctors();
   }
+  function doctorLabel(d, match) {
+    const tags = [];
+    if (d.doctorType === 'employee') tags.push('HR');
+    const specs = (d.specialties || []).filter(Boolean);
+    if (specs.length) tags.push(specs.join('، '));
+    else tags.push('بدون تخصص مسجل');
+    if (match === false) tags.push('تخصص مختلف');
+    return d.fullName + (tags.length ? ' — ' + tags.join(' · ') : '');
+  }
   function renderSpecDoctors() {
-    const spec = $('fSpec').value;
-    // Match specialty, or include doctors with no specialties yet (can still be scheduled)
-    const list = !spec ? [] : providers.filter((d) => {
-      const s = d.specialties || [];
-      return !s.length || s.includes(spec);
-    });
+    const spec = ($('fSpec').value || '').trim();
+    // Show ALL doctors once a specialty is chosen (matching ones first).
+    // Strict specialty filter was hiding doctors when specialty text did not match exactly.
+    let list = [];
+    if (spec) {
+      const norm = (arr) => (arr || []).map((x) => String(x).trim()).filter(Boolean);
+      const matched = providers.filter((d) => norm(d.specialties).includes(spec));
+      const unmatched = providers.filter((d) => !norm(d.specialties).includes(spec));
+      list = [...matched.map((d) => ({ d, match: true })), ...unmatched.map((d) => ({ d, match: false }))];
+    }
     const placeholder = !spec
       ? 'اختر التخصص أولاً'
-      : (list.length ? '— اختر الدكتور —' : 'لا يوجد أطباء لهذا التخصص — أضِف التخصص للطبيب من الإعدادات أو HR');
+      : (!providers.length
+        ? 'لا يوجد أطباء في النظام — أضِف طبيباً من الإعدادات (دور doctor) أو HR (صفة طبيب)'
+        : '— اختر الدكتور —');
     $('fDoctor').replaceChildren(
       opt('', placeholder),
-      ...list.map((d) => opt(
-        `${d.doctorType}:${d.id}`,
-        d.fullName + (d.doctorType === 'employee' ? ' — HR' : '') + ((d.specialties || []).length ? '' : ' (بدون تخصص مسجل)')
-      ))
+      ...list.map(({ d, match }) => opt(`${d.doctorType}:${d.id}`, doctorLabel(d, match)))
     );
-    $('fDoctor').disabled = !spec;
-    const names = clinicCatalog.filter((c) => c.specialty === spec).map((c) => c.name);
+    $('fDoctor').disabled = !spec || !providers.length;
+    const names = clinicCatalog.filter((c) => (c.specialty || '').trim() === spec).map((c) => c.name);
     $('fName').replaceChildren(opt('', names.length ? '— اختر العيادة —' : 'بدون اسم'), ...names.map((n) => opt(n, n)));
     if (names.length === 1) $('fName').value = names[0];
   }
@@ -213,17 +225,29 @@
   (async () => {
     $('day').value = todayCairo();
     $('fWeekday').innerHTML = Object.entries(WEEKDAYS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
+    let sysErr = null, hrErr = null;
     const [systemDoctors, hrDoctors] = await Promise.all([
-      api('/users/doctors').catch(() => []), api('/hr/doctors').catch(() => [])
+      api('/users/doctors').catch((e) => { sysErr = e; return []; }),
+      api('/hr/doctors').catch((e) => { hrErr = e; return []; })
     ]);
-    doctors = systemDoctors;
+    doctors = Array.isArray(systemDoctors) ? systemDoctors : [];
+    const hrList = Array.isArray(hrDoctors) ? hrDoctors : [];
     providers = [
-      ...systemDoctors.map((d) => ({ ...d, doctorType: 'user' })),
-      ...hrDoctors.map((d) => ({ ...d, id: d.employeeId || d.id, doctorType: 'employee' }))
+      ...doctors.map((d) => ({ ...d, doctorType: 'user' })),
+      ...hrList.map((d) => ({ ...d, id: d.employeeId || d.id, doctorType: 'employee' }))
     ];
     const cat = await api('/clinics').catch(() => []);
-    clinicCatalog = Array.isArray(cat) ? cat : (cat.data || []);
+    clinicCatalog = Array.isArray(cat) ? cat : (cat.data || cat.items || []);
     renderSpecs();
+    if (!providers.length) {
+      const bits = ['لم يُعثر على أطباء'];
+      if (sysErr) bits.push('حسابات الدخول: ' + (sysErr.message || 'فشل'));
+      if (hrErr) bits.push('HR: ' + (hrErr.message || 'فشل'));
+      bits.push('أضِف مستخدماً بدور doctor من الإعدادات، أو موظفاً بصفة طبيب من الموارد البشرية');
+      say(bits.join(' — '), 'error');
+    } else {
+      say(`تم تحميل ${providers.length} طبيب (${doctors.length} حساب + ${hrList.length} HR)`, 'success');
+    }
     if (canManage) { $('templates').hidden = false; loadTemplates().catch((e) => say(e.message, 'error')); }
     loadDay();
   })();
