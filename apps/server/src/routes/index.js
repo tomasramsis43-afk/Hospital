@@ -1,0 +1,41 @@
+/**
+ * API Router - Hospital System
+ * Domain-based route registration
+ */
+const express = require('express');
+const { AppError, ErrorCodes } = require('../core/errors/AppError');
+
+const { registerAuthRoutes } = require('./auth.routes');
+const { registerPatientsRoutes } = require('./patients.routes');
+const { registerEmrRoutes } = require('./emr.routes');
+const { registerClinicalRoutes } = require('./clinical.routes');
+const { registerAppointmentsRoutes } = require('./appointments.routes');
+const { registerBillingRoutes } = require('./billing.routes');
+const { registerServicesRoutes } = require('./services.routes');
+const { registerAdminRoutes } = require('./admin.routes');
+const { registerPharmacyRoutes } = require('./pharmacy.routes');
+const { registerInventoryRoutes } = require('./inventory.routes');
+const { registerContractsRoutes } = require('./contracts.routes');
+const { registerQualityRoutes } = require('./quality.routes');
+
+function buildApiRouter() {
+  const r = express.Router();
+
+  registerAuthRoutes(r);
+  registerPatientsRoutes(r);
+  registerEmrRoutes(r);
+  registerClinicalRoutes(r);
+  registerAppointmentsRoutes(r);
+  registerBillingRoutes(r);
+  registerServicesRoutes(r);
+  registerAdminRoutes(r);
+  registerPharmacyRoutes(r);
+  registerInventoryRoutes(r);
+  registerContractsRoutes(r);
+  registerQualityRoutes(r);
+
+  r.use((req, res, next) => next(new AppError(ErrorCodes.NOT_FOUND, 'Route not found', 404)));
+  return r;
+}
+
+module.exports = { buildApiRouter };

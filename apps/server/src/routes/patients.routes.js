@@ -1,0 +1,60 @@
+/**
+ * Patients & Visits routes
+ */
+const express = require('express');
+const { rateLimit } = require('express-rate-limit');
+const { AppError, ErrorCodes } = require('../core/errors/AppError');
+const { isDatabaseMock, getPool } = require('../core/db/pool');
+const { authenticate } = require('../middleware/authenticate');
+const { requirePermission, requireAnyPermission } = require('../middleware/rbac');
+const { validate } = require('../middleware/validate');
+const { idempotent } = require('../middleware/idempotency');
+const patients = require('../modules/patients/patients.service');
+const visits = require('../modules/visits/visits.service');
+const { intParam, employeeParam, ifMatch, wrap, limitOf, ok } = require('./helpers');
+
+function registerPatientsRoutes(r) {
+  // ---------- Patients ----------
+  r.post('/patients', authenticate, requirePermission('patient:create'), validate('patient'), wrap(async (req, res) => {
+    res.status(201).json(await patients.registerPatient(req.body, req.user));
+  }));
+  r.get('/patients', authenticate, requirePermission('patient:read'), wrap(async (req, res) => {
+    const { q, mrn, phone, limit } = req.query;
+    res.json(await patients.findPatients({ q, mrn, phone, limit }, req.user));
+  }));
+  r.get('/patients/:id/timeline', authenticate, requirePermission('patient:read'), intParam, wrap(async (req, res) => {
+    res.json(await patients.getTimeline(req.params.id, req.user));
+  }));
+  r.post('/patients/merge', authenticate, requirePermission('patient:merge'), validate('patientMerge'), wrap(async (req, res) => {
+    res.json(await patients.mergePatients(req.body, req.user));
+  }));
+  r.get('/patients/:id/card', authenticate, requirePermission('patient:read'), intParam, wrap(async (req, res) => {
+    res.json(await patients.getPatientCard(req.params.id, req.user));
+  }));
+  r.patch('/patients/:id', authenticate, requirePermission('patient:update'), intParam, validate('patientUpdate'), wrap(async (req, res) => {
+    res.json(await patients.updatePatient(req.params.id, req.body, req.user));
+  }));
+  r.get('/patients/:id', authenticate, requirePermission('patient:read'), intParam, wrap(async (req, res) => {
+    res.json(await patients.getPatientById(req.params.id, req.user));
+  }));
+
+  // ---------- Visits & queue ----------
+  r.post('/visits', authenticate, requirePermission('visit:create'), validate('visit'), wrap(async (req, res) => {
+    res.status(201).json(await visits.openVisit(req.body, req.user));
+  }));
+  r.get('/visits/open', authenticate, requirePermission('visit:read'), wrap(async (req, res) => {
+    const { specialty, limit } = req.query;
+    res.json(await visits.listOpenVisits({ branchId: req.user.branchId, specialty, limit }, req.user));
+  }));
+  r.post('/visits/queue/call-next', authenticate, requireAnyPermission('queue:manage', 'emr:write'), validate('callNext'), wrap(async (req, res) => {
+    res.json(await visits.callNext(req.body.specialty, req.user));
+  }));
+  r.post('/visits/:id/complete', authenticate, requireAnyPermission('emr:write', 'visit:create'), intParam, wrap(async (req, res) => {
+    res.json(await visits.completeVisit(req.params.id, req.user));
+  }));
+  r.get('/visits/:id', authenticate, requirePermission('visit:read'), intParam, wrap(async (req, res) => {
+    res.json(await visits.getVisitById(req.params.id, req.user));
+  }));
+}
+
+module.exports = { registerPatientsRoutes };
