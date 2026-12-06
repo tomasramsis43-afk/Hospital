@@ -708,13 +708,15 @@
       loadSlots().catch(() => {});
     }
     async function loadVisitDoctors() {
-      const [users, employees] = await Promise.all([
-        api('/users/doctors').catch(() => []), api('/hr/doctors').catch(() => [])
-      ]);
-      visitDoctors = [
-        ...users.map((d) => ({ ...d, key: `user:${d.id}`, doctorType: 'user', userId: d.id })),
-        ...employees.map((d) => ({ ...d, key: `employee:${d.employeeId || d.id}`, doctorType: 'employee', employeeId: d.employeeId || d.id }))
-      ];
+      // Doctors from HR only (employees flagged is_doctor)
+      const employees = await api('/hr/doctors').catch(() => []);
+      const list = Array.isArray(employees) ? employees : [];
+      visitDoctors = list.map((d) => ({
+        ...d,
+        key: `employee:${d.employeeId || d.id}`,
+        doctorType: 'employee',
+        employeeId: d.employeeId || d.id
+      }));
       renderSpecFilter();
     }
     function renderSpecFilter() {
