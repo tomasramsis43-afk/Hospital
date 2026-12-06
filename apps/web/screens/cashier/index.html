@@ -39,7 +39,6 @@
   <div class="app-layout">
     <main class="main-content">
       <div class="page-content">
-        <p class="message" id="message" role="status"></p>
         <section class="panel shift-strip">
           <div class="panel-title">الوردية</div>
           <div id="shiftBox"></div>
@@ -127,6 +126,7 @@
   <script src="../../assets/js/i18n.js"></script>
   <script src="../../assets/js/api.js"></script>
   <script src="../../assets/js/toast.js"></script>
+  <script src="../../assets/js/ui.js"></script>
   <script src="../../assets/js/edit-dialog.js"></script>
   <script src="../../assets/js/print.js"></script>
   <script>
@@ -331,10 +331,10 @@
         return row;
       });
       if (!rows.length) {
-        const empty = document.createElement('div');
-        empty.className = 'muted';
-        empty.innerHTML = 'لا توجد فواتير في هذا الفلتر.<br>جرّب فلتر «الكل» أو «بانتظار الاعتماد»، وتأكد أن الاستقبال أرسل الفاتورة بنجاح.';
-        $('invoicesList').replaceChildren(empty);
+        ui.emptyState($('invoicesList'), {
+          title: 'لا توجد فواتير في هذا الفلتر',
+          hint: 'جرّب فلتر «الكل» أو «بانتظار الاعتماد»، وتأكد أن الاستقبال أرسل الفاتورة بنجاح.'
+        });
       } else {
         $('invoicesList').replaceChildren(...rows);
       }
@@ -565,45 +565,25 @@
       const box = $('opsList');
       if (!box) return;
       if (!list.length) {
-        box.innerHTML = '<div class="muted">لا عمليات مطابقة للفلاتر</div>';
+        ui.emptyState(box, { title: 'لا عمليات مطابقة للفلاتر' });
         return;
       }
-      const table = document.createElement('table');
-      table.style.width = '100%';
-      table.style.borderCollapse = 'collapse';
-      table.style.fontSize = '0.85rem';
-      table.innerHTML = '<thead><tr>'
-        + '<th style="text-align:start;padding:6px;border-bottom:1px solid var(--color-border)">الوقت</th>'
-        + '<th style="text-align:start;padding:6px;border-bottom:1px solid var(--color-border)">النوع</th>'
-        + '<th style="text-align:start;padding:6px;border-bottom:1px solid var(--color-border)">الفاتورة</th>'
-        + '<th style="text-align:start;padding:6px;border-bottom:1px solid var(--color-border)">المريض</th>'
-        + '<th style="text-align:start;padding:6px;border-bottom:1px solid var(--color-border)">المبلغ</th>'
-        + '<th style="text-align:start;padding:6px;border-bottom:1px solid var(--color-border)">الطريقة</th>'
-        + '<th style="text-align:start;padding:6px;border-bottom:1px solid var(--color-border)">إيصال النظام</th>'
-        + '<th style="text-align:start;padding:6px;border-bottom:1px solid var(--color-border)">دفتري</th>'
-        + '<th style="text-align:start;padding:6px;border-bottom:1px solid var(--color-border)">الكاشير</th>'
-        + '</tr></thead>';
-      const tb = document.createElement('tbody');
       const methodAr = { cash: 'نقدي', card: 'بطاقة', transfer: 'تحويل' };
       const kindAr = { payment: 'تحصيل', refund: 'استرداد' };
-      for (const p of list) {
-        const tr = document.createElement('tr');
-        tr.style.cursor = 'pointer';
-        tr.innerHTML = ''
-          + html`<td style="padding:6px;border-bottom:1px solid var(--color-border)">${p.createdAt ? new Date(p.createdAt).toLocaleString('ar-EG-u-nu-latn') : ''}</td>`
-          + html`<td style="padding:6px;border-bottom:1px solid var(--color-border)">${kindAr[p.kind] || p.kind}</td>`
-          + html`<td style="padding:6px;border-bottom:1px solid var(--color-border)">${p.invoiceNumber || ''}</td>`
-          + html`<td style="padding:6px;border-bottom:1px solid var(--color-border)">${p.patientName || ''} <span class="muted">${p.patientMrn || ''}</span></td>`
-          + html`<td style="padding:6px;border-bottom:1px solid var(--color-border)">${money(p.amount)}</td>`
-          + html`<td style="padding:6px;border-bottom:1px solid var(--color-border)">${methodAr[p.method] || p.method}</td>`
-          + html`<td style="padding:6px;border-bottom:1px solid var(--color-border)">${p.receiptNumber || ''}</td>`
-          + html`<td style="padding:6px;border-bottom:1px solid var(--color-border)">${p.bookReceiptNumber || '—'}</td>`
-          + html`<td style="padding:6px;border-bottom:1px solid var(--color-border)">${p.cashierName || ''}</td>`;
-        tr.addEventListener('click', () => openInvoice(p.invoiceId));
-        tb.append(tr);
-      }
-      table.append(tb);
-      box.replaceChildren(table);
+      ui.renderTable(box, [
+        { label: 'الوقت', render: (p) => (p.createdAt ? new Date(p.createdAt).toLocaleString('ar-EG-u-nu-latn') : '') },
+        { label: 'النوع', render: (p) => kindAr[p.kind] || p.kind },
+        { label: 'الفاتورة', render: (p) => p.invoiceNumber || '' },
+        { label: 'المريض', render: (p) => raw(html`${p.patientName || ''} <span class="muted">${p.patientMrn || ''}</span>`) },
+        { label: 'المبلغ', render: (p) => money(p.amount) },
+        { label: 'الطريقة', render: (p) => methodAr[p.method] || p.method },
+        { label: 'إيصال النظام', render: (p) => p.receiptNumber || '' },
+        { label: 'دفتري', render: (p) => p.bookReceiptNumber || '—' },
+        { label: 'الكاشير', render: (p) => p.cashierName || '' }
+      ], list);
+      const table = box.querySelector('table');
+      table.classList.add('is-clickable');
+      table.querySelectorAll('tbody tr').forEach((tr, i) => tr.addEventListener('click', () => openInvoice(list[i].invoiceId)));
     }
 
     $('quickAmts').addEventListener('click', (e) => {
