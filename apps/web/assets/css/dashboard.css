@@ -529,6 +529,13 @@ textarea {
   cursor: pointer;
 }
 
+.sidebar-toggle-floating {
+  position: fixed;
+  top: 10px;
+  inset-inline-start: 10px;
+  z-index: 40;
+}
+
 .sidebar-toggle svg {
   width: 19px;
   height: 19px;
