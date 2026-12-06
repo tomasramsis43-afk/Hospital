@@ -52,7 +52,7 @@ test.after(async () => {
 });
 
 test('patient edit: saves allowed fields, rejects bad input, is audited', async () => {
-  const created = await call('/api/patients', { fullName: `Edit Patient ${suffix}`, phone: '0100000123' }, adminToken);
+  const created = await call('/api/patients', { fullName: `Edit Patient ${suffix}`, phone: `01${stamp3()}01` }, adminToken);
   assert.strictEqual(created.status, 201);
   const id = created.body.id;
 
@@ -74,7 +74,7 @@ test('patient edit: saves allowed fields, rejects bad input, is audited', async 
 });
 
 test('edit requires the right permission', async () => {
-  const created = await call('/api/patients', { fullName: `Perm Patient ${suffix}`, phone: '0100000124' }, adminToken);
+  const created = await call('/api/patients', { fullName: `Perm Patient ${suffix}`, phone: `01${stamp3()}02` }, adminToken);
   const r = await call(`/api/patients/${created.body.id}`, { address: 'x' }, cashierToken, 'PATCH');
   assert.strictEqual(r.status, 403);
   const noAuth = await call(`/api/patients/${created.body.id}`, { address: 'x' }, null, 'PATCH');
@@ -108,7 +108,7 @@ test('service, employee and appointment edits', async () => {
   assert.strictEqual(em.status, 200);
   assert.strictEqual(em.body.jobTitle, 'ممرض');
 
-  const p = await call('/api/patients', { fullName: `Appt Patient ${suffix}`, phone: '0100000125' }, adminToken);
+  const p = await call('/api/patients', { fullName: `Appt Patient ${suffix}`, phone: `01${stamp3()}03` }, adminToken);
   const start = new Date(Date.now() + 5 * 86400000); start.setUTCMinutes(0, 0, 0);
   const a = await call('/api/appointments', { patientId: p.body.id, specialty: 'باطنة', scheduledAt: start.toISOString() }, adminToken);
   assert.strictEqual(a.status, 201, JSON.stringify(a.body));
@@ -118,3 +118,37 @@ test('service, employee and appointment edits', async () => {
   assert.strictEqual(new Date(moved.body.scheduledAt).getTime(), later.getTime());
   assert.strictEqual((await call(`/api/appointments/${a.body.id}`, { scheduledAt: 'not-a-date' }, adminToken, 'PATCH')).status, 400);
 });
+
+test('accounts, departments, incidents and blood units can be edited (with guards)', async () => {
+  const code = `9${stamp3()}`;
+  const acc = await call('/api/accounting/accounts', { code, nameAr: 'حساب اختبار', type: 'expense' }, adminToken);
+  assert.ok([200, 201].includes(acc.status), JSON.stringify(acc.body));
+  const a = await call(`/api/accounting/accounts/${code}`, { nameAr: 'حساب معدل', nameEn: 'Edited' }, adminToken, 'PATCH');
+  assert.strictEqual(a.status, 200, JSON.stringify(a.body));
+  assert.strictEqual(a.body.nameAr, 'حساب معدل');
+  assert.strictEqual((await call('/api/accounting/accounts/bad code!', { nameAr: 'x' }, adminToken, 'PATCH')).status, 400);
+  assert.strictEqual((await call('/api/accounting/accounts/NOPE999', { nameAr: 'x' }, adminToken, 'PATCH')).status, 404);
+
+  const dep = await call('/api/organization/departments', { code: `D${suffix}`, nameAr: 'قسم اختبار' }, adminToken);
+  assert.ok([200, 201].includes(dep.status), JSON.stringify(dep.body));
+  const d = await call(`/api/organization/departments/${dep.body.id}`, { nameAr: 'قسم معدل', isActive: true }, adminToken, 'PATCH');
+  assert.strictEqual(d.status, 200, JSON.stringify(d.body));
+  assert.strictEqual(d.body.nameAr, 'قسم معدل');
+
+  const inc = await call('/api/quality/incidents', { title: 'حادث اختبار', category: 'other', severity: 'minor' }, adminToken);
+  assert.strictEqual(inc.status, 201, JSON.stringify(inc.body));
+  const i = await call(`/api/quality/incidents/${inc.body.id}`, { title: 'حادث معدل', description: 'تفاصيل' }, adminToken, 'PATCH');
+  assert.strictEqual(i.status, 200, JSON.stringify(i.body));
+  assert.strictEqual(i.body.title, 'حادث معدل');
+
+  const unit = await call('/api/blood/units', { bloodType: 'O+', volumeMl: 450, expiryDate: '2027-12-31' }, adminToken);
+  assert.strictEqual(unit.status, 201, JSON.stringify(unit.body));
+  const u = await call(`/api/blood/units/${unit.body.id}`, { volumeMl: 400, bloodType: 'A+' }, adminToken, 'PATCH');
+  assert.strictEqual(u.status, 200, JSON.stringify(u.body));
+  assert.strictEqual(u.body.volumeMl, 400);
+  assert.strictEqual((await call(`/api/blood/units/${unit.body.id}`, { volumeMl: 9999 }, adminToken, 'PATCH')).status, 400);
+  await getPool().query("UPDATE blood_units SET status = 'issued' WHERE id = $1", [unit.body.id]);
+  assert.strictEqual((await call(`/api/blood/units/${unit.body.id}`, { volumeMl: 300 }, adminToken, 'PATCH')).status, 403, 'issued units are locked');
+});
+
+function stamp3() { return String(parseInt(suffix, 16) % 100000).padStart(5, '0'); }

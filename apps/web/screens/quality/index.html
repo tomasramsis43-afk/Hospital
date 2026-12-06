@@ -74,6 +74,7 @@
   <script src="../../assets/js/i18n.js"></script>
   <script>document.getElementById('printPageBtn')?.addEventListener('click',()=>window.print());</script>
   <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/edit.js"></script>
   <script src="../../assets/js/print.js"></script>
   <script>
     const $=id=>document.getElementById(id);
@@ -95,6 +96,16 @@ async function loadAll(){
     const td=document.createElement('td');
     if(x.status==='open'||x.status==='investigating'){const b=document.createElement('button');b.type='button';b.className='btn';b.textContent='إغلاق';
       b.onclick=async()=>{const notes=prompt('ملاحظات الحل');try{await api('/quality/incidents/'+x.id+'/resolve',{resolutionNotes:notes||''},{method:'POST'});msg('تم الإغلاق');await loadAll();}catch(e){msg(e.message,true);}};td.append(b);}
+    const ed=document.createElement('button');ed.type='button';ed.className='btn';ed.textContent='تعديل';
+    ed.onclick=async()=>{try{const r=await Edit.open({title:'تعديل الحادث #'+x.id,values:x,fields:[
+      {key:'title',label:'العنوان',required:true,maxLength:200,wide:true},
+      {key:'category',label:'التصنيف',type:'select',options:[['clinical','سريري'],['medication','دوائي'],['fall','سقوط'],['infection','عدوى'],['complaint','شكوى'],['other','أخرى']]},
+      {key:'severity',label:'الخطورة',type:'select',options:[['minor','بسيط'],['moderate','متوسط'],['major','كبير'],['sentinel','جسيم']]},
+      {key:'description',label:'الوصف',type:'textarea'},
+      {key:'resolutionNotes',label:'ملاحظات الحل',type:'textarea'}],
+      save:(payload)=>Edit.patch('/quality/incidents/'+x.id,payload)});
+      if(r){msg('تم تعديل الحادث');await loadAll();}}catch(e){msg(e.message,true);}};
+    td.append(ed);
     tr.append(td); itb.append(tr);
   }
 }

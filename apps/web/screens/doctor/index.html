@@ -157,6 +157,7 @@
 
   <script src="../../assets/js/i18n.js"></script>
   <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/edit.js"></script>
   <script src="../../assets/js/print.js"></script>
   <script>
     const $ = (id) => document.getElementById(id);
@@ -256,6 +257,30 @@
         const head = el('div', 'head');
         head.append(el('span', null, `${n.doctorName || 'طبيب'} · ${new Date(n.createdAt).toLocaleString('ar-EG')}`));
         head.append(el('span', null, n.specialty || ''));
+        const myId = Number(session.user && session.user.id);
+        const lead = ((session.user && session.user.roles) || []).some((r) => ['super_admin', 'medical_director'].includes(r));
+        if (!n.doctorId || Number(n.doctorId) === myId || lead) {
+          const eb = el('button', 'btn', 'تعديل');
+          eb.type = 'button';
+          eb.addEventListener('click', async () => {
+            try {
+              const done = await Edit.open({
+                title: 'تعديل الملاحظة الطبية',
+                values: n,
+                fields: [
+                  { key: 'chiefComplaint', label: 'الشكوى', type: 'textarea' },
+                  { key: 'history', label: 'التاريخ المرضي', type: 'textarea' },
+                  { key: 'examination', label: 'الفحص', type: 'textarea' },
+                  { key: 'diagnosis', label: 'التشخيص (افصل بفاصلة)', type: 'tags', wide: true },
+                  { key: 'plan', label: 'الخطة', type: 'textarea' }
+                ],
+                save: (payload) => Edit.patch(`/emr/notes/${n.id}`, payload)
+              });
+              if (done) await openEncounter(current.visit.id);
+            } catch (e) { alert(e.message); }
+          });
+          head.append(eb);
+        }
         card.append(head);
         if (n.chiefComplaint) card.append(el('div', null, `الشكوى: ${n.chiefComplaint}`));
         if (n.diagnosis?.length) card.append(el('div', null, `التشخيص: ${n.diagnosis.join('، ')}`));

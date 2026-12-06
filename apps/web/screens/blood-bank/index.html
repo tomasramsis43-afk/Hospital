@@ -62,7 +62,7 @@
   <div class="stack">
     <section class="panel">
       <div class="panel-title"><span>الوحدات</span><button class="btn" type="button" id="refresh">تحديث</button></div>
-      <div style="overflow:auto;max-height:520px"><table><thead><tr><th>#</th><th>فصيلة</th><th>حجم</th><th>صلاحية</th><th>حالة</th></tr></thead><tbody id="rows"></tbody></table></div>
+      <div style="overflow:auto;max-height:520px"><table><thead><tr><th>#</th><th>فصيلة</th><th>حجم</th><th>صلاحية</th><th>حالة</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
     </section>
   </div>
 </div>
@@ -72,6 +72,7 @@
   <script src="../../assets/js/i18n.js"></script>
   <script>document.getElementById('printPageBtn')?.addEventListener('click',()=>window.print());</script>
   <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/edit.js"></script>
   <script src="../../assets/js/theme.js"></script>
   <script src="../../assets/js/print.js"></script>
   <script>
@@ -82,8 +83,19 @@ async function loadAll(){
   const s=await api('/blood/summary'); const box=$('summary'); box.replaceChildren();
   Object.entries(s).forEach(([k,v])=>{const d=document.createElement('div');d.className='sum-card';d.innerHTML=html`<span>${k}</span><strong>${v}</strong>`;box.append(d);});
   const list=await api('/blood/units'); const tb=$('rows'); tb.replaceChildren();
-  if(!list.length){const tr=document.createElement('tr');const td=document.createElement('td');td.colSpan=5;td.textContent='لا وحدات';td.style.textAlign='center';tr.append(td);tb.append(tr);return;}
-  for(const u of list){const tr=document.createElement('tr');[u.id,u.bloodType,u.volumeMl,u.expiryDate||'—',u.status].forEach(v=>{const td=document.createElement('td');td.textContent=v;tr.append(td);});tb.append(tr);}
+  if(!list.length){const tr=document.createElement('tr');const td=document.createElement('td');td.colSpan=6;td.textContent='لا وحدات';td.style.textAlign='center';tr.append(td);tb.append(tr);return;}
+  for(const u of list){const tr=document.createElement('tr');[u.id,u.bloodType,u.volumeMl,u.expiryDate||'—',u.status].forEach(v=>{const td=document.createElement('td');td.textContent=v;tr.append(td);});
+  const tdA=document.createElement('td');
+  if(u.status==='available'){const ed=document.createElement('button');ed.type='button';ed.className='btn';ed.textContent='تعديل';
+    ed.onclick=async()=>{try{const r=await Edit.open({title:'تعديل وحدة الدم #'+u.id,values:u,fields:[
+      {key:'bloodType',label:'الفصيلة',type:'select',options:['A+','A-','B+','B-','AB+','AB-','O+','O-'].map(b=>[b,b])},
+      {key:'volumeMl',label:'الحجم (مل)',type:'number',min:1,max:600},
+      {key:'expiryDate',label:'تاريخ الصلاحية',type:'date',required:true},
+      {key:'donorId',label:'رقم المتبرع',maxLength:80}],
+      save:(payload)=>Edit.patch('/blood/units/'+u.id,payload)});
+      if(r){msg('تم تعديل الوحدة');await loadAll();}}catch(e){msg(e.message,true);}};
+    tdA.append(ed);}
+  tr.append(tdA);tb.append(tr);}
 }
 $('addForm').onsubmit=async e=>{e.preventDefault();try{await api('/blood/units',{bloodType:$('bloodType').value,volumeMl:Number($('volumeMl').value||450),expiryDate:$('expiryDate').value,donorId:$('donorId').value||undefined});msg('تمت الإضافة');$('addForm').reset();$('volumeMl').value=450;await loadAll();}catch(err){msg(err.message,true);}};
 $('issueForm').onsubmit=async e=>{e.preventDefault();try{await api('/blood/issue',{unitId:Number($('unitId').value),patientId:Number($('patientId').value)});msg('تم الصرف');$('issueForm').reset();await loadAll();}catch(err){msg(err.message,true);}};

@@ -64,7 +64,7 @@ async function upsertDepartment(data, actor) {
     }
     const { rows } = await client.query(
       `INSERT INTO departments (id, branch_id, parent_id, code, name_ar, name_en, is_active)
-       VALUES ($1,$2,$3,$4,$5,$6,$7)
+       VALUES (COALESCE($1::int, nextval(pg_get_serial_sequence('departments', 'id'))),$2,$3,$4,$5,$6,$7)
        ON CONFLICT (id) DO UPDATE SET parent_id=EXCLUDED.parent_id, code=EXCLUDED.code,
          name_ar=EXCLUDED.name_ar, name_en=EXCLUDED.name_en, is_active=EXCLUDED.is_active, updated_at=NOW()
        RETURNING *`, [data.id || null, branchOf(actor), data.parentId || null, code, nameAr, data.nameEn || null, data.isActive !== false]);

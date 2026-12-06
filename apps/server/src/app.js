@@ -755,6 +755,23 @@ function buildApiRouter() {
       res.json(await masterEdit.updateEntity(key, req.params.id, req.body || {}, req.user));
     }));
   });
+  [
+    ['organization/departments', 'departments', requireAnyPermission('user:manage', 'hr:manage', 'department:manage')],
+    ['quality/indicators', 'qualityIndicators', requirePermission('quality:record')],
+    ['quality/incidents', 'qualityIncidents', requirePermission('quality:record')],
+    ['blood/units', 'bloodUnits', requirePermission('blood:manage')],
+    ['radiology/reports', 'radiologyReports', requirePermission('radiology:report')],
+    ['emr/notes', 'emrNotes', requirePermission('emr:write')],
+    ['admissions', 'admissions', requirePermission('admission:create')]
+  ].forEach(([path, key, guard]) => {
+    r.patch(`/${path}/:id`, authenticate, guard, intParam, wrap(async (req, res) => {
+      res.json(await masterEdit.updateEntity(key, req.params.id, req.body || {}, req.user));
+    }));
+  });
+  r.patch('/accounting/accounts/:code', authenticate, requirePermission('accounting:manage'), wrap(async (req, res) => {
+    if (!/^[A-Za-z0-9._-]{1,20}$/.test(req.params.code)) return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'رمز الحساب غير صحيح' } });
+    res.json(await masterEdit.updateEntity('accounts', req.params.code, req.body || {}, req.user));
+  }));
   r.patch('/appointments/:id', authenticate, requirePermission('appointment:manage'), intParam, wrap(async (req, res) => {
     res.json(await masterEdit.rescheduleAppointment(req.params.id, req.body || {}, req.user));
   }));

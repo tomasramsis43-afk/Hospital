@@ -77,6 +77,83 @@ const ENTITIES = {
       next_maintenance_date: ['nextMaintenanceDate', 'date', { nullable: true }]
     }
   },
+  departments: {
+    table: 'departments', label: 'القسم', touch: true,
+    fields: {
+      name_ar: ['nameAr', 'str', { max: 160, required: true }],
+      name_en: ['nameEn', 'str', { max: 160, nullable: true }],
+      is_active: ['isActive', 'bool']
+    }
+  },
+  accounts: {
+    table: 'chart_of_accounts', label: 'الحساب', pk: 'code',
+    fields: {
+      name_ar: ['nameAr', 'str', { max: 200, required: true }],
+      name_en: ['nameEn', 'str', { max: 200, nullable: true }],
+      active: ['active', 'bool']
+    }
+  },
+  qualityIndicators: {
+    table: 'quality_indicators', label: 'المؤشر',
+    fields: {
+      name: ['name', 'str', { max: 200, required: true }],
+      value: ['value', 'num'],
+      notes: ['notes', 'str', { max: 1000, nullable: true }]
+    }
+  },
+  qualityIncidents: {
+    table: 'quality_incidents', label: 'الحادث', touch: true,
+    fields: {
+      title: ['title', 'str', { max: 200, required: true }],
+      category: ['category', 'enum', { values: ['clinical', 'medication', 'fall', 'infection', 'complaint', 'other'] }],
+      severity: ['severity', 'enum', { values: ['minor', 'moderate', 'major', 'sentinel'] }],
+      description: ['description', 'str', { max: 2000, nullable: true }],
+      resolution_notes: ['resolutionNotes', 'str', { max: 2000, nullable: true }]
+    }
+  },
+  bloodUnits: {
+    table: 'blood_units', label: 'وحدة الدم', touch: true,
+    guard: (row) => (row.status === 'available' ? null : 'لا يمكن تعديل وحدة دم غير متاحة (صُرفت أو منتهية)'),
+    fields: {
+      blood_type: ['bloodType', 'enum', { values: BLOOD }],
+      donor_id: ['donorId', 'str', { max: 80, nullable: true }],
+      expiry_date: ['expiryDate', 'date'],
+      volume_ml: ['volumeMl', 'int', { min: 1, max: 600 }]
+    }
+  },
+  radiologyReports: {
+    table: 'radiology_reports', label: 'تقرير الأشعة',
+    guard: (row) => (row.verified_at ? 'لا يمكن تعديل تقرير تم اعتماده' : null),
+    fields: {
+      body_part: ['bodyPart', 'str', { max: 80, nullable: true }],
+      findings: ['findings', 'str', { max: 5000, nullable: true }],
+      impression: ['impression', 'str', { max: 2000, nullable: true }],
+      recommendation: ['recommendation', 'str', { max: 2000, nullable: true }]
+    }
+  },
+  emrNotes: {
+    table: 'emr_notes', label: 'الملاحظة الطبية',
+    guard: (row, actor) => {
+      const roles = (actor && actor.roles) || [];
+      const lead = roles.includes('super_admin') || roles.includes('medical_director');
+      return lead || Number(row.doctor_id) === Number(actor && actor.id) ? null : 'يعدّل الملاحظة كاتبها أو المدير الطبي فقط';
+    },
+    fields: {
+      chief_complaint: ['chiefComplaint', 'str', { max: 2000, nullable: true }],
+      history: ['history', 'str', { max: 5000, nullable: true }],
+      examination: ['examination', 'str', { max: 5000, nullable: true }],
+      diagnosis: ['diagnosis', 'strarr'],
+      plan: ['plan', 'str', { max: 5000, nullable: true }]
+    }
+  },
+  admissions: {
+    table: 'admissions', label: 'الإقامة',
+    guard: (row) => (row.status === 'active' ? null : 'لا يمكن تعديل إقامة منتهية'),
+    fields: {
+      diagnosis: ['diagnosis', 'str', { max: 1000, nullable: true }],
+      ward: ['ward', 'str', { max: 50, nullable: true }]
+    }
+  },
   contracts: {
     table: 'contracts', label: 'التعاقد', touch: true,
     fields: {
@@ -155,20 +232,23 @@ async function updateEntity(key, id, body, actor) {
   if (!sets.length) throw bad('لا يوجد ما يُحدَّث');
   if (spec.touch) sets.push('updated_at = NOW()');
   return withTransaction(async (client) => {
-    const { rows: before } = await client.query(`SELECT * FROM ${spec.table} WHERE id = $1 FOR UPDATE`, [id]);
+    const pk = spec.pk || 'id';
+    const { rows: before } = await client.query(`SELECT * FROM ${spec.table} WHERE ${pk} = $1 FOR UPDATE`, [id]);
     if (!before[0]) throw new AppError(ErrorCodes.NOT_FOUND, `${spec.label} غير موجود`, 404);
+    const blocked = spec.guard && spec.guard(before[0], actor);
+    if (blocked) throw new AppError(ErrorCodes.INSUFFICIENT_PERMISSION, blocked, 403);
     params.push(id);
     let rows;
     try {
       ({ rows } = await client.query(
-        `UPDATE ${spec.table} SET ${sets.join(', ')} WHERE id = $${params.length} RETURNING *`, params));
+        `UPDATE ${spec.table} SET ${sets.join(', ')} WHERE ${pk} = $${params.length} RETURNING *`, params));
     } catch (e) {
       if (e.code === '23514') throw bad('القيم المدخلة تخالف قواعد النظام (مثلاً مجموع النسب أكبر من 100)');
       if (e.code === '23505') throw new AppError(ErrorCodes.CONFLICT || ErrorCodes.VALIDATION_ERROR, 'القيمة مستخدمة من قبل', 409);
       throw e;
     }
     const pick = (r) => Object.fromEntries(Object.keys(spec.fields).map((c) => [c, r[c]]));
-    await audit.record(client, { user: actor, action: `${key}.update`, entity: key, entityId: id,
+    await audit.record(client, { user: actor, action: `${key}.update`, entity: key, entityId: String(id),
       before: pick(before[0]), after: pick(rows[0]) });
     return toCamel(rows[0]);
   }, actor);

@@ -98,7 +98,7 @@
               </div>
             </form>
             <div style="max-height:220px;overflow:auto;margin-top:8px">
-              <table><thead><tr><th>كود</th><th>اسم</th><th>نوع</th></tr></thead><tbody id="accRows"></tbody></table>
+              <table><thead><tr><th>كود</th><th>اسم</th><th>نوع</th><th></th></tr></thead><tbody id="accRows"></tbody></table>
             </div>
           </section>
         </div>
@@ -140,6 +140,7 @@
   <script src="../../assets/js/i18n.js"></script>
   <script>document.getElementById('printPageBtn')?.addEventListener('click',()=>window.print());</script>
   <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/edit.js"></script>
   <script src="../../assets/js/print.js"></script>
   <script>
     const $ = (id) => document.getElementById(id);
@@ -170,6 +171,25 @@
       for (const a of accounts.filter((x) => x.isPostable)) {
         const tr = document.createElement('tr');
         tr.innerHTML = html`<td>${a.code}</td><td>${a.nameAr}</td><td>${a.type}</td>`;
+        const tdA = document.createElement('td');
+        const eb = document.createElement('button');
+        eb.type = 'button'; eb.className = 'btn'; eb.textContent = 'تعديل';
+        eb.onclick = async () => {
+          try {
+            const r = await Edit.open({
+              title: 'تعديل الحساب ' + a.code,
+              values: a,
+              fields: [
+                { key: 'nameAr', label: 'الاسم بالعربية', required: true, maxLength: 200 },
+                { key: 'nameEn', label: 'الاسم بالإنجليزية', maxLength: 200 },
+                { key: 'active', label: 'الحساب فعّال', type: 'checkbox', wide: true }
+              ],
+              save: (payload) => Edit.patch('/accounting/accounts/' + encodeURIComponent(a.code), payload)
+            });
+            if (r) { msg('تم تعديل الحساب'); await loadAccounts(); }
+          } catch (e) { msg(e.message, true); }
+        };
+        tdA.append(eb); tr.append(tdA);
         tb.append(tr);
       }
       document.querySelectorAll('.acc-select').forEach((sel) => {

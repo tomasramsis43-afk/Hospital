@@ -101,6 +101,7 @@
 
   <script src="../../assets/js/i18n.js"></script>
   <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/edit.js"></script>
   <script src="../../assets/js/print.js"></script>
   <script>
     const $ = (id) => document.getElementById(id);
@@ -183,6 +184,26 @@
             await select(selected);
           }));
           right.append(verify);
+        }
+        if (r.status !== 'verified' && canReport) {
+          const edit = el('button', 'mini', 'تعديل');
+          edit.type = 'button';
+          edit.style.marginRight = '6px';
+          edit.addEventListener('click', () => run(edit, async () => {
+            const done = await Edit.open({
+              title: 'تعديل تقرير الأشعة',
+              values: r,
+              fields: [
+                { key: 'bodyPart', label: 'المنطقة', maxLength: 80 },
+                { key: 'findings', label: 'الوصف', type: 'textarea' },
+                { key: 'impression', label: 'الانطباع', type: 'textarea' },
+                { key: 'recommendation', label: 'التوصية', type: 'textarea' }
+              ],
+              save: (payload) => Edit.patch(`/radiology/reports/${r.id}`, payload)
+            });
+            if (done) { notify('تم تعديل التقرير'); await select(selected); }
+          }));
+          right.append(edit);
         }
         head.append(right);
         card.append(head);

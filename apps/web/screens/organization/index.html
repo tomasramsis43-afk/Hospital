@@ -30,7 +30,7 @@
     <section class="org-card" style="margin-top:16px"><div class="org-toolbar"><div><h2 style="margin-bottom:4px">التكليفات الحالية</h2><small>تنتهي تلقائياً بعد تاريخ النهاية ولا تمنح وصولاً دائماً.</small></div><button id="refresh" class="btn btn-secondary">تحديث</button></div><div class="table-wrap"><table class="assignment-table"><thead><tr><th>الموظف</th><th>القسم</th><th>البداية</th><th>النهاية</th><th>الحالة</th><th></th></tr></thead><tbody id="assignments"><tr><td colspan="6">جارٍ التحميل…</td></tr></tbody></table></div></section>
     <section class="org-card" style="margin-top:16px"><h2>إضافة تكليف قسم</h2><form id="assignmentForm" class="org-form"><label>معرف المستخدم<input name="userId" type="number" min="1" required /></label><label>معرف القسم<input name="departmentId" type="number" min="1" required /></label><label>يبدأ في<input name="startsAt" type="date" /></label><label>ينتهي في<input name="endsAt" type="date" /></label><label class="checkbox"><input name="isPrimary" type="checkbox" /> القسم الأساسي</label><button class="btn btn-primary">حفظ التكليف</button></form></section>
   </main>
-  <script src="../../assets/js/i18n.js"></script><script src="../../assets/js/api.js"></script><script src="../../assets/js/nav.js"></script>
+  <script src="../../assets/js/i18n.js"></script><script src="../../assets/js/api.js"></script><script src="../../assets/js/edit.js"></script><script src="../../assets/js/nav.js"></script>
   <script>
     const $ = (id) => document.getElementById(id);
     const message = (text, kind = 'success') => { $('message').className = kind; $('message').textContent = text; setTimeout(() => { $('message').textContent = ''; }, 4500); };
@@ -38,7 +38,25 @@
     async function load() {
       try {
         const [departments, roles, assignments] = await Promise.all([api('/organization/departments'), api('/organization/roles'), api('/organization/assignments')]);
-        $('departments').innerHTML = departments.map((d) => `<li><span>${esc(d.nameAr)}<small>${esc(d.code)}</small></span><b>${d.assignedUsers || 0}</b></li>`).join('') || '<li>لا توجد أقسام</li>';
+        $('departments').innerHTML = departments.map((d) => `<li><span>${esc(d.nameAr)}<small>${esc(d.code)}</small></span><b>${d.assignedUsers || 0}</b><button class="btn" type="button" data-dep="${Number(d.id)}">تعديل</button></li>`).join('') || '<li>لا توجد أقسام</li>';
+      $('departments').querySelectorAll('[data-dep]').forEach((b) => {
+        b.onclick = async () => {
+          const d = departments.find((x) => Number(x.id) === Number(b.dataset.dep));
+          try {
+            const r = await Edit.open({
+              title: 'تعديل القسم ' + d.code,
+              values: d,
+              fields: [
+                { key: 'nameAr', label: 'الاسم بالعربية', required: true, maxLength: 160 },
+                { key: 'nameEn', label: 'الاسم بالإنجليزية', maxLength: 160 },
+                { key: 'isActive', label: 'القسم فعّال', type: 'checkbox', wide: true }
+              ],
+              save: (payload) => Edit.patch('/organization/departments/' + d.id, payload)
+            });
+            if (r) await load();
+          } catch (e) { alert(e.message); }
+        };
+      });
         $('roles').innerHTML = roles.map((r) => `<li><span>${esc(r.nameAr)}<small>${esc(r.code)}</small></span><b>${(r.permissions || []).length}</b></li>`).join('') || '<li>لا توجد أدوار</li>';
         $('assignments').innerHTML = assignments.map((a) => `<tr><td>${esc(a.fullName)}<br><small>${esc(a.username)}</small></td><td>${esc(a.departmentName)}</td><td>${esc(a.startsAt)}</td><td>${esc(a.endsAt || 'مفتوح')}</td><td>${esc(a.status)}</td><td><button class="btn btn-danger btn-sm" data-end="${a.id}">إنهاء</button></td></tr>`).join('') || '<tr><td colspan="6">لا توجد تكليفات فعالة</td></tr>';
         document.querySelectorAll('[data-end]').forEach((button) => button.addEventListener('click', async () => { if (!confirm('إنهاء التكليف الآن؟')) return; await api(`/organization/assignments/${button.dataset.end}/end`, { method: 'POST' }); message('تم إنهاء التكليف'); load(); }));

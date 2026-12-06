@@ -163,6 +163,7 @@
   <script src="../../assets/js/i18n.js"></script>
   <script>document.getElementById('printPageBtn')?.addEventListener('click',()=>window.print());</script>
   <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/edit.js"></script>
   <script src="../../assets/js/theme.js"></script>
   <script src="../../assets/js/print.js"></script>
   <script>
@@ -324,6 +325,24 @@
         if (current?.id === a.id) row.classList.add('active');
         row.append(el('div', 'name', `${a.patientName} · ${a.mrn}`));
         row.append(el('div', 'muted', `${a.bedCode || ''} · ${a.ward || ''} · ${a.doctorName || 'بدون طبيب معالج'}`));
+        const eb = el('button', 'mini', 'تعديل');
+        eb.type = 'button';
+        eb.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          run(eb, async () => {
+            const done = await Edit.open({
+              title: 'تعديل بيانات الإقامة',
+              values: a,
+              fields: [
+                { key: 'diagnosis', label: 'التشخيص', type: 'textarea' },
+                { key: 'ward', label: 'القسم / الجناح', maxLength: 50 }
+              ],
+              save: (payload) => Edit.patch(`/admissions/${a.id}`, payload)
+            });
+            if (done) { notify('تم تعديل الإقامة'); await load(); }
+          });
+        });
+        row.append(eb);
         row.addEventListener('click', () => run(null, () => openAdmission(a)));
         return row;
       }) : [el('div', 'muted', 'لا توجد إقامات نشطة')]));
