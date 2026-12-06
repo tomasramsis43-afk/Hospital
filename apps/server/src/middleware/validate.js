@@ -100,6 +100,33 @@ const schemas = {
     notes: z.union([z.literal(''), text(1000)]).optional()
   }),
   appointmentCancel: z.object({ reason: text(300) }),
+  clinicSchedule: z.object({
+    doctorId: id,
+    specialty: text(50),
+    clinicName: optional(text(120)),
+    room: optional(text(40)),
+    weekday: z.coerce.number().int().min(1).max(7),
+    startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+    endTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+    slotMinutes: z.coerce.number().int().min(5).max(240).default(15)
+  }),
+  clinicScheduleUpdate: z.object({
+    specialty: optional(text(50)),
+    clinicName: z.union([z.literal(''), text(120)]).optional(),
+    room: z.union([z.literal(''), text(40)]).optional(),
+    weekday: optional(z.coerce.number().int().min(1).max(7)),
+    startTime: optional(z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)),
+    endTime: optional(z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)),
+    slotMinutes: optional(z.coerce.number().int().min(5).max(240)),
+    isActive: z.boolean().optional()
+  }),
+  clinicAbsence: z.object({
+    scheduleId: id,
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    reason: optional(text(300)),
+    coveringDoctorId: optional(id)
+  }),
+  clinicCover: z.object({ coveringDoctorId: id }),
   patientMerge: z.object({ sourceId: id, targetId: id, reason: text(500) }),
   invoice: z.object({
     visitId: optional(id),

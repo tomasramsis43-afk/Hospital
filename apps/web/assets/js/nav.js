@@ -17,6 +17,7 @@
   const allScreens = [
     ['reception', 'الاستقبال', 'Reception', ['reception', 'reception_supervisor', 'general_manager']],
     ['patient-file', 'ملف المريض', 'Patient file', ['reception', 'reception_supervisor', 'doctor', 'nurse', 'medical_director', 'general_manager']],
+    ['clinic-schedules', 'جداول العيادات', 'Clinic schedules', ['reception_supervisor', 'medical_director', 'general_manager']],
     ['dashboard', 'لوحة القيادة', 'Dashboard', ['general_manager', 'medical_director', 'financial_director', 'accountant', 'it_admin']],
     ['cashier', 'الخزينة', 'Cashier', ['cashier', 'cashier_supervisor', 'financial_director', 'accountant']],
     ['waiting-receipt', 'إيصال الانتظار', 'Waiting receipt', ['cashier', 'cashier_supervisor', 'reception', 'reception_supervisor']],
@@ -58,6 +59,7 @@
   }
 
   const icons = {
+    'clinic-schedules': '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M8 15l2 2 4-4"/>',
     reception: '<path d="M15 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/>',
     'patient-file': '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8M8 9h2"/>',
     dashboard: '<rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/>',

@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>جداول العيادات | المستشفى التخصصي</title>
+  <link rel="stylesheet" href="../../assets/css/tokens.css" /><link rel="stylesheet" href="../../assets/css/dashboard.css" /><link rel="stylesheet" href="../../assets/css/forms.css" /><link rel="stylesheet" href="../../assets/css/theme.css" />
+  <style>
+    .cs-bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:16px}
+    .cs-bar h1{margin:0;font-size:1.3rem;flex:1;min-width:180px}
+    .cs-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:14px;margin-bottom:28px}
+    .cs-card{background:var(--surface,#fff);border:1px solid var(--border,#dfe6df);border-radius:16px;padding:16px;display:grid;gap:8px;border-inline-start:5px solid #3E5C4C}
+    .cs-card.absent{border-inline-start-color:#b3412f}.cs-card.covered{border-inline-start-color:#CDA62F}
+    .cs-card header{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
+    .cs-card h3{margin:0;font-size:1.02rem}.cs-card small,.muted{color:var(--muted,#66756b)}
+    .cs-badge{font-size:.78rem;padding:3px 10px;border-radius:999px;background:#e8f0ea;color:#2E4A3B;white-space:nowrap}
+    .absent .cs-badge{background:#f8e3df;color:#8f2e20}.covered .cs-badge{background:#f6efd5;color:#7a6212}
+    .cs-warn{background:#fbeceA;color:#8f2e20;border-radius:10px;padding:8px 10px;font-size:.88rem}
+    .cs-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}
+    .cs-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;align-items:end}
+    .cs-form label{display:grid;gap:4px;font-size:.85rem}
+    table.cs-table{width:100%;border-collapse:collapse;font-size:.92rem}
+    .cs-table th,.cs-table td{padding:8px 10px;border-bottom:1px solid var(--border,#e3e9e3);text-align:start}
+    .cs-table tr.off{opacity:.5}
+    #msg{min-height:22px;margin-bottom:8px}#msg.error{color:#9d2d2d}#msg.success{color:#276542}
+    dialog{border:1px solid var(--border,#dfe6df);border-radius:16px;padding:20px;min-width:min(380px,92vw)}
+    dialog::backdrop{background:rgba(20,30,25,.35)}dialog form{display:grid;gap:12px}
+    dialog label{display:grid;gap:4px;font-size:.9rem}
+  </style>
+</head>
+<body data-page="clinic-schedules"><div class="app-layout"><main class="main-content"><div class="page-content">
+  <div id="msg" role="status"></div>
+
+  <div class="cs-bar">
+    <h1>عيادات اليوم والغياب</h1>
+    <button class="btn btn-secondary" id="prev" type="button">اليوم السابق</button>
+    <input type="date" id="day" />
+    <button class="btn btn-secondary" id="next" type="button">اليوم التالي</button>
+    <button class="btn btn-secondary" id="today" type="button">اليوم</button>
+  </div>
+  <div id="dayGrid" class="cs-grid"><div class="muted">جارٍ التحميل…</div></div>
+
+  <section class="panel" id="templates" hidden>
+    <h2>الجدول الأسبوعي للعيادات</h2>
+    <p class="muted">الدكتور يعمل في عيادة واحدة فقط في اليوم الواحد.</p>
+    <form id="schForm" class="cs-form">
+      <label>الدكتور<select id="fDoctor" required></select></label>
+      <label>التخصص<input id="fSpec" required maxlength="50" placeholder="باطنة" /></label>
+      <label>اسم العيادة<input id="fName" maxlength="120" /></label>
+      <label>الغرفة<input id="fRoom" maxlength="40" /></label>
+      <label>اليوم<select id="fWeekday"></select></label>
+      <label>من<input type="time" id="fStart" value="09:00" required /></label>
+      <label>إلى<input type="time" id="fEnd" value="14:00" required /></label>
+      <label>مدة الكشف (دقيقة)<input type="number" id="fSlot" value="15" min="5" max="240" required /></label>
+      <button class="btn btn-primary" type="submit">إضافة للجدول</button>
+    </form>
+    <div style="overflow-x:auto;margin-top:14px"><table class="cs-table"><thead><tr>
+      <th>اليوم</th><th>الدكتور</th><th>التخصص</th><th>العيادة</th><th>الوقت</th><th>مدة الكشف</th><th></th></tr></thead>
+      <tbody id="schRows"></tbody></table></div>
+  </section>
+
+  <dialog id="dlg"><form method="dialog" id="dlgForm">
+    <h3 id="dlgTitle"></h3>
+    <label id="reasonRow">سبب الغياب<input id="dReason" maxlength="300" placeholder="اختياري" /></label>
+    <label>الدكتور البديل<select id="dCover"></select></label>
+    <p class="muted" id="dHint"></p>
+    <div class="cs-actions"><button class="btn btn-primary" value="ok" id="dOk">حفظ</button><button class="btn btn-secondary" value="cancel" formnovalidate>إغلاق</button></div>
+  </form></dialog>
+</div></main></div>
+<script src="../../assets/js/i18n.js"></script><script src="../../assets/js/api.js"></script><script src="../../assets/js/nav.js"></script>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const WEEKDAYS = { 1: 'الاثنين', 2: 'الثلاثاء', 3: 'الأربعاء', 4: 'الخميس', 5: 'الجمعة', 6: 'السبت', 7: 'الأحد' };
+  const STATUS = { normal: 'تعمل', absent: 'غائب — بدون بديل', covered: 'غائب — بديل محدد' };
+  const roles = session.user?.roles || [];
+  const can = (...r) => roles.includes('super_admin') || r.some((x) => roles.includes(x));
+  const canOverride = can('general_manager', 'medical_director', 'reception_supervisor');
+  const canManage = can('general_manager', 'medical_director');
+  let doctors = []; let rows = []; let pending = null;
+
+  const say = (text, kind = 'success') => { $('msg').className = kind; $('msg').textContent = text; setTimeout(() => { $('msg').textContent = ''; }, 5000); };
+  const todayCairo = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
+  const shift = (d, n) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+
+  function card(r) {
+    const actions = !canOverride ? '' : r.status === 'normal'
+      ? html`<button class="btn btn-secondary" data-act="absent" data-id="${r.id}">تسجيل غياب</button>`
+      : html`<button class="btn btn-primary" data-act="cover" data-id="${r.id}">${r.status === 'absent' ? 'تحديد البديل' : 'تغيير البديل'}</button><button class="btn btn-secondary" data-act="restore" data-id="${r.id}">الدكتور حضر</button>`;
+    return html`<article class="cs-card ${r.status}">
+      <header><div><h3>${r.clinicName || r.specialty}</h3><small>${r.specialty}${r.room ? ' · غرفة ' + r.room : ''}</small></div><span class="cs-badge">${STATUS[r.status]}</span></header>
+      <div>${r.startTime} — ${r.endTime} <small>(كشف كل ${r.slotMinutes} د)</small></div>
+      <div>الدكتور: <strong>${r.doctorName}</strong></div>
+      ${raw(r.status !== 'normal' ? html`<div>البديل: <strong>${r.coveringDoctorName || 'لم يُحدد بعد'}</strong>${raw(r.absenceReason ? html` <small>· ${r.absenceReason}</small>` : '')}</div>` : '')}
+      ${raw(r.needsAction ? html`<div class="cs-warn">${r.needsAction} مريض محجوز لدى دكتور غائب ولا يوجد بديل — حدد بديلاً أو تواصل مع المرضى.</div>` : '')}
+      <small>المحجوز اليوم: ${r.bookedCount}</small>
+      <div class="cs-actions">${raw(actions)}</div></article>`;
+  }
+
+  async function loadDay() {
+    const date = $('day').value;
+    try {
+      rows = await api(`/clinic-schedules/day?date=${encodeURIComponent(date)}`);
+      $('dayGrid').innerHTML = rows.map((r) => card(r)).join('') || `<div class="muted">لا توجد عيادات خارجية في هذا اليوم (${WEEKDAYS[new Date(date + 'T12:00:00Z').getUTCDay() || 7]}).</div>`;
+    } catch (e) { say(e.message, 'error'); }
+  }
+
+  function openDialog(kind, row) {
+    pending = { kind, row };
+    const busy = new Set(rows.filter((r) => r.status === 'normal').map((r) => r.doctorId));
+    rows.forEach((r) => { if (r.coveringDoctorId && r.id !== row.id) busy.add(r.coveringDoctorId); });
+    busy.add(row.doctorId);
+    const free = doctors.filter((d) => !busy.has(d.id));
+    $('dCover').innerHTML = `<option value="">${kind === 'absent' ? 'بدون بديل الآن' : 'اختر الدكتور'}</option>` +
+      free.map((d) => html`<option value="${d.id}">${d.fullName}${(d.specialties || []).length ? ' — ' + d.specialties.join('، ') : ''}</option>`).join('');
+    $('dCover').required = kind === 'cover';
+    $('reasonRow').hidden = kind !== 'absent';
+    $('dReason').value = '';
+    $('dlgTitle').textContent = kind === 'absent' ? `تسجيل غياب ${row.doctorName}` : `البديل لعيادة ${row.doctorName}`;
+    $('dHint').textContent = 'يظهر هنا الأطباء المتاحون فقط (ليس لديهم عيادة أو تغطية في نفس اليوم). مواعيد المرضى تنتقل للبديل تلقائياً.';
+    $('dlg').showModal();
+  }
+
+  $('dlg').addEventListener('close', async () => {
+    if ($('dlg').returnValue !== 'ok' || !pending) return;
+    const { kind, row } = pending; pending = null;
+    const cover = $('dCover').value ? Number($('dCover').value) : undefined;
+    try {
+      let res;
+      if (kind === 'absent') res = await api('/clinic-absences', { scheduleId: row.id, date: $('day').value, reason: $('dReason').value || undefined, coveringDoctorId: cover });
+      else res = await api(`/clinic-absences/${row.absenceId}/cover`, { coveringDoctorId: cover });
+      say(res.movedAppointments ? `تم الحفظ ونُقل ${res.movedAppointments} موعد للبديل` : 'تم الحفظ');
+      loadDay();
+    } catch (e) { say(e.message, 'error'); }
+  });
+
+  $('dayGrid').addEventListener('click', async (ev) => {
+    const b = ev.target.closest('[data-act]'); if (!b) return;
+    const row = rows.find((r) => r.id === Number(b.dataset.id)); if (!row) return;
+    if (b.dataset.act === 'restore') {
+      if (!confirm(`تأكيد: ${row.doctorName} حضر وتعود مواعيده له؟`)) return;
+      try { const res = await api(`/clinic-absences/${row.absenceId}/restore`, {}); say(`تم إلغاء الغياب وإرجاع ${res.movedBack} موعد`); loadDay(); } catch (e) { say(e.message, 'error'); }
+      return;
+    }
+    openDialog(b.dataset.act, row);
+  });
+
+  async function loadTemplates() {
+    const list = await api('/clinic-schedules?includeInactive=true');
+    $('schRows').innerHTML = list.map((s) => html`<tr class="${s.isActive ? '' : 'off'}"><td>${WEEKDAYS[s.weekday]}</td><td>${s.doctorName}</td><td>${s.specialty}</td><td>${s.clinicName || ''}${s.room ? ' · ' + s.room : ''}</td><td>${s.startTime} — ${s.endTime}</td><td>${s.slotMinutes} د</td>
+      <td>${raw(html`<button class="btn btn-secondary" data-toggle="${s.id}" data-active="${s.isActive}">${s.isActive ? 'إيقاف' : 'تفعيل'}</button>`)}</td></tr>`).join('') ||
+      '<tr><td colspan="7" class="muted">لا توجد جداول بعد</td></tr>';
+  }
+
+  $('schRows').addEventListener('click', async (ev) => {
+    const b = ev.target.closest('[data-toggle]'); if (!b) return;
+    try { await api(`/clinic-schedules/${b.dataset.toggle}`, { isActive: b.dataset.active !== 'true' }, { method: 'PATCH' }); loadTemplates(); loadDay(); } catch (e) { say(e.message, 'error'); }
+  });
+
+  $('schForm').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    try {
+      await api('/clinic-schedules', { doctorId: Number($('fDoctor').value), specialty: $('fSpec').value, clinicName: $('fName').value || undefined,
+        room: $('fRoom').value || undefined, weekday: Number($('fWeekday').value), startTime: $('fStart').value, endTime: $('fEnd').value, slotMinutes: Number($('fSlot').value) });
+      say('تمت إضافة العيادة للجدول'); loadTemplates(); loadDay();
+    } catch (e) { say(e.message, 'error'); }
+  });
+
+  $('fDoctor').addEventListener('change', () => { const d = doctors.find((x) => String(x.id) === $('fDoctor').value); if (d?.specialties?.[0] && !$('fSpec').value) $('fSpec').value = d.specialties[0]; });
+  $('day').addEventListener('change', loadDay);
+  $('prev').onclick = () => { $('day').value = shift($('day').value, -1); loadDay(); };
+  $('next').onclick = () => { $('day').value = shift($('day').value, 1); loadDay(); };
+  $('today').onclick = () => { $('day').value = todayCairo(); loadDay(); };
+
+  (async () => {
+    $('day').value = todayCairo();
+    $('fWeekday').innerHTML = Object.entries(WEEKDAYS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
+    doctors = await api('/users/doctors').catch(() => []);
+    $('fDoctor').innerHTML = doctors.map((d) => html`<option value="${d.id}">${d.fullName}</option>`).join('');
+    if (canManage) { $('templates').hidden = false; loadTemplates().catch((e) => say(e.message, 'error')); }
+    loadDay();
+  })();
+</script></body></html>

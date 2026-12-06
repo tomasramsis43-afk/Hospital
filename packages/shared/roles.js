@@ -47,6 +47,8 @@ const Permissions = {
   'appointment:create': 'حجز موعد',
   'appointment:read': 'عرض المواعيد',
   'appointment:manage': 'إلغاء وتسجيل وصول المواعيد',
+  'schedule:manage': 'إدارة جداول العيادات الخارجية',
+  'schedule:override': 'تسجيل غياب دكتور وتحديد البديل ليوم محدد',
 
   // Billing & Cashier
   'invoice:create': 'إنشاء فاتورة',
@@ -141,7 +143,8 @@ const RolePermissions = {
     'er:read', 'er:create', 'er:triage', 'er:manage',
     'inventory:read', 'contracts:read', 'contracts:manage',
     'quality:read', 'quality:record', 'blood:read', 'report:operational',
-    'hr:read', 'hr:manage', 'approval:request', 'approval:act', 'approval:manage'
+    'hr:read', 'hr:manage', 'approval:request', 'approval:act', 'approval:manage',
+    'appointment:read', 'schedule:manage', 'schedule:override'
   ],
   [Roles.MEDICAL_DIRECTOR]: [
     'surgery:read', 'surgery:schedule', 'surgery:checklist', 'surgery:manage', 'cssd:read',
@@ -150,7 +153,8 @@ const RolePermissions = {
     'nursing:read', 'report:financial', 'audit:read',
     'er:read', 'er:create', 'er:triage', 'er:manage',
     'quality:read', 'quality:record', 'blood:read', 'blood:manage', 'report:operational',
-    'employee:read', 'employee:manage', 'department:manage', 'approval:request', 'approval:act'
+    'employee:read', 'employee:manage', 'department:manage', 'approval:request', 'approval:act',
+    'appointment:read', 'schedule:manage', 'schedule:override'
   ],
   [Roles.FINANCIAL_DIRECTOR]: [
     'accounting:manage',
@@ -184,7 +188,8 @@ const RolePermissions = {
     'appointment:create', 'appointment:read', 'appointment:manage',
     'invoice:create', 'invoice:read', 'invoice:cancel_request', 'discount:request', 'discount:approve',
     'bed:read', 'admission:read',
-    'er:create', 'er:read', 'employee:read', 'employee:manage', 'department:manage', 'approval:request'
+    'er:create', 'er:read', 'employee:read', 'employee:manage', 'department:manage', 'approval:request',
+    'schedule:override'
   ],
   [Roles.DOCTOR]: [
     'surgery:read', 'surgery:schedule', 'surgery:checklist', 'surgery:manage', 'cssd:read',
