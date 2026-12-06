@@ -92,7 +92,10 @@ function registerAdminRoutes(r) {
   r.patch('/hr/employees/:employeeId', authenticate, requirePermission('hr:manage'), employeeParam, wrap(async (req, res) => {
     const existing = (await hr.listEmployees(req.user, { activeOnly: false })).find((e) => e.id === req.params.employeeId);
     if (!existing) throw new AppError(ErrorCodes.NOT_FOUND, 'الموظف غير موجود', 404);
-    res.json(await hr.upsertEmployee({ ...existing, ...req.body, id: req.params.employeeId }, req.user));
+    const body = { ...req.body };
+    // changing only the category also decides whether the employee is a doctor
+    if (body.staffCategory !== undefined && body.isDoctor === undefined) body.isDoctor = body.staffCategory === 'doctor';
+    res.json(await hr.upsertEmployee({ ...existing, ...body, id: req.params.employeeId }, req.user));
   }));
   r.get('/hr/employees/:employeeId/profile', authenticate, requirePermission('hr:manage'), employeeParam, wrap(async (req, res) => {
     res.json(await hr.getEmployeeProfile(req.params.employeeId, req.user));

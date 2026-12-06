@@ -29,6 +29,11 @@
     }
     .services-table tr:hover td { background: var(--color-surface-soft); }
     .scroll-box { overflow: auto; max-height: 520px; border-radius: var(--radius-md); }
+    #groups { display: flex; flex-direction: column; gap: var(--space-4); }
+    .price-group { border: 1px solid var(--color-border); border-radius: var(--radius-md); overflow: hidden; }
+    .price-group h3 { display: flex; justify-content: space-between; align-items: center; margin: 0; padding: 10px 14px; font-size: 1rem; background: var(--color-surface-soft); border-bottom: 1px solid var(--color-border); }
+    .price-group h3 small { font-weight: 500; color: var(--color-text-muted); }
+    .price-group .scroll-box { max-height: 360px; border-radius: 0; }
     .service-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin: 12px 0; }
     .service-filters .field { margin: 0; min-width: 135px; flex: 1 1 140px; }
     .service-filters .field.search { flex: 2 1 240px; }
@@ -140,22 +145,7 @@
                 <button class="btn" type="button" id="clearServiceFilters">مسح الفلاتر</button>
               </div>
               <p id="serviceResultCount" class="service-filter-meta" aria-live="polite"></p>
-              <div class="scroll-box">
-                <table class="services-table">
-                  <thead>
-                    <tr>
-                      <th>القسم</th>
-                      <th>الخدمة</th>
-                      <th>الكود</th>
-                      <th>السعر</th>
-                      <th>الضريبة</th>
-                      <th>نصيب الطبيب</th>
-                      <th>إجراءات</th>
-                    </tr>
-                  </thead>
-                  <tbody id="rows"></tbody>
-                </table>
-              </div>
+              <div id="groups"></div>
             </section>
           </div>
         </div>
@@ -266,26 +256,36 @@
     function renderServices() {
       const list = filteredServices();
       $('serviceResultCount').textContent = `عرض ${list.length} من ${allServices.length} خدمة`;
-      const tbody = $('rows');
-      tbody.replaceChildren();
+      const box = $('groups');
+      box.replaceChildren();
       if (!list.length) {
-        const tr = document.createElement('tr');
-        const td = document.createElement('td');
-        td.colSpan = 7;
-        td.textContent = allServices.length ? 'لا توجد خدمات مطابقة للفلاتر الحالية.' : 'لا توجد خدمات مسجلة بعد.';
-        td.style.textAlign = 'center';
-        td.style.color = 'var(--color-text-muted)';
-        tr.append(td);
-        tbody.append(tr);
+        const empty = document.createElement('p');
+        empty.textContent = allServices.length ? 'لا توجد خدمات مطابقة للفلاتر الحالية.' : 'لا توجد خدمات مسجلة بعد.';
+        empty.style.textAlign = 'center';
+        empty.style.color = 'var(--color-text-muted)';
+        box.append(empty);
         return;
       }
-      for (const x of list) {
+      const order = [...Object.keys(cats), ...[...new Set(list.map((x) => x.category))].filter((k) => !(k in cats))];
+      for (const catKey of order) {
+      const catRows = list.filter((x) => x.category === catKey);
+      if (!catRows.length) continue;
+      const sec = document.createElement('section');
+      sec.className = 'price-group';
+      const heading = document.createElement('h3');
+      const title = document.createElement('span');
+      title.textContent = cats[catKey] || catKey;
+      const count = document.createElement('small');
+      count.textContent = catRows.length + ' خدمة';
+      heading.append(title, count);
+      const scroller = document.createElement('div');
+      scroller.className = 'scroll-box';
+      const table = document.createElement('table');
+      table.className = 'services-table';
+      table.innerHTML = '<thead><tr><th>الخدمة</th><th>الكود</th><th>السعر</th><th>الضريبة</th><th>نصيب الطبيب</th><th>إجراءات</th></tr></thead>';
+      const tbody = document.createElement('tbody');
+      for (const x of catRows) {
         const tr = document.createElement('tr');
-        const tdCat = document.createElement('td');
-        const badge = document.createElement('span');
-        badge.className = 'badge-cat';
-        badge.textContent = cats[x.category] || x.category;
-        tdCat.append(badge);
         const tdName = document.createElement('td');
         tdName.textContent = x.nameAr || '';
         tdName.dir = 'auto';
@@ -307,7 +307,7 @@
         btnPrice.className = 'btn';
         btnPrice.textContent = 'تغيير السعر';
         btnPrice.addEventListener('click', async () => {
-          const vals = await HospitalEdit.ask({ title: 'تغيير السعر · ' + (x.name || ''), saveLabel: 'حفظ السعر',
+          const vals = await HospitalEdit.ask({ title: 'تغيير السعر · ' + (x.nameAr || ''), saveLabel: 'حفظ السعر',
             fields: [HospitalEdit.amountField('السعر الجديد (ج.م)', Number(x.price || 0).toFixed(2)), HospitalEdit.reasonField('سبب التغيير')] });
           if (!vals) return;
           try {
@@ -321,7 +321,7 @@
         btnVat.className = 'btn';
         btnVat.textContent = 'تغيير الضريبة';
         btnVat.addEventListener('click', async () => {
-          const vals = await HospitalEdit.ask({ title: 'تغيير الضريبة · ' + (x.name || ''), saveLabel: 'حفظ الضريبة',
+          const vals = await HospitalEdit.ask({ title: 'تغيير الضريبة · ' + (x.nameAr || ''), saveLabel: 'حفظ الضريبة',
             fields: [{ name: 'rate', label: 'نسبة الضريبة (%) — 0 للمعفاة', type: 'number', step: '0.01', min: 0, required: true, value: x.vatRate ?? 0 }, HospitalEdit.reasonField('سبب التغيير')] });
           if (!vals) return;
           const rate = Number(vals.rate);
@@ -358,7 +358,7 @@
           try {
             const history = await api('/services/' + x.id + '/history');
             if (!history.length) { await HospitalEdit.notice({ title: 'سجل الأسعار', message: 'لا يوجد سجل أسعار لهذه الخدمة.' }); return; }
-            await HospitalEdit.notice({ title: 'سجل الأسعار · ' + (x.name || ''), message: history.map((v) => String(v.old_price ?? '—') + ' ← ' + v.new_price + (v.reason ? ' | ' + v.reason : '')).join('\n') });
+            await HospitalEdit.notice({ title: 'سجل الأسعار · ' + (x.nameAr || ''), message: history.map((v) => String(v.old_price ?? '—') + ' ← ' + v.new_price + (v.reason ? ' | ' + v.reason : '')).join('\n') });
           } catch (e) { msg(e.message || 'فشل جلب السجل', true); }
         });
         const btnEdit = document.createElement('button');
@@ -384,8 +384,13 @@
         });
         actions.append(btnPrice, btnVat, btnShare, btnHist, btnEdit);
         tdAct.append(actions);
-        tr.append(tdCat, tdName, tdCode, tdPrice, tdVat, tdShare, tdAct);
+        tr.append(tdName, tdCode, tdPrice, tdVat, tdShare, tdAct);
         tbody.append(tr);
+      }
+      table.append(tbody);
+      scroller.append(table);
+      sec.append(heading, scroller);
+      box.append(sec);
       }
     }
 

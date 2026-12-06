@@ -47,6 +47,7 @@ const mapEmp = (r) => ({
   branchId: r.branch_id,
   baseSalary: r.base_salary != null ? Number(r.base_salary) : 0,
   isDoctor: !!r.is_doctor,
+  staffCategory: r.staff_category || (r.is_doctor ? 'doctor' : 'other'),
   specialties: r.catalog_specialties?.length ? r.catalog_specialties : (r.specialties || []),
   specialtyCodes: r.specialty_codes || [],
   hasAccount: !!r.user_id,
@@ -256,6 +257,8 @@ async function terminateEmployee(id, { date = null, reason = null } = {}, user) 
   }, user);
 }
 
+const STAFF_CATEGORIES = ['doctor', 'nursing', 'technician', 'pharmacy', 'admin', 'support', 'other'];
+
 async function upsertEmployee(data, user) {
   requireDb();
   let {
@@ -270,11 +273,19 @@ async function upsertEmployee(data, user) {
     isActive = true,
     baseSalary = 0,
     isDoctor = false,
+    staffCategory = null,
     specialties = []
   } = data;
   if (!fullName || (id && !employeeCode)) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'كود الموظف والاسم مطلوبان', 400);
   }
+  if (staffCategory != null && !STAFF_CATEGORIES.includes(staffCategory)) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'فئة الموظف غير صحيحة', 400, { fields: ['staffCategory'] });
+  }
+  // doctor category and the is_doctor flag always agree
+  if (staffCategory === 'doctor') isDoctor = true;
+  if (isDoctor) staffCategory = 'doctor';
+  else if (!staffCategory || staffCategory === 'doctor') staffCategory = 'other';
   const personal = readPersonal(data);
   const doctorSpecialties = Array.isArray(specialties)
     ? [...new Set(specialties.map((x) => String(x).trim()).filter(Boolean))].slice(0, 20)
@@ -299,9 +310,9 @@ async function upsertEmployee(data, user) {
         `UPDATE employees SET
            employee_code = $2, full_name = $3, department = $4, job_title = $5,
            phone = $6, hire_date = $7, user_id = $8, is_active = $9, base_salary = $10,
-           is_doctor = $11, specialties = $12
+           is_doctor = $11, specialties = $12, staff_category = $14
          WHERE id = $1 AND branch_id = $13 RETURNING *`,
-        [id, employeeCode, fullName, department, jobTitle, phone, hireDate, userId, isActive, Number(baseSalary) || 0, !!isDoctor, doctorSpecialties, branchOf(user)]
+        [id, employeeCode, fullName, department, jobTitle, phone, hireDate, userId, isActive, Number(baseSalary) || 0, !!isDoctor, doctorSpecialties, branchOf(user), staffCategory]
       );
       if (!rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'الموظف غير موجود', 404);
       const catalog = await syncEmployeeSpecialtyAssignments(client, rows[0]);
@@ -311,8 +322,8 @@ async function upsertEmployee(data, user) {
     }
     const { rows } = await client.query(
       `INSERT INTO employees
-         (employee_code, full_name, department, job_title, phone, hire_date, user_id, is_active, branch_id, base_salary, is_doctor, specialties)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+         (employee_code, full_name, department, job_title, phone, hire_date, user_id, is_active, branch_id, base_salary, is_doctor, specialties, staff_category)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
        ON CONFLICT (branch_id, employee_code) DO UPDATE SET
          full_name = EXCLUDED.full_name,
          department = EXCLUDED.department,
@@ -323,9 +334,10 @@ async function upsertEmployee(data, user) {
          is_active = EXCLUDED.is_active,
          base_salary = EXCLUDED.base_salary,
          is_doctor = EXCLUDED.is_doctor,
-         specialties = EXCLUDED.specialties
+         specialties = EXCLUDED.specialties,
+         staff_category = EXCLUDED.staff_category
        RETURNING *`,
-      [employeeCode, fullName, department, jobTitle, phone, hireDate, userId, isActive, branchOf(user), Number(baseSalary) || 0, !!isDoctor, doctorSpecialties]
+      [employeeCode, fullName, department, jobTitle, phone, hireDate, userId, isActive, branchOf(user), Number(baseSalary) || 0, !!isDoctor, doctorSpecialties, staffCategory]
     );
     const catalog = await syncEmployeeSpecialtyAssignments(client, rows[0]);
     await applyPersonal(client, rows[0].id, personal);
