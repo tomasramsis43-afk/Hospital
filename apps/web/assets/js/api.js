@@ -77,3 +77,33 @@ function initTheme(button) {
     });
   }
 }
+
+// Accessibility: tie every <label> to its field so screen readers announce it and a click on the label focuses the field.
+// Runs on load and whenever a screen builds new form markup.
+(() => {
+  let counter = 0;
+  const CONTROL = 'input:not([type=hidden]),select,textarea';
+  function bindLabels(root) {
+    (root || document).querySelectorAll('label:not([for])').forEach((label) => {
+      if (label.querySelector(CONTROL)) return; // wrapped control is already associated
+      let control = null;
+      const next = label.nextElementSibling;
+      if (next) control = next.matches(CONTROL) ? next : (next.matches('div,span') && next.querySelectorAll(CONTROL).length === 1 ? next.querySelector(CONTROL) : null);
+      if (!control) {
+        const parent = label.parentElement;
+        const inside = parent ? parent.querySelectorAll(CONTROL) : [];
+        if (inside.length === 1 && parent.querySelectorAll('label').length === 1) control = inside[0];
+      }
+      if (!control) return;
+      if (!control.id) control.id = `fld-${++counter}`;
+      label.setAttribute('for', control.id);
+    });
+  }
+  let timer = null;
+  const schedule = () => { clearTimeout(timer); timer = setTimeout(() => bindLabels(document), 50); };
+  const start = () => {
+    bindLabels(document);
+    new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true });
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+})();
