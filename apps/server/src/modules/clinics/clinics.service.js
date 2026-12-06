@@ -44,14 +44,10 @@ const specialtyTemplates = {
   }
 };
 
-// Clinics reference stable catalog codes, not a second copy of specialty labels.
-const clinics = [
-  { id: 'cli_01', name: 'العيادة الباطنية', specialtyCode: 'INTERNAL_MEDICINE', floor: 1 },
-  { id: 'cli_02', name: 'عيادة الأطفال', specialtyCode: 'PEDIATRICS', floor: 1 },
-  { id: 'cli_03', name: 'عيادة النساء', specialtyCode: 'OBSTETRICS_GYNECOLOGY', floor: 2 },
-  { id: 'cli_04', name: 'عيادة العظام', specialtyCode: 'ORTHOPEDICS', floor: 2 },
-  { id: 'cli_05', name: 'عيادة الجلدية', specialtyCode: 'DERMATOLOGY', floor: 1 },
-  { id: 'cli_06', name: 'عيادة الجراحة', specialtyCode: 'SURGERY', floor: 2 }
+// Offline fallback (mock DB mode only). The source of truth is the `clinics` table (migration 0045).
+const MOCK_CLINICS = [
+  { id: 'cli_01', name_ar: 'العيادة الباطنية', specialty_code: 'INTERNAL_MEDICINE', floor: 1 },
+  { id: 'cli_02', name_ar: 'عيادة الأطفال', specialty_code: 'PEDIATRICS', floor: 1 }
 ];
 
 function getTemplate(specialtyCode) {
@@ -87,30 +83,38 @@ async function listSpecialties(user) {
   return (await listSpecialtyCatalog(user)).map((specialty) => specialty.nameAr);
 }
 
+async function loadClinics(user, id = null) {
+  if (isDatabaseMock()) return MOCK_CLINICS.filter((c) => !id || c.id === id).map((c) => ({ ...c, specialty_name: null, room: null }));
+  return withUserContext(user, async (client) => {
+    const { rows } = await client.query(
+      `SELECT c.id, c.name_ar, c.specialty_code, c.floor, c.room, s.name_ar AS specialty_name
+         FROM clinics c JOIN medical_specialties s ON s.code = c.specialty_code
+        WHERE c.is_active = true AND ($1::text IS NULL OR c.id = $1::text)
+        ORDER BY c.id`, [id]);
+    return rows;
+  });
+}
+
+function toClinic(c) {
+  return {
+    id: c.id,
+    name: c.name_ar,
+    specialty: c.specialty_name || null,
+    specialtyCode: c.specialty_code,
+    floor: c.floor,
+    room: c.room || null,
+    template: getTemplate(c.specialty_code)
+  };
+}
+
 async function listClinics(user) {
-  const catalog = await listSpecialtyCatalog(user);
-  const nameByCode = new Map(catalog.map((item) => [item.code, item.nameAr]));
-  return clinics.map((clinic) => ({
-    id: clinic.id,
-    name: clinic.name,
-    specialty: nameByCode.get(clinic.specialtyCode) || null,
-    floor: clinic.floor,
-    template: getTemplate(clinic.specialtyCode)
-  }));
+  return (await loadClinics(user)).map(toClinic);
 }
 
 async function getClinicById(id, user) {
-  const clinic = clinics.find((item) => item.id === id);
-  if (!clinic) throw new AppError(ErrorCodes.NOT_FOUND, 'العيادة غير موجودة', 404);
-  const catalog = await listSpecialtyCatalog(user);
-  const specialty = catalog.find((item) => item.code === clinic.specialtyCode);
-  return {
-    id: clinic.id,
-    name: clinic.name,
-    specialty: specialty?.nameAr || null,
-    floor: clinic.floor,
-    template: getTemplate(clinic.specialtyCode)
-  };
+  const rows = await loadClinics(user, id);
+  if (!rows.length) throw new AppError(ErrorCodes.NOT_FOUND, 'العيادة غير موجودة', 404);
+  return toClinic(rows[0]);
 }
 
 module.exports = {
