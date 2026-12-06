@@ -3,7 +3,7 @@
 ## Project Identity
 This is a **Specialized Hospital Management System** (نظام إدارة المستشفى التخصصي).
 
-**Design Identity:** macOS-style — flat white surfaces, hairline borders, translucent sidebar, one blue accent
+**Design Identity:** macOS frosted glass — translucent blurred cards over a soft blue wallpaper, bright 1px glass edges, translucent sidebar and toolbar, one blue accent. Full rules: `.claude/skills/hospital-macos-ui/SKILL.md` (it wins over any older skill that mentions Luxury Minimal or Sage & Champagne)
 
 ### Official Color Palette
 - Accent: `#0A63D1` (dark theme text accent `#4DA3FF`)
@@ -21,7 +21,7 @@ This is a **Specialized Hospital Management System** (نظام إدارة الم
 - Complete Light and Dark themes are mandatory.
 
 ### Design Principles
-- macOS feel: 8–12px radii, 1px hairlines, no gradients, no emoji icons, no eyebrow labels
+- macOS glass feel: 8px control radii, 16–18px glass panels, gradients only in the wallpaper and glass sheen, no emoji icons, no eyebrow labels
 - Segmented controls, ⌘K search, translucent sidebar and toolbar
 - No generic dashboard aesthetics
 - High visual consistency
