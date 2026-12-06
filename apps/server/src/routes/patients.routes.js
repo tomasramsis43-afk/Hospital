@@ -1,17 +1,17 @@
 /**
  * Patients & Visits routes
  */
-const express = require('express');
-const { rateLimit } = require('express-rate-limit');
-const { AppError, ErrorCodes } = require('../core/errors/AppError');
-const { isDatabaseMock, getPool } = require('../core/db/pool');
 const { authenticate } = require('../middleware/authenticate');
 const { requirePermission, requireAnyPermission } = require('../middleware/rbac');
 const { validate } = require('../middleware/validate');
-const { idempotent } = require('../middleware/idempotency');
 const patients = require('../modules/patients/patients.service');
 const visits = require('../modules/visits/visits.service');
-const { intParam, employeeParam, ifMatch, wrap, limitOf, ok } = require('./helpers');
+const contracts = require('../modules/contracts/contracts.service');
+const emr = require('../modules/emr/emr.service');
+const breakGlass = require('../modules/emr/break-glass.service');
+const lab = require('../modules/lab/lab.service');
+const radiology = require('../modules/radiology/radiology.service');
+const { intParam, wrap } = require('./helpers');
 
 function registerPatientsRoutes(r) {
   // ---------- Patients ----------
@@ -54,6 +54,37 @@ function registerPatientsRoutes(r) {
   }));
   r.get('/visits/:id', authenticate, requirePermission('visit:read'), intParam, wrap(async (req, res) => {
     res.json(await visits.getVisitById(req.params.id, req.user));
+  }));
+
+  r.get('/patients/:id/notes', authenticate, requirePermission('emr:read'), intParam, wrap(async (req, res) => {
+    res.json(await emr.getPatientNotes(req.params.id, req.query.limit, req.user));
+  }));
+  r.get('/visits/:id/encounter', authenticate, requireAnyPermission('emr:read', 'visit:read'), intParam, wrap(async (req, res) => {
+    res.json(await emr.getEncounter(req.params.id, req.user));
+  }));
+  r.get('/visits/:id/notes', authenticate, requirePermission('emr:read'), intParam, wrap(async (req, res) => {
+    res.json(await emr.getVisitNotes(req.params.id, req.user));
+  }));
+  r.get('/visits/:id/orders', authenticate, requireAnyPermission('emr:read', 'lab:result', 'radiology:report'), intParam, wrap(async (req, res) => {
+    res.json(await emr.getVisitOrders(req.params.id, req.user));
+  }));
+  r.get('/patients/:id/lab-results', authenticate, requireAnyPermission('lab:result', 'emr:read'), intParam, wrap(async (req, res) => {
+    res.json(await lab.getPatientResults(req.params.id, req.query.limit, req.user));
+  }));
+
+  r.get('/patients/:id/radiology-reports', authenticate, requireAnyPermission('radiology:report', 'emr:read'), intParam, wrap(async (req, res) => {
+    res.json(await radiology.getPatientReports(req.params.id, req.query.limit, req.user));
+  }));
+
+  r.get('/patients/:id/contract', authenticate, requireAnyPermission('contracts:read', 'patient:read', 'invoice:create'), intParam, wrap(async (req, res) => {
+    res.json(await contracts.getPatientContract(req.params.id, req.user));
+  }));
+
+  r.get('/patients/:id/attachments', authenticate, requirePermission('emr:read'), intParam, wrap(async (req, res) => {
+    res.json(await emr.listAttachments(Number(req.params.id), req.user));
+  }));
+  r.post('/patients/:id/break-glass', authenticate, requireAnyPermission('emr:read', 'emr:write'), intParam, validate('breakGlass'), wrap(async (req, res) => {
+    res.status(201).json(await breakGlass.open(req.params.id, req.body, req.user));
   }));
 }
 
