@@ -30,7 +30,7 @@
     <section class="org-card" style="margin-top:16px"><h2>إضافة تكليف قسم</h2><form id="assignmentForm" class="org-form"><label>معرف المستخدم<input name="userId" type="number" min="1" required /></label><label>معرف القسم<input name="departmentId" type="number" min="1" required /></label><label>يبدأ في<input name="startsAt" type="date" /></label><label>ينتهي في<input name="endsAt" type="date" /></label><label class="checkbox"><input name="isPrimary" type="checkbox" /> القسم الأساسي</label><button class="btn btn-primary">حفظ التكليف</button></form></section>
     </div>
   </main></div>
-  <script src="../../assets/js/i18n.js"></script><script src="../../assets/js/api.js"></script><script src="../../assets/js/edit.js"></script><script src="../../assets/js/nav.js"></script>
+  <script src="../../assets/js/i18n.js"></script><script src="../../assets/js/api.js"></script><script src="../../assets/js/edit-dialog.js"></script><script src="../../assets/js/edit.js"></script><script src="../../assets/js/nav.js"></script>
   <script>
     const $ = (id) => document.getElementById(id);
     const message = (text, kind = 'success') => { $('message').className = kind; $('message').textContent = text; setTimeout(() => { $('message').textContent = ''; }, 4500); };
@@ -54,12 +54,12 @@
               save: (payload) => Edit.patch('/organization/departments/' + d.id, payload)
             });
             if (r) await load();
-          } catch (e) { alert(e.message); }
+          } catch (e) { HospitalEdit.notice({ title: 'تنبيه', message: e.message }); }
         };
       });
         $('roles').innerHTML = roles.map((r) => `<li><span>${esc(r.nameAr)}<small>${esc(r.code)}</small></span><b>${(r.permissions || []).length}</b></li>`).join('') || '<li>لا توجد أدوار</li>';
         $('assignments').innerHTML = assignments.map((a) => `<tr><td>${esc(a.fullName)}<br><small>${esc(a.username)}</small></td><td>${esc(a.departmentName)}</td><td>${esc(a.startsAt)}</td><td>${esc(a.endsAt || 'مفتوح')}</td><td>${esc(a.status)}</td><td><button class="btn btn-danger btn-sm" data-end="${a.id}">إنهاء</button></td></tr>`).join('') || '<tr><td colspan="6">لا توجد تكليفات فعالة</td></tr>';
-        document.querySelectorAll('[data-end]').forEach((button) => button.addEventListener('click', async () => { if (!confirm('إنهاء التكليف الآن؟')) return; await api(`/organization/assignments/${button.dataset.end}/end`, { method: 'POST' }); message('تم إنهاء التكليف'); load(); }));
+        document.querySelectorAll('[data-end]').forEach((button) => button.addEventListener('click', async () => { if (!(await HospitalEdit.confirm({ title: 'إنهاء التكليف', message: 'إنهاء التكليف الآن؟', confirmLabel: 'إنهاء' }))) return; await api(`/organization/assignments/${button.dataset.end}/end`, { method: 'POST' }); message('تم إنهاء التكليف'); load(); }));
       } catch (err) { message(err.message || 'تعذر تحميل الهيكل التنظيمي', 'error'); }
     }
     $('assignmentForm').addEventListener('submit', async (event) => { event.preventDefault(); const form = new FormData(event.currentTarget); try { await api('/organization/assignments', { method:'POST', body: JSON.stringify({ userId:Number(form.get('userId')), departmentId:Number(form.get('departmentId')), startsAt:form.get('startsAt') || undefined, endsAt:form.get('endsAt') || undefined, isPrimary:form.get('isPrimary') === 'on' }) }); event.currentTarget.reset(); message('تم حفظ التكليف'); load(); } catch (err) { message(err.message || 'تعذر حفظ التكليف', 'error'); } });

@@ -151,7 +151,7 @@
 
   <script src="../../assets/js/i18n.js"></script>
   <script>document.getElementById('printPageBtn')?.addEventListener('click',()=>window.print());</script>
-  <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/api.js"></script><script src="../../assets/js/edit-dialog.js"></script>
   <script src="../../assets/js/edit.js"></script>
   <script src="../../assets/js/theme.js"></script>
   <script src="../../assets/js/print.js"></script>
@@ -293,7 +293,7 @@
         notify(`السرير ${bed.code} أصبح متاحاً`);
         await load();
       } else if (bed.status === 'available') {
-        if (!window.confirm(`تحويل السرير ${bed.code} إلى صيانة؟`)) return;
+        if (!(await HospitalEdit.confirm({ title: 'صيانة السرير', message: `تحويل السرير ${bed.code} إلى صيانة؟`, confirmLabel: 'تحويل' }))) return;
         await api(`/beds/${bed.id}/status`, { status: 'maintenance' });
         notify(`السرير ${bed.code} تحت الصيانة`);
         await load();
@@ -426,8 +426,10 @@
 
     async function discharge() {
       if (!current) throw new Error('اختر إقامة أولاً');
-      const reason = window.prompt('سبب/ملخص الخروج', 'تحسن الحالة');
-      if (reason == null) return;
+      const vals = await HospitalEdit.ask({ title: 'اعتماد الخروج', saveLabel: 'اعتماد الخروج',
+        fields: [{ name: 'reason', label: 'سبب/ملخص الخروج', type: 'textarea', required: true, maxLength: 500, value: 'تحسن الحالة' }] });
+      if (!vals) return;
+      const reason = vals.reason;
       const out = await api(`/admissions/${current.id}/discharge`, { reason: reason.trim(), type: $('dischargeType').value });
       notify(out.finalInvoice
         ? `تم اعتماد الخروج وإرسال الفاتورة النهائية ${out.finalInvoice.invoiceNumber} (${out.finalInvoice.total}) للخزنة`

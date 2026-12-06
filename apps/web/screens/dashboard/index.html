@@ -137,7 +137,7 @@
   </div>
 
   <script src="../../assets/js/i18n.js"></script>
-  <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/api.js"></script><script src="../../assets/js/edit-dialog.js"></script>
   <script src="../../assets/js/print.js"></script>
   <script>
     // Load KPIs from API and render metric cards
@@ -216,7 +216,7 @@
           ['إشغال الأسرة', document.getElementById('bed-occ-value').textContent],
         ];
         HospitalPrint.printGenericReport('لوحة القيادة', 'ملخص يومي', [['التاريخ', new Date().toLocaleDateString('ar-EG-u-nu-latn'), '', '']], ['المؤشر','القيمة'], rows);
-      } catch(e){ alert(e.message); }
+      } catch(e){ HospitalEdit.notice({ title: 'تنبيه', message: e.message }); }
     });
     async function loadDashboard() {
       try {

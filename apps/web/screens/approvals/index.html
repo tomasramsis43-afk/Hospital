@@ -14,14 +14,14 @@
   <section class="approval-grid"><article class="approval-card"><h2>مسارات الاعتماد</h2><div id="workflows" class="approval-list"><div>جارٍ التحميل…</div></div></article><article class="approval-card"><h2>الطلبات قيد المراجعة</h2><div id="requests" class="approval-list"><div>جارٍ التحميل…</div></div></article></section>
   </div>
 </main></div>
-<script src="../../assets/js/i18n.js"></script><script src="../../assets/js/api.js"></script><script src="../../assets/js/nav.js"></script>
+<script src="../../assets/js/i18n.js"></script><script src="../../assets/js/api.js"></script><script src="../../assets/js/edit-dialog.js"></script><script src="../../assets/js/nav.js"></script>
 <script>
   const $ = (id) => document.getElementById(id); const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const say = (text, kind='success') => { $('message').className=kind; $('message').textContent=text; setTimeout(()=>{$('message').textContent='';},4000); };
   async function load(){ try { const [workflows, requests] = await Promise.all([api('/approvals/workflows'), api('/approvals/requests?status=pending')]);
     $('workflows').innerHTML = workflows.map((w)=>`<div class="approval-item"><header><strong>${esc(w.nameAr)}</strong><small>${esc(w.code)}</small></header><p class="muted">${esc(w.entityType)} · ${(w.steps||[]).length} مراحل</p>${(w.steps||[]).map((s)=>`<small>المرحلة ${s.stepNo}: ${esc(s.nameAr)} — ${esc(s.requiredRoleCode||s.requiredPermissionCode)}</small>`).join('<br>')}</div>`).join('') || '<div>لا توجد مسارات</div>';
     $('requests').innerHTML = requests.map((r)=>`<div class="approval-item"><header><strong>#${esc(r.id)} · ${esc(r.workflowCode)}</strong><small>${esc(r.status)}</small></header><p>الكيان: ${esc(r.entityType)} / ${esc(r.entityId)}<br>المرحلة الحالية: ${esc(r.currentStepNo)}${r.amount ? `<br>المبلغ: ${esc(r.amount)}` : ''}</p><div class="approval-actions"><button class="btn btn-primary" data-action="approve" data-id="${r.id}">اعتماد</button><button class="btn btn-secondary" data-action="return" data-id="${r.id}">إرجاع للتعديل</button><button class="btn btn-danger" data-action="reject" data-id="${r.id}">رفض</button></div></div>`).join('') || '<div>لا توجد طلبات معلقة</div>';
-    document.querySelectorAll('[data-action]').forEach((button)=>button.addEventListener('click',async()=>{const note=prompt('ملاحظة الإجراء (اختياري)')||undefined;try{await api(`/approvals/requests/${button.dataset.id}/action`,{action:button.dataset.action,note},{method:'POST'});say('تم تسجيل الإجراء');load();}catch(e){say(e.message||'تعذر تنفيذ الإجراء','error');}}));
+    document.querySelectorAll('[data-action]').forEach((button)=>button.addEventListener('click',async()=>{const vals=await HospitalEdit.ask({title:'ملاحظة الإجراء',saveLabel:'تنفيذ',fields:[{name:'note',label:'ملاحظة (اختياري)',type:'textarea',maxLength:500}]});if(!vals)return;const note=vals.note||undefined;try{await api(`/approvals/requests/${button.dataset.id}/action`,{action:button.dataset.action,note},{method:'POST'});say('تم تسجيل الإجراء');load();}catch(e){say(e.message||'تعذر تنفيذ الإجراء','error');}}));
   } catch(e){say(e.message||'تعذر تحميل الاعتمادات','error');} }
   $('refresh')?.addEventListener('click',load); load();
 </script></body></html>

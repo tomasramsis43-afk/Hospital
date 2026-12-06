@@ -191,7 +191,7 @@
     </main>
   </div>
   <script src="../../assets/js/i18n.js"></script>
-  <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/api.js"></script><script src="../../assets/js/edit-dialog.js"></script>
   <script src="../../assets/js/edit.js"></script>
   <script src="../../assets/js/print.js"></script>
   <script src="../../assets/js/theme.js"></script>
@@ -315,7 +315,7 @@
       } catch (err) { $('profileErr').textContent = err.message; } finally { $('profileSave').disabled = false; }
     });
     $('endConfirm').addEventListener('click', async () => {
-      if (!fileEmployee || !confirm(`تأكيد إنهاء خدمة ${fileEmployee.fullName}؟ يبقى ملفه محفوظاً ويخرج من الحضور والرواتب.`)) return;
+      if (!fileEmployee || !(await HospitalEdit.confirm({ title: 'إنهاء الخدمة', message: `تأكيد إنهاء خدمة ${fileEmployee.fullName}؟ يبقى ملفه محفوظاً ويخرج من الحضور والرواتب.`, confirmLabel: 'إنهاء الخدمة' }))) return;
       try {
         const r = await api(`/hr/employees/${fileEmployee.id}/terminate`, { date: $('pEndDate').value || undefined, reason: $('pEndReason').value });
         msg('تم إنهاء الخدمة' + (r.accountStillActive ? ' · الموظف له حساب على النظام، أوقفه من الإعدادات' : ''));
@@ -361,7 +361,7 @@
         const act = (label, path, confirmText) => {
           const b = document.createElement('button'); b.className = 'btn'; b.type = 'button'; b.textContent = label;
           b.onclick = async () => {
-            if (confirmText && !confirm(confirmText)) return;
+            if (confirmText && !(await HospitalEdit.confirm({ title: label, message: confirmText, confirmLabel: 'تأكيد' }))) return;
             try { await api(`/hr/leaves/${l.id}/${path}`, {}); msg(label + ': تم'); await Promise.all([loadLeaves(), showLeaveBalance()]); }
             catch (err) { $('leaveErr').textContent = err.message; }
           };
@@ -593,7 +593,7 @@
 
     async function disburse(id, method) {
       const label = method === 'cash' ? 'الصندوق' : 'البنك';
-      if (!confirm('تأكيد صرف المسير من ' + label + ' وترحيل القيد؟')) return;
+      if (!(await HospitalEdit.confirm({ title: 'صرف المسير', message: 'تأكيد صرف المسير من ' + label + ' وترحيل القيد؟', confirmLabel: 'صرف' }))) return;
       try {
         const res = await api('/hr/payroll/' + id + '/pay', { method });
         msg('تم الصرف' + (res.journal ? ' · قيد ' + res.journal : ''));

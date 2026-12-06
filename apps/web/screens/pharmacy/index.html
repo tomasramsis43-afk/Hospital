@@ -198,7 +198,7 @@
     </div>
   </main></div>
   <script src="../../assets/js/i18n.js"></script>
-  <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/api.js"></script><script src="../../assets/js/edit-dialog.js"></script>
   <script src="../../assets/js/edit.js"></script>
   <script src="../../assets/js/print.js"></script>
   <script>
@@ -310,8 +310,9 @@
         voidBtn.className = 'btn'; voidBtn.type = 'button'; voidBtn.textContent = 'إلغاء';
         voidBtn.onclick = async () => {
           if (s.status !== 'completed') return;
-          if (!confirm('إلغاء الفاتورة وإرجاع المخزون؟')) return;
-          const reason = prompt('سبب الإلغاء') || 'إلغاء';
+          const vals = await HospitalEdit.ask({ title: 'إلغاء الفاتورة', message: 'سيتم إرجاع المخزون.', saveLabel: 'إلغاء الفاتورة', fields: [HospitalEdit.reasonField('سبب الإلغاء')] });
+          if (!vals) return;
+          const reason = vals.reason;
           await api('/pharmacy/sales/' + s.id + '/void', { reason });
           msg('تم الإلغاء');
           await Promise.all([loadDash(), loadSales(), loadExp()]);

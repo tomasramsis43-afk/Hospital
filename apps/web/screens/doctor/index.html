@@ -145,7 +145,7 @@
   </div>
 
   <script src="../../assets/js/i18n.js"></script>
-  <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/api.js"></script><script src="../../assets/js/edit-dialog.js"></script>
   <script src="../../assets/js/edit.js"></script>
   <script src="../../assets/js/print.js"></script>
   <script>
@@ -266,7 +266,7 @@
                 save: (payload) => Edit.patch(`/emr/notes/${n.id}`, payload)
               });
               if (done) await openEncounter(current.visit.id);
-            } catch (e) { alert(e.message); }
+            } catch (e) { HospitalEdit.notice({ title: 'تنبيه', message: e.message }); }
           });
           head.append(eb);
         }
@@ -308,8 +308,9 @@
           const cancel = el('button', 'mini', 'إلغاء');
           cancel.type = 'button';
           cancel.addEventListener('click', () => run(cancel, async () => {
-            const reason = window.prompt('سبب الإلغاء');
-            if (!reason || !reason.trim()) return;
+            const vals = await HospitalEdit.ask({ title: 'إلغاء الطلب', saveLabel: 'إلغاء الطلب', fields: [HospitalEdit.reasonField('سبب الإلغاء')] });
+            if (!vals) return;
+            const reason = vals.reason;
             await api(`/orders/${o.id}/status`, { status: 'cancelled', note: reason.trim() });
             notify('تم إلغاء الطلب');
             await openEncounter(current.visit.id);

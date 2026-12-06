@@ -88,7 +88,7 @@
   </main></div>
   <script src="../../assets/js/i18n.js"></script>
   <script>document.getElementById('printPageBtn')?.addEventListener('click',()=>window.print());</script>
-  <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/api.js"></script><script src="../../assets/js/edit-dialog.js"></script>
   <script src="../../assets/js/edit.js"></script>
   <script src="../../assets/js/theme.js"></script>
   <script src="../../assets/js/print.js"></script>
@@ -105,7 +105,7 @@
         const tdAct=document.createElement('td');
         const del=document.createElement('button');
         del.className='btn';del.type='button';del.textContent='حذف';del.style.fontSize='.75rem';del.style.padding='4px 10px';
-        del.onclick=async()=>{if(!confirm(`تأكيد حذف الجهاز ${a.code}؟`))return;try{await api(`/equipment/${a.id}`,null,{method:'DELETE'});msg('تم الحذف');await loadAll();await loadMaint();}catch(e){msg(e.message,true);}};
+        del.onclick=async()=>{if(!(await HospitalEdit.confirm({title:'حذف الجهاز',message:`تأكيد حذف الجهاز ${a.code}؟`,confirmLabel:'حذف'})))return;try{await api(`/equipment/${a.id}`,null,{method:'DELETE'});msg('تم الحذف');await loadAll();await loadMaint();}catch(e){msg(e.message,true);}};
         const ed=document.createElement('button');
         ed.className='btn';ed.type='button';ed.textContent='تعديل';ed.style.fontSize='.75rem';ed.style.padding='4px 10px';
         ed.onclick=async()=>{try{const r=await Edit.open({title:'تعديل الجهاز '+a.code,values:a,fields:[
