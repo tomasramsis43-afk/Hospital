@@ -112,6 +112,10 @@ test('search ignores hamza, teh marbuta and word order; duplicates are caught', 
   const mk = (extra) => call('/api/patients', { fullName: 'أحمد إبراهيم السيد', phone: '01011110000', ...extra }, t);
   const first = await mk({ nationalId: '29001010101010' });
   assert.strictEqual(first.status, 201);
+  // birth date and sex come from the national id when reception leaves them empty
+  const derived = await getPool().query('SELECT date_of_birth::text AS d, gender FROM patients WHERE id = $1', [first.body.id]);
+  assert.strictEqual(derived.rows[0].d, '1990-01-01');
+  assert.strictEqual(derived.rows[0].gender, 'male');
 
   const found = await call('/api/patients?q=' + encodeURIComponent('ابراهيم احمد'), null, t);
   assert.ok(found.body.some((p) => p.id === first.body.id));

@@ -71,7 +71,14 @@ test('payroll: accrue on approve, pay from bank once, block the wrong roles', as
   const draft = await call('/api/hr/payroll/generate', { year, month, workingDays: 30 }, adminToken);
   assert.strictEqual(draft.status, 201, JSON.stringify(draft.body));
   assert.strictEqual(draft.body.status, 'draft');
-  assert.ok(Number(draft.body.totalNet) >= 3000);
+  assert.ok(Number(draft.body.totalNet) >= 2670);
+  const run = await call(`/api/hr/payroll/${draft.body.id}`, null, adminToken);
+  const mine = run.body.lines.find((l) => l.employeeCode === `E-${suffix}`);
+  assert.ok(mine, 'employee line missing');
+  assert.strictEqual(mine.gross, 3000);
+  assert.strictEqual(mine.insuranceEmployee, 330);
+  assert.strictEqual(mine.incomeTax, 0);
+  assert.strictEqual(mine.net, 2670);
 
   const tooSoon = await call(`/api/hr/payroll/${draft.body.id}/pay`, { method: 'bank' }, accountantToken);
   assert.strictEqual(tooSoon.status, 409);
@@ -104,7 +111,36 @@ test('payroll: accrue on approve, pay from bank once, block the wrong roles', as
   );
   const byKey = Object.fromEntries(lines.rows.map((r) => [`${r.reference_type}:${r.account_code}`, r]));
   assert.ok(byKey['payroll_accrual:5300'].debit >= 3000);
-  assert.ok(byKey['payroll_accrual:2410'].credit >= 3000);
+  assert.ok(byKey['payroll_accrual:2410'].credit >= 2670);
+  assert.ok(byKey['payroll_accrual:2420'].credit >= 330);
   assert.strictEqual(byKey['payroll_payment:2410'].debit, byKey['payroll_accrual:2410'].credit);
   assert.strictEqual(byKey['payroll_payment:1200'].credit, byKey['payroll_payment:2410'].debit);
+});
+
+test('payroll: absence days no longer block approval', async () => {
+  const code = `A-${suffix}`;
+  const emp = await call('/api/hr/employees', {
+    employeeCode: code, fullName: 'موظف بغياب', department: 'مختبر', baseSalary: 3000
+  }, adminToken);
+  assert.strictEqual(emp.status, 201, JSON.stringify(emp.body));
+  const pool = getPool();
+  const periodYear = year + 1;
+  for (let day = 1; day <= 30; day += 1) {
+    const absent = day > 28;
+    await pool.query(
+      `INSERT INTO attendance_records (employee_id, work_date, check_in_at, status, branch_id)
+       VALUES ($1, make_date($2,$3,$4), $5, $6, 1)`,
+      [emp.body.id, periodYear, 6, day, absent ? null : new Date(Date.UTC(periodYear, 5, day, 8)), absent ? 'absent' : 'present']
+    );
+  }
+  const draft = await call('/api/hr/payroll/generate', { year: periodYear, month: 6, workingDays: 30 }, adminToken);
+  assert.strictEqual(draft.status, 201, JSON.stringify(draft.body));
+  const run = await call(`/api/hr/payroll/${draft.body.id}`, null, adminToken);
+  const mine = run.body.lines.find((l) => l.employeeCode === code);
+  assert.strictEqual(mine.gross, 3000);
+  assert.strictEqual(mine.absenceDeduction, 200);
+  assert.strictEqual(mine.insuranceEmployee, 330);
+  assert.strictEqual(mine.net, 2470);
+  const approved = await call(`/api/hr/payroll/${draft.body.id}/approve`, {}, adminToken);
+  assert.strictEqual(approved.status, 200, JSON.stringify(approved.body));
 });

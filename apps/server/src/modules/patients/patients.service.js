@@ -17,6 +17,7 @@ const audit = require('../../core/audit/audit');
 const outbox = require('../../jobs/outbox-relay');
 const { normalizeArabic } = require('../../core/arabic/normalize');
 const { encrypt, decrypt, blindIndex } = require('../../core/crypto/fieldCrypto');
+const { parseNationalId } = require('../../core/egypt/nationalId');
 
 // Temporary store for foundation stage
 const patients = new Map();
@@ -158,6 +159,9 @@ async function registerPatientDb(data, user) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'الاسم ورقم الهاتف مطلوبان', 400);
   }
   const pool = getPool();
+  const idInfo = parseNationalId(nationalId);
+  const birthDate = dateOfBirth || idInfo?.dateOfBirth || null;
+  const sex = gender || idInfo?.gender || null;
   const nationalIdBidx = nationalId ? blindIndex(nationalId) : null;
   if (nationalId) {
     const dup = await pool.query(
@@ -187,7 +191,7 @@ async function registerPatientDb(data, user) {
          date_of_birth, gender, address, blood_type, allergies, branch_id, created_by)
        VALUES ('MRN' || lpad(nextval('mrn_seq')::text, 8, '0'), $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
       [fullName.trim(), phone, nationalId ? encrypt(nationalId) : null, nationalIdBidx,
-        dateOfBirth || null, gender || null, address || null,
+        birthDate, sex, address || null,
         bloodType || null, Array.isArray(allergies) ? allergies : [], branchId, Number.isInteger(user?.id) ? user.id : null]
     );
     const created = rowToPatient(res.rows[0]);

@@ -234,11 +234,11 @@
           const d = $('payDetail');
           d.innerHTML = '<h3>تفاصيل ' + full.year + '-' + full.month + '</h3>';
           const t = document.createElement('table');
-          t.innerHTML = '<thead><tr><th>الموظف</th><th>أساسي</th><th>حضور</th><th>غياب</th><th>صافي</th></tr></thead>';
+          t.innerHTML = '<thead><tr><th>الموظف</th><th>أساسي</th><th>حضور</th><th>غياب</th><th>خصم غياب</th><th>تأمينات</th><th>ضريبة</th><th>صافي</th></tr></thead>';
           const body = document.createElement('tbody');
           for (const l of full.lines) {
             const row = document.createElement('tr');
-            row.innerHTML = html`<td>${l.fullName}</td><td>${l.baseSalary}</td><td>${l.presentDays}</td><td>${l.absentDays}</td><td>${l.net}</td>`;
+            row.innerHTML = html`<td>${l.fullName}</td><td>${l.baseSalary}</td><td>${l.presentDays}</td><td>${l.absentDays}</td><td>${l.absenceDeduction}</td><td>${l.insuranceEmployee}</td><td>${l.incomeTax}</td><td>${l.net}</td>`;
             body.append(row);
           }
           t.append(body); d.append(t);

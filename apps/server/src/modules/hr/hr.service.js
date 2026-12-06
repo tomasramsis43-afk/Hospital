@@ -5,6 +5,7 @@ const { AppError, ErrorCodes } = require('../../core/errors/AppError');
 const { isDatabaseMock, withTransaction, withUserContext } = require('../../core/db/pool');
 const audit = require('../../core/audit/audit');
 const ledger = require('../ledger/ledger.service');
+const egyptPayroll = require('../../core/egypt/payrollRules');
 
 const branchOf = (user) => user?.branchId || 1;
 function requireDb() {
@@ -208,7 +209,8 @@ async function markAbsent(employeeId, user, notes = null) {
 
 /**
  * Generate/rebuild draft payroll for year-month.
- * Net = base * (presentDays / workingDays) with absent deduction; present = status present with check-in.
+ * Gross = base salary. Deductions = absence + employee social insurance + income tax (Egyptian rules,
+ * see core/egypt/payrollRules.js). Net = gross - deductions. Present = status present with check-in.
  */
 async function generatePayroll({ year, month, workingDays = 30 }, user) {
   requireDb();
@@ -259,16 +261,21 @@ async function generatePayroll({ year, month, workingDays = 30 }, user) {
       const base = Number(e.base_salary) || 0;
       // If no attendance recorded, assume full month (avoid zeroing everyone before attendance use)
       const ratio = (presentDays + absentDays) === 0 ? 1 : Math.min(1, presentDays / wd);
-      const gross = Math.round(base * ratio * 100) / 100;
-      const deductions = Math.round((base - gross) * 100) / 100;
-      const net = gross;
+      const earned = egyptPayroll.round2(base * ratio);
+      const absenceDeduction = egyptPayroll.round2(base - earned);
+      const { insuranceEmployee, insuranceEmployer, incomeTax } = egyptPayroll.calculate({ base, earned });
+      const gross = egyptPayroll.round2(base);
+      const deductions = egyptPayroll.round2(absenceDeduction + insuranceEmployee + incomeTax);
+      const net = egyptPayroll.round2(gross - deductions);
       totalGross += gross;
       totalDed += deductions;
       totalNet += net;
       await client.query(
-        `INSERT INTO payroll_lines (run_id, employee_id, base_salary, present_days, absent_days, gross, deductions, net)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-        [runId, e.id, base, presentDays, absentDays, gross, deductions, net]
+        `INSERT INTO payroll_lines (run_id, employee_id, base_salary, present_days, absent_days, gross, deductions, net,
+           absence_deduction, insurance_employee, insurance_employer, income_tax)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+        [runId, e.id, base, presentDays, absentDays, gross, deductions, net,
+          absenceDeduction, insuranceEmployee, insuranceEmployer, incomeTax]
       );
     }
     const { rows } = await client.query(
@@ -310,7 +317,9 @@ async function getPayrollRun(id, user) {
         employeeId: l.employee_id, employeeCode: l.employee_code, fullName: l.full_name,
         department: l.department, baseSalary: Number(l.base_salary),
         presentDays: l.present_days, absentDays: l.absent_days,
-        gross: Number(l.gross), deductions: Number(l.deductions), net: Number(l.net)
+        gross: Number(l.gross), deductions: Number(l.deductions), net: Number(l.net),
+        absenceDeduction: Number(l.absence_deduction), insuranceEmployee: Number(l.insurance_employee),
+        insuranceEmployer: Number(l.insurance_employer), incomeTax: Number(l.income_tax)
       }))
     };
   });
