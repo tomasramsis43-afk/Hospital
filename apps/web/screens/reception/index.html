@@ -115,11 +115,6 @@
     <main class="main-content">
       <div class="page-content">
         <p class="message" id="message" role="status"></p>
-        <div id="setupBanner" class="retpanel" hidden style="border-color:#cda62f;background:rgba(205,166,47,.12)">
-          <h3 style="color:#7a6212">النظام غير مكتمل الإعداد</h3>
-          <p class="muted" id="setupBannerText" style="margin:0 0 8px"></p>
-          <a class="btn btn-primary" href="../setup/">فتح مسار التشغيل بالترتيب</a>
-        </div>
         <div class="kpis" id="kpis"></div>
         <div class="retbar" id="retBar" hidden></div>
 
@@ -317,19 +312,6 @@
         const list = await api('/specialties');
         if (Array.isArray(list) && list.length) SPECIALTIES = list;
       } catch (_) {}
-    }
-    async function loadSetupStatus() {
-      const banner = $('setupBanner');
-      if (!banner) return;
-      try {
-        const st = await api('/setup/checklist');
-        if (st.ready) { banner.hidden = true; return; }
-        banner.hidden = false;
-        const missing = (st.steps || []).filter((s) => !s.done && s.id !== 'schedules').map((s) => s.title);
-        $('setupBannerText').textContent = missing.length
-          ? ('ينقص: ' + missing.join(' · ') + ' — اربط التخصصات بالأطباء والأسعار قبل استقبال المرضى')
-          : 'أكمل مسار التشغيل لربط التخصصات والأطباء والجداول';
-      } catch (_) { banner.hidden = true; }
     }
     window.__invs = [];
     window.__apptCount = 0;
@@ -1372,7 +1354,6 @@
       $('apptDate').value = new Date().toLocaleDateString('en-CA');
       renderChips();
       await loadSpecialtiesMaster();
-      loadSetupStatus().catch(() => {});
       return Promise.all([loadQueue(), loadServices(), loadInvoices(), loadAppts(), loadVisitDoctors(), loadOnline()]);
     }).catch((e) => notify(e.message, true));
     setInterval(() => { if (!document.hidden) { loadInvoices().catch(() => {}); loadQueue().catch(() => {}); } }, 12000);
