@@ -80,16 +80,25 @@ test('HR physicians without user accounts appear in the clinic schedule director
   }, tok.cs_admin);
   assert.equal(invalid.status, 400);
   const created = await call('/api/hr/employees', {
-    employeeCode: `HR-DOC-${Date.now()}`, fullName: 'طبيب HR بدون حساب', department: 'العيادات',
+    employeeCode: `HR-DOC-${Date.now()}`, fullName: 'طبيب HR بدون حساب', department: 'جلدية', jobTitle: 'طبيب',
     isDoctor: true, specialties: ['جلدية']
   }, tok.cs_admin);
   assert.equal(created.status, 201, JSON.stringify(created.body));
   assert.equal(created.body.isDoctor, true);
   assert.deepEqual(created.body.specialties, ['جلدية']);
+  assert.deepEqual(created.body.specialtyCodes, ['DERMATOLOGY']);
+  const assignments = await getPool().query(
+    `SELECT source_column, specialty_code, is_primary FROM employee_specialty_assignments
+      WHERE employee_id = $1 ORDER BY source_column`, [created.body.id]);
+  assert.deepEqual(assignments.rows, [
+    { source_column: 'department', specialty_code: 'DERMATOLOGY', is_primary: true },
+    { source_column: 'specialties', specialty_code: 'DERMATOLOGY', is_primary: false }
+  ]);
 
   const directory = await call('/api/hr/doctors', null, tok.cs_admin);
   assert.equal(directory.status, 200);
   assert.ok(directory.body.some((d) => d.employeeId === created.body.id && d.doctorType === 'employee'));
+  assert.deepEqual(directory.body.find((d) => d.employeeId === created.body.id).specialtyCodes, ['DERMATOLOGY']);
 
   const createdSchedule = await call('/api/clinic-schedules', {
     doctorEmployeeId: created.body.id, specialty: 'جلدية', weekday,

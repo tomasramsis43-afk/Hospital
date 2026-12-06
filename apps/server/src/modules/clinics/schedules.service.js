@@ -75,7 +75,15 @@ async function createSchedule(data, user) {
       let doc;
       if (doctorEmployeeId) {
         const found = await client.query(
-          `SELECT id, full_name, specialties FROM employees WHERE id = $1 AND branch_id = $2 AND is_active = true AND is_doctor = true`,
+          `SELECT e.id, e.full_name,
+                  COALESCE((
+                    SELECT array_agg(DISTINCT m.name_ar::text ORDER BY m.name_ar::text)
+                      FROM employee_specialty_assignments esa
+                      JOIN medical_specialties m ON m.code = esa.specialty_code AND m.is_active = true
+                     WHERE esa.employee_id = e.id
+                  ), e.specialties) AS specialties
+             FROM employees e
+            WHERE e.id = $1 AND e.branch_id = $2 AND e.is_active = true AND e.is_doctor = true`,
           [doctorEmployeeId, branchOf(user)]);
         doc = found.rows[0];
         if (!doc) throw new AppError(ErrorCodes.NOT_FOUND, 'طبيب HR غير موجود أو غير مفعل', 404);
