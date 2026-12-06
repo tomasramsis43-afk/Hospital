@@ -65,26 +65,9 @@
     .tag.er{color:#a84a43;border-color:#a84a43}.tag.ok{color:#4f735c;border-color:#4f735c}.tag.wr{color:#92400e;border-color:#92400e}
     .step{display:flex;align-items:center;gap:4px}
     .step button{width:28px;height:28px;border-radius:8px;border:1px solid var(--color-border);background:var(--color-surface);cursor:pointer;color:inherit}
-    .sumbox{background:var(--color-surface-soft);border-radius:12px;padding:12px;margin-top:8px;border:1px solid var(--color-border)}
-    .sumbox .sum-head{font-weight:700;margin-bottom:6px;color:#2e4a3b}
-    .sumbox div{display:flex;justify-content:space-between;padding:3px 0;gap:8px}
+    .sumbox{background:var(--color-surface-soft);border-radius:12px;padding:10px;margin-top:8px}
+    .sumbox div{display:flex;justify-content:space-between;padding:3px 0}
     .sumbox .tot{font-weight:700;border-top:1px dashed var(--color-border);margin-top:4px;padding-top:6px}
-    .sumbox .warn{color:#92400e;font-size:.88rem}
-    .sumbox .ok{color:#4f735c;font-size:.88rem}
-    .sum-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
-    .altbox{border:1px dashed #cda62f;background:rgba(205,166,47,.08);border-radius:12px;padding:10px;margin:8px 0;display:none}
-    .altbox.open{display:block}
-    .altbox h4{margin:0 0 8px;font-size:.9rem}
-    .altchip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--color-border);background:var(--color-surface);border-radius:999px;padding:6px 12px;margin:4px;cursor:pointer;font:inherit;font-weight:600}
-    .altchip:hover{border-color:#2e4a3b}
-    .retpanel{background:rgba(168,74,67,.08);border:1px solid #a84a43;border-radius:14px;padding:12px;margin-bottom:var(--space-4)}
-    .retpanel h3{margin:0 0 8px;font-size:1rem;color:#a84a43}
-    .retcard{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;background:var(--color-surface);border-radius:10px;padding:10px 12px;margin-top:8px;border:1px solid rgba(168,74,67,.25)}
-    .appt-board{display:flex;flex-direction:column;gap:10px}
-    .appt-hour{border:1px solid var(--color-border);border-radius:12px;overflow:hidden}
-    .appt-hour-h{background:var(--color-surface-soft);padding:6px 12px;font-weight:700;font-size:.85rem}
-    .appt-row{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 12px;border-top:1px solid var(--color-border)}
-    .appt-row .actions-inline{display:flex;gap:6px;flex-wrap:wrap}
     .hint{display:flex;flex-wrap:wrap;gap:10px;font-size:.78rem;color:var(--color-text-muted);margin-top:6px}
     kbd{border:1px solid var(--color-border);border-radius:6px;padding:0 6px;font-size:.72rem}
     .qboard{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
@@ -132,12 +115,13 @@
     <main class="main-content">
       <div class="page-content">
         <p class="message" id="message" role="status"></p>
-        <div class="kpis" id="kpis"></div>
-        <div class="retpanel" id="retPanel" hidden>
-          <h3>فواتير مرتجعة من الخزنة</h3>
-          <p class="muted" style="margin:0">عدّل الفاتورة أو أعد إرسالها بعد معالجة سبب الإرجاع.</p>
-          <div id="retList"></div>
+        <div id="setupBanner" class="retpanel" hidden style="border-color:#cda62f;background:rgba(205,166,47,.12)">
+          <h3 style="color:#7a6212">النظام غير مكتمل الإعداد</h3>
+          <p class="muted" id="setupBannerText" style="margin:0 0 8px"></p>
+          <a class="btn btn-primary" href="../setup/">فتح مسار التشغيل بالترتيب</a>
         </div>
+        <div class="kpis" id="kpis"></div>
+        <div class="retbar" id="retBar" hidden></div>
 
         <div class="desk">
           <section class="panel" id="mainBox">
@@ -211,12 +195,8 @@
                 <div class="muted" id="slotHint">اختر الطبيب والتاريخ لعرض الأوقات المتاحة</div>
                 <div class="slots" id="slotGrid" role="group" aria-label="الأوقات المتاحة"></div>
               </div>
-              <div class="altbox" id="altDoctors" aria-live="polite"></div>
               <div class="sumbox" id="visitSummary" hidden></div>
-              <div class="actions">
-                <button class="btn btn-primary" type="submit" id="visitSubmit">إرسال للخزنة (Enter)</button>
-                <button class="btn" type="button" id="printVisitSlip">طباعة إيصال انتظار</button>
-              </div>
+              <div class="actions"><button class="btn btn-primary" type="submit" id="visitSubmit">إرسال للخزنة (Enter)</button></div>
             </form>
 
             <form class="box-section" id="erForm" hidden>
@@ -273,13 +253,12 @@
             </div>
 
             <div class="box-section">
-              <div class="panel-title"><span>جدول مواعيد اليوم</span>
+              <div class="panel-title"><span>مواعيد اليوم</span>
                 <div class="actions" style="margin:0">
                   <input id="apptDate" type="date" />
                   <button class="btn" type="button" id="refreshAppt">تحديث</button>
                 </div>
               </div>
-              <p class="muted" style="margin:0 0 8px">حضور سريع · إلغاء · لم يحضر — مجمّع حسب الساعة</p>
               <div id="apptList" class="muted">—</div>
             </div>
           </section>
@@ -332,7 +311,26 @@
     let coverPct = 0;
     let openVisits = [];
     let editingInvoice = null;
-    const SPECIALTIES = ['عام', 'باطنة', 'أطفال', 'جراحة', 'عظام', 'نساء وتوليد', 'جلدية'];
+    let SPECIALTIES = ['عام', 'باطنة', 'أطفال', 'جراحة', 'عظام', 'نساء وتوليد', 'جلدية'];
+    async function loadSpecialtiesMaster() {
+      try {
+        const list = await api('/specialties');
+        if (Array.isArray(list) && list.length) SPECIALTIES = list;
+      } catch (_) {}
+    }
+    async function loadSetupStatus() {
+      const banner = $('setupBanner');
+      if (!banner) return;
+      try {
+        const st = await api('/setup/checklist');
+        if (st.ready) { banner.hidden = true; return; }
+        banner.hidden = false;
+        const missing = (st.steps || []).filter((s) => !s.done && s.id !== 'schedules').map((s) => s.title);
+        $('setupBannerText').textContent = missing.length
+          ? ('ينقص: ' + missing.join(' · ') + ' — اربط التخصصات بالأطباء والأسعار قبل استقبال المرضى')
+          : 'أكمل مسار التشغيل لربط التخصصات والأطباء والجداول';
+      } catch (_) { banner.hidden = true; }
+    }
     window.__invs = [];
     window.__apptCount = 0;
     const cats = [
@@ -662,41 +660,10 @@
         const sp = document.createElement('span'); sp.className = 'muted'; sp.textContent = label;
         d.append(b, sp); box.append(d);
       }
-      renderReturnedPanel(inv.filter((i) => i.status === 'returned'));
-    }
-
-    function renderReturnedPanel(list) {
-      const panel = $('retPanel');
-      const box = $('retList');
-      if (!panel || !box) return;
-      panel.hidden = !list.length;
-      box.replaceChildren();
-      if (!list.length) return;
-      for (const inv of list.slice(0, 12)) {
-        const card = document.createElement('div');
-        card.className = 'retcard';
-        const left = document.createElement('div');
-        left.innerHTML = html`<strong>${inv.invoiceNumber}</strong> · ${money(inv.total)}
-          <div class="muted">${inv.patientName || ''}${inv.returnReason ? ' · السبب: ' + inv.returnReason : ''}</div>`;
-        const actions = document.createElement('div');
-        actions.style.display = 'flex';
-        actions.style.gap = '6px';
-        const edit = document.createElement('button');
-        edit.className = 'btn btn-primary';
-        edit.type = 'button';
-        edit.textContent = 'تعديل وإعادة إرسال';
-        edit.addEventListener('click', () => run(edit, () => startInvoiceEdit(inv)));
-        const jump = document.createElement('button');
-        jump.className = 'btn';
-        jump.type = 'button';
-        jump.textContent = 'عرض في الصندوق';
-        jump.addEventListener('click', () => {
-          $('queueBox')?.scrollIntoView({ behavior: 'smooth' });
-        });
-        actions.append(edit, jump);
-        card.append(left, actions);
-        box.append(card);
-      }
+      const ret = inv.filter((i) => i.status === 'returned');
+      const bar = $('retBar');
+      bar.hidden = !ret.length;
+      if (ret.length) bar.textContent = `⚠ ${ret.length} فاتورة مرتجعة من الخزنة تحتاج تعديلاً وإعادة إرسال`;
     }
 
     async function loadQueue() {
@@ -952,7 +919,10 @@
       const date = $('visitDate').value;
       if (!provider || !date) { $('slotHint').textContent = 'اختر الطبيب والتاريخ لعرض الأوقات المتاحة'; return; }
       const [providerType, rawId] = provider.split(':');
-      const doctorParam = providerType === 'employee' ? `doctorEmployeeId=${encodeURIComponent(rawId)}` : `doctorId=${encodeURIComponent(rawId)}`;
+      const specialty = encodeURIComponent($('visitSpecialty').value || $('visitSpecFilter').value || 'عام');
+      const doctorParam = providerType === 'employee'
+        ? `doctorEmployeeId=${encodeURIComponent(rawId)}&specialty=${specialty}`
+        : `doctorId=${encodeURIComponent(rawId)}&specialty=${specialty}`;
       const slots = await api(`/appointments/availability?${doctorParam}&date=${encodeURIComponent(date)}`);
       if (seq !== slotSeq) return; // a newer request replaced this one
       const free = slots.filter((x) => x.status === 'free').length;
@@ -972,149 +942,35 @@
         });
         box.append(b);
       }
-      suggestAlternatives().catch(() => {});
     }
-    function queueEstimate(specialty, doctorKey) {
-      const waiting = (openVisits || []).filter((v) => {
-        if (v.queueStatus !== 'waiting' && v.queueStatus !== 'called') return false;
-        if (specialty && v.specialty && v.specialty !== specialty) return false;
-        return true;
-      });
-      return waiting.length;
-    }
-
     function renderVisitSummary() {
       const box = $('visitSummary');
       const doctor = visitDoctors.find((d) => d.key === $('visitDoctor').value);
       const service = visitService();
-      const specialty = $('visitSpecialty').value || $('visitSpecFilter').value || '';
       if (!patient || !doctor) { box.hidden = true; return; }
       box.replaceChildren();
-      const head = document.createElement('div');
-      head.className = 'sum-head';
-      head.textContent = 'ملخص قبل الإرسال';
-      box.append(head);
       const line = (label, val, cls) => { const r = document.createElement('div'); if (cls) r.className = cls; const x = document.createElement('span'); x.textContent = label; const y = document.createElement('span'); y.textContent = val; r.append(x, y); box.append(r); };
-      line('المريض', patient.fullName + (patient.mrn ? ' · ' + patient.mrn : ''));
+      line('المريض', patient.fullName);
       line('الطبيب', doctor.fullName);
-      line('التخصص', specialty || '—');
-      line('نوع الكشف', $('visitKind').value === 'consultation' ? 'استشارة' : 'كشف');
-      line('النمط', visitMode === 'book' ? 'حجز موعد' : 'كشف الآن');
       if (visitMode === 'book') {
-        line('الموعد', selectedSlot ? `${$('visitDate').value} · ${new Date(selectedSlot.startsAt).toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit' })}` : 'لم يُحدد بعد', selectedSlot ? '' : 'warn');
-      }
-      const ahead = queueEstimate(specialty, doctor.key);
-      if (visitMode === 'now') {
-        line('تقدير الانتظار', ahead === 0 ? 'لا يوجد منتظرون حالياً' : `حوالي ${ahead} قبل هذا المريض`, ahead > 5 ? 'warn' : 'ok');
+        line('الموعد', selectedSlot ? `${$('visitDate').value} · ${new Date(selectedSlot.startsAt).toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit' })}` : 'لم يُحدد بعد');
       }
       if (service) {
         const price = Number(service.price);
-        line('سعر الخدمة', money(price));
         if (coverPct) line(`حصة التأمين (${coverPct}%)`, '−' + money(price * coverPct / 100));
         line('المستحق على المريض', money(price - (coverPct ? price * coverPct / 100 : 0)), 'tot');
-      } else {
-        line('السعر', 'لا توجد خدمة مطابقة لهذا التخصص/النوع', 'warn');
       }
       box.hidden = false;
-      suggestAlternatives().catch(() => {});
-    }
-
-    function printVisitSlipNow() {
-      const doctor = visitDoctors.find((d) => d.key === $('visitDoctor').value);
-      if (!patient || !doctor) { notify('اختر المريض والطبيب أولاً', true); return; }
-      const specialty = $('visitSpecialty').value || $('visitSpecFilter').value || '';
-      const ahead = queueEstimate(specialty, doctor.key);
-      HospitalPrint.printSlip({
-        title: visitMode === 'book' ? 'إيصال حجز / انتظار' : 'إيصال انتظار الاستقبال',
-        rows: [
-          ['المريض', patient.fullName],
-          ['الرقم الطبي', patient.mrn || '—'],
-          ['التخصص', specialty || '—'],
-          ['الطبيب', doctor.fullName],
-          ['التاريخ', $('visitDate').value || new Date().toLocaleDateString('en-CA')],
-          ['النمط', visitMode === 'book' ? 'موعد محجوز' : 'كشف فوري'],
-          ['منتظرو العيادة الآن', String(ahead)]
-        ],
-        note: visitMode === 'book' ? 'احضر قبل الموعد بـ 15 دقيقة' : 'توجه للخزنة إن لزم ثم انتظر النداء'
-      });
-    }
-
-    async function suggestAlternatives() {
-      const box = $('altDoctors');
-      if (!box) return;
-      box.classList.remove('open');
-      box.replaceChildren();
-      const specialty = ($('visitSpecialty').value || $('visitSpecFilter').value || '').trim();
-      const currentKey = $('visitDoctor').value;
-      if (!specialty) return;
-      // Doctor absent today?
-      let absent = false;
-      const today = todayStr();
-      const day = (clinicDays || []).find((d) => d.date === today);
-      if (day && currentKey) {
-        const clinics = day.clinics || [];
-        const mine = clinics.find((c) => {
-          const id = c.doctorType === 'employee' ? `employee:${c.doctorEmployeeId}` : (c.doctorId ? `user:${c.doctorId}` : '');
-          return id === currentKey || (c.doctorEmployeeId && currentKey === `employee:${c.doctorEmployeeId}`);
-        });
-        if (mine && (mine.status === 'absent' || clinicDoctor(mine)?.cover)) absent = true;
-        // if schedule says absent without cover
-        if (mine && mine.status === 'absent') absent = true;
-      }
-      // Booking mode with no free slots
-      let noSlots = false;
-      if (visitMode === 'book' && currentKey && $('visitDate').value) {
-        const freeBtns = [...($('slotGrid')?.querySelectorAll('.slot:not([disabled])') || [])];
-        noSlots = freeBtns.length === 0 && ($('slotHint')?.textContent || '').includes('لا توجد');
-      }
-      if (!absent && !noSlots) return;
-
-      // Alternatives: same specialty, working today if possible
-      const alts = visitDoctors.filter((d) => d.key !== currentKey).filter((d) => {
-        const specs = (d.specialties || []).map((s) => String(s).trim());
-        return !specs.length || specs.includes(specialty);
-      }).slice(0, 8);
-      if (!alts.length) return;
-
-      const h = document.createElement('h4');
-      h.textContent = absent
-        ? 'الطبيب غير متاح اليوم — اقتراح بدائل بنفس التخصص'
-        : 'لا مواعيد متاحة — جرّب طبيباً آخر';
-      box.append(h);
-      for (const d of alts) {
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'altchip';
-        const specs = (d.specialties || []).join('، ');
-        b.textContent = d.fullName + (specs ? ' · ' + specs : '');
-        b.addEventListener('click', () => {
-          $('visitDoctor').value = d.key;
-          showDoctorDetails();
-          renderClinicDays();
-          notify('تم اختيار البديل: ' + d.fullName);
-        });
-        box.append(b);
-      }
-      box.classList.add('open');
     }
     async function bookVisit() {
       if (!patient) throw new Error('اختر المريض أولاً');
       if (!$('visitDoctor').value) throw new Error('اختر الطبيب');
       if (!selectedSlot) throw new Error('اختر وقتاً متاحاً من الجدول');
       const [providerType, rawId] = $('visitDoctor').value.split(':');
-      const when = selectedSlot.startsAt;
       await api('/appointments', {
         patientId: patient.id, specialty: $('visitSpecialty').value,
         ...(providerType === 'employee' ? { doctorEmployeeId: Number(rawId) } : { doctorId: Number(rawId) }),
-        scheduledAt: when
-      });
-      const doctor = visitDoctors.find((d) => d.key === $('visitDoctor').value);
-      printAppointment({
-        patientName: patient.fullName,
-        patientMrn: patient.mrn,
-        specialty: $('visitSpecialty').value,
-        doctorName: doctor?.fullName,
-        scheduledAt: when
+        scheduledAt: selectedSlot.startsAt
       });
       notify(`تم حجز موعد ${patient.fullName}`);
       selectedSlot = null;
@@ -1154,7 +1010,6 @@
         specialty: $('visitSpecialty').value,
         items: [{ serviceId: service.id, quantity: 1 }]
       }, { idempotencyKey: newKey() });
-      try { printVisitSlipNow(); } catch (_) {}
       notify(`تم إرسال ${inv.invoiceNumber} للخزنة · ${patient.fullName} · ${money(inv.total)}`);
       await setPatient(null);
       $('visitDoctor').value = '';
@@ -1262,105 +1117,71 @@
     async function loadAppts() {
       const date = $('apptDate').value || new Date().toLocaleDateString('en-CA');
       const list = await api(`/appointments?date=${encodeURIComponent(date)}`).catch(() => []);
-      window.__apptCount = Array.isArray(list) ? list.length : 0;
-      renderKpis();
+      window.__apptCount = list.length; window.__appts = list; renderKpis();
       const box = $('apptList');
+      if (!list.length) { box.textContent = 'لا مواعيد لهذا اليوم'; box.className = 'muted'; return; }
+      box.className = '';
       box.replaceChildren();
-      if (!list.length) {
-        box.className = 'muted';
-        box.textContent = 'لا مواعيد في هذا اليوم';
-        return;
-      }
-      box.className = 'appt-board';
-      // Group by hour
-      const groups = new Map();
-      for (const a of list) {
-        const { time } = apptTimeParts(a.scheduledAt);
-        const hour = (time || '??').split(':')[0] || '??';
-        if (!groups.has(hour)) groups.set(hour, []);
-        groups.get(hour).push(a);
-      }
-      const hours = [...groups.keys()].sort();
-      for (const hour of hours) {
-        const section = document.createElement('div');
-        section.className = 'appt-hour';
-        const h = document.createElement('div');
-        h.className = 'appt-hour-h';
-        h.textContent = `الساعة ${hour}:00 · ${groups.get(hour).length} موعد`;
-        section.append(h);
-        const rows = groups.get(hour).slice().sort((a, b) => String(a.scheduledAt).localeCompare(String(b.scheduledAt)));
-        for (const a of rows) {
-          const { time } = apptTimeParts(a.scheduledAt);
-          const row = document.createElement('div');
-          row.className = 'appt-row';
-          const left = document.createElement('div');
-          const title = document.createElement('div');
-          title.innerHTML = html`<strong>${time}</strong> · ${a.patientName || ''} · ${a.specialty || ''}`;
-          const meta = document.createElement('div');
-          meta.className = 'muted';
-          meta.textContent = `${a.status || ''}${a.doctorName ? ' · ' + a.doctorName : ''}${a.patientMrn ? ' · ' + a.patientMrn : ''}`;
-          left.append(title, meta);
-          row.append(left);
-          if (a.status === 'booked') {
-            const actions = document.createElement('div');
-            actions.className = 'actions-inline';
-            const cin = document.createElement('button');
-            cin.className = 'btn btn-primary';
-            cin.type = 'button';
-            cin.textContent = 'حضور';
-            cin.addEventListener('click', () => run(cin, async () => {
-              const res = await api(`/appointments/${a.id}/check-in`, {});
-              notify(`تم الوصول · زيارة ${res.visitNumber || ''} · دور ${res.queueNumber || ''}`);
-              printQueueTicket({
-                patientName: a.patientName,
-                patientMrn: a.patientMrn,
-                specialty: a.specialty,
-                doctorName: a.doctorName,
-                queueNumber: res.queueNumber,
-                visitNumber: res.visitNumber
-              });
-              await Promise.all([loadAppts(), loadQueue()]);
-            }));
-            const print = document.createElement('button');
-            print.className = 'btn';
-            print.type = 'button';
-            print.textContent = 'إيصال';
-            print.addEventListener('click', () => printAppointment(a));
-            const edit = document.createElement('button');
-            edit.className = 'btn';
-            edit.type = 'button';
-            edit.textContent = 'تعديل';
-            edit.addEventListener('click', () => run(edit, () => editAppointment(a)));
-            const ns = document.createElement('button');
-            ns.className = 'btn';
-            ns.type = 'button';
-            ns.textContent = 'لم يحضر';
-            ns.addEventListener('click', () => run(ns, async () => {
-              await api(`/appointments/${a.id}/no-show`, {});
-              notify('سُجّل عدم الحضور');
-              await loadAppts();
-            }));
-            const cancel = document.createElement('button');
-            cancel.className = 'btn';
-            cancel.type = 'button';
-            cancel.textContent = 'إلغاء';
-            cancel.addEventListener('click', () => run(cancel, async () => {
-              const reason = window.prompt('سبب الإلغاء') || 'إلغاء من الاستقبال';
-              await api(`/appointments/${a.id}/cancel`, { reason });
-              notify('تم إلغاء الموعد');
-              await loadAppts();
-            }));
-            actions.append(cin, print, edit, ns, cancel);
-            row.append(actions);
-          } else {
-            const badge = document.createElement('span');
-            badge.className = 'badge';
-            badge.textContent = a.status || '';
-            row.append(badge);
-          }
-          section.append(row);
+      for (const a of list.slice(0, 30)) {
+        const div = document.createElement('div');
+        div.className = 'svc-item';
+        const left = document.createElement('div');
+        const time = a.scheduledAt ? new Date(a.scheduledAt).toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit' }) : '';
+        const title = document.createElement('div');
+        title.textContent = `${time} · ${a.patientName || ''} · ${a.specialty || ''}`;
+        const meta = document.createElement('div');
+        meta.className = 'muted';
+        meta.textContent = `حالة: ${a.status || ''}${a.doctorName ? ' · ' + a.doctorName : ''}`;
+        left.append(title, meta);
+        div.append(left);
+        if (a.status === 'booked') {
+          const print = document.createElement('button');
+          print.className = 'btn';
+          print.type = 'button';
+          print.textContent = 'طباعة';
+          print.addEventListener('click', () => printAppointment(a));
+          div.append(print);
+          const actions = document.createElement('div');
+          actions.style.display = 'flex';
+          actions.style.gap = '6px';
+          const cin = document.createElement('button');
+          cin.className = 'btn btn-primary';
+          cin.type = 'button';
+          cin.textContent = 'تسجيل وصول';
+          cin.addEventListener('click', () => run(cin, async () => {
+            const res = await api(`/appointments/${a.id}/check-in`, {});
+            notify(`تم الوصول · زيارة ${res.visitNumber || ''} · دور ${res.queueNumber || ''}`);
+            printQueueTicket({ ...a, ...res });
+            await loadAppts();
+          }));
+          const cancel = document.createElement('button');
+          cancel.className = 'btn';
+          cancel.type = 'button';
+          cancel.textContent = 'إلغاء';
+          cancel.addEventListener('click', () => run(cancel, async () => {
+            const reason = window.prompt('سبب الإلغاء') || 'إلغاء من الاستقبال';
+            await api(`/appointments/${a.id}/cancel`, { reason });
+            notify('تم إلغاء الموعد');
+            await loadAppts();
+          }));
+          const edit = document.createElement('button');
+          edit.className = 'btn';
+          edit.type = 'button';
+          edit.textContent = 'تعديل';
+          edit.addEventListener('click', () => run(edit, () => editAppointment(a)));
+          const ns = document.createElement('button');
+          ns.className = 'btn';
+          ns.type = 'button';
+          ns.textContent = 'لم يحضر';
+          ns.addEventListener('click', () => run(ns, async () => {
+            await api(`/appointments/${a.id}/no-show`, {});
+            notify('سُجّل عدم الحضور');
+            await loadAppts();
+          }));
+          actions.append(cin, edit, ns, cancel);
+          div.append(actions);
         }
-        box.append(section);
+        box.append(div);
       }
     }
 
@@ -1438,7 +1259,7 @@
     $('svcFilter').addEventListener('keydown', (e) => { if (e.key === 'Escape') setSvcOpen(false); });
     $('discount').addEventListener('input', renderDraft);
     $('refreshQueue').addEventListener('click', (e) => run(e.currentTarget, loadQueue));
-    $('retPanel')?.addEventListener('click', (e) => { if (e.target === $('retPanel') || e.target.tagName === 'H3') $('invList')?.scrollIntoView({ behavior: 'smooth' }); });
+    $('retBar').addEventListener('click', () => $('invList').scrollIntoView({ behavior: 'smooth' }));
     $('searchQ').addEventListener('keydown', (e) => {
       if (e.key === 'Enter') { e.preventDefault(); const first = $('searchResults').querySelector('button'); if (first) first.click(); }
     });
@@ -1454,7 +1275,6 @@
       }
     });
     $('visitDoctor').addEventListener('change', () => { showDoctorDetails(); renderClinicDays(); });
-    $('printVisitSlip')?.addEventListener('click', () => printVisitSlipNow());
     $('visitSpecialty').addEventListener('change', showVisitPrice);
     $('visitKind').addEventListener('change', showVisitPrice);
     $('consultForm').addEventListener('submit', (e) => {
@@ -1534,6 +1354,8 @@
       document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
       $('apptDate').value = new Date().toLocaleDateString('en-CA');
       renderChips();
+      await loadSpecialtiesMaster();
+      loadSetupStatus().catch(() => {});
       return Promise.all([loadQueue(), loadServices(), loadInvoices(), loadAppts(), loadVisitDoctors(), loadOnline()]);
     }).catch((e) => notify(e.message, true));
     setInterval(() => { if (!document.hidden) { loadInvoices().catch(() => {}); loadQueue().catch(() => {}); } }, 12000);
