@@ -144,10 +144,37 @@ test('contracts: share limits, patient link, monthly claim and claim status', as
   const { rows } = await getPool().query('SELECT COUNT(*)::int AS n FROM insurance_claims WHERE contract_id = $1', [cid]);
   assert.strictEqual(rows[0].n, 1);
 
+  // A draft may be refreshed, but submission freezes the billed values.
+  await getPool().query(
+    'UPDATE insurance_claims SET total_invoices = 1, total_company_share = $2, total_patient_share = 0 WHERE id = $1',
+    [claim.body.id, '123.45']);
   assert.strictEqual((await call(`/api/contracts/claims/${claim.body.id}/status`, { status: 'bogus' }, token)).status, 400);
   const submitted = await call(`/api/contracts/claims/${claim.body.id}/status`, { status: 'submitted' }, token);
   assert.strictEqual(submitted.status, 200);
   assert.strictEqual(submitted.body.status, 'submitted');
+  assert.strictEqual((await call(`/api/contracts/${cid}/claims`, { year: d.getFullYear(), month: d.getMonth() + 1 }, token)).status, 409);
+  const settled = await call(`/api/contracts/claims/${claim.body.id}/status`, { status: 'paid' }, token);
+  assert.strictEqual(settled.status, 200);
+  assert.strictEqual(settled.body.status, 'paid');
+  assert.ok(settled.body.journalId, 'settlement posts a formal journal entry');
+  const { rows: ledgerRows } = await getPool().query(
+    `SELECT COUNT(*)::int AS n, COALESCE(SUM(amount),0)::text AS amount
+       FROM ledger_entries WHERE reference_type = 'insurance_claim' AND reference_id = $1`, [claim.body.id]);
+  assert.strictEqual(ledgerRows[0].n, 1);
+  assert.strictEqual(ledgerRows[0].amount, '123.45');
+  const replay = await call(`/api/contracts/claims/${claim.body.id}/status`, { status: 'paid' }, token);
+  assert.strictEqual(replay.status, 200);
+  assert.strictEqual(replay.body.journalId, null);
+  for (const status of ['draft', 'submitted', 'rejected']) {
+    assert.strictEqual((await call(`/api/contracts/claims/${claim.body.id}/status`, { status }, token)).status, 409,
+      `paid claim cannot move back to ${status}`);
+  }
+  assert.strictEqual((await call(`/api/contracts/${cid}/claims`, { year: d.getFullYear(), month: d.getMonth() + 1 }, token)).status, 409);
+  const { rows: [frozen] } = await getPool().query(
+    'SELECT status, total_invoices, total_company_share FROM insurance_claims WHERE id = $1', [claim.body.id]);
+  assert.strictEqual(frozen.status, 'paid');
+  assert.strictEqual(frozen.total_invoices, 1);
+  assert.strictEqual(frozen.total_company_share, '123.45');
   assert.strictEqual((await call('/api/contracts/claims', null, token)).status, 200);
 });
 

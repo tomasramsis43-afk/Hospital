@@ -348,6 +348,15 @@ async function recordMovement(client, inv, { kind, method, amount, reason, shift
   return payment;
 }
 
+async function lockOpenShift(client, userId) {
+  const { rows } = await client.query(
+    `SELECT id FROM shifts
+      WHERE user_id = $1 AND status = 'open'
+      ORDER BY opened_at DESC, id DESC
+      LIMIT 1 FOR UPDATE`, [userId]);
+  return rows[0] || null;
+}
+
 async function pay(invoiceId, { amount, method, bookReceiptNumber = null }, user) {
   requireDb();
   // The cashier must key in the paper (book) receipt number by hand to confirm collection
@@ -355,8 +364,8 @@ async function pay(invoiceId, { amount, method, bookReceiptNumber = null }, user
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'أدخل رقم سند القبض الدفتري لتأكيد السداد', 400, { fields: ['bookReceiptNumber'] });
   }
   const result = await withTransaction(async (client) => {
-    const shift = await client.query("SELECT id FROM shifts WHERE user_id = $1 AND status = 'open'", [user.id]);
-    if (!shift.rows[0]) throw new AppError(ErrorCodes.FINANCIAL_LOCK, 'افتح وردية أولاً قبل استلام أي مبلغ', 409);
+    const shift = await lockOpenShift(client, user.id);
+    if (!shift) throw new AppError(ErrorCodes.FINANCIAL_LOCK, 'افتح وردية أولاً قبل استلام أي مبلغ', 409);
     const inv = await lockInvoice(client, invoiceId, user);
     if (inv.status === 'voided') throw new AppError(ErrorCodes.CONFLICT, 'لا يمكن سداد فاتورة ملغاة', 409);
     if (inv.status === 'paid') throw new AppError(ErrorCodes.CONFLICT, 'الفاتورة مسددة بالفعل', 409);
@@ -370,7 +379,7 @@ async function pay(invoiceId, { amount, method, bookReceiptNumber = null }, user
       });
     }
     const payment = await recordMovement(client, inv, {
-      kind: 'payment', method, amount, shiftId: shift.rows[0].id, bookReceiptNumber
+      kind: 'payment', method, amount, shiftId: shift.id, bookReceiptNumber
     }, user);
     const due = patientDueAmount(inv);
     const upd = await client.query(
@@ -503,6 +512,8 @@ async function voidInvoice(invoiceId, reason, user, ifMatch) {
 async function refund(invoiceId, { amount, method, reason }, user, ifMatch) {
   requireDb();
   const result = await withTransaction(async (client) => {
+    // Lock a drawer before the invoice, matching payment and shift-close lock order.
+    const shift = await lockOpenShift(client, user.id);
     const inv = await lockInvoice(client, invoiceId, user, ifMatch);
     if (inv.status === 'voided') throw new AppError(ErrorCodes.CONFLICT, 'الفاتورة ملغاة', 409);
     const over = await client.query('SELECT $1::numeric > $2::numeric AS over', [amount, inv.paid_amount]);
@@ -510,9 +521,8 @@ async function refund(invoiceId, { amount, method, reason }, user, ifMatch) {
       throw new AppError(ErrorCodes.CONFLICT, 'مبلغ الاسترداد أكبر من المدفوع', 409, { paidAmount: inv.paid_amount });
     }
     // Cash taken back out of a drawer counts against the refunder's open shift, if there is one
-    const shift = await client.query("SELECT id FROM shifts WHERE user_id = $1 AND status = 'open'", [user.id]);
     const payment = await recordMovement(client, inv,
-      { kind: 'refund', method, amount, reason, shiftId: shift.rows[0]?.id ?? null }, user);
+      { kind: 'refund', method, amount, reason, shiftId: shift?.id ?? null }, user);
     const upd = await client.query(
       `UPDATE invoices SET paid_amount = paid_amount - $2::numeric,
          status = CASE WHEN paid_amount - $2::numeric = 0 THEN 'approved'
@@ -658,6 +668,9 @@ async function decideCancellation(requestId, { approve, note = null, refundMetho
     if (req.requested_by === userId(user)) {
       throw new AppError(ErrorCodes.FORBIDDEN, 'لا يمكنك البت في طلب قدمته بنفسك', 403);
     }
+    // If the decision may refund, acquire the shift lock before the invoice lock. A missing shift
+    // remains acceptable until we know the invoice actually has money to return.
+    const shift = approve && refundMethod ? await lockOpenShift(client, user.id) : null;
     const inv = await lockInvoice(client, req.invoice_id, user);
     let invoice = inv;
     let refundPayment = null;
@@ -672,10 +685,9 @@ async function decideCancellation(requestId, { approve, note = null, refundMetho
           throw new AppError(ErrorCodes.VALIDATION_ERROR, 'أكد استلام الإيصال الأصلي من المريض', 400,
             { fields: ['originalReceiptReturned'] });
         }
-        const shift = await client.query("SELECT id FROM shifts WHERE user_id = $1 AND status = 'open'", [user.id]);
-        if (!shift.rows[0]) throw new AppError(ErrorCodes.FINANCIAL_LOCK, 'افتح وردية أولاً قبل رد أي مبلغ', 409);
+        if (!shift) throw new AppError(ErrorCodes.FINANCIAL_LOCK, 'افتح وردية أولاً قبل رد أي مبلغ', 409);
         refundPayment = await recordMovement(client, inv, {
-          kind: 'refund', method: refundMethod, amount: inv.paid_amount, reason: req.reason, shiftId: shift.rows[0].id
+          kind: 'refund', method: refundMethod, amount: inv.paid_amount, reason: req.reason, shiftId: shift.id
         }, user);
         await client.query('UPDATE invoices SET paid_amount = 0 WHERE id = $1', [inv.id]);
         await outbox.enqueue(client, DomainEvents.REFUND_ISSUED, {

@@ -140,7 +140,8 @@ async function loadClaims(){try{const list=await api('/contracts/claims');const 
     const tr=document.createElement('tr');
     tr.innerHTML=html`<td>${c.companyName}</td><td>${c.year}-${c.month}</td><td>${c.totalInvoices}</td><td>${c.totalCompanyShare}</td><td>${c.status}</td>`;
     const td=document.createElement('td');
-    for(const st of ['submitted','paid','rejected']){
+    const actions={draft:['submitted','paid','rejected'],submitted:['paid','rejected'],rejected:['draft'],paid:[]}[c.status]||[];
+    for(const st of actions){
       const b=document.createElement('button'); b.type='button'; b.className='btn'; b.textContent=st;
       b.onclick=async()=>{try{const r=await api('/contracts/claims/'+c.id+'/status',{status:st});msg(st==='paid'&&r.journalId?('تم التحصيل وقيد محاسبي #'+r.journalId):('تم تحديث الحالة: '+st));await loadClaims();}catch(e){msg(e.message,true);}};
       td.append(b);

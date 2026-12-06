@@ -576,6 +576,65 @@ test('two identical payment requests at the same moment charge once', async () =
   assert.strictEqual(n, 1);
 });
 
+test('payment and shift close serialize on the same shift row', async () => {
+  const admin = (await login('admin')).body.token;
+  const rec = (await login('desk')).body.token;
+  const sup = (await login('sup1')).body.token;
+  const username = `cash_lock_${crypto.randomBytes(4).toString('hex')}`;
+  await auth.createUser({ username, password, fullName: 'Lock Test Cashier', roles: ['cashier'] });
+  const cash = (await login(username)).body.token;
+  const patient = await call('/api/patients', { fullName: 'مريض قفل الوردية', phone: '01022223333' }, admin);
+  const visit = await call('/api/visits', { patientId: patient.body.id }, admin);
+  const invoice = await callMoney('/api/invoices',
+    { visitId: visit.body.id, items: [{ description: 'اختبار تزامن', amount: '25' }] }, rec, newKey());
+  assert.strictEqual(invoice.status, 201);
+  assert.strictEqual((await callMoney(`/api/invoices/${invoice.body.id}/approve`, {}, cash, newKey())).status, 200);
+  const shift = await callMoney('/api/shifts/open', { openingBalance: '10' }, cash, newKey());
+  assert.strictEqual(shift.status, 201);
+
+  const blocker = await getPool().connect();
+  let transactionOpen = false;
+  try {
+    await blocker.query('BEGIN');
+    transactionOpen = true;
+    await blocker.query('SELECT id FROM shifts WHERE id = $1 FOR UPDATE', [shift.body.id]);
+    let paymentDone = false;
+    const paymentPromise = callMoney(`/api/invoices/${invoice.body.id}/pay`,
+      { amount: '25', method: 'cash', bookReceiptNumber: 'LOCK-1' }, cash, newKey())
+      .then((result) => { paymentDone = true; return result; });
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    assert.strictEqual(paymentDone, false, 'payment waits for the locked open shift');
+
+    let closeDone = false;
+    const closePromise = callMoney(`/api/shifts/${shift.body.id}/close`, { closingBalance: '0' }, sup, newKey())
+      .then((result) => { closeDone = true; return result; });
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    assert.strictEqual(closeDone, false, 'close waits for the same shift lock');
+    await blocker.query('COMMIT');
+    transactionOpen = false;
+    const [payment, closed] = await Promise.all([paymentPromise, closePromise]);
+    assert.ok([200, 409].includes(payment.status));
+    assert.strictEqual(closed.status, 200);
+    const { rows: [storedShift] } = await getPool().query(
+      'SELECT status, expected_balance FROM shifts WHERE id = $1', [shift.body.id]);
+    const { rows: [storedPayment] } = await getPool().query(
+      `SELECT COUNT(*)::int AS n, COALESCE(SUM(amount),0)::text AS amount
+         FROM payments WHERE shift_id = $1 AND invoice_id = $2 AND kind = 'payment'`, [shift.body.id, invoice.body.id]);
+    assert.strictEqual(storedShift.status, 'closed');
+    if (payment.status === 200) {
+      assert.strictEqual(storedPayment.n, 1);
+      assert.strictEqual(storedPayment.amount, '25.00');
+      assert.strictEqual(storedShift.expected_balance, '35.00');
+    } else {
+      assert.strictEqual(storedPayment.n, 0);
+      assert.strictEqual(storedShift.expected_balance, '10.00');
+    }
+  } finally {
+    if (transactionOpen) await blocker.query('ROLLBACK');
+    blocker.release();
+  }
+});
+
 // ---------------- Phase 2: discounts and approvals ----------------
 
 test('discounts: staff limit, supervisor approval and exact NUMERIC totals', async () => {

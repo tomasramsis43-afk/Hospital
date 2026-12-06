@@ -213,9 +213,13 @@ async function generateMonthlyClaim(contractId, year, month, user) {
          total_invoices = EXCLUDED.total_invoices,
          total_company_share = EXCLUDED.total_company_share,
          total_patient_share = EXCLUDED.total_patient_share
+       WHERE insurance_claims.status = 'draft'
        RETURNING *`,
       [contractId, y, m, a.cnt, a.company_share, a.patient_share, branchOf(user), user?.id ?? null]);
     const claim = rows[0];
+    if (!claim) {
+      throw new AppError(ErrorCodes.CONFLICT, 'لا يمكن إعادة إنشاء مطالبة تم إرسالها أو تسويتها؛ أعدها لمسودة بعد رفضها أولاً', 409);
+    }
     await audit.record(client, { user, action: 'contracts.generate_claim', entity: 'insurance_claim',
       entityId: claim.id, after: { year: y, month: m, totalInvoices: a.cnt } });
     return {
@@ -259,6 +263,23 @@ async function updateClaimStatus(id, status, user) {
     if (!prev) throw new AppError(ErrorCodes.NOT_FOUND, 'المطالبة غير موجودة', 404);
     if (prev.status === status) {
       return { id: prev.id, status: prev.status, journalId: null };
+    }
+    const transitions = {
+      draft: ['submitted', 'paid', 'rejected'],
+      submitted: ['paid', 'rejected'],
+      rejected: ['draft'],
+      paid: []
+    };
+    if (!transitions[prev.status]?.includes(status)) {
+      throw new AppError(ErrorCodes.CONFLICT, 'انتقال حالة المطالبة غير مسموح؛ المطالبة المسددة نهائية', 409,
+        { from: prev.status, to: status });
+    }
+    if (status === 'paid') {
+      const existing = await client.query(
+        `SELECT 1 FROM ledger_entries WHERE reference_type = 'insurance_claim' AND reference_id = $1 LIMIT 1`, [id]);
+      if (existing.rows[0]) {
+        throw new AppError(ErrorCodes.CONFLICT, 'يوجد قيد تحصيل سابق لهذه المطالبة؛ يلزم مراجعة محاسبية', 409);
+      }
     }
     const { rows } = await client.query(
       `UPDATE insurance_claims SET status = $2 WHERE id = $1 AND branch_id = $3 RETURNING *`,
@@ -305,4 +326,3 @@ module.exports = {
   setServicePrice, listServicePrices, resolveServicePrice, generateMonthlyClaim, listClaims,
   updateClaimStatus
 };
-
