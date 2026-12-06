@@ -291,8 +291,13 @@ async function addAttachment(data, user) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'المريض واسم الملف ومفتاح التخزين مطلوبة', 400);
   }
   return withTransaction(async (client) => {
-    await ensureClinicalAccess(client, patientId, user);
     const branchId = branchOf(user);
+    // another branch's patient looks like it does not exist (404) before the care-team check (403)
+    const patient = await client.query(
+      'SELECT id FROM patients WHERE id = $1 AND branch_id = $2 AND is_active = true',
+      [patientId, branchId]);
+    if (!patient.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'المريض غير موجود', 404);
+    await ensureClinicalAccess(client, patientId, user);
     if (visitId) {
       const visit = await client.query(
         'SELECT id FROM visits WHERE id = $1 AND patient_id = $2 AND branch_id = $3',

@@ -242,7 +242,8 @@ test('patient records cannot be read across branches', async () => {
     patientId: branch1Patient.body.id, visitId: 999999, complaint: 'cross branch visit'
   }, branch1Token)).status, 404);
 
-  const visit = await call('/api/visits', { patientId: created.body.id, specialty: 'باطنة' }, branch2Token);
+  const branch2DoctorId = (await getPool().query("SELECT id FROM users WHERE username = 'branch2-doctor'")).rows[0].id;
+  const visit = await call('/api/visits', { patientId: created.body.id, specialty: 'باطنة', doctorId: branch2DoctorId }, branch2Token);
   assert.strictEqual(visit.status, 201);
   assert.strictEqual((await call('/api/er/tickets', {
     patientId: branch1Patient.body.id, visitId: visit.body.id, complaint: 'visit belongs to another branch'
