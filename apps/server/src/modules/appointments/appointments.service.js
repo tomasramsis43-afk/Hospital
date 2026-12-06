@@ -89,6 +89,36 @@ async function list({ date, doctorId, specialty, status, patientId, limit = 100 
   });
 }
 
+/**
+ * Free/busy slots for one doctor on one Cairo day.
+ * Slots are generated in SQL so Cairo DST is handled by the database, not by JS date maths.
+ */
+async function availability({ doctorId, date, fromHour = 9, toHour = 17, slotMin = 15 }, user) {
+  requireDb();
+  const branchId = user?.branchId || 1;
+  return withUserContext(user, async (client) => {
+    const slots = await client.query(
+      `WITH s AS (
+         SELECT gs AS start_at, gs + make_interval(mins => $4::int) AS end_at
+         FROM generate_series(
+           (($1::date + make_interval(hours => $2::int)) AT TIME ZONE 'Africa/Cairo'),
+           (($1::date + make_interval(hours => $3::int) - make_interval(mins => $4::int)) AT TIME ZONE 'Africa/Cairo'),
+           make_interval(mins => $4::int)) gs)
+       SELECT s.start_at, s.end_at,
+              EXISTS (SELECT 1 FROM appointments a
+                       WHERE a.doctor_id = $5 AND a.branch_id = $6
+                         AND a.status IN ('booked', 'checked_in')
+                         AND tstzrange(a.scheduled_at, a.ends_at) && tstzrange(s.start_at, s.end_at)) AS busy,
+              (s.start_at < NOW()) AS past
+       FROM s ORDER BY s.start_at`,
+      [date, fromHour, toHour, slotMin, doctorId, branchId]);
+    return slots.rows.map((r) => ({
+      startsAt: r.start_at, endsAt: r.end_at,
+      status: r.busy ? 'booked' : r.past ? 'past' : 'free'
+    }));
+  });
+}
+
 async function setStatus(id, from, to, { reason = null, event, action }, user) {
   const updated = await withTransaction(async (client) => {
     const cur = await client.query('SELECT * FROM appointments WHERE id = $1 FOR UPDATE', [id]);
@@ -259,5 +289,5 @@ async function decideOnlineRequest(id, decision, decisionNote, user) {
   }, user);
 }
 
-module.exports = { book, list, update, cancel, markNoShow, checkIn, requestOnline, listOnlineRequests, decideOnlineRequest };
+module.exports = { book, list, availability, update, cancel, markNoShow, checkIn, requestOnline, listOnlineRequests, decideOnlineRequest };
 

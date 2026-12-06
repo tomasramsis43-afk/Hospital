@@ -404,6 +404,14 @@ function buildApiRouter() {
     res.json(await appointments.list({ date, doctorId: parseInt(doctorId, 10) || undefined, specialty, status,
       patientId: parseInt(patientId, 10) || undefined, limit }, req.user));
   }));
+  r.get('/appointments/availability', authenticate, requirePermission('appointment:read'), wrap(async (req, res) => {
+    const { doctorId, date } = req.query;
+    const doctor = parseInt(doctorId, 10);
+    if (!doctor || !/^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))) {
+      throw new AppError(ErrorCodes.VALIDATION_ERROR, 'الطبيب والتاريخ مطلوبان', 400, { fields: ['doctorId', 'date'] });
+    }
+    res.json(await appointments.availability({ doctorId: doctor, date }, req.user));
+  }));
   r.patch('/appointments/:id', authenticate, requirePermission('appointment:manage'), intParam, validate('appointmentUpdate'), wrap(async (req, res) => {
     res.json(await appointments.update(req.params.id, req.body, req.user));
   }));
