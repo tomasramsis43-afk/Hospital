@@ -105,8 +105,9 @@
                     <input id="nameEn" maxlength="160" placeholder="Service name (EN)" />
                   </div>
                   <div class="field">
-                    <label for="specialty">التخصص</label>
-                    <input id="specialty" maxlength="80" placeholder="مثال: باطنة" />
+                    <label for="specialty">التخصص (من القائمة الموحّدة)</label>
+                    <input id="specialty" list="specialtyList" maxlength="80" placeholder="مثال: باطنة" />
+                    <datalist id="specialtyList"></datalist>
                   </div>
                 </div>
                 <div class="actions">
@@ -142,11 +143,61 @@
       </div>
     </main>
   </div>
-  <script src="../../assets/js/i18n.js"></script>
-  <script>document.getElementById('printPageBtn')?.addEventListener('click',()=>window.print());</script>
-  <script src="../../assets/js/api.js"></script>
-  <script src="../../assets/js/edit.js"></script>
-  <script src="../../assets/js/print.js"></script>
+  <script src="../../assets/js/i18n.js">
+  async function fillSpecialtyList() {
+    try {
+      const list = await api('/specialties');
+      const dl = document.getElementById('specialtyList');
+      if (!dl || !Array.isArray(list)) return;
+      dl.replaceChildren(...list.map((s) => { const o = document.createElement('option'); o.value = s; return o; }));
+    } catch (_) {}
+  }
+  if (typeof session !== 'undefined' && session.token) fillSpecialtyList();
+</script>
+  <script>document.getElementById('printPageBtn')?.addEventListener('click',()=>window.print());
+  async function fillSpecialtyList() {
+    try {
+      const list = await api('/specialties');
+      const dl = document.getElementById('specialtyList');
+      if (!dl || !Array.isArray(list)) return;
+      dl.replaceChildren(...list.map((s) => { const o = document.createElement('option'); o.value = s; return o; }));
+    } catch (_) {}
+  }
+  if (typeof session !== 'undefined' && session.token) fillSpecialtyList();
+</script>
+  <script src="../../assets/js/api.js">
+  async function fillSpecialtyList() {
+    try {
+      const list = await api('/specialties');
+      const dl = document.getElementById('specialtyList');
+      if (!dl || !Array.isArray(list)) return;
+      dl.replaceChildren(...list.map((s) => { const o = document.createElement('option'); o.value = s; return o; }));
+    } catch (_) {}
+  }
+  if (typeof session !== 'undefined' && session.token) fillSpecialtyList();
+</script>
+  <script src="../../assets/js/edit.js">
+  async function fillSpecialtyList() {
+    try {
+      const list = await api('/specialties');
+      const dl = document.getElementById('specialtyList');
+      if (!dl || !Array.isArray(list)) return;
+      dl.replaceChildren(...list.map((s) => { const o = document.createElement('option'); o.value = s; return o; }));
+    } catch (_) {}
+  }
+  if (typeof session !== 'undefined' && session.token) fillSpecialtyList();
+</script>
+  <script src="../../assets/js/print.js">
+  async function fillSpecialtyList() {
+    try {
+      const list = await api('/specialties');
+      const dl = document.getElementById('specialtyList');
+      if (!dl || !Array.isArray(list)) return;
+      dl.replaceChildren(...list.map((s) => { const o = document.createElement('option'); o.value = s; return o; }));
+    } catch (_) {}
+  }
+  if (typeof session !== 'undefined' && session.token) fillSpecialtyList();
+</script>
   <script>
     const $ = (id) => document.getElementById(id);
     const cats = {
@@ -278,6 +329,16 @@
       document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
       return load();
     }).catch((err) => msg(err.message, true));
-  </script>
+  
+  async function fillSpecialtyList() {
+    try {
+      const list = await api('/specialties');
+      const dl = document.getElementById('specialtyList');
+      if (!dl || !Array.isArray(list)) return;
+      dl.replaceChildren(...list.map((s) => { const o = document.createElement('option'); o.value = s; return o; }));
+    } catch (_) {}
+  }
+  if (typeof session !== 'undefined' && session.token) fillSpecialtyList();
+</script>
 </body>
 </html>
