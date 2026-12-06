@@ -268,3 +268,10 @@
 
   document.documentElement.dataset.theme = localStorage.getItem('theme') || 'light';
 })();
+
+document.addEventListener('keydown', (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+    const input = document.querySelector('.search-box input');
+    if (input) { e.preventDefault(); input.focus(); input.select(); }
+  }
+});

@@ -3,29 +3,26 @@
 ## Project Identity
 This is a **Specialized Hospital Management System** (نظام إدارة المستشفى التخصصي).
 
-**Design Identity:** Luxury Minimal — Quiet Elegance
+**Design Identity:** macOS-style — flat white surfaces, hairline borders, translucent sidebar, one blue accent
 
 ### Official Color Palette
-- Midnight Navy: `#17263C`
-- Deep Navy: `#223650`
-- Warm Pearl: `#F7F6F2`
-- Pure White: `#FFFFFF`
-- Champagne Gold: `#B79A70`
-- Soft Sage: `#8FA99A`
-- Muted Blue: `#7894B2`
-- Graphite: `#333B46`
-- Soft Gray: `#E9E8E3`
+- Accent: `#0A63D1` (dark theme text accent `#4DA3FF`)
+- Window background: `#F5F5F7`, surface `#FFFFFF`
+- Text: `#1D1D1F`, secondary `#636366`
+- Border: `#E5E5EA`, strong border `#D2D2D7`
+- Status: success `#1B6B34`, warning `#8A4B00`, danger `#A4161A`
+- Tokens live in `apps/web/assets/css/tokens.css`; the macOS layer is `theme.css`
 
 ### Typography
-- **Arabic (default):** Alexandria or IBM Plex Sans Arabic
-- **English:** Inter
+- **Arabic (default):** system font stack with IBM Plex Sans Arabic
+- **English:** system font stack (-apple-system, SF Pro)
 - Arabic is the primary language. English is fully supported.
 - Genuine RTL for Arabic, genuine LTR for English.
 - Complete Light and Dark themes are mandatory.
 
 ### Design Principles
-- Luxury Minimal — Quiet Elegance
-- Premium international healthcare enterprise look
+- macOS feel: 8–12px radii, 1px hairlines, no gradients, no emoji icons, no eyebrow labels
+- Segmented controls, ⌘K search, translucent sidebar and toolbar
 - No generic dashboard aesthetics
 - High visual consistency
 - Accessibility (WCAG) required

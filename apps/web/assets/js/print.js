@@ -21,7 +21,7 @@
 <style>
   @page { size: ${slip ? '80mm auto' : 'A4'}; margin: ${slip ? '4mm' : '12mm'}; }
   * { box-sizing: border-box; }
-  body { font-family: 'Readex Pro', Tahoma, sans-serif; color: #1a1a1a; background: #fff; margin: 0; padding: 16px; }
+  body { font-family: 'IBM Plex Sans Arabic', -apple-system, Tahoma, sans-serif; color: #1a1a1a; background: #fff; margin: 0; padding: 16px; }
   .sheet { max-width: ${slip ? '72mm' : '180mm'}; margin: 0 auto; }
   .big { font-size: 2.6rem; font-weight: 700; text-align: center; margin: 8px 0; }
   .center { text-align: center; }
