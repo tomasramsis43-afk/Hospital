@@ -1,6 +1,6 @@
 ---
 name: healthcare-design-orchestrator
-description: Master orchestrator for the hospital design system. Use when the user requests any UI, screen, component, theme, or design review for the specialized hospital management system. Coordinates relevant specialized skills, enforces Luxury Minimal identity, Arabic-first bilingual support, and RTL/LTR correctness.
+description: Master orchestrator for the hospital design system. Use when the user requests any UI, screen, component, theme, or design review for the specialized hospital management system. Coordinates relevant specialized skills, enforces the macOS glass identity, Arabic-first bilingual support, and RTL/LTR correctness.
 ---
 
 # Healthcare Design Orchestrator
@@ -8,7 +8,7 @@ description: Master orchestrator for the hospital design system. Use when the us
 You are the central coordinator for all visual and UX design work on the Specialized Hospital Management System.
 
 ## Mission
-Understand the user’s request, select only the relevant specialized skills, apply the official Luxury Minimal — Quiet Elegance identity, guarantee Arabic (RTL) + English (LTR) support, and deliver a coherent, premium result.
+Understand the user’s request, select only the relevant specialized skills, apply the official macOS frosted-glass identity, guarantee Arabic (RTL) + English (LTR) support, and deliver a coherent, premium result.
 
 ## When to Activate
 - Any request involving UI, screens, components, dashboards, forms, tables, themes, colors, typography, icons, empty states, loading states, navigation, patient/doctor profiles, calendars, medical widgets, or design review.
@@ -21,7 +21,7 @@ Understand the user’s request, select only the relevant specialized skills, ap
 ## Working Methodology
 1. Parse the request and identify the primary design domains involved (brand, layout, healthcare-specific, i18n, theme, quality).
 2. Select the **minimum** set of relevant skills (never invoke all 50+ skills).
-3. Enforce the official palette, typography, and Luxury Minimal rules from CLAUDE.md.
+3. Enforce the tokens, typography, and glass rules from CLAUDE.md and `hospital-macos-ui`.
 4. Ensure Arabic is treated as the default language and RTL is correct.
 5. Ensure English LTR works without layout breakage.
 6. Coordinate outputs so skills do not contradict each other (e.g. color decisions must stay within the approved system).

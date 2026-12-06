@@ -1,7 +1,7 @@
 # نظام إدارة المستشفى التخصصي
 ## Specialized Hospital Management System
 
-**Design Identity:** Sage & Champagne — Quiet Elegance  
+**Design Identity:** macOS frosted glass  
 **Architecture:** Modular Monolith  
 **Stack:** Node.js + Express + PostgreSQL + Redis + Socket.IO + Vanilla JS + Electron
 
@@ -48,12 +48,10 @@
 
 ## الألوان الرسمية
 
-- Deep Forest `#2E4A3B`
-- Sage Green `#3E5C4C`
-- Soft Sage Cream `#EDF1E9`
-- Pure White `#FFFFFF`
-- Champagne Gold `#CDA62F`
-- Soft Sage `#7E9A86`
+- Accent `#0A63D1` (نص داكن `#4DA3FF`)
+- خلفية فاتحة `#F5F5F7`، نص `#1D1D1F`، ثانوي `#55555A`
+- نجاح `#1B6B34`، تحذير `#8A4B00`، خطر `#A4161A`
+- الكروت زجاج شفاف فوق خلفية زرقاء هادئة، والقيم الكاملة في `apps/web/assets/css/tokens.css`
 
 ---
 

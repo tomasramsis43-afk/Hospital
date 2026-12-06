@@ -6,7 +6,7 @@ description: Structured design review workflow for hospital system screens. Use 
 # Design Review Workflow
 
 ## Mission
-Perform a rigorous, consistent design review of any screen or component in the hospital system and produce actionable corrections that bring it to the Luxury Minimal standard.
+Perform a rigorous, consistent design review of any screen or component in the hospital system and produce actionable corrections that bring it to the macOS glass standard.
 
 ## When to Activate
 - User says “review the design”, “check this screen”, “audit the UI”, “is this good enough?”, “fix the design”, or provides a screenshot / code for visual feedback.
@@ -22,9 +22,9 @@ Perform a rigorous, consistent design review of any screen or component in the h
 5. **Check Arabic RTL** — Direction, alignment, icon flipping, text flow, margins.
 6. **Check English LTR** — Layout must not break when direction is LTR.
 7. **Check light mode** — Correct use of Warm Pearl / White / Navy palette.
-8. **Check dark mode** — Correct use of Midnight Navy / Deep Navy / Graphite + gold accents.
+8. **Check dark mode** — Dark glass tokens used (no hard-coded hex), blue accent text readable on glass.
 9. **Inspect responsive behavior** — Desktop, tablet, and key hospital workstation sizes.
-10. **Review screenshots when available** — Compare against Luxury Minimal references.
+10. **Review screenshots when available** — Compare against the macOS glass references.
 11. **Correct visual inconsistencies** — Fix spacing, contrast, hierarchy, component reuse.
 12. **Report actual results** — Clear list of issues found, changes made, and remaining risks.
 
@@ -45,7 +45,7 @@ Perform a rigorous, consistent design review of any screen or component in the h
 - Overly dense tables without hierarchy
 
 ## Quality Checklist
-- [ ] Identity match (Luxury Minimal)
+- [ ] Identity match (macOS glass)
 - [ ] Palette compliance
 - [ ] Typography correct (Arabic + English)
 - [ ] RTL correct
