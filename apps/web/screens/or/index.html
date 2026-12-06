@@ -149,7 +149,7 @@
       sign_out: ['counts', 'specimens', 'equipment']
     };
     const FEE_ROLES = ['surgeon', 'assistant', 'anesthetist', 'nurse'];
-    const locale = i18n.lang === 'ar' ? 'ar-EG' : 'en-GB';
+    const locale = i18n.lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB';
     const when = (value) => new Date(value).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Cairo' });
     const clock = (value) => new Date(value).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Cairo' });
     let current = null;

@@ -144,8 +144,8 @@
       for (const a of list) {
         const tr = document.createElement('tr');
         tr.innerHTML = html`<td>${a.fullName}</td><td>${a.department || ''}</td>
-          <td>${a.checkInAt ? new Date(a.checkInAt).toLocaleTimeString('ar-EG') : '—'}</td>
-          <td>${a.checkOutAt ? new Date(a.checkOutAt).toLocaleTimeString('ar-EG') : '—'}</td>
+          <td>${a.checkInAt ? new Date(a.checkInAt).toLocaleTimeString('ar-EG-u-nu-latn') : '—'}</td>
+          <td>${a.checkOutAt ? new Date(a.checkOutAt).toLocaleTimeString('ar-EG-u-nu-latn') : '—'}</td>
           <td>${a.status}</td>`;
         tb.append(tr);
       }

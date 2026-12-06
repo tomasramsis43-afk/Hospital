@@ -225,7 +225,7 @@
           kv('محصّل هذه الوردية', `${money(shift.collected?.total)} ج.م · ${shift.collected?.paymentsCount || 0} عملية`, true),
           kv('نقدي / بطاقة / تحويل', `${money(shift.collected?.cash)} / ${money(shift.collected?.card)} / ${money(shift.collected?.transfer)}`),
           kv('استردادات', `${money(shift.collected?.refunds)} ج.م`),
-          kv('بدأت', new Date(shift.openedAt).toLocaleString('ar-EG'))
+          kv('بدأت', new Date(shift.openedAt).toLocaleString('ar-EG-u-nu-latn'))
         );
         const actions = document.createElement('div');
         actions.className = 'actions';
@@ -306,7 +306,7 @@
         title.textContent = inv.patientName || `مريض #${inv.patientId}`;
         const meta = document.createElement('div');
         meta.className = 'muted';
-        meta.textContent = `${inv.invoiceNumber} · ${inv.patientMrn || ''} · ${new Date(inv.sentAt || inv.createdAt).toLocaleString('ar-EG')}`;
+        meta.textContent = `${inv.invoiceNumber} · ${inv.patientMrn || ''} · ${new Date(inv.sentAt || inv.createdAt).toLocaleString('ar-EG-u-nu-latn')}`;
         info.append(title, meta);
         const right = document.createElement('div');
         right.style.textAlign = 'left';
@@ -579,7 +579,7 @@
         const tr = document.createElement('tr');
         tr.style.cursor = 'pointer';
         tr.innerHTML = ''
-          + html`<td style="padding:6px;border-bottom:1px solid var(--color-border)">${p.createdAt ? new Date(p.createdAt).toLocaleString('ar-EG') : ''}</td>`
+          + html`<td style="padding:6px;border-bottom:1px solid var(--color-border)">${p.createdAt ? new Date(p.createdAt).toLocaleString('ar-EG-u-nu-latn') : ''}</td>`
           + html`<td style="padding:6px;border-bottom:1px solid var(--color-border)">${kindAr[p.kind] || p.kind}</td>`
           + html`<td style="padding:6px;border-bottom:1px solid var(--color-border)">${p.invoiceNumber || ''}</td>`
           + html`<td style="padding:6px;border-bottom:1px solid var(--color-border)">${p.patientName || ''} <span class="muted">${p.patientMrn || ''}</span></td>`

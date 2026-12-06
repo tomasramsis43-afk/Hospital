@@ -224,7 +224,7 @@
         patient.mrn, patient.gender === 'male' ? 'ذكر' : patient.gender === 'female' ? 'أنثى' : '',
         patient.bloodType ? `فصيلة ${patient.bloodType}` : '', patient.phone || ''
       ].filter(Boolean).join(' · ');
-      $('visitMeta').textContent = `${visit.visitNumber} · ${visit.specialty || 'عام'} · ${new Date(visit.openedAt).toLocaleString('ar-EG')}`;
+      $('visitMeta').textContent = `${visit.visitNumber} · ${visit.specialty || 'عام'} · ${new Date(visit.openedAt).toLocaleString('ar-EG-u-nu-latn')}`;
       $('specialtyNote').value = visit.specialty || 'عام';
 
       const allergyBox = $('allergyBox');
@@ -244,7 +244,7 @@
       for (const n of notes) {
         const card = el('div', 'note');
         const head = el('div', 'head');
-        head.append(el('span', null, `${n.doctorName || 'طبيب'} · ${new Date(n.createdAt).toLocaleString('ar-EG')}`));
+        head.append(el('span', null, `${n.doctorName || 'طبيب'} · ${new Date(n.createdAt).toLocaleString('ar-EG-u-nu-latn')}`));
         head.append(el('span', null, n.specialty || ''));
         const myId = Number(session.user && session.user.id);
         const lead = ((session.user && session.user.roles) || []).some((r) => ['super_admin', 'medical_director'].includes(r));
@@ -327,7 +327,7 @@
       const box = $('historyList');
       box.replaceChildren(...(notes.length ? notes.map((n) => {
         const card = el('div', 'note');
-        card.append(el('div', 'head', `${n.doctorName || ''} · ${new Date(n.createdAt).toLocaleDateString('ar-EG')}`));
+        card.append(el('div', 'head', `${n.doctorName || ''} · ${new Date(n.createdAt).toLocaleDateString('ar-EG-u-nu-latn')}`));
         if (n.chiefComplaint) card.append(el('div', null, `الشكوى: ${n.chiefComplaint}`));
         if (n.diagnosis?.length) card.append(el('div', null, `التشخيص: ${n.diagnosis.join('، ')}`));
         return card;

@@ -358,7 +358,7 @@
       $('chargesPanel').hidden = false;
       await loadCharges();
       $('detailTitle').textContent = `${detail.patientName} · ${detail.mrn}`;
-      $('detailMeta').textContent = `${detail.bedCode || ''} · ${detail.ward || ''} · ${new Date(detail.admittedAt).toLocaleString('ar-EG')} · ${detail.doctorName || ''}`;
+      $('detailMeta').textContent = `${detail.bedCode || ''} · ${detail.ward || ''} · ${new Date(detail.admittedAt).toLocaleString('ar-EG-u-nu-latn')} · ${detail.doctorName || ''}`;
       const allergy = $('detailAllergy');
       allergy.replaceChildren();
       if (detail.allergies?.length) allergy.append(el('div', 'allergy', `⚠ حساسية: ${detail.allergies.join('، ')}`));
@@ -371,7 +371,7 @@
       const box = $('nursingList');
       box.replaceChildren(...(notes.length ? notes.map((n) => {
         const card = el('div', 'note');
-        card.append(el('div', 'head', `${n.nurseName || 'تمريض'} · ${new Date(n.createdAt).toLocaleString('ar-EG')}`));
+        card.append(el('div', 'head', `${n.nurseName || 'تمريض'} · ${new Date(n.createdAt).toLocaleString('ar-EG-u-nu-latn')}`));
         card.append(el('div', null, n.note));
         const v = n.vitals || {};
         const parts = [];

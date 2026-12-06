@@ -169,7 +169,7 @@
       const sampleBox = $('sampleBox');
       sampleBox.replaceChildren();
       if (currentSample) {
-        sampleBox.append(el('div', 'muted', `العينة: ${currentSample.barcode} · ${currentSample.sampleType} · ${new Date(currentSample.receivedAt).toLocaleString('ar-EG')}`));
+        sampleBox.append(el('div', 'muted', `العينة: ${currentSample.barcode} · ${currentSample.sampleType} · ${new Date(currentSample.receivedAt).toLocaleString('ar-EG-u-nu-latn')}`));
       } else {
         const receive = el('button', 'btn', 'استلام العينة');
         receive.type = 'button';
@@ -272,7 +272,7 @@
         head.style.justifyContent = 'space-between';
         head.style.alignItems = 'center';
         head.style.gap = '8px';
-        head.append(el('span', 'muted', `${new Date(r.enteredAt).toLocaleString('ar-EG')} · نسخة ${r.version}${r.critical ? ' · ⚠ نتيجة حرجة' : ''}`));
+        head.append(el('span', 'muted', `${new Date(r.enteredAt).toLocaleString('ar-EG-u-nu-latn')} · نسخة ${r.version}${r.critical ? ' · ⚠ نتيجة حرجة' : ''}`));
         const right = el('span');
         right.append(el('span', `badge badge-${r.status}`, r.status === 'verified' ? 'معتمدة' : 'نهائية'));
         const print = el('button', 'mini', 'طباعة');

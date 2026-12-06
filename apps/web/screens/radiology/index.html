@@ -204,7 +204,7 @@
         card.append(head);
         if (r.impression) card.append(el('div', null, `الانطباع: ${r.impression}`));
         if (r.findings) card.append(el('div', 'muted', r.findings));
-        card.append(el('div', 'muted', `${r.reportedByName || ''} · ${new Date(r.reportedAt).toLocaleString('ar-EG')}`));
+        card.append(el('div', 'muted', `${r.reportedByName || ''} · ${new Date(r.reportedAt).toLocaleString('ar-EG-u-nu-latn')}`));
         return card;
       }) : [el('div', 'muted', 'لا توجد تقارير سابقة')]));
     }

@@ -68,8 +68,8 @@
       $('message').classList.toggle('error', isError);
     }
     // Display only: amounts arrive as decimal strings from the server
-    const fmt = (v) => `${Number(v).toLocaleString('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ج.م`;
-    const when = (v) => new Date(v).toLocaleString('ar-EG', { timeZone: 'Africa/Cairo', dateStyle: 'short', timeStyle: 'short' });
+    const fmt = (v) => `${Number(v).toLocaleString('ar-EG-u-nu-latn', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ج.م`;
+    const when = (v) => new Date(v).toLocaleString('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo', dateStyle: 'short', timeStyle: 'short' });
     const line = (label, value) => {
       const row = el('div', 'line');
       row.append(el('span', '', label), el('span', '', value));
