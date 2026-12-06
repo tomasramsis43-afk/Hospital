@@ -24,10 +24,10 @@
 .ed-f .hint{font-size:.74rem;color:var(--color-text-muted,#66756b)}
 .ed-chk{flex-direction:row;align-items:center;gap:8px}
 .ed-chk input{width:auto}
-.ed-err{color:#a84a43;font-size:.85rem;min-height:1.2em;margin-top:8px}
+.ed-err{color:var(--color-danger);font-size:.85rem;min-height:1.2em;margin-top:8px}
 .ed-act{display:flex;gap:8px;justify-content:flex-start;margin-top:12px}
 .ed-act button{font:inherit;padding:9px 18px;border-radius:10px;border:1px solid var(--color-border,#d5ddd1);background:var(--color-surface,#fff);color:inherit;cursor:pointer}
-.ed-act .ed-save{background:#2e4a3b;color:#fff;border-color:transparent}
+.ed-act .ed-save{background:var(--color-accent);color:#fff;border-color:transparent}
 .ed-act button:disabled{opacity:.55;cursor:wait}`;
     document.head.append(st);
   }

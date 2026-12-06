@@ -25,18 +25,18 @@
   .sheet { max-width: ${slip ? '72mm' : '180mm'}; margin: 0 auto; }
   .big { font-size: 2.6rem; font-weight: 700; text-align: center; margin: 8px 0; }
   .center { text-align: center; }
-  .head { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #2E4A3B; padding-bottom: 12px; margin-bottom: 16px; }
-  .brand { font-size: 1.25rem; font-weight: 700; color: #2E4A3B; }
+  .head { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #0A63D1; padding-bottom: 12px; margin-bottom: 16px; }
+  .brand { font-size: 1.25rem; font-weight: 700; color: #0A63D1; }
   .sub { color: #555; font-size: 0.9rem; margin-top: 4px; }
   .meta { text-align: left; font-size: 0.85rem; color: #444; }
-  h2 { font-size: 1.05rem; margin: 0 0 10px; color: #2E4A3B; }
+  h2 { font-size: 1.05rem; margin: 0 0 10px; color: #0A63D1; }
   table { width: 100%; border-collapse: collapse; margin: 12px 0; }
   th, td { border-bottom: 1px solid #ddd; padding: 8px 6px; text-align: right; font-size: 0.9rem; }
-  th { background: #EDF1E9; color: #2E4A3B; font-weight: 600; }
+  th { background: #E6F0FD; color: #0A63D1; font-weight: 600; }
   .totals { margin-top: 12px; width: 100%; max-width: 280px; margin-inline-start: auto; }
   .totals tr td { border: none; padding: 4px 0; }
   .totals tr td:last-child { text-align: left; font-weight: 600; }
-  .badge { display: inline-block; padding: 2px 10px; border-radius: 999px; background: #EDF1E9; font-size: 0.8rem; }
+  .badge { display: inline-block; padding: 2px 10px; border-radius: 999px; background: #E6F0FD; font-size: 0.8rem; }
   .foot { margin-top: 28px; font-size: 0.8rem; color: #666; border-top: 1px dashed #ccc; padding-top: 10px; }
   .actions-print { margin: 16px 0; text-align: center; }
   .actions-print button { font: inherit; padding: 8px 18px; margin: 0 4px; cursor: pointer; }
