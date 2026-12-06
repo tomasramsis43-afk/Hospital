@@ -13,19 +13,19 @@
     table{width:100%;border-collapse:collapse;font-size:0.9rem}
     th{text-align:right;padding:10px 8px;border-bottom:1px solid var(--color-border);color:var(--color-text-muted);font-weight:500}
     td{padding:10px 8px;border-bottom:1px solid var(--color-border)}
-    .low{color:#C45C5C;font-weight:600}.ok{color:#4f735c}
+    .low{color:var(--color-danger);font-weight:600}.ok{color:var(--color-success)}
     .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:var(--space-4)}
     .field{display:flex:flex-direction:column;gap:6px}
     .field label{font-size:0.85rem;color:var(--color-text-muted)}
     .field input,.field select{width:100%;padding:10px;border:1px solid var(--color-border);border-radius:8px;background:var(--color-bg);color:var(--color-text-primary);font:inherit}
     .row{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end}
-    .btn{padding:10px 16px;border:none;border-radius:8px;background:var(--color-primary,#17263C);color:#fff;font:inherit;cursor:pointer;font-weight:600}
+    .btn{padding:10px 16px;border:none;border-radius:8px;background:#0a63d1;color:#fff;font:inherit;cursor:pointer;font-weight:600}
     .btn.secondary{background:var(--color-surface);color:var(--color-text-primary);border:1px solid var(--color-border)}
     .btn-sm{padding:6px 10px;font-size:0.85rem}
-    .message{color:#4f735c;min-height:20px;font-size:0.9rem}
-    .message.error{color:#C45C5C}
+    .message{color:var(--color-success);min-height:20px;font-size:0.9rem}
+    .message.error{color:var(--color-danger)}
     .badge{display:inline-block;padding:2px 8px;border-radius:10px;font-size:0.75rem;font-weight:700;background:var(--color-surface);color:var(--color-text-primary);border:1px solid var(--color-border)}
-    .badge.warn{background:rgba(196,92,92,0.15);color:#C45C5C}
+    .badge.warn{background:var(--color-danger-soft);color:var(--color-danger)}
     .form-panel{display:none}
     .form-panel.open{display:block}
     @media(max-width:650px){.grid{grid-template-columns:1fr}}
@@ -88,16 +88,16 @@
           <div style="font-weight:600;margin-bottom:12px">بيانات الصنف</div>
           <form id="itemFormEl">
             <div class="grid">
-              <div class="field"><label>الكود (SKU)</label><input id="iSku" required maxlength="80"></div>
-              <div class="field"><label>اسم الصنف</label><input id="iName" required maxlength="200"></div>
-              <div class="field"><label>الفئة</label><select id="iCategory"><option value="general">عام</option><option value="drug">دواء</option><option value="supply">إمدادات</option><option value="consumable">استهلاكية</option><option value="equipment">معدات</option></select></div>
-              <div class="field"><label>الوحدة</label><input id="iUnit" value="piece"></div>
-              <div class="field"><label>كود هيئة الدواء (EDA)</label><input id="iEda" maxlength="40" dir="ltr"></div>
-              <div class="field"><label>الباركود</label><input id="iBarcode" maxlength="64" dir="ltr" autocomplete="off"></div>
-              <div class="field"><label>الحد الأدنى للمخزون</label><input id="iMinStock" type="number" value="10"></div>
-              <div class="field"><label>السعر التكلفة للوحدة</label><input id="iUnitCost" type="number" step="0.01" min="0" value="0"></div>
-              <div class="field"><label>تاريخ الصلاحية (للدفعة)</label><input id="iExpiryDate" type="date"></div>
-              <div class="field"><label>رقم الدفعة</label><input id="iLotNumber" maxlength="100"></div>
+              <div class="field"><label for="iSku">الكود (SKU)</label><input id="iSku" required maxlength="80"></div>
+              <div class="field"><label for="iName">اسم الصنف</label><input id="iName" required maxlength="200"></div>
+              <div class="field"><label for="iCategory">الفئة</label><select id="iCategory"><option value="general">عام</option><option value="drug">دواء</option><option value="supply">إمدادات</option><option value="consumable">استهلاكية</option><option value="equipment">معدات</option></select></div>
+              <div class="field"><label for="iUnit">الوحدة</label><input id="iUnit" value="piece"></div>
+              <div class="field"><label for="iEda">كود هيئة الدواء (EDA)</label><input id="iEda" maxlength="40" dir="ltr"></div>
+              <div class="field"><label for="iBarcode">الباركود</label><input id="iBarcode" maxlength="64" dir="ltr" autocomplete="off"></div>
+              <div class="field"><label for="iMinStock">الحد الأدنى للمخزون</label><input id="iMinStock" type="number" value="10"></div>
+              <div class="field"><label for="iUnitCost">السعر التكلفة للوحدة</label><input id="iUnitCost" type="number" step="0.01" min="0" value="0"></div>
+              <div class="field"><label for="iExpiryDate">تاريخ الصلاحية (للدفعة)</label><input id="iExpiryDate" type="date"></div>
+              <div class="field"><label for="iLotNumber">رقم الدفعة</label><input id="iLotNumber" maxlength="100"></div>
             </div>
             <div class="row" style="margin-top:12px">
               <button class="btn" type="submit">حفظ الصنف</button>
@@ -110,12 +110,12 @@
           <div style="font-weight:600;margin-bottom:12px">تسجيل حركة مخزون</div>
           <form id="moveFormEl">
             <div class="grid">
-              <div class="field"><label>كود الصنف (SKU)</label><input id="mSku" required maxlength="80"></div>
-              <div class="field"><label>نوع الحركة</label><select id="mType"><option value="in">إدخال</option><option value="out">صرف</option><option value="adjustment">تعديل رصيد</option></select></div>
-              <div class="field"><label>الكمية</label><input id="mQty" type="number" step="0.001" min="0.001" required></div>
-              <div class="field"><label>رقم الدفعة (للمواد ذات صلاحية)</label><input id="mLotNumber" maxlength="100"></div>
-              <div class="field"><label>سبب الحركة</label><input id="mReason" placeholder="مثال: توريد جديد / صرف لعيادة"></div>
-              <div class="field"><label>السعر التكلفة (لإدخال جديد)</label><input id="mUnitCost" type="number" step="0.01" min="0" value="0"></div>
+              <div class="field"><label for="mSku">كود الصنف (SKU)</label><input id="mSku" required maxlength="80"></div>
+              <div class="field"><label for="mType">نوع الحركة</label><select id="mType"><option value="in">إدخال</option><option value="out">صرف</option><option value="adjustment">تعديل رصيد</option></select></div>
+              <div class="field"><label for="mQty">الكمية</label><input id="mQty" type="number" step="0.001" min="0.001" required></div>
+              <div class="field"><label for="mLotNumber">رقم الدفعة (للمواد ذات صلاحية)</label><input id="mLotNumber" maxlength="100"></div>
+              <div class="field"><label for="mReason">سبب الحركة</label><input id="mReason" placeholder="مثال: توريد جديد / صرف لعيادة"></div>
+              <div class="field"><label for="mUnitCost">السعر التكلفة (لإدخال جديد)</label><input id="mUnitCost" type="number" step="0.01" min="0" value="0"></div>
             </div>
             <div class="row" style="margin-top:12px">
               <button class="btn" type="submit">تسجيل الحركة</button>

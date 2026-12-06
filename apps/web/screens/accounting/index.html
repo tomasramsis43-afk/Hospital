@@ -34,7 +34,7 @@
     }
     table{width:100%;border-collapse:collapse;font-size:.85rem}
     th,td{padding:8px 6px;border-bottom:1px solid var(--color-border);text-align:right}
-    #msg{min-height:1.3em}#msg.error{color:#b42318}#msg.ok{color:#027a48}
+    #msg{min-height:1.3em}#msg.error{color:var(--color-danger)}#msg.ok{color:var(--color-success)}
     .line-row{
       display:grid;
       grid-template-columns:minmax(0,1.4fr) minmax(90px,.7fr) minmax(90px,.7fr) auto;
@@ -60,8 +60,8 @@
         <div class="stack">
           <section class="panel">
             <h2>قيد يومية</h2>
-            <div class="field"><label>الوصف</label><input id="jDesc" placeholder="مثلاً: مصروف تشغيل" /></div>
-            <div class="field"><label>التاريخ</label><input id="jDate" type="date" /></div>
+            <div class="field"><label for="jDesc">الوصف</label><input id="jDesc" placeholder="مثلاً: مصروف تشغيل" /></div>
+            <div class="field"><label for="jDate">التاريخ</label><input id="jDate" type="date" /></div>
             <div id="jLines"></div>
             <div class="actions">
               <button class="btn" type="button" id="addLine">سطر إضافي</button>
@@ -73,11 +73,11 @@
             <h2>دليل الحسابات</h2>
             <form id="accForm">
               <div class="field-row">
-                <div class="field"><label>الكود *</label><input id="aCode" required /></div>
-                <div class="field"><label>الاسم *</label><input id="aName" required /></div>
+                <div class="field"><label for="aCode">الكود *</label><input id="aCode" required /></div>
+                <div class="field"><label for="aName">الاسم *</label><input id="aName" required /></div>
               </div>
               <div class="field-row">
-                <div class="field"><label>النوع</label>
+                <div class="field"><label for="aType">النوع</label>
                   <select id="aType">
                     <option value="asset">أصل</option>
                     <option value="liability">خصم</option>
@@ -100,8 +100,8 @@
               <span>ميزان المراجعة / قائمة الدخل</span>
             </div>
             <div class="field-row">
-              <div class="field"><label>من</label><input id="from" type="date" /></div>
-              <div class="field"><label>إلى</label><input id="to" type="date" /></div>
+              <div class="field"><label for="from">من</label><input id="from" type="date" /></div>
+              <div class="field"><label for="to">إلى</label><input id="to" type="date" /></div>
             </div>
             <div class="actions">
               <button class="btn" type="button" id="btnTB">ميزان مراجعة</button>
@@ -112,7 +112,7 @@
           <section class="panel">
             <h2>كشف حساب</h2>
             <div class="field-row">
-              <div class="field"><label>كود الحساب</label><input id="stCode" placeholder="1100" /></div>
+              <div class="field"><label for="stCode">كود الحساب</label><input id="stCode" placeholder="1100" /></div>
               <div class="field"><label>&nbsp;</label><button class="btn" type="button" id="btnStmt">عرض</button></div>
             </div>
             <div style="max-height:240px;overflow:auto">

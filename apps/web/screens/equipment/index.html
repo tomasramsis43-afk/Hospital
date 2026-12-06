@@ -12,7 +12,7 @@
     .two-col{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:var(--space-6);align-items:start}
     table{width:100%;border-collapse:collapse} th,td{padding:10px;border-bottom:1px solid var(--color-border);text-align:right;font-size:.9rem}
     th{color:var(--color-text-muted);font-size:.78rem}
-    #msg{min-height:1.3em;margin-bottom:10px} #msg.error{color:#b42318} #msg.ok{color:#027a48}
+    #msg{min-height:1.3em;margin-bottom:10px} #msg.error{color:var(--color-danger)} #msg.ok{color:var(--color-success)}
     @media(max-width:960px){.two-col{grid-template-columns:1fr}}
     .eq-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
     .eq-actions .btn{font-size:.75rem;padding:4px 10px}
@@ -20,8 +20,8 @@
     .maint-table{margin-top:8px;font-size:.85rem}
     .maint-table th,.maint-table td{text-align:right;padding:6px 8px;border-bottom:1px solid var(--color-border)}
     .badge-status{font-size:.72rem;padding:2px 10px;border-radius:20px;font-weight:600}
-    .status-active{background:rgba(94,128,104,0.16);color:#4f735c}
-    .status-maintenance{background:rgba(197,155,51,0.16);color:#96701c}
+    .status-active{background:var(--color-success-soft);color:var(--color-success)}
+    .status-maintenance{background:var(--color-warning-soft);color:var(--color-warning)}
   </style>
   <link rel="stylesheet" href="../../assets/css/theme.css" />
 </head>
@@ -35,22 +35,22 @@
     <section class="panel"><h2>تسجيل / تحديث جهاز</h2>
       <form id="assetForm">
         <div class="field-row">
-          <div class="field"><label>الكود *</label><input id="code" required /></div>
-          <div class="field"><label>الاسم *</label><input id="name" required /></div>
+          <div class="field"><label for="code">الكود *</label><input id="code" required /></div>
+          <div class="field"><label for="name">الاسم *</label><input id="name" required /></div>
         </div>
         <div class="field-row">
-          <div class="field"><label>التصنيف</label><input id="category" value="general" /></div>
-          <div class="field"><label>الموقع</label><input id="location" /></div>
+          <div class="field"><label for="category">التصنيف</label><input id="category" value="general" /></div>
+          <div class="field"><label for="location">الموقع</label><input id="location" /></div>
         </div>
-        <div class="field"><label>موعد الصيانة القادم</label><input id="nextMaintenanceDate" type="date" /></div>
+        <div class="field"><label for="nextMaintenanceDate">موعد الصيانة القادم</label><input id="nextMaintenanceDate" type="date" /></div>
         <div class="actions"><button class="btn btn-primary" type="submit">حفظ</button></div>
       </form>
     </section>
     <section class="panel"><h2>تسجيل صيانة</h2>
       <form id="maintForm">
         <div class="field-row">
-          <div class="field"><label>معرّف الجهاز *</label><input id="assetId" required inputmode="numeric" /></div>
-          <div class="field"><label>النوع</label>
+          <div class="field"><label for="assetId">معرّف الجهاز *</label><input id="assetId" required inputmode="numeric" /></div>
+          <div class="field"><label for="maintenanceType">النوع</label>
             <select id="maintenanceType">
               <option value="routine">دورية</option>
               <option value="repair">إصلاح</option>
@@ -59,8 +59,8 @@
             </select>
           </div>
         </div>
-        <div class="field"><label>الموعد القادم</label><input id="nextDue" type="date" /></div>
-        <div class="field"><label>ملاحظات</label><textarea id="notes" rows="2"></textarea></div>
+        <div class="field"><label for="nextDue">الموعد القادم</label><input id="nextDue" type="date" /></div>
+        <div class="field"><label for="notes">ملاحظات</label><textarea id="notes" rows="2"></textarea></div>
         <div class="actions"><button class="btn btn-primary" type="submit">تسجيل</button></div>
       </form>
     </section>
@@ -88,7 +88,7 @@
   </main></div>
   <script src="../../assets/js/i18n.js"></script>
   <script>document.getElementById('printPageBtn')?.addEventListener('click',()=>window.print());</script>
-  <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/edit-dialog.js"></script><script src="../../assets/js/api.js"></script>
   <script src="../../assets/js/edit.js"></script>
   <script src="../../assets/js/theme.js"></script>
   <script src="../../assets/js/print.js"></script>
@@ -105,7 +105,7 @@
         const tdAct=document.createElement('td');
         const del=document.createElement('button');
         del.className='btn';del.type='button';del.textContent='حذف';del.style.fontSize='.75rem';del.style.padding='4px 10px';
-        del.onclick=async()=>{if(!confirm(`تأكيد حذف الجهاز ${a.code}؟`))return;try{await api(`/equipment/${a.id}`,null,{method:'DELETE'});msg('تم الحذف');await loadAll();await loadMaint();}catch(e){msg(e.message,true);}};
+        del.onclick=async()=>{if(!await HospitalEdit.confirm(`تأكيد حذف الجهاز ${a.code}؟`,{danger:true,confirmLabel:'حذف الجهاز'}))return;try{await api(`/equipment/${a.id}`,null,{method:'DELETE'});msg('تم الحذف');await loadAll();await loadMaint();}catch(e){msg(e.message,true);}};
         const ed=document.createElement('button');
         ed.className='btn';ed.type='button';ed.textContent='تعديل';ed.style.fontSize='.75rem';ed.style.padding='4px 10px';
         ed.onclick=async()=>{try{const r=await Edit.open({title:'تعديل الجهاز '+a.code,values:a,fields:[

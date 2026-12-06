@@ -519,6 +519,11 @@ html[dir="rtl"] .list-item [dir="auto"] {
   border-top: 1px solid var(--color-border);
 }
 
+.edit-dialog-compact { width: min(440px, calc(100vw - 32px)); }
+.edit-dialog-message { margin: 0; padding: var(--space-5) var(--space-6); white-space: pre-line; line-height: 1.7; }
+.edit-dialog-compact .actions { border-top: 1px solid var(--color-border); }
+.edit-dialog .actions .btn { min-height: 44px; }
+
 /* Printing a screen prints its content only */
 @media print {
   .app-sidebar, .sidebar-toggle, .sidebar-backdrop, .header-actions, .hint,

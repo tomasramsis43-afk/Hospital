@@ -12,7 +12,7 @@
     .two-col{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:var(--space-6);align-items:start}
     table{width:100%;border-collapse:collapse} th,td{padding:10px 12px;border-bottom:1px solid var(--color-border);text-align:right;font-size:.9rem}
     th{color:var(--color-text-muted);font-size:.78rem}
-    #msg{min-height:1.3em;margin-bottom:10px} #msg.error{color:#b42318} #msg.ok{color:#027a48}
+    #msg{min-height:1.3em;margin-bottom:10px} #msg.error{color:var(--color-danger)} #msg.ok{color:var(--color-success)}
     .summary-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:16px}
     .sum-card{background:var(--color-surface-soft);border:1px solid var(--color-border);border-radius:12px;padding:12px;text-align:center}
     .sum-card strong{display:block;font-size:1.3rem;color:var(--color-accent)}
@@ -30,25 +30,25 @@
     <section class="panel"><h2>مؤشر جودة</h2>
       <form id="indForm">
         <div class="field-row">
-          <div class="field"><label>الكود *</label><input id="code" required /></div>
-          <div class="field"><label>الاسم *</label><input id="name" required /></div>
+          <div class="field"><label for="code">الكود *</label><input id="code" required /></div>
+          <div class="field"><label for="name">الاسم *</label><input id="name" required /></div>
         </div>
         <div class="field-row">
-          <div class="field"><label>القيمة *</label><input id="value" required inputmode="decimal" /></div>
-          <div class="field"><label>الفترة</label><select id="period"><option value="monthly">شهري</option><option value="quarterly">ربع سنوي</option><option value="yearly">سنوي</option></select></div>
+          <div class="field"><label for="value">القيمة *</label><input id="value" required inputmode="decimal" /></div>
+          <div class="field"><label for="period">الفترة</label><select id="period"><option value="monthly">شهري</option><option value="quarterly">ربع سنوي</option><option value="yearly">سنوي</option></select></div>
         </div>
-        <div class="field"><label>ملاحظات</label><textarea id="notes" rows="2"></textarea></div>
+        <div class="field"><label for="notes">ملاحظات</label><textarea id="notes" rows="2"></textarea></div>
         <div class="actions"><button class="btn btn-primary" type="submit">حفظ</button></div>
       </form>
     </section>
     <section class="panel"><h2>بلاغ حادث</h2>
       <form id="incForm">
-        <div class="field"><label>العنوان *</label><input id="title" required /></div>
+        <div class="field"><label for="title">العنوان *</label><input id="title" required /></div>
         <div class="field-row">
-          <div class="field"><label>التصنيف</label><select id="category"><option value="clinical">سريري</option><option value="medication">دواء</option><option value="fall">سقوط</option><option value="infection">عدوى</option><option value="complaint">شكوى</option><option value="other">أخرى</option></select></div>
-          <div class="field"><label>الخطورة</label><select id="severity"><option value="minor">بسيطة</option><option value="moderate">متوسطة</option><option value="major">كبيرة</option><option value="sentinel">حارس</option></select></div>
+          <div class="field"><label for="category">التصنيف</label><select id="category"><option value="clinical">سريري</option><option value="medication">دواء</option><option value="fall">سقوط</option><option value="infection">عدوى</option><option value="complaint">شكوى</option><option value="other">أخرى</option></select></div>
+          <div class="field"><label for="severity">الخطورة</label><select id="severity"><option value="minor">بسيطة</option><option value="moderate">متوسطة</option><option value="major">كبيرة</option><option value="sentinel">حارس</option></select></div>
         </div>
-        <div class="field"><label>الوصف</label><textarea id="description" rows="2"></textarea></div>
+        <div class="field"><label for="description">الوصف</label><textarea id="description" rows="2"></textarea></div>
         <div class="actions"><button class="btn btn-primary" type="submit">تسجيل</button></div>
       </form>
     </section>
@@ -66,6 +66,7 @@
   <script src="../../assets/js/i18n.js"></script>
   <script>document.getElementById('printPageBtn')?.addEventListener('click',()=>window.print());</script>
   <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/edit-dialog.js"></script>
   <script src="../../assets/js/edit.js"></script>
   <script src="../../assets/js/print.js"></script>
   <script>
@@ -87,7 +88,7 @@ async function loadAll(){
     [x.id,x.title,x.severity,x.status].forEach(v=>{const td=document.createElement('td');td.textContent=v;tr.append(td);});
     const td=document.createElement('td');
     if(x.status==='open'||x.status==='investigating'){const b=document.createElement('button');b.type='button';b.className='btn';b.textContent='إغلاق';
-      b.onclick=async()=>{const notes=prompt('ملاحظات الحل');try{await api('/quality/incidents/'+x.id+'/resolve',{resolutionNotes:notes||''},{method:'POST'});msg('تم الإغلاق');await loadAll();}catch(e){msg(e.message,true);}};td.append(b);}
+      b.onclick=async()=>{const notes=await HospitalEdit.ask({title:'إغلاق الحادثة',label:'ملاحظات الحل',type:'textarea',required:false,maxLength:1000,saveLabel:'إغلاق الحادثة'});if(notes===null)return;try{await api('/quality/incidents/'+x.id+'/resolve',{resolutionNotes:notes||''},{method:'POST'});msg('تم الإغلاق');await loadAll();}catch(e){msg(e.message,true);}};td.append(b);}
     const ed=document.createElement('button');ed.type='button';ed.className='btn';ed.textContent='تعديل';
     ed.onclick=async()=>{try{const r=await Edit.open({title:'تعديل الحادث #'+x.id,values:x,fields:[
       {key:'title',label:'العنوان',required:true,maxLength:200,wide:true},

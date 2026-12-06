@@ -21,18 +21,18 @@
     .field input, .field select, .field textarea { width: 100%; padding: 8px 10px; border: 1px solid var(--color-border); border-radius: 8px; font: inherit; background: var(--color-bg); color: var(--color-text-primary); }
     .field textarea { min-height: 76px; resize: vertical; }
     .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-    .message { min-height: 22px; color: #4f735c; font-size: 0.9rem; }
-    .message.error { color: #a84a43; }
+    .message { min-height: 22px; color: var(--color-success); font-size: 0.9rem; }
+    .message.error { color: var(--color-danger); }
     .muted { color: var(--color-text-muted); font-size: 0.85rem; }
     .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
     .report { border: 1px solid var(--color-border); border-radius: 10px; padding: 10px; margin-bottom: 10px; background: var(--color-bg); }
     .report .head { display: flex; justify-content: space-between; gap: 8px; align-items: center; margin-bottom: 6px; }
     .badge { font-size: 0.72rem; padding: 2px 9px; border-radius: 20px; font-weight: 600; }
-    .badge-draft { background: rgba(205,166,47,0.18); color: #8a6f18; }
-    .badge-final { background: rgba(74,111,165,0.14); color: #4a6fa5; }
-    .badge-verified { background: rgba(94,128,104,0.16); color: #4f735c; }
-    .badge-paid { background: rgba(74,111,165,0.14); color: #4a6fa5; }
-    .badge-in_progress { background: rgba(197,155,51,0.16); color: #96701c; }
+    .badge-draft { background: var(--color-warning-soft); color: var(--color-warning); }
+    .badge-final { background: var(--color-accent-soft); color: var(--color-accent); }
+    .badge-verified { background: var(--color-success-soft); color: var(--color-success); }
+    .badge-paid { background: var(--color-accent-soft); color: var(--color-accent); }
+    .badge-in_progress { background: var(--color-warning-soft); color: var(--color-warning); }
     .mini { padding: 4px 10px; font-size: 0.78rem; border-radius: 8px; border: 1px solid var(--color-border); background: var(--color-surface); cursor: pointer; }
     @media (max-width: 900px) { .rad-grid { grid-template-columns: 1fr; } .row2 { grid-template-columns: 1fr; } }
   </style>

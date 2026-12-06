@@ -261,7 +261,7 @@
         const title = (document.title || '').split('|')[0].trim() || 'تقرير';
         window.HospitalPrint.printElement(main.querySelector('.page-content') || main, title);
       } catch (e) {
-        window.alert(e.message || String(e));
+        if (window.HospitalEdit) window.HospitalEdit.notice(e.message || String(e), { title: 'تعذر التنفيذ' });
       }
     });
     if (!hasOwnPrint) actions.prepend(printBtn);
@@ -310,3 +310,37 @@ document.addEventListener('keydown', (e) => {
     if (input) { e.preventDefault(); input.focus(); input.select(); }
   }
 });
+
+// Accessibility: tie every <label> to its field so screen readers announce the field name and
+// clicking the label focuses the field. Covers markup written without `for` and forms built by scripts.
+(() => {
+  const CONTROLS = 'input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]), select, textarea';
+  let seq = 0;
+  function linkLabels(root) {
+    for (const label of root.querySelectorAll('label:not([for])')) {
+      if (label.querySelector('input, select, textarea')) continue; // wrapped controls are already linked
+      let control = label.nextElementSibling;
+      if (!control || !control.matches(CONTROLS)) {
+        control = control && control.querySelector ? control.querySelector(CONTROLS) : null;
+      }
+      if (!control && label.parentElement && label.parentElement.matches('.field, .form-group, div')) {
+        control = label.parentElement.querySelector(CONTROLS);
+      }
+      if (!control) continue;
+      if (!control.id) control.id = `auto-field-${++seq}`;
+      label.htmlFor = control.id;
+    }
+    // Buttons with only an icon get the name from their title.
+    for (const b of root.querySelectorAll('button:not([aria-label]):not([aria-labelledby])')) {
+      if (!b.textContent.trim() && b.title) b.setAttribute('aria-label', b.title);
+    }
+  }
+  const run = () => linkLabels(document);
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', run); else run();
+  let pending = false;
+  new MutationObserver(() => {
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(() => { pending = false; linkLabels(document); });
+  }).observe(document.documentElement, { childList: true, subtree: true });
+})();

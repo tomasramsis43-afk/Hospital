@@ -19,8 +19,8 @@
     table{width:100%;border-collapse:collapse;font-size:.85rem}
     th,td{padding:8px 6px;border-bottom:1px solid var(--color-border);text-align:right}
     #msg{min-height:1.3em;margin-bottom:8px}
-    #msg.error{color:#b42318}#msg.ok{color:#027a48}
-    .warn{color:#b54708;font-size:.8rem}
+    #msg.error{color:var(--color-danger)}#msg.ok{color:var(--color-success)}
+    .warn{color:var(--color-warning);font-size:.8rem}
     @media(max-width:1000px){.layout{grid-template-columns:1fr}}
   </style>
   <link rel="stylesheet" href="../../assets/css/theme.css" />
@@ -35,19 +35,19 @@
           <section class="panel">
             <div class="panel-title"><span>نقطة البيع</span><span class="list-meta">صرف FEFO حسب أقرب صلاحية</span></div>
             <div class="field-row">
-              <div class="field" style="flex:2"><label>بحث دواء (اسم / باركود / كود)</label><input id="searchQ" placeholder="اكتب أو امسح الباركود..." autofocus /></div>
+              <div class="field" style="flex:2"><label for="searchQ">بحث دواء (اسم / باركود / كود)</label><input id="searchQ" placeholder="اكتب أو امسح الباركود..." autofocus /></div>
               <div class="field"><label>&nbsp;</label><button class="btn" type="button" id="searchBtn">بحث</button></div>
             </div>
             <div id="searchResults" style="max-height:220px;overflow:auto"></div>
             <h3 style="margin:14px 0 8px;font-size:.95rem">السلة</h3>
             <div id="cart"></div>
             <div class="field-row" style="margin-top:10px">
-              <div class="field"><label>اسم العميل</label><input id="customerName" /></div>
-              <div class="field"><label>معرّف مريض (اختياري)</label><input id="patientId" inputmode="numeric" /></div>
+              <div class="field"><label for="customerName">اسم العميل</label><input id="customerName" /></div>
+              <div class="field"><label for="patientId">معرّف مريض (اختياري)</label><input id="patientId" inputmode="numeric" /></div>
             </div>
             <div class="field-row">
-              <div class="field"><label>خصم</label><input id="discount" value="0" inputmode="decimal" /></div>
-              <div class="field"><label>طريقة الدفع</label>
+              <div class="field"><label for="discount">خصم</label><input id="discount" value="0" inputmode="decimal" /></div>
+              <div class="field"><label for="payMethod">طريقة الدفع</label>
                 <select id="payMethod"><option value="cash">نقدي</option><option value="card">بطاقة</option><option value="transfer">تحويل</option><option value="credit">آجل</option></select>
               </div>
             </div>
@@ -61,24 +61,24 @@
             <h2>تسجيل / تعديل دواء</h2>
             <form id="drugForm">
               <div class="field-row">
-                <div class="field"><label>الكود *</label><input id="sku" required /></div>
-                <div class="field"><label>الاسم *</label><input id="name" required /></div>
+                <div class="field"><label for="sku">الكود *</label><input id="sku" required /></div>
+                <div class="field"><label for="name">الاسم *</label><input id="name" required /></div>
               </div>
               <div class="field-row">
-                <div class="field"><label>الاسم العلمي</label><input id="genericName" /></div>
-                <div class="field"><label>الشركة</label><input id="manufacturer" /></div>
+                <div class="field"><label for="genericName">الاسم العلمي</label><input id="genericName" /></div>
+                <div class="field"><label for="manufacturer">الشركة</label><input id="manufacturer" /></div>
               </div>
               <div class="field-row">
-                <div class="field"><label>باركود</label><input id="barcode" /></div>
-                <div class="field"><label>وحدة</label><input id="unit" value="علبة" /></div>
+                <div class="field"><label for="barcode">باركود</label><input id="barcode" /></div>
+                <div class="field"><label for="unit">وحدة</label><input id="unit" value="علبة" /></div>
               </div>
               <div class="field-row">
-                <div class="field"><label>سعر التكلفة</label><input id="unitCost" value="0" /></div>
-                <div class="field"><label>سعر البيع</label><input id="sellPrice" value="0" /></div>
+                <div class="field"><label for="unitCost">سعر التكلفة</label><input id="unitCost" value="0" /></div>
+                <div class="field"><label for="sellPrice">سعر البيع</label><input id="sellPrice" value="0" /></div>
               </div>
               <div class="field-row">
-                <div class="field"><label>حد إعادة الطلب</label><input id="minStock" value="10" /></div>
-                <div class="field"><label>جدول الصنف</label>
+                <div class="field"><label for="minStock">حد إعادة الطلب</label><input id="minStock" value="10" /></div>
+                <div class="field"><label for="scheduleClass">جدول الصنف</label>
                   <select id="scheduleClass">
                     <option value="none">عادي</option>
                     <option value="table1">جدول 1</option>
@@ -89,7 +89,7 @@
                 </div>
               </div>
               <div class="field-row">
-                <div class="field"><label>ضريبة %</label><input id="vatRate" value="14" /></div>
+                <div class="field"><label for="vatRate">ضريبة %</label><input id="vatRate" value="14" /></div>
                 <div class="field"><label><input type="checkbox" id="isControlled" /> دواء مراقب</label></div>
               </div>
               <button class="btn btn-primary" type="submit">حفظ الدواء</button>
@@ -99,16 +99,16 @@
             <h2>توريد تشغيلة (صلاحية)</h2>
             <form id="receiveForm">
               <div class="field-row">
-                <div class="field"><label>كود الصنف *</label><input id="rSku" required /></div>
-                <div class="field"><label>الكمية *</label><input id="rQty" required inputmode="decimal" /></div>
+                <div class="field"><label for="rSku">كود الصنف *</label><input id="rSku" required /></div>
+                <div class="field"><label for="rQty">الكمية *</label><input id="rQty" required inputmode="decimal" /></div>
               </div>
               <div class="field-row">
-                <div class="field"><label>رقم التشغيلة *</label><input id="rLot" required /></div>
-                <div class="field"><label>تاريخ الصلاحية</label><input id="rExp" type="date" /></div>
+                <div class="field"><label for="rLot">رقم التشغيلة *</label><input id="rLot" required /></div>
+                <div class="field"><label for="rExp">تاريخ الصلاحية</label><input id="rExp" type="date" /></div>
               </div>
               <div class="field-row">
-                <div class="field"><label>تكلفة الوحدة</label><input id="rCost" /></div>
-                <div class="field"><label>سعر البيع</label><input id="rSell" /></div>
+                <div class="field"><label for="rCost">تكلفة الوحدة</label><input id="rCost" /></div>
+                <div class="field"><label for="rSell">سعر البيع</label><input id="rSell" /></div>
               </div>
               <button class="btn btn-primary" type="submit">توريد للمخزون</button>
             </form>
@@ -119,12 +119,12 @@
             <h2>الموردين</h2>
             <form id="supplierForm">
               <div class="field-row">
-                <div class="field"><label>الكود *</label><input id="sCode" required /></div>
-                <div class="field"><label>الاسم *</label><input id="sName" required /></div>
+                <div class="field"><label for="sCode">الكود *</label><input id="sCode" required /></div>
+                <div class="field"><label for="sName">الاسم *</label><input id="sName" required /></div>
               </div>
               <div class="field-row">
-                <div class="field"><label>البطاقة الضريبية</label><input id="sTax" /></div>
-                <div class="field"><label>الهاتف</label><input id="sPhone" /></div>
+                <div class="field"><label for="sTax">البطاقة الضريبية</label><input id="sTax" /></div>
+                <div class="field"><label for="sPhone">الهاتف</label><input id="sPhone" /></div>
               </div>
               <button class="btn btn-primary" type="submit">حفظ المورد</button>
             </form>
@@ -133,20 +133,20 @@
           <section class="panel">
             <h2>فاتورة شراء كاملة (متعددة البنود)</h2>
             <div class="field-row">
-              <div class="field"><label>معرّف المورد</label><input id="pSupplierId" inputmode="numeric" /></div>
-              <div class="field"><label>رقم فاتورة المورد</label><input id="pSupInv" /></div>
+              <div class="field"><label for="pSupplierId">معرّف المورد</label><input id="pSupplierId" inputmode="numeric" /></div>
+              <div class="field"><label for="pSupInv">رقم فاتورة المورد</label><input id="pSupInv" /></div>
             </div>
             <div class="field-row">
-              <div class="field"><label>كود الصنف</label><input id="pSku" /></div>
-              <div class="field"><label>الكمية</label><input id="pQty" /></div>
+              <div class="field"><label for="pSku">كود الصنف</label><input id="pSku" /></div>
+              <div class="field"><label for="pQty">الكمية</label><input id="pQty" /></div>
             </div>
             <div class="field-row">
-              <div class="field"><label>تشغيلة</label><input id="pLot" /></div>
-              <div class="field"><label>الصلاحية</label><input id="pExp" type="date" /></div>
+              <div class="field"><label for="pLot">تشغيلة</label><input id="pLot" /></div>
+              <div class="field"><label for="pExp">الصلاحية</label><input id="pExp" type="date" /></div>
             </div>
             <div class="field-row">
-              <div class="field"><label>تكلفة الوحدة</label><input id="pCost" /></div>
-              <div class="field"><label>خصم الفاتورة</label><input id="pDisc" value="0" /></div>
+              <div class="field"><label for="pCost">تكلفة الوحدة</label><input id="pCost" /></div>
+              <div class="field"><label for="pDisc">خصم الفاتورة</label><input id="pDisc" value="0" /></div>
             </div>
             <div class="actions">
               <button class="btn" type="button" id="pAddLine">إضافة بند للفاتورة</button>
@@ -159,10 +159,10 @@
           <section class="panel">
             <h2>جرد دوري (متعدد)</h2>
             <div class="field-row">
-              <div class="field"><label>معرّف الصنف</label><input id="cItemId" inputmode="numeric" /></div>
-              <div class="field"><label>الكمية الفعلية</label><input id="cQty" /></div>
+              <div class="field"><label for="cItemId">معرّف الصنف</label><input id="cItemId" inputmode="numeric" /></div>
+              <div class="field"><label for="cQty">الكمية الفعلية</label><input id="cQty" /></div>
             </div>
-            <div class="field"><label>ملاحظات</label><input id="cNotes" /></div>
+            <div class="field"><label for="cNotes">ملاحظات</label><input id="cNotes" /></div>
             <div class="actions">
               <button class="btn" type="button" id="cAddLine">إضافة للصنف للجرد</button>
               <button class="btn btn-primary" type="button" id="cPost">ترحيل الجرد</button>
@@ -173,8 +173,8 @@
           <section class="panel">
             <h2>تقرير ضريبي</h2>
             <div class="field-row">
-              <div class="field"><label>من</label><input id="taxFrom" type="date" /></div>
-              <div class="field"><label>إلى</label><input id="taxTo" type="date" /></div>
+              <div class="field"><label for="taxFrom">من</label><input id="taxFrom" type="date" /></div>
+              <div class="field"><label for="taxTo">إلى</label><input id="taxTo" type="date" /></div>
             </div>
             <button class="btn" type="button" id="taxBtn">عرض التقرير</button>
             <pre id="taxBox" style="margin-top:10px;font-size:.85rem;white-space:pre-wrap"></pre>
@@ -198,7 +198,7 @@
     </div>
   </main></div>
   <script src="../../assets/js/i18n.js"></script>
-  <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/edit-dialog.js"></script><script src="../../assets/js/api.js"></script>
   <script src="../../assets/js/edit.js"></script>
   <script src="../../assets/js/print.js"></script>
   <script>
@@ -310,8 +310,12 @@
         voidBtn.className = 'btn'; voidBtn.type = 'button'; voidBtn.textContent = 'إلغاء';
         voidBtn.onclick = async () => {
           if (s.status !== 'completed') return;
-          if (!confirm('إلغاء الفاتورة وإرجاع المخزون؟')) return;
-          const reason = prompt('سبب الإلغاء') || 'إلغاء';
+          const typed = await HospitalEdit.ask({
+            title: 'إلغاء الفاتورة وإرجاع المخزون', label: 'سبب الإلغاء (اختياري)', required: false, maxLength: 500,
+            hint: 'ستعود أصناف الفاتورة إلى المخزون', saveLabel: 'إلغاء الفاتورة'
+          });
+          if (typed === null) return;
+          const reason = typed.trim() || 'إلغاء';
           await api('/pharmacy/sales/' + s.id + '/void', { reason });
           msg('تم الإلغاء');
           await Promise.all([loadDash(), loadSales(), loadExp()]);

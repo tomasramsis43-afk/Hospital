@@ -148,6 +148,9 @@ input:not([type="checkbox"]):not([type="radio"]), select, textarea { background:
 }
 .btn-primary:hover { background: var(--color-deep-navy); }
 [data-theme="dark"] .btn-primary { background: #0a63d1; }
+.btn-danger, .btn-danger:hover { background: var(--color-danger); color: #fff; border-color: transparent; box-shadow: none; }
+.btn-danger:hover { filter: brightness(0.92); }
+[data-theme="dark"] .btn-danger, [data-theme="dark"] .btn-danger:hover { color: #1e1e20; }
 .btn-ghost { background: transparent; border-color: transparent; box-shadow: none; }
 .btn:focus-visible, .sidebar-link:focus-visible, .icon-btn:focus-visible {
   outline: 3px solid rgba(10, 99, 209, 0.45);

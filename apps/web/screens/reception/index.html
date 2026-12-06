@@ -49,10 +49,10 @@
     .muted { color: var(--color-text-muted); font-size: 0.85rem; }
     .badge {
       font-size: 0.72rem; padding: 2px 10px; border-radius: 999px; font-weight: 600;
-      background: rgba(205,166,47,0.18); color: #8a6f18;
+      background: var(--color-warning-soft); color: var(--color-warning);
     }
-    .badge.paid { background: rgba(94,128,104,0.16); color: #4f735c; }
-    .badge.returned { background: rgba(245,158,11,0.18); color: #92400e; }
+    .badge.paid { background: var(--color-success-soft); color: var(--color-success); }
+    .badge.returned { background: var(--color-warning-soft); color: var(--color-warning); }
     .totals {
       display: flex; justify-content: space-between; align-items: center;
       padding: 12px 0 4px; font-weight: 700; font-size: 1.05rem;
@@ -62,7 +62,7 @@
     .kpi b{display:block;font-size:1.3rem}
     .tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
     .tag{font-size:.72rem;padding:2px 10px;border-radius:999px;font-weight:600;border:1px solid}
-    .tag.er{color:#a84a43;border-color:#a84a43}.tag.ok{color:#4f735c;border-color:#4f735c}.tag.wr{color:#92400e;border-color:#92400e}
+    .tag.er{color:var(--color-danger);border-color:var(--color-danger)}.tag.ok{color:var(--color-success);border-color:var(--color-success)}.tag.wr{color:var(--color-warning);border-color:var(--color-warning)}
     .step{display:flex;align-items:center;gap:4px}
     .step button{width:28px;height:28px;border-radius:8px;border:1px solid var(--color-border);background:var(--color-surface);cursor:pointer;color:inherit}
     .sumbox{background:var(--color-surface-soft);border-radius:12px;padding:10px;margin-top:8px}
@@ -73,16 +73,16 @@
     .qboard{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
     .qboard h4{margin:0 0 6px;font-size:.78rem;color:var(--color-text-muted)}
     .qcard{border:1px solid var(--color-border);border-radius:10px;padding:6px 8px;margin-bottom:6px;font-size:.8rem;background:var(--color-surface)}
-    .retbar{background:rgba(168,74,67,.12);border:1px solid #a84a43;color:#a84a43;border-radius:12px;padding:8px 12px;display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:var(--space-4);cursor:pointer}
+    .retbar{background:var(--color-danger-soft);border:1px solid var(--color-danger);color:var(--color-danger);border-radius:12px;padding:8px 12px;display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:var(--space-4);cursor:pointer}
     .svc-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
     .svc-tab { border: 1px solid var(--color-border); background: var(--color-surface); border-radius: 12px;
       padding: 10px 18px; font: inherit; font-weight: 700; cursor: pointer; color: var(--color-text-secondary); }
     .svc-tab[aria-selected="true"] { background: #2e4a3b; color: #fff; border-color: transparent; }
-    .svc-tab.er { border-color: #a84a43; color: #a84a43; }
-    .svc-tab.er[aria-selected="true"] { background: #a84a43; color: #fff; }
+    .svc-tab.er { border-color: var(--color-danger); color: var(--color-danger); }
+    .svc-tab.er[aria-selected="true"] { background: var(--rc-t1); color: var(--rc-on); }
     .modebar { display: flex; gap: 8px; margin-bottom: 10px; }
     .slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 6px; margin: 6px 0 10px; }
-    .slot { border: 1px solid #4f735c; color: #4f735c; background: rgba(94,128,104,.10); border-radius: 10px;
+    .slot { border: 1px solid var(--color-success); color: var(--color-success); background: var(--color-success-soft); border-radius: 10px;
       padding: 6px 0; font: inherit; font-weight: 600; cursor: pointer; }
     .slot[disabled] { border-color: var(--color-border); color: var(--color-text-muted); background: var(--color-surface-soft); cursor: not-allowed; text-decoration: line-through; }
     .slot[aria-pressed="true"] { background: #2e4a3b; color: #fff; border-color: transparent; }
@@ -92,7 +92,7 @@
     .cday-label { min-width: 118px; font-weight: 700; font-size: .9rem; }
     .cday-label small { display: block; font-weight: 400; color: var(--color-text-muted); }
     .cday-docs { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; }
-    .cdoc { border: 1px solid #4f735c; color: #4f735c; background: rgba(94,128,104,.10); border-radius: 10px; padding: 5px 10px; font: inherit; font-size: .88rem; cursor: pointer; text-align: start; }
+    .cdoc { border: 1px solid var(--color-success); color: var(--color-success); background: var(--color-success-soft); border-radius: 10px; padding: 5px 10px; font: inherit; font-size: .88rem; cursor: pointer; text-align: start; }
     .cdoc small { display: block; font-size: .76rem; opacity: .85; }
     .cdoc[aria-pressed="true"] { background: #2e4a3b; color: #fff; border-color: transparent; }
     .cdoc.cover { border-style: dashed; }
@@ -100,14 +100,17 @@
     .cdoc.absent { text-decoration: line-through; }
     .triage { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
     .triage button { width: 42px; height: 42px; border-radius: 10px; border: 2px solid; font: inherit; font-weight: 800; cursor: pointer; background: var(--color-surface); }
-    .triage button[aria-pressed="true"] { color: #fff; }
-    .triage .t1 { border-color: #a84a43; color: #a84a43; } .triage .t1[aria-pressed="true"] { background: #a84a43; }
-    .triage .t2 { border-color: #c2762b; color: #c2762b; } .triage .t2[aria-pressed="true"] { background: #c2762b; }
-    .triage .t3 { border-color: #b59a1f; color: #8a6f18; } .triage .t3[aria-pressed="true"] { background: #b59a1f; }
-    .triage .t4 { border-color: #4f735c; color: #4f735c; } .triage .t4[aria-pressed="true"] { background: #4f735c; }
-    .triage .t5 { border-color: #5b7ea6; color: #5b7ea6; } .triage .t5[aria-pressed="true"] { background: #5b7ea6; }
-    #message.error { color: #a84a43; }
-    #message.ok { color: #4f735c; }
+    .triage button[aria-pressed="true"] { color: var(--rc-on); }
+    .triage .t1 { border-color: var(--rc-t1); color: var(--rc-t1); } .triage .t1[aria-pressed="true"] { background: var(--rc-t1); }
+    .triage .t2 { border-color: var(--rc-t2); color: var(--rc-t2); } .triage .t2[aria-pressed="true"] { background: var(--rc-t2); }
+    .triage .t3 { border-color: var(--rc-t3); color: var(--rc-t3); } .triage .t3[aria-pressed="true"] { background: var(--rc-t3); }
+    .triage .t4 { border-color: var(--rc-t4); color: var(--rc-t4); } .triage .t4[aria-pressed="true"] { background: var(--rc-t4); }
+    .triage .t5 { border-color: var(--rc-t5); color: var(--rc-t5); } .triage .t5[aria-pressed="true"] { background: var(--rc-t5); }
+    #message.error { color: var(--color-danger); }
+    #message.ok { color: var(--color-success); }
+    /* Triage scale: every colour keeps 4.5:1 against the card in both themes, selected state included */
+    .reception-page { --rc-t1: var(--color-danger); --rc-t2: #a35200; --rc-t3: #7a5d00; --rc-t4: var(--color-success); --rc-t5: #3d6291; --rc-on: #fff; }
+    [data-theme="dark"] .reception-page { --rc-t1: #ff7a73; --rc-t2: #ffa54d; --rc-t3: #f0cf5a; --rc-t4: #5fd07f; --rc-t5: #7db4ff; --rc-on: #1e1e20; }
   </style>
 </head>
 <body class="reception-page">
@@ -230,14 +233,14 @@
               <div class="totals"><span>الإجمالي قبل الخصم</span><span id="draftTotal">0.00</span></div>
               <div class="sumbox" id="sumBox" hidden></div>
               <div class="field-row">
-                <div class="field"><label>خصم %</label><input id="discount" type="number" min="0" max="100" step="0.01" value="0" /></div>
-                <div class="field"><label>سبب الخصم</label><input id="discountReason" maxlength="200" /></div>
+                <div class="field"><label for="discount">خصم %</label><input id="discount" type="number" min="0" max="100" step="0.01" value="0" /></div>
+                <div class="field"><label for="discountReason">سبب الخصم</label><input id="discountReason" maxlength="200" /></div>
               </div>
               <details id="approvalBox">
                 <summary class="muted">خصم أعلى من حدك؟ بيانات مشرف الاعتماد</summary>
                 <div class="field-row">
-                  <div class="field"><label>مشرف</label><input id="approver" autocomplete="off" /></div>
-                  <div class="field"><label>كلمة المرور</label><input id="approverPass" type="password" autocomplete="off" /></div>
+                  <div class="field"><label for="approver">مشرف</label><input id="approver" autocomplete="off" /></div>
+                  <div class="field"><label for="approverPass">كلمة المرور</label><input id="approverPass" type="password" autocomplete="off" /></div>
                 </div>
               </details>
               <div class="actions">
@@ -1071,9 +1074,14 @@
           cancelReq.title = (inv.status === 'paid' || Number(inv.paidAmount) > 0) ? 'الفاتورة مدفوعة: يرسل طلب للخزنة للاسترداد ثم الإلغاء' : 'يرسل للخزنة للموافقة';
           cancelReq.addEventListener('click', () => run(cancelReq, async () => {
             const isPaid = inv.status === 'paid' || Number(inv.paidAmount) > 0;
-            const reason = window.prompt(isPaid
-              ? 'سبب طلب الإلغاء/الاسترداد (الفاتورة مدفوعة وسيتم إرجاع المبلغ من الخزنة)'
-              : 'سبب طلب الإلغاء');
+            const reason = await HospitalEdit.ask({
+              title: isPaid ? 'طلب إلغاء/استرداد' : 'طلب إلغاء',
+              label: 'السبب',
+              type: 'textarea',
+              maxLength: 500,
+              hint: isPaid ? 'الفاتورة مدفوعة وسيتم إرجاع المبلغ من الخزنة' : undefined,
+              saveLabel: 'إرسال الطلب'
+            });
             if (!reason || !reason.trim()) return;
             await api(`/invoices/${inv.id}/cancel-request`, { reason: reason.trim() }, {
               idempotencyKey: crypto.randomUUID ? crypto.randomUUID() : String(Date.now())
@@ -1167,7 +1175,9 @@
           cancel.type = 'button';
           cancel.textContent = 'إلغاء';
           cancel.addEventListener('click', () => run(cancel, async () => {
-            const reason = window.prompt('سبب الإلغاء') || 'إلغاء من الاستقبال';
+            const typed = await HospitalEdit.ask({ title: 'إلغاء الموعد', label: 'سبب الإلغاء (اختياري)', required: false, maxLength: 500, saveLabel: 'إلغاء الموعد' });
+            if (typed === null) return; // dialog dismissed: keep the appointment
+            const reason = typed.trim() || 'إلغاء من الاستقبال';
             await api(`/appointments/${a.id}/cancel`, { reason });
             notify('تم إلغاء الموعد');
             await loadAppts();
@@ -1220,7 +1230,9 @@
         const no = document.createElement('button');
         no.className = 'btn'; no.type = 'button'; no.textContent = 'رفض';
         no.addEventListener('click', () => run(no, async () => {
-          const note = window.prompt('سبب الرفض (اختياري)') || '';
+          const typed = await HospitalEdit.ask({ title: 'رفض طلب الحجز', label: 'سبب الرفض (اختياري)', required: false, maxLength: 500, saveLabel: 'رفض الطلب' });
+          if (typed === null) return; // dialog dismissed: leave the request pending
+          const note = typed.trim();
           await api(`/appointments/online/${r.id}/decide`, { decision: 'rejected', note });
           notify('تم رفض الطلب'); await loadOnline();
         }));
