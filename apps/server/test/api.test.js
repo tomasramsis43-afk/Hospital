@@ -42,6 +42,21 @@ test.after(async () => {
   await getPool().end();
 });
 
+test('specialty options are read from the centralized catalog', async () => {
+  const token = (await login('admin')).body.token;
+  const labels = await call('/api/specialties', null, token);
+  const catalog = await call('/api/specialties/catalog', null, token);
+  assert.strictEqual(labels.status, 200);
+  assert.strictEqual(catalog.status, 200);
+  assert.deepStrictEqual(labels.body, catalog.body.map((item) => item.nameAr));
+  assert.ok(catalog.body.some((item) => item.code === 'PEDIATRICS' && item.aliases.includes('اطفال')));
+  assert.ok(catalog.body.some((item) => item.code === 'DENTISTRY' && item.aliases.includes('اسنان')));
+  const { rows } = await getPool().query(
+    'SELECT name_ar FROM medical_specialties WHERE is_active = true ORDER BY sort_order, name_ar'
+  );
+  assert.deepStrictEqual(labels.body, rows.map((row) => row.name_ar));
+});
+
 test('passwords are stored as Argon2id', async () => {
   const { rows } = await getPool().query("SELECT password_hash FROM users WHERE username = 'admin'");
   assert.match(rows[0].password_hash, /^\$argon2id\$/);
