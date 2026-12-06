@@ -16,8 +16,11 @@
     .absent .cs-badge{background:#f8e3df;color:#8f2e20}.covered .cs-badge{background:#f6efd5;color:#7a6212}
     .cs-warn{background:#fbeceA;color:#8f2e20;border-radius:10px;padding:8px 10px;font-size:.88rem}
     .cs-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}
-    .cs-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;align-items:end}
-    .cs-form label{display:grid;gap:4px;font-size:.85rem}
+    .cs-form{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px 14px;align-items:end;margin-top:10px}
+    .cs-form label{display:grid;gap:5px;font-size:.85rem;font-weight:600;min-width:0}
+    .cs-form input,.cs-form select{width:100%;min-width:0;box-sizing:border-box;height:40px;padding:0 10px;text-overflow:ellipsis}
+    .cs-form select:disabled{opacity:.6;cursor:not-allowed}
+    .cs-form .cs-submit{height:40px;width:100%}
     table.cs-table{width:100%;border-collapse:collapse;font-size:.92rem}
     .cs-table th,.cs-table td{padding:8px 10px;border-bottom:1px solid var(--border,#e3e9e3);text-align:start}
     .cs-table tr.off{opacity:.5}
@@ -51,7 +54,7 @@
       <label>من<input type="time" id="fStart" value="09:00" required /></label>
       <label>إلى<input type="time" id="fEnd" value="14:00" required /></label>
       <label>مدة الكشف (دقيقة)<input type="number" id="fSlot" value="15" min="5" max="240" required /></label>
-      <button class="btn btn-primary" type="submit">إضافة للجدول</button>
+      <button class="cs-submit btn btn-primary" type="submit">إضافة للجدول</button>
     </form>
     <div style="overflow-x:auto;margin-top:14px"><table class="cs-table"><thead><tr>
       <th>اليوم</th><th>الدكتور</th><th>التخصص</th><th>العيادة</th><th>الوقت</th><th>مدة الكشف</th><th></th></tr></thead>
