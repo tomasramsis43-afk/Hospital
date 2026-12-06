@@ -225,28 +225,26 @@
   (async () => {
     $('day').value = todayCairo();
     $('fWeekday').innerHTML = Object.entries(WEEKDAYS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
-    let sysErr = null, hrErr = null;
-    const [systemDoctors, hrDoctors] = await Promise.all([
-      api('/users/doctors').catch((e) => { sysErr = e; return []; }),
-      api('/hr/doctors').catch((e) => { hrErr = e; return []; })
-    ]);
-    doctors = Array.isArray(systemDoctors) ? systemDoctors : [];
+    // Doctors come from HR only (employees with is_doctor)
+    let hrErr = null;
+    const hrDoctors = await api('/hr/doctors').catch((e) => { hrErr = e; return []; });
     const hrList = Array.isArray(hrDoctors) ? hrDoctors : [];
-    providers = [
-      ...doctors.map((d) => ({ ...d, doctorType: 'user' })),
-      ...hrList.map((d) => ({ ...d, id: d.employeeId || d.id, doctorType: 'employee' }))
-    ];
+    doctors = []; // system users no longer used as schedule providers
+    providers = hrList.map((d) => ({
+      ...d,
+      id: d.employeeId || d.id,
+      doctorType: 'employee'
+    }));
     const cat = await api('/clinics').catch(() => []);
     clinicCatalog = Array.isArray(cat) ? cat : (cat.data || cat.items || []);
     renderSpecs();
     if (!providers.length) {
-      const bits = ['لم يُعثر على أطباء'];
-      if (sysErr) bits.push('حسابات الدخول: ' + (sysErr.message || 'فشل'));
-      if (hrErr) bits.push('HR: ' + (hrErr.message || 'فشل'));
-      bits.push('أضِف مستخدماً بدور doctor من الإعدادات، أو موظفاً بصفة طبيب من الموارد البشرية');
+      const bits = ['لم يُعثر على أطباء من الموارد البشرية'];
+      if (hrErr) bits.push(hrErr.message || 'فشل تحميل /hr/doctors');
+      bits.push('من شاشة HR: أضِف موظفاً وفعّل «طبيب» وأدخل التخصصات');
       say(bits.join(' — '), 'error');
     } else {
-      say(`تم تحميل ${providers.length} طبيب (${doctors.length} حساب + ${hrList.length} HR)`, 'success');
+      say(`تم تحميل ${providers.length} طبيب من الموارد البشرية`, 'success');
     }
     if (canManage) { $('templates').hidden = false; loadTemplates().catch((e) => say(e.message, 'error')); }
     loadDay();
