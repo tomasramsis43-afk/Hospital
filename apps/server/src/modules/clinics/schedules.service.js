@@ -147,6 +147,47 @@ async function dayView(date, user) {
   });
 }
 
+/**
+ * What the reception needs when it picks a clinic: for each of the next N Cairo days, the
+ * doctors running that specialty (own clinic or covering an absent colleague) and who is absent.
+ * One query for the whole window. Days with no clinic come back with an empty list.
+ */
+async function upcoming({ specialty = null, from = null, days = 7 } = {}, user) {
+  requireDb();
+  const span = Math.min(Math.max(parseInt(days, 10) || 7, 1), 14);
+  return withUserContext(user, async (client) => {
+    const { rows } = await client.query(
+      `SELECT to_char(d.day, 'YYYY-MM-DD') AS day, s.id AS schedule_id, s.doctor_id, s.specialty, s.clinic_name, s.room,
+              s.start_time, s.end_time, s.slot_minutes, u.full_name AS doctor_name,
+              a.id AS absence_id, a.covering_doctor_id, cu.full_name AS cover_name,
+              (d.day = (NOW() AT TIME ZONE 'Africa/Cairo')::date
+                 AND s.end_time <= (NOW() AT TIME ZONE 'Africa/Cairo')::time) AS ended
+         FROM (SELECT (COALESCE($2::date, (NOW() AT TIME ZONE 'Africa/Cairo')::date) + n) AS day
+                 FROM generate_series(0, $3::int - 1) AS n) d
+         LEFT JOIN clinic_schedules s
+                ON s.branch_id = $1 AND s.is_active = true
+               AND s.weekday = EXTRACT(ISODOW FROM d.day)::int
+               AND ($4::text IS NULL OR s.specialty = $4)
+         LEFT JOIN users u ON u.id = s.doctor_id
+         LEFT JOIN clinic_absences a ON a.schedule_id = s.id AND a.absence_date = d.day AND a.status = 'active'
+         LEFT JOIN users cu ON cu.id = a.covering_doctor_id
+        ORDER BY d.day, s.start_time, u.full_name`,
+      [branchOf(user), from, span, specialty || null]);
+    const byDay = new Map();
+    for (const r of rows) {
+      if (!byDay.has(r.day)) byDay.set(r.day, { date: r.day, clinics: [] });
+      if (!r.schedule_id) continue;
+      byDay.get(r.day).clinics.push({
+        scheduleId: r.schedule_id, doctorId: r.doctor_id, doctorName: r.doctor_name, specialty: r.specialty,
+        clinicName: r.clinic_name, room: r.room, startTime: hhmm(r.start_time), endTime: hhmm(r.end_time),
+        status: !r.absence_id ? 'normal' : r.covering_doctor_id ? 'covered' : 'absent',
+        coveringDoctorId: r.covering_doctor_id, coveringDoctorName: r.cover_name, ended: !!r.ended
+      });
+    }
+    return [...byDay.values()];
+  });
+}
+
 /** The active absence (if any) for a doctor on a Cairo day, with the cover's name. */
 async function absenceForDoctor(client, doctorId, date) {
   const { rows } = await client.query(
@@ -340,6 +381,6 @@ async function sessionFor(client, doctorId, date) {
 }
 
 module.exports = {
-  listSchedules, createSchedule, updateSchedule, dayView,
+  listSchedules, createSchedule, updateSchedule, dayView, upcoming,
   recordAbsence, assignCover, restore, absenceForDoctor, sessionFor
 };

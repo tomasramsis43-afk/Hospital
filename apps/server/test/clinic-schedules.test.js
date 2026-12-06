@@ -158,6 +158,27 @@ test('absence without a cover flags the patients, and the cover can be named lat
   assert.equal(after.needsAction, 0);
 });
 
+test('upcoming days list the doctors of a specialty, with absence and cover, for the reception', async () => {
+  // schedule A (cs_a, باطنة) runs on `weekday`, cs_b is أطفال the same day; the previous test left
+  // cs_a absent on `day` with cs_c covering
+  const spec = encodeURIComponent('باطنة');
+  const res = await call(`/api/clinic-schedules/upcoming?specialty=${spec}&days=7`, null, tok.cs_desk);
+  assert.equal(res.status, 200);
+  assert.equal(res.body.length, 7, 'one entry per day, even days without a clinic');
+  const target = res.body.find((d) => d.date === day);
+  assert.ok(target, 'the target day is inside the window');
+  assert.equal(target.clinics.length, 1, 'only the requested specialty');
+  const c = target.clinics[0];
+  assert.equal(c.doctorId, id.cs_a);
+  assert.equal(c.status, 'covered');
+  assert.equal(c.coveringDoctorId, id.cs_c);
+  assert.equal(c.startTime, '10:00');
+  // the same weekday a week later has the doctor back
+  const next = await call(`/api/clinic-schedules/upcoming?specialty=${spec}&from=${dayAhead(10)}&days=1`, null, tok.cs_desk);
+  assert.equal(next.body[0].clinics[0].status, 'normal');
+  assert.equal((await call('/api/clinic-schedules/upcoming?from=nope', null, tok.cs_desk)).status, 400);
+});
+
 test('past days are refused, schedules can be deactivated, every change is audited', async () => {
   const past = await call('/api/clinic-absences', { scheduleId: scheduleA.id, date: dayAhead(-7) }, tok.cs_sup);
   assert.equal(past.status, 400);

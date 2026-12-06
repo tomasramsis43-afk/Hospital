@@ -86,6 +86,18 @@
       padding: 6px 0; font: inherit; font-weight: 600; cursor: pointer; }
     .slot[disabled] { border-color: var(--color-border); color: var(--color-text-muted); background: var(--color-surface-soft); cursor: not-allowed; text-decoration: line-through; }
     .slot[aria-pressed="true"] { background: #2e4a3b; color: #fff; border-color: transparent; }
+    .cdays { border: 1px solid var(--color-border); border-radius: 12px; padding: 8px 10px; margin: 6px 0 12px; background: var(--color-surface-soft); }
+    .cday { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; border-bottom: 1px solid var(--color-border); }
+    .cday:last-child { border-bottom: 0; }
+    .cday-label { min-width: 118px; font-weight: 700; font-size: .9rem; }
+    .cday-label small { display: block; font-weight: 400; color: var(--color-text-muted); }
+    .cday-docs { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; }
+    .cdoc { border: 1px solid #4f735c; color: #4f735c; background: rgba(94,128,104,.10); border-radius: 10px; padding: 5px 10px; font: inherit; font-size: .88rem; cursor: pointer; text-align: start; }
+    .cdoc small { display: block; font-size: .76rem; opacity: .85; }
+    .cdoc[aria-pressed="true"] { background: #2e4a3b; color: #fff; border-color: transparent; }
+    .cdoc.cover { border-style: dashed; }
+    .cdoc[disabled] { border-color: var(--color-border); color: var(--color-text-muted); background: transparent; cursor: not-allowed; }
+    .cdoc.absent { text-decoration: line-through; }
     .triage { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
     .triage button { width: 42px; height: 42px; border-radius: 10px; border: 2px solid; font: inherit; font-weight: 800; cursor: pointer; background: var(--color-surface); }
     .triage button[aria-pressed="true"] { color: #fff; }
@@ -166,6 +178,7 @@
                 <div class="field"><label for="visitDoctor">الطبيب</label><select id="visitDoctor"></select></div>
                 <div class="field"><label for="visitSpecialty">تخصص الزيارة</label><select id="visitSpecialty" disabled></select></div>
               </div>
+              <div class="cdays" id="clinicDays" hidden aria-label="أطباء العيادة اليوم والأيام القادمة"></div>
               <div class="field-row">
                 <div class="field"><label for="visitDate">التاريخ</label><input id="visitDate" type="date" readonly /></div>
                 <div class="field"><label for="visitKind">نوع الكشف</label>
@@ -684,11 +697,107 @@
     function renderDoctorOptions() {
       const spec = $('visitSpecFilter').value;
       const docs = spec ? visitDoctors.filter((d) => (d.specialties || []).includes(spec)) : visitDoctors;
-      $('visitDoctor').replaceChildren(new Option('— اختر الطبيب —', ''), ...docs.map((d) => new Option(d.fullName, d.id)));
+      $('visitDoctor').replaceChildren(new Option('— اختر الطبيب —', ''), ...docs.map((d) => { const o = new Option(d.fullName, d.id); o.dataset.name = d.fullName; return o; }));
+      showDoctorDetails();
+      loadClinicDays().catch(() => {});
+    }
+    // ---- clinic days: doctors working in the chosen specialty today and the next days ----
+    let clinicDays = [];
+    const DAY_OPTS = { weekday: 'long', timeZone: 'UTC' };
+    function dayTitle(date, i) {
+      const d = new Date(`${date}T12:00:00Z`);
+      const name = i === 0 ? 'اليوم' : i === 1 ? 'غداً' : d.toLocaleDateString('ar-EG', DAY_OPTS);
+      return { name, sub: d.toLocaleDateString('ar-EG-u-nu-latn', { day: 'numeric', month: 'numeric', timeZone: 'UTC' }) + (i < 2 ? ' · ' + d.toLocaleDateString('ar-EG', DAY_OPTS) : '') };
+    }
+    function todayStr() { return clinicDays[0]?.date || new Date().toLocaleDateString('en-CA'); }
+    // doctor shown for a clinic: the cover if the doctor is absent and someone covers, none if absent
+    function clinicDoctor(c) {
+      if (c.status === 'covered') return { id: c.coveringDoctorId, name: c.coveringDoctorName, cover: true };
+      if (c.status === 'absent') return null;
+      return { id: c.doctorId, name: c.doctorName, cover: false };
+    }
+    function renderClinicDays() {
+      const box = $('clinicDays');
+      const spec = $('visitSpecFilter').value;
+      if (!spec) { box.hidden = true; box.replaceChildren(); return; }
+      box.replaceChildren();
+      const curDoc = $('visitDoctor').value;
+      const curDate = $('visitDate').value;
+      clinicDays.forEach((day, i) => {
+        const row = document.createElement('div'); row.className = 'cday';
+        const t = dayTitle(day.date, i);
+        const label = document.createElement('div'); label.className = 'cday-label';
+        label.textContent = t.name;
+        const sub = document.createElement('small'); sub.textContent = t.sub; label.append(sub);
+        const docs = document.createElement('div'); docs.className = 'cday-docs';
+        if (!day.clinics.length) {
+          const m = document.createElement('span'); m.className = 'muted'; m.textContent = 'لا توجد عيادة في هذا اليوم'; docs.append(m);
+        }
+        for (const c of day.clinics) {
+          const doc = clinicDoctor(c);
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'cdoc' + (doc?.cover ? ' cover' : '') + (!doc ? ' absent' : '');
+          const hours = `${c.startTime}–${c.endTime}${c.room ? ' · ' + c.room : ''}`;
+          const name = document.createElement('span'); name.textContent = doc ? doc.name : c.doctorName;
+          const meta = document.createElement('small');
+          meta.textContent = !doc ? `غائب · ${hours}` : doc.cover ? `بديل عن ${c.doctorName} · ${hours}` : (c.ended ? `انتهت · ${hours}` : hours);
+          b.append(name, meta);
+          if (!doc || c.ended) b.disabled = true;
+          else {
+            b.setAttribute('aria-pressed', String(String(doc.id) === curDoc && day.date === curDate));
+            b.addEventListener('click', () => pickClinic(doc, day.date, c.specialty));
+          }
+          docs.append(b);
+        }
+        row.append(label, docs);
+        box.append(row);
+      });
+      box.hidden = false;
+    }
+    async function loadClinicDays() {
+      const spec = $('visitSpecFilter').value;
+      if (!spec) { clinicDays = []; renderClinicDays(); return; }
+      clinicDays = await api(`/clinic-schedules/upcoming?specialty=${encodeURIComponent(spec)}&days=7`).catch(() => []);
+      if ($('visitSpecFilter').value !== spec) return; // the filter changed while loading
+      renderClinicDays();
+      markWorkingToday();
+    }
+    // In the doctor list, put the doctors working today first and say so
+    function markWorkingToday() {
+      const today = clinicDays[0];
+      if (!today) return;
+      const working = new Map();
+      for (const c of today.clinics) { const d = clinicDoctor(c); if (d && !c.ended) working.set(String(d.id), c); }
+      const sel = $('visitDoctor');
+      const keep = sel.value;
+      const opts = [...sel.options].filter((o) => o.value);
+      opts.sort((x, y) => (working.has(y.value) - working.has(x.value)) || x.dataset.name.localeCompare(y.dataset.name, 'ar'));
+      for (const o of opts) {
+        const c = working.get(o.value);
+        o.textContent = c ? `${o.dataset.name} — اليوم ${c.startTime}–${c.endTime}` : o.dataset.name;
+      }
+      sel.replaceChildren(sel.options[0], ...opts);
+      sel.value = keep;
+    }
+    function pickClinic(doc, date, specialty) {
+      const sel = $('visitDoctor');
+      if (![...sel.options].some((o) => o.value === String(doc.id))) {
+        // a cover doctor may not list this specialty on his profile
+        const o = new Option(doc.name, doc.id); o.dataset.name = doc.name; sel.append(o);
+        let known = visitDoctors.find((d) => d.id === doc.id);
+        if (!known) { known = { id: doc.id, fullName: doc.name, specialties: [] }; visitDoctors.push(known); }
+        if (!known.specialties.includes(specialty)) known.specialties.push(specialty);
+      }
+      sel.value = String(doc.id);
+      setMode(date === todayStr() ? 'now' : 'book');
+      $('visitDate').value = date;
       showDoctorDetails();
     }
+
     // ---- unified service flow: clinic (now / booked), emergency, other services ----
     let visitMode = 'now';
+    let slotSeq = 0;
     let activeTab = 'clinic';
     let selectedSlot = null;
     let triageLevel = null;
@@ -720,6 +829,7 @@
     }
     async function loadSlots() {
       const box = $('slotGrid');
+      const seq = ++slotSeq;
       box.replaceChildren();
       selectedSlot = null;
       if (visitMode !== 'book') return;
@@ -727,6 +837,7 @@
       const date = $('visitDate').value;
       if (!doctorId || !date) { $('slotHint').textContent = 'اختر الطبيب والتاريخ لعرض الأوقات المتاحة'; return; }
       const slots = await api(`/appointments/availability?doctorId=${encodeURIComponent(doctorId)}&date=${encodeURIComponent(date)}`);
+      if (seq !== slotSeq) return; // a newer request replaced this one
       const free = slots.filter((x) => x.status === 'free').length;
       $('slotHint').textContent = free ? `${free} موعد متاح (الأخضر متاح، الرمادي محجوز أو فات)` : 'لا توجد مواعيد متاحة لهذا اليوم';
       for (const sl of slots) {
@@ -816,6 +927,7 @@
       $('visitDoctor').value = '';
       $('visitKind').value = 'exam';
       showDoctorDetails();
+      renderClinicDays();
       $('searchQ').focus();
       await loadInvoices();
     }
@@ -1074,7 +1186,7 @@
         if (editingInvoice) endInvoiceEdit(); else { draft = []; renderDraft(); }
       }
     });
-    $('visitDoctor').addEventListener('change', showDoctorDetails);
+    $('visitDoctor').addEventListener('change', () => { showDoctorDetails(); renderClinicDays(); });
     $('visitSpecialty').addEventListener('change', showVisitPrice);
     $('visitKind').addEventListener('change', showVisitPrice);
     $('consultForm').addEventListener('submit', (e) => {
@@ -1086,7 +1198,7 @@
     $('modeNow').addEventListener('click', () => setMode('now'));
     $('modeBook').addEventListener('click', () => setMode('book'));
     $('visitSpecFilter').addEventListener('change', renderDoctorOptions);
-    $('visitDate').addEventListener('change', () => loadSlots().catch((e) => notify(e.message, true)));
+    $('visitDate').addEventListener('change', () => { renderClinicDays(); loadSlots().catch((e) => notify(e.message, true)); });
     document.querySelectorAll('#triageBtns button').forEach((b) => b.addEventListener('click', () => {
       triageLevel = triageLevel === Number(b.dataset.level) ? null : Number(b.dataset.level);
       document.querySelectorAll('#triageBtns button').forEach((x) => x.setAttribute('aria-pressed', String(Number(x.dataset.level) === triageLevel)));
