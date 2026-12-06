@@ -27,6 +27,7 @@ const pharmacy = require('./modules/pharmacy/pharmacy.service');
 const ledger = require('./modules/ledger/ledger.service');
 const contracts = require('./modules/contracts/contracts.service');
 const hr = require('./modules/hr/hr.service');
+const employeeFiles = require('./modules/hr/employee-files.service');
 const organization = require('./modules/organization/organization.service');
 const approvals = require('./modules/approvals/approval.service');
 const quality = require('./modules/quality/quality.service');
@@ -54,6 +55,14 @@ function intParam(req, res, next) {
     return next(new AppError(ErrorCodes.NOT_FOUND, 'غير موجود', 404));
   }
   req.params.id = Number(req.params.id);
+  next();
+}
+
+function employeeParam(req, res, next) {
+  if (!/^[1-9][0-9]{0,9}$/.test(req.params.employeeId) || Number(req.params.employeeId) > 2147483647) {
+    return next(new AppError(ErrorCodes.NOT_FOUND, 'الموظف غير موجود', 404));
+  }
+  req.params.employeeId = Number(req.params.employeeId);
   next();
 }
 
@@ -633,6 +642,36 @@ function buildApiRouter() {
   r.post('/hr/employees', authenticate, requirePermission('hr:manage'), wrap(async (req, res) => {
     res.status(201).json(await hr.upsertEmployee(req.body, req.user));
   }));
+  r.get('/hr/employees/:employeeId/contracts', authenticate, requirePermission('hr:read'), employeeParam, wrap(async (req, res) => {
+    res.json(await employeeFiles.listContracts(req.params.employeeId, req.user));
+  }));
+  r.post('/hr/employees/:employeeId/contracts', authenticate, requirePermission('hr:manage'), employeeParam, wrap(async (req, res) => {
+    res.status(201).json(await employeeFiles.addContract(req.params.employeeId, req.body || {}, req.user));
+  }));
+  r.get('/hr/employees/:employeeId/documents', authenticate, requirePermission('hr:read'), employeeParam, wrap(async (req, res) => {
+    res.json(await employeeFiles.listDocuments(req.params.employeeId, req.user));
+  }));
+  r.post('/hr/employees/:employeeId/documents', authenticate, requirePermission('hr:manage'), employeeParam,
+    express.raw({ type: ['application/pdf', 'image/png', 'image/jpeg'], limit: '5mb' }), wrap(async (req, res) => {
+      let fileName = req.get('x-file-name') || 'document';
+      try { fileName = decodeURIComponent(fileName); } catch { /* service sanitizes the raw header */ }
+      let description = req.query.description || null;
+      try { if (description) description = decodeURIComponent(description); } catch { /* validation truncates the raw value */ }
+      const document = await employeeFiles.addDocument(req.params.employeeId, {
+        buffer: req.body, fileName, contentType: req.get('content-type'),
+        documentType: req.get('x-document-type'), description
+      }, req.user);
+      res.status(201).json(document);
+    }));
+  r.get('/hr/employees/:employeeId/documents/:documentId/download', authenticate, requirePermission('hr:read'), employeeParam,
+    (req, res, next) => { req.params.id = req.params.documentId; next(); }, intParam, wrap(async (req, res) => {
+      const { document, bytes } = await employeeFiles.getDocument(req.params.employeeId, req.params.id, req.user);
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Content-Type', document.contentType);
+      res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(document.fileName)}`);
+      res.send(bytes);
+    }));
   r.get('/hr/attendance', authenticate, requirePermission('hr:read'), wrap(async (req, res) => {
     res.json(await hr.listAttendance(req.user, { date: req.query.date }));
   }));
