@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="../../assets/css/dashboard.css" />
   <link rel="stylesheet" href="../../assets/css/forms.css" />
   <link rel="stylesheet" href="../../assets/css/theme.css" />
+  <link rel="stylesheet" href="../../assets/css/components.css" />
   <style>
     :root {
       --rc-ok:#4f735c; --rc-er:#a84a43; --rc-wr:#92400e; --rc-gold:#8a6f18; --rc-orange:#9a5412; --rc-blue:#4d6f98;
@@ -300,6 +301,7 @@
 
   <script src="../../assets/js/i18n.js"></script>
   <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/toast.js"></script>
   <script src="../../assets/js/edit.js"></script>
   <script src="../../assets/js/print.js"></script>
   <script src="../../assets/js/edit-dialog.js"></script>
@@ -334,17 +336,16 @@
     ];
 
     function notify(text, isError) {
-      const el = $('message');
-      el.textContent = text || '';
-      el.classList.toggle('error', !!isError);
-      el.classList.toggle('ok', !!text && !isError);
+      // Shared toast (assets/js/toast.js); empty text just clears nothing.
+      if (!text) return;
+      if (isError) toast.error(text); else toast.success(text);
     }
     async function run(btn, fn) {
-      if (btn) btn.disabled = true;
-      notify('');
+      // Loading state without touching the button label (labels change during edit mode).
+      if (btn) { btn.disabled = true; btn.classList.add('is-loading'); btn.setAttribute('aria-busy', 'true'); }
       try { await fn(); }
       catch (e) { notify(e.message || String(e), true); }
-      finally { if (btn) btn.disabled = false; }
+      finally { if (btn) { btn.disabled = false; btn.classList.remove('is-loading'); btn.removeAttribute('aria-busy'); } }
     }
 
     async function setPatient(p) {
