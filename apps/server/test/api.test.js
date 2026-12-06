@@ -195,6 +195,31 @@ test('booking: no double-booking, check-in opens the visit with a daily queue nu
   assert.strictEqual((await call('/api/appointments', slot, t)).status, 201, 'cancelled slot is free again');
 });
 
+test('availability: free and booked slots for a doctor on a Cairo day', async () => {
+  const t = (await login('admin')).body.token;
+  const { rows: [doc] } = await getPool().query("SELECT id FROM users WHERE username = 'doctor'");
+  const p = await call('/api/patients', { fullName: 'مريض الأوقات', phone: '01077770000' }, t);
+  const day = new Date(Date.now() + 36 * 3600000).toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
+  const path = `/api/appointments/availability?doctorId=${doc.id}&date=${day}`;
+
+  const before = await call(path, null, t);
+  assert.strictEqual(before.status, 200);
+  assert.strictEqual(before.body.length, 32, '09:00-17:00 in 15 minute slots');
+  assert.ok(before.body.every((s) => s.status === 'free'));
+
+  const booked = await call('/api/appointments', { patientId: p.body.id, specialty: 'باطنة', doctorId: doc.id,
+    scheduledAt: before.body[4].startsAt, durationMin: 30 }, t);
+  assert.strictEqual(booked.status, 201);
+  const after = await call(path, null, t);
+  assert.deepStrictEqual(after.body.slice(3, 7).map((s) => s.status), ['free', 'booked', 'booked', 'free']);
+
+  await call(`/api/appointments/${booked.body.id}/cancel`, { reason: 'اختبار' }, t);
+  assert.ok((await call(path, null, t)).body.every((s) => s.status === 'free'), 'cancelled slot is free again');
+
+  assert.strictEqual((await call('/api/appointments/availability?date=' + day, null, t)).status, 400);
+  assert.strictEqual((await call(`/api/appointments/availability?doctorId=${doc.id}&date=nope`, null, t)).status, 400);
+});
+
 test('check-in numbers the queue per specialty and cannot run twice', async () => {
   const t = (await login('admin')).body.token;
   const p = await call('/api/patients', { fullName: 'مريض الوصول', phone: '01066660000' }, t);

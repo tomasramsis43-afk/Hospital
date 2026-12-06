@@ -74,6 +74,26 @@
     .qboard h4{margin:0 0 6px;font-size:.78rem;color:var(--color-text-muted)}
     .qcard{border:1px solid var(--color-border);border-radius:10px;padding:6px 8px;margin-bottom:6px;font-size:.8rem;background:var(--color-surface)}
     .retbar{background:rgba(168,74,67,.12);border:1px solid #a84a43;color:#a84a43;border-radius:12px;padding:8px 12px;display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:var(--space-4);cursor:pointer}
+    .svc-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+    .svc-tab { border: 1px solid var(--color-border); background: var(--color-surface); border-radius: 12px;
+      padding: 10px 18px; font: inherit; font-weight: 700; cursor: pointer; color: var(--color-text-secondary); }
+    .svc-tab[aria-selected="true"] { background: #2e4a3b; color: #fff; border-color: transparent; }
+    .svc-tab.er { border-color: #a84a43; color: #a84a43; }
+    .svc-tab.er[aria-selected="true"] { background: #a84a43; color: #fff; }
+    .modebar { display: flex; gap: 8px; margin-bottom: 10px; }
+    .slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 6px; margin: 6px 0 10px; }
+    .slot { border: 1px solid #4f735c; color: #4f735c; background: rgba(94,128,104,.10); border-radius: 10px;
+      padding: 6px 0; font: inherit; font-weight: 600; cursor: pointer; }
+    .slot[disabled] { border-color: var(--color-border); color: var(--color-text-muted); background: var(--color-surface-soft); cursor: not-allowed; text-decoration: line-through; }
+    .slot[aria-pressed="true"] { background: #2e4a3b; color: #fff; border-color: transparent; }
+    .triage { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+    .triage button { width: 42px; height: 42px; border-radius: 10px; border: 2px solid; font: inherit; font-weight: 800; cursor: pointer; background: var(--color-surface); }
+    .triage button[aria-pressed="true"] { color: #fff; }
+    .triage .t1 { border-color: #a84a43; color: #a84a43; } .triage .t1[aria-pressed="true"] { background: #a84a43; }
+    .triage .t2 { border-color: #c2762b; color: #c2762b; } .triage .t2[aria-pressed="true"] { background: #c2762b; }
+    .triage .t3 { border-color: #b59a1f; color: #8a6f18; } .triage .t3[aria-pressed="true"] { background: #b59a1f; }
+    .triage .t4 { border-color: #4f735c; color: #4f735c; } .triage .t4[aria-pressed="true"] { background: #4f735c; }
+    .triage .t5 { border-color: #5b7ea6; color: #5b7ea6; } .triage .t5[aria-pressed="true"] { background: #5b7ea6; }
     #message.error { color: #a84a43; }
     #message.ok { color: #4f735c; }
   </style>
@@ -136,26 +156,65 @@
               </form>
             </div>
 
+            <div class="box-section">
+              <div class="panel-title"><span>2) الخدمة</span></div>
+              <div class="svc-tabs" id="svcTabs" role="tablist" aria-label="نوع الخدمة">
+                <button class="svc-tab" type="button" role="tab" data-tab="clinic" aria-selected="true">عيادات خارجية <kbd>F3</kbd></button>
+                <button class="svc-tab er" type="button" role="tab" data-tab="emergency" aria-selected="false">طوارئ <kbd>F1</kbd></button>
+                <button class="svc-tab" type="button" role="tab" data-tab="lab" aria-selected="false">معمل</button>
+                <button class="svc-tab" type="button" role="tab" data-tab="radiology" aria-selected="false">أشعة</button>
+                <button class="svc-tab" type="button" role="tab" data-tab="procedure" aria-selected="false">إجراءات</button>
+              </div>
+            </div>
+
             <form class="box-section" id="consultForm">
-              <div class="panel-title"><span>2) الكشف والاستشارة</span></div>
+              <div class="modebar" role="group" aria-label="طريقة الكشف">
+                <button class="chip" type="button" id="modeNow" aria-pressed="true">كشف الآن (بدون حجز)</button>
+                <button class="chip" type="button" id="modeBook" aria-pressed="false">حجز موعد لاحق</button>
+              </div>
               <div class="field-row">
+                <div class="field"><label for="visitSpecFilter">التخصص</label><select id="visitSpecFilter"></select></div>
                 <div class="field"><label for="visitDoctor">الطبيب</label><select id="visitDoctor"></select></div>
-                <div class="field"><label for="visitSpecialty">التخصص</label><select id="visitSpecialty" disabled></select></div>
+                <div class="field"><label for="visitSpecialty">تخصص الزيارة</label><select id="visitSpecialty" disabled></select></div>
               </div>
               <div class="field-row">
                 <div class="field"><label for="visitDate">التاريخ</label><input id="visitDate" type="date" readonly /></div>
-                <div class="field"><label for="visitKind">نوع الخدمة</label>
+                <div class="field"><label for="visitKind">نوع الكشف</label>
                   <select id="visitKind"><option value="exam">كشف</option><option value="consultation">استشارة</option></select>
                 </div>
                 <div class="field"><label for="visitPrice">القيمة</label><input id="visitPrice" readonly /></div>
               </div>
-              <div class="actions"><button class="btn btn-primary" type="submit">إرسال للخزنة (Enter)</button></div>
+              <div id="slotBox" hidden>
+                <div class="muted" id="slotHint">اختر الطبيب والتاريخ لعرض الأوقات المتاحة</div>
+                <div class="slots" id="slotGrid" role="group" aria-label="الأوقات المتاحة"></div>
+              </div>
+              <div class="sumbox" id="visitSummary" hidden></div>
+              <div class="actions"><button class="btn btn-primary" type="submit" id="visitSubmit">إرسال للخزنة (Enter)</button></div>
             </form>
 
-            <div class="box-section">
-              <div class="panel-title"><span>3) خدمات أخرى</span>
+            <form class="box-section" id="erForm" hidden>
+              <div class="muted" style="margin-bottom:8px">الطوارئ لا تحتاج موعداً ولا طبيباً، والدفع لا يمنع التسجيل.</div>
+              <label class="muted">درجة الفرز (1 الأخطر ← 5 الأخف)</label>
+              <div class="triage" id="triageBtns" role="group" aria-label="درجة الفرز">
+                <button type="button" class="t1" data-level="1" aria-pressed="false">1</button>
+                <button type="button" class="t2" data-level="2" aria-pressed="false">2</button>
+                <button type="button" class="t3" data-level="3" aria-pressed="false">3</button>
+                <button type="button" class="t4" data-level="4" aria-pressed="false">4</button>
+                <button type="button" class="t5" data-level="5" aria-pressed="false">5</button>
+              </div>
+              <div class="field"><label for="erComplaint">الشكوى الرئيسية *</label><input id="erComplaint" maxlength="2000" /></div>
+              <div class="field-row">
+                <div class="field"><label for="erCompanion">اسم المرافق</label><input id="erCompanion" maxlength="160" /></div>
+                <div class="field"><label for="erUnknown">مريض مجهول (بدون اختيار مريض)</label>
+                  <select id="erUnknown"><option value="">لا، المريض مختار فوق</option><option value="1">نعم، سجّله كمجهول</option></select></div>
+              </div>
+              <div class="actions"><button class="btn btn-primary" type="submit" id="erSubmit">تسجيل حالة طوارئ</button></div>
+            </form>
+
+            <div class="box-section" id="otherPane" hidden>
+              <div class="panel-title"><span id="otherTitle">خدمات</span>
                               </div>
-              <div class="chips" id="catChips" role="group" aria-label="تصنيف الخدمة"></div>
+              <div class="chips" id="catChips" role="group" aria-label="تصنيف الخدمة" hidden></div>
               <div class="svc-combo" id="svcCombo">
                 <div class="field">
                   <label for="svcFilter">بحث خدمة</label>
@@ -187,30 +246,13 @@
             </div>
 
             <div class="box-section">
-              <div class="panel-title"><span>4) مواعيد اليوم</span>
+              <div class="panel-title"><span>مواعيد اليوم</span>
                 <div class="actions" style="margin:0">
                   <input id="apptDate" type="date" />
                   <button class="btn" type="button" id="refreshAppt">تحديث</button>
                 </div>
               </div>
               <div id="apptList" class="muted">—</div>
-              <div class="field-row" style="margin-top:12px">
-                <div class="field">
-                  <label for="specialty">التخصص</label>
-                  <select id="specialty">
-                    <option value="عام">عام</option>
-                    <option value="باطنة">باطنة</option>
-                    <option value="أطفال">أطفال</option>
-                    <option value="جراحة">جراحة</option>
-                    <option value="عظام">عظام</option>
-                    <option value="نساء وتوليد">نساء وتوليد</option>
-                    <option value="جلدية">جلدية</option>
-                  </select>
-                </div>
-                <div class="field"><label>وقت الحجز</label><input id="bookTime" type="time" value="09:00" /></div>
-                <div class="field"><label>طبيب (اختياري)</label><select id="bookDoctor"><option value="">بدون</option></select></div>
-              </div>
-              <button class="btn" type="button" id="bookBtn">حجز موعد للمريض المختار</button>
             </div>
           </section>
 
@@ -301,6 +343,7 @@
       const tag = (cls, text) => { const t = document.createElement('span'); t.className = 'tag ' + cls; t.textContent = text; $('pTags').append(t); };
       if (Array.isArray(p.allergies) && p.allergies.length) tag('er', '⚠ حساسية: ' + p.allergies.join('، '));
       if (openVisits.some((v) => v.patientId === p.id)) tag('ok', 'زيارة مفتوحة اليوم');
+      if ((window.__appts || []).some((a) => a.patientId === p.id && a.status === 'booked')) tag('wr', 'عنده موعد محجوز اليوم');
       try {
         const cov = await api(`/patients/${p.id}/contract`);
         if (cov && cov.contract) {
@@ -311,6 +354,7 @@
         }
       } catch (_) { /* no contract */ }
       renderDraft();
+      renderVisitSummary();
     }
 
     async function editPatient() {
@@ -625,19 +669,148 @@
       const service = visitService();
       $('visitPrice').value = service ? money(service.price) : '';
       $('visitPrice').placeholder = $('visitDoctor').value && !service ? 'لا يوجد سعر لهذا التخصص' : '';
+      renderVisitSummary();
     }
     function showDoctorDetails() {
       const doctor = visitDoctors.find((d) => String(d.id) === $('visitDoctor').value);
       const specialties = doctor?.specialties || [];
       $('visitSpecialty').replaceChildren(...specialties.map((s) => new Option(s, s)));
-      $('visitSpecialty').disabled = specialties.length < 2;
-      $('visitDate').value = doctor ? new Date().toLocaleDateString('en-CA') : '';
+      const want = $('visitSpecFilter').value;
+      if (want && specialties.includes(want)) $('visitSpecialty').value = want;
+      $('visitSpecialty').disabled = specialties.length < 2 || !!want;
+      if (!doctor) $('visitDate').value = '';
+      else if (visitMode === 'now' || !$('visitDate').value) $('visitDate').value = new Date().toLocaleDateString('en-CA');
       showVisitPrice();
+      loadSlots().catch(() => {});
     }
     async function loadVisitDoctors() {
       visitDoctors = await api('/users/doctors').catch(() => []);
-      $('visitDoctor').replaceChildren(new Option('— اختر الطبيب —', ''), ...visitDoctors.map((d) => new Option(d.fullName, d.id)));
+      renderSpecFilter();
     }
+    function renderSpecFilter() {
+      const all = [...new Set(visitDoctors.flatMap((d) => d.specialties || []))].sort((x, y) => x.localeCompare(y, 'ar'));
+      $('visitSpecFilter').replaceChildren(new Option('— كل التخصصات —', ''), ...all.map((x) => new Option(x, x)));
+      renderDoctorOptions();
+    }
+    function renderDoctorOptions() {
+      const spec = $('visitSpecFilter').value;
+      const docs = spec ? visitDoctors.filter((d) => (d.specialties || []).includes(spec)) : visitDoctors;
+      $('visitDoctor').replaceChildren(new Option('— اختر الطبيب —', ''), ...docs.map((d) => new Option(d.fullName, d.id)));
+      showDoctorDetails();
+    }
+    // ---- unified service flow: clinic (now / booked), emergency, other services ----
+    let visitMode = 'now';
+    let activeTab = 'clinic';
+    let selectedSlot = null;
+    let triageLevel = null;
+    const OTHER_TITLES = { lab: 'معمل', radiology: 'أشعة', procedure: 'إجراءات' };
+
+    function setTab(tab) {
+      activeTab = tab;
+      document.querySelectorAll('#svcTabs .svc-tab').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
+      $('consultForm').hidden = tab !== 'clinic';
+      $('erForm').hidden = tab !== 'emergency';
+      $('otherPane').hidden = !OTHER_TITLES[tab];
+      if (OTHER_TITLES[tab]) {
+        category = tab;
+        $('otherTitle').textContent = OTHER_TITLES[tab];
+        renderServices();
+      }
+    }
+    function setMode(mode) {
+      visitMode = mode;
+      selectedSlot = null;
+      $('modeNow').setAttribute('aria-pressed', String(mode === 'now'));
+      $('modeBook').setAttribute('aria-pressed', String(mode === 'book'));
+      $('visitDate').readOnly = mode === 'now';
+      $('slotBox').hidden = mode === 'now';
+      $('visitSubmit').textContent = mode === 'now' ? 'إرسال للخزنة (Enter)' : 'تأكيد الحجز';
+      if (mode === 'now' && $('visitDoctor').value) $('visitDate').value = new Date().toLocaleDateString('en-CA');
+      loadSlots().catch(() => {});
+      renderVisitSummary();
+    }
+    async function loadSlots() {
+      const box = $('slotGrid');
+      box.replaceChildren();
+      selectedSlot = null;
+      if (visitMode !== 'book') return;
+      const doctorId = $('visitDoctor').value;
+      const date = $('visitDate').value;
+      if (!doctorId || !date) { $('slotHint').textContent = 'اختر الطبيب والتاريخ لعرض الأوقات المتاحة'; return; }
+      const slots = await api(`/appointments/availability?doctorId=${encodeURIComponent(doctorId)}&date=${encodeURIComponent(date)}`);
+      const free = slots.filter((x) => x.status === 'free').length;
+      $('slotHint').textContent = free ? `${free} موعد متاح (الأخضر متاح، الرمادي محجوز أو فات)` : 'لا توجد مواعيد متاحة لهذا اليوم';
+      for (const sl of slots) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'slot';
+        b.disabled = sl.status !== 'free';
+        b.textContent = new Date(sl.startsAt).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+        b.setAttribute('aria-pressed', 'false');
+        b.addEventListener('click', () => {
+          selectedSlot = sl;
+          box.querySelectorAll('.slot').forEach((x) => x.setAttribute('aria-pressed', 'false'));
+          b.setAttribute('aria-pressed', 'true');
+          renderVisitSummary();
+        });
+        box.append(b);
+      }
+    }
+    function renderVisitSummary() {
+      const box = $('visitSummary');
+      const doctor = visitDoctors.find((d) => String(d.id) === $('visitDoctor').value);
+      const service = visitService();
+      if (!patient || !doctor) { box.hidden = true; return; }
+      box.replaceChildren();
+      const line = (label, val, cls) => { const r = document.createElement('div'); if (cls) r.className = cls; const x = document.createElement('span'); x.textContent = label; const y = document.createElement('span'); y.textContent = val; r.append(x, y); box.append(r); };
+      line('المريض', patient.fullName);
+      line('الطبيب', doctor.fullName);
+      if (visitMode === 'book') {
+        line('الموعد', selectedSlot ? `${$('visitDate').value} · ${new Date(selectedSlot.startsAt).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}` : 'لم يُحدد بعد');
+      }
+      if (service) {
+        const price = Number(service.price);
+        if (coverPct) line(`حصة التأمين (${coverPct}%)`, '−' + money(price * coverPct / 100));
+        line('المستحق على المريض', money(price - (coverPct ? price * coverPct / 100 : 0)), 'tot');
+      }
+      box.hidden = false;
+    }
+    async function bookVisit() {
+      if (!patient) throw new Error('اختر المريض أولاً');
+      if (!$('visitDoctor').value) throw new Error('اختر الطبيب');
+      if (!selectedSlot) throw new Error('اختر وقتاً متاحاً من الجدول');
+      await api('/appointments', {
+        patientId: patient.id,
+        specialty: $('visitSpecialty').value,
+        doctorId: Number($('visitDoctor').value),
+        scheduledAt: selectedSlot.startsAt
+      });
+      notify(`تم حجز موعد ${patient.fullName}`);
+      selectedSlot = null;
+      await Promise.all([loadSlots(), loadAppts()]);
+      renderVisitSummary();
+    }
+    async function sendEr() {
+      const complaint = $('erComplaint').value.trim();
+      if (!complaint) throw new Error('الشكوى الرئيسية مطلوبة');
+      let target = patient;
+      if (!target) {
+        if (!$('erUnknown').value) throw new Error('اختر مريضاً أو فعّل «مريض مجهول»');
+        const stamp = new Date().toLocaleTimeString('en-GB');
+        target = await api('/patients', { fullName: `مريض مجهول ${stamp}`, phone: '0000000000', confirmNotDuplicate: true });
+      }
+      const body = { patientId: target.id, complaint };
+      if (triageLevel) body.triageLevel = triageLevel;
+      if ($('erCompanion').value.trim()) body.companionName = $('erCompanion').value.trim();
+      const t = await api('/er/tickets', body);
+      notify(`تم فتح حالة طوارئ ${t.ticketNumber || ''} · ${target.fullName}`);
+      $('erForm').reset();
+      triageLevel = null;
+      document.querySelectorAll('#triageBtns button').forEach((x) => x.setAttribute('aria-pressed', 'false'));
+      await setPatient(null);
+      await loadQueue();
+    }
+
     async function sendVisit() {
       if (!patient) throw new Error('اختر المريض أولاً');
       if (!$('visitDoctor').value) throw new Error('اختر الطبيب');
@@ -755,7 +928,7 @@
     async function loadAppts() {
       const date = $('apptDate').value || new Date().toLocaleDateString('en-CA');
       const list = await api(`/appointments?date=${encodeURIComponent(date)}`).catch(() => []);
-      window.__apptCount = list.length; renderKpis();
+      window.__apptCount = list.length; window.__appts = list; renderKpis();
       const box = $('apptList');
       if (!list.length) { box.textContent = 'لا مواعيد لهذا اليوم'; box.className = 'muted'; return; }
       box.className = '';
@@ -807,20 +980,20 @@
           edit.type = 'button';
           edit.textContent = 'تعديل';
           edit.addEventListener('click', () => run(edit, () => editAppointment(a)));
-          actions.append(cin, edit, cancel);
+          const ns = document.createElement('button');
+          ns.className = 'btn';
+          ns.type = 'button';
+          ns.textContent = 'لم يحضر';
+          ns.addEventListener('click', () => run(ns, async () => {
+            await api(`/appointments/${a.id}/no-show`, {});
+            notify('سُجّل عدم الحضور');
+            await loadAppts();
+          }));
+          actions.append(cin, edit, ns, cancel);
           div.append(actions);
         }
         box.append(div);
       }
-    }
-
-    async function loadDoctors() {
-      const docs = await api(`/users/doctors?specialty=${encodeURIComponent($('specialty').value)}`).catch(() => []);
-      const sel = $('bookDoctor');
-      const cur = sel.value;
-      sel.replaceChildren(new Option('بدون', ''));
-      docs.forEach((d) => sel.append(new Option(d.fullName, d.id)));
-      if (cur) sel.value = cur;
     }
 
     async function loadOnline() {
@@ -903,7 +1076,9 @@
     });
     document.addEventListener('keydown', (e) => {
       const tg = (e.target.tagName || '').toLowerCase();
-      if (e.key === 'F2') { e.preventDefault(); $('searchQ').focus(); }
+      if (e.key === 'F1') { e.preventDefault(); setTab('emergency'); $('erComplaint').focus(); }
+      else if (e.key === 'F3') { e.preventDefault(); setTab('clinic'); $('visitDoctor').focus(); }
+      else if (e.key === 'F2') { e.preventDefault(); $('searchQ').focus(); }
       else if (e.key === 'F4') { e.preventDefault(); $('newPatient').hidden = false; const f = $('newPatient').querySelector('input'); if (f) f.focus(); }
       else if (e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); $('sendBill').click(); }
       else if (e.key === 'Escape' && tg !== 'input' && tg !== 'select' && tg !== 'textarea' && !document.querySelector('dialog[open]')) {
@@ -916,13 +1091,26 @@
     $('consultForm').addEventListener('submit', (e) => {
       e.preventDefault();
       const button = e.target.querySelector('[type=submit]');
-      if (!button.disabled) run(button, sendVisit);
+      if (!button.disabled) run(button, visitMode === 'book' ? bookVisit : sendVisit);
+    });
+    document.querySelectorAll('#svcTabs .svc-tab').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab)));
+    $('modeNow').addEventListener('click', () => setMode('now'));
+    $('modeBook').addEventListener('click', () => setMode('book'));
+    $('visitSpecFilter').addEventListener('change', renderDoctorOptions);
+    $('visitDate').addEventListener('change', () => loadSlots().catch((e) => notify(e.message, true)));
+    document.querySelectorAll('#triageBtns button').forEach((b) => b.addEventListener('click', () => {
+      triageLevel = triageLevel === Number(b.dataset.level) ? null : Number(b.dataset.level);
+      document.querySelectorAll('#triageBtns button').forEach((x) => x.setAttribute('aria-pressed', String(Number(x.dataset.level) === triageLevel)));
+    }));
+    $('erForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const button = e.target.querySelector('[type=submit]');
+      if (!button.disabled) run(button, sendEr);
     });
     // Selects do not submit on Enter by themselves
     $('consultForm').addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') { e.preventDefault(); e.currentTarget.requestSubmit(); }
     });
-    $('specialty').addEventListener('change', () => loadDoctors().catch(() => {}));
     $('clearDraft').addEventListener('click', () => { if (editingInvoice) endInvoiceEdit(); else { draft = []; renderDraft(); } });
     $('sendBill').addEventListener('click', (e) => run(e.currentTarget, async () => {
       if (!patient) throw new Error('اختر مريضاً أولاً');
@@ -966,21 +1154,6 @@
       notify(`تم إرسال ${inv.invoiceNumber} للخزنة · الحالة: ${inv.status || 'sent'} · ${money(inv.total)}`);
       await loadInvoices();
     }));
-    $('bookBtn').addEventListener('click', (e) => run(e.currentTarget, async () => {
-      if (!patient) throw new Error('اختر مريضاً');
-      const date = $('apptDate').value || new Date().toLocaleDateString('en-CA');
-      const time = $('bookTime').value;
-      if (!time) throw new Error('حدد الوقت');
-      const body = {
-        patientId: patient.id,
-        specialty: $('specialty').value,
-        scheduledAt: new Date(`${date}T${time}`).toISOString()
-      };
-      if ($('bookDoctor').value) body.doctorId = Number($('bookDoctor').value);
-      await api('/appointments', body);
-      notify('تم الحجز');
-      await loadAppts();
-    }));
     $('refreshInv').addEventListener('click', (e) => run(e.currentTarget, loadInvoices));
     $('refreshAppt').addEventListener('click', (e) => run(e.currentTarget, loadAppts));
     $('refreshOnline').addEventListener('click', (e) => run(e.currentTarget, loadOnline));
@@ -994,7 +1167,7 @@
       document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
       $('apptDate').value = new Date().toLocaleDateString('en-CA');
       renderChips();
-      return Promise.all([loadQueue(), loadServices(), loadInvoices(), loadAppts(), loadDoctors(), loadVisitDoctors(), loadOnline()]);
+      return Promise.all([loadQueue(), loadServices(), loadInvoices(), loadAppts(), loadVisitDoctors(), loadOnline()]);
     }).catch((e) => notify(e.message, true));
     setInterval(() => { if (!document.hidden) { loadInvoices().catch(() => {}); loadQueue().catch(() => {}); } }, 12000);
   </script>
