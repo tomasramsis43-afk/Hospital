@@ -407,20 +407,22 @@ function buildApiRouter() {
     res.status(201).json(await appointments.book(req.body, req.user));
   }));
   r.get('/appointments', authenticate, requirePermission('appointment:read'), wrap(async (req, res) => {
-    const { date, doctorId, specialty, status, patientId, limit } = req.query;
+    const { date, doctorId, doctorEmployeeId, specialty, status, patientId, limit } = req.query;
     if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
       throw new AppError(ErrorCodes.VALIDATION_ERROR, 'بيانات غير صحيحة: التاريخ', 400, { fields: ['date'] });
     }
-    res.json(await appointments.list({ date, doctorId: parseInt(doctorId, 10) || undefined, specialty, status,
+    res.json(await appointments.list({ date, doctorId: parseInt(doctorId, 10) || undefined,
+      doctorEmployeeId: parseInt(doctorEmployeeId, 10) || undefined, specialty, status,
       patientId: parseInt(patientId, 10) || undefined, limit }, req.user));
   }));
   r.get('/appointments/availability', authenticate, requirePermission('appointment:read'), wrap(async (req, res) => {
-    const { doctorId, date } = req.query;
-    const doctor = parseInt(doctorId, 10);
-    if (!doctor || !/^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))) {
-      throw new AppError(ErrorCodes.VALIDATION_ERROR, 'الطبيب والتاريخ مطلوبان', 400, { fields: ['doctorId', 'date'] });
+    const { doctorId, doctorEmployeeId, specialty, date } = req.query;
+    const doctor = parseInt(doctorId, 10) || null;
+    const employee = parseInt(doctorEmployeeId, 10) || null;
+    if (Boolean(doctor) === Boolean(employee) || !/^\d{4}-\d{2}-\d{2}$/.test(String(date || '')) || (employee && !specialty)) {
+      throw new AppError(ErrorCodes.VALIDATION_ERROR, 'اختر طبيبًا واحدًا والتخصص والتاريخ مطلوبان', 400, { fields: ['doctorId', 'doctorEmployeeId', 'specialty', 'date'] });
     }
-    res.json(await appointments.availability({ doctorId: doctor, date }, req.user));
+    res.json(await appointments.availability({ doctorId: doctor, doctorEmployeeId: employee, specialty, date }, req.user));
   }));
   r.patch('/appointments/:id', authenticate, requirePermission('appointment:manage'), intParam, validate('appointmentUpdate'), wrap(async (req, res) => {
     res.json(await appointments.update(req.params.id, req.body, req.user));

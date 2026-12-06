@@ -80,25 +80,28 @@ const schemas = {
     patientId: id,
     specialty: optional(text(50)),
     doctorId: optional(id),
+    doctorEmployeeId: optional(id),
     visitType: optional(z.enum(['clinic', 'emergency', 'followup'])),
     notes: optional(text(2000))
-  }),
+  }).refine((o) => !(o.doctorId && o.doctorEmployeeId), { message: 'اختر طبيبًا واحدًا فقط' }),
   callNext: z.object({ specialty: text(50) }),
   appointment: z.object({
     patientId: id,
     specialty: text(50),
     doctorId: optional(id),
+    doctorEmployeeId: optional(id),
     scheduledAt: z.iso.datetime({ offset: true }),
     durationMin: z.coerce.number().int().min(5).max(240).default(15),
     notes: optional(text(1000))
-  }),
+  }).refine((o) => !(o.doctorId && o.doctorEmployeeId), { message: 'اختر طبيبًا واحدًا فقط' }),
   appointmentUpdate: z.object({
     specialty: optional(text(50)),
     doctorId: z.union([z.literal(''), z.null(), id]).optional(),
+    doctorEmployeeId: z.union([z.literal(''), z.null(), id]).optional(),
     scheduledAt: optional(z.iso.datetime({ offset: true })),
     durationMin: optional(z.coerce.number().int().min(5).max(240)),
     notes: z.union([z.literal(''), text(1000)]).optional()
-  }),
+  }).refine((o) => !(o.doctorId && o.doctorEmployeeId), { message: 'اختر طبيبًا واحدًا فقط' }),
   appointmentCancel: z.object({ reason: text(300) }),
   clinicSchedule: z.object({
     doctorId: optional(id),
@@ -134,12 +137,14 @@ const schemas = {
     patientId: optional(id),
     specialty: optional(text(50)),
     doctorId: optional(id),
+    doctorEmployeeId: optional(id),
     items: z.array(z.object({ serviceId: id, quantity: z.coerce.number().int().min(1).max(1000).default(1) })).min(1).max(100),
     discountPercent: z.coerce.number().min(0).max(100).default(0),
     discountReason: optional(text(300)),
     approvalUsername: optional(text(50)),
     approvalPassword: z.string().max(200).optional()
-  }).refine((d) => d.visitId || d.patientId, { message: 'patientId or visitId required', path: ['patientId'] }),
+  }).refine((d) => d.visitId || d.patientId, { message: 'patientId or visitId required', path: ['patientId'] })
+    .refine((d) => !(d.doctorId && d.doctorEmployeeId), { message: 'اختر طبيبًا واحدًا فقط' }),
   invoiceEdit: z.object({
     items: z.array(z.object({ serviceId: id, quantity: z.coerce.number().int().min(1).max(1000).default(1) })).min(1).max(100),
     discountPercent: z.coerce.number().min(0).max(100).default(0),

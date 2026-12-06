@@ -156,16 +156,17 @@ async function callNextMem(specialty, user) {
 function rowToVisit(r) {
   return {
     id: r.id, visitNumber: r.visit_number, patientId: r.patient_id, specialty: r.specialty,
-    doctorId: r.doctor_id, visitType: r.visit_type, status: r.status, queueStatus: r.queue_status,
+    doctorId: r.doctor_id, doctorEmployeeId: r.doctor_employee_id || null, visitType: r.visit_type, status: r.status, queueStatus: r.queue_status,
     notes: r.notes, branchId: r.branch_id, openedAt: r.opened_at, openedBy: r.opened_by,
     closedAt: r.closed_at, calledAt: r.called_at, queueNumber: r.queue_number,
-    patientName: r.patient_name, patientMrn: r.patient_mrn
+    patientName: r.patient_name, patientMrn: r.patient_mrn, doctorName: r.doctor_name
   };
 }
 
 async function openVisitDb(data, user) {
-  const { patientId, specialty, doctorId = null, visitType = 'clinic', notes = '',
+  const { patientId, specialty, doctorId = null, doctorEmployeeId = null, visitType = 'clinic', notes = '',
     branchId = user?.branchId || 1 } = data;
+  if (doctorId && doctorEmployeeId) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'اختر طبيبًا واحدًا فقط', 400);
   const pid = parseInt(patientId, 10);
   if (!Number.isInteger(pid)) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'يجب تحديد المريض', 400);
@@ -179,14 +180,20 @@ async function openVisitDb(data, user) {
 
   const v = await withTransaction(async (client) => {
     const spec = specialty || 'عام';
+    if (doctorEmployeeId) {
+      const doctor = await client.query(
+        `SELECT id FROM employees WHERE id = $1 AND branch_id = $2 AND is_active = true AND is_doctor = true AND $3 = ANY(specialties)`,
+        [doctorEmployeeId, branchId, spec]);
+      if (!doctor.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'طبيب HR غير موجود أو لا يملك هذا التخصص', 404);
+    }
     const queueNumber = await nextQueueNumber(client, branchId, spec);
     const res = await client.query(
-      `INSERT INTO visits (visit_number, patient_id, specialty, doctor_id, visit_type, notes, branch_id, opened_by, queue_number)
-       VALUES ('VIS' || lpad(nextval('visit_seq')::text, 8, '0'), $1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
-      [pid, spec, doctorId, visitType, notes, branchId, Number.isInteger(user?.id) ? user.id : null, queueNumber]
+      `INSERT INTO visits (visit_number, patient_id, specialty, doctor_id, doctor_employee_id, visit_type, notes, branch_id, opened_by, queue_number)
+       VALUES ('VIS' || lpad(nextval('visit_seq')::text, 8, '0'), $1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+      [pid, spec, doctorId, doctorEmployeeId, visitType, notes, branchId, Number.isInteger(user?.id) ? user.id : null, queueNumber]
     );
     const created = rowToVisit(res.rows[0]);
-    await audit.record(client, { user, action: 'visit.open', entity: 'visit', entityId: created.id, after: { patientId: pid, specialty: created.specialty } });
+    await audit.record(client, { user, action: 'visit.open', entity: 'visit', entityId: created.id, after: { patientId: pid, specialty: created.specialty, doctorId, doctorEmployeeId } });
     await outbox.enqueue(client, DomainEvents.VISIT_OPENED, {
       visitId: created.id, visitNumber: created.visitNumber, patientId: pid, specialty: created.specialty, branchId
     });
@@ -203,7 +210,7 @@ async function getVisitByIdDb(id) {
   if (!Number.isInteger(n) || String(n) !== String(id)) {
     throw new AppError(ErrorCodes.NOT_FOUND, 'الزيارة غير موجودة', 404);
   }
-  const res = await getPool().query('SELECT * FROM visits WHERE id = $1', [n]);
+  const res = await getPool().query('SELECT v.*, COALESCE(u.full_name, e.full_name) AS doctor_name FROM visits v LEFT JOIN users u ON u.id = v.doctor_id LEFT JOIN employees e ON e.id = v.doctor_employee_id WHERE v.id = $1', [n]);
   if (!res.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'الزيارة غير موجودة', 404);
   return rowToVisit(res.rows[0]);
 }
@@ -216,8 +223,9 @@ async function listOpenVisitsDb({ branchId, specialty, limit = 50 }, user) {
   params.push(Math.min(Math.max(parseInt(limit, 10) || 50, 1), 200));
   return withUserContext(user, async (client) => {
     const res = await client.query(
-      `SELECT v.*, p.full_name AS patient_name, p.mrn AS patient_mrn
+      `SELECT v.*, p.full_name AS patient_name, p.mrn AS patient_mrn, COALESCE(u.full_name, e.full_name) AS doctor_name
        FROM visits v JOIN patients p ON p.id = v.patient_id
+       LEFT JOIN users u ON u.id = v.doctor_id LEFT JOIN employees e ON e.id = v.doctor_employee_id
        WHERE ${where.join(' AND ')}
        ORDER BY CASE v.queue_status
                   WHEN 'waiting' THEN 0 WHEN 'called' THEN 1 WHEN 'in_service' THEN 2 ELSE 3 END,

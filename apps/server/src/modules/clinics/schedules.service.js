@@ -137,10 +137,12 @@ async function dayView(date, user) {
               a.id AS absence_id, a.reason AS absence_reason, a.covering_doctor_id, cu.full_name AS cover_name,
               (SELECT COUNT(*)::int FROM appointments ap
                 WHERE ap.branch_id = s.branch_id AND ap.status IN ('booked','checked_in')
-                  AND (ap.doctor_id = s.doctor_id OR ap.covered_from_doctor_id = s.doctor_id)
+                  AND (ap.doctor_id = s.doctor_id OR ap.doctor_employee_id = s.doctor_employee_id
+                       OR ap.covered_from_doctor_id = s.doctor_id)
                   AND ${CAIRO_DAY('ap.scheduled_at')} = $2::date) AS booked_count,
               (SELECT COUNT(*)::int FROM appointments ap
-                WHERE ap.branch_id = s.branch_id AND ap.status = 'booked' AND ap.doctor_id = s.doctor_id
+                WHERE ap.branch_id = s.branch_id AND ap.status = 'booked'
+                  AND (ap.doctor_id = s.doctor_id OR ap.doctor_employee_id = s.doctor_employee_id)
                   AND ${CAIRO_DAY('ap.scheduled_at')} = $2::date) AS orphaned_count
          FROM clinic_schedules s
          LEFT JOIN users u ON u.id = s.doctor_id
@@ -152,7 +154,7 @@ async function dayView(date, user) {
     return rows.map((r) => ({
       ...rowToSchedule(r),
       date,
-      status: !r.absence_id ? 'normal' : r.covering_doctor_id ? 'covered' : 'absent',
+      status: !r.absence_id ? 'normal' : r.covering_doctor_id && !r.doctor_employee_id ? 'covered' : 'absent',
       absenceId: r.absence_id ? Number(r.absence_id) : null,
       absenceReason: r.absence_reason,
       coveringDoctorId: r.covering_doctor_id,
@@ -199,7 +201,7 @@ async function upcoming({ specialty = null, from = null, days = 7 } = {}, user) 
         scheduleId: r.schedule_id, doctorId: r.doctor_id, doctorEmployeeId: r.doctor_employee_id || null,
         doctorType: r.doctor_employee_id ? 'employee' : 'user', doctorName: r.doctor_name, specialty: r.specialty,
         clinicName: r.clinic_name, room: r.room, startTime: hhmm(r.start_time), endTime: hhmm(r.end_time),
-        status: !r.absence_id ? 'normal' : r.covering_doctor_id ? 'covered' : 'absent',
+        status: !r.absence_id ? 'normal' : r.covering_doctor_id && !r.doctor_employee_id ? 'covered' : 'absent',
         coveringDoctorId: r.covering_doctor_id, coveringDoctorName: r.cover_name, ended: !!r.ended
       });
     }
@@ -215,6 +217,16 @@ async function absenceForDoctor(client, doctorId, date) {
        JOIN clinic_schedules s ON s.id = a.schedule_id
        LEFT JOIN users cu ON cu.id = a.covering_doctor_id
       WHERE s.doctor_id = $1 AND a.absence_date = $2::date AND a.status = 'active'`, [doctorId, date]);
+  return rows[0] || null;
+}
+
+async function absenceForEmployee(client, employeeId, date) {
+  const { rows } = await client.query(
+    `SELECT a.id, a.covering_doctor_id, cu.full_name AS cover_name
+       FROM clinic_absences a
+       JOIN clinic_schedules s ON s.id = a.schedule_id
+       LEFT JOIN users cu ON cu.id = a.covering_doctor_id
+      WHERE s.doctor_employee_id = $1 AND a.absence_date = $2::date AND a.status = 'active'`, [employeeId, date]);
   return rows[0] || null;
 }
 
@@ -243,7 +255,7 @@ async function moveAppointments(client, { from, to, original, date, branchId, on
 
 async function loadAbsence(client, absenceId, user) {
   const { rows } = await client.query(
-    `SELECT a.*, s.doctor_id, s.weekday, s.specialty FROM clinic_absences a
+    `SELECT a.*, s.doctor_id, s.doctor_employee_id, s.weekday, s.specialty FROM clinic_absences a
        JOIN clinic_schedules s ON s.id = a.schedule_id
       WHERE a.id = $1 AND a.branch_id = $2 FOR UPDATE OF a`, [absenceId, branchOf(user)]);
   const row = rows[0];
@@ -253,6 +265,9 @@ async function loadAbsence(client, absenceId, user) {
 }
 
 async function applyCover(client, absence, coveringDoctorId, user) {
+  if (absence.doctor_employee_id) {
+    throw new AppError(ErrorCodes.CONFLICT, 'التغطية الآلية لمواعيد طبيب HR غير متاحة؛ تواصل مع المرضى أو أعد جدولة مواعيدهم يدويًا', 409);
+  }
   if (coveringDoctorId === absence.doctor_id) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'البديل لازم يكون دكتور غير الغائب', 400, { fields: ['coveringDoctorId'] });
   }
@@ -298,6 +313,9 @@ async function recordAbsence({ scheduleId, date, reason = null, coveringDoctorId
     if (!s) throw new AppError(ErrorCodes.NOT_FOUND, 'الجدول غير موجود', 404);
     if (s.in_past) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'لا يمكن تسجيل غياب في يوم سابق', 400, { fields: ['date'] });
     if (!s.weekday_ok) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'التاريخ لا يوافق يوم العيادة في الجدول', 400, { fields: ['date'] });
+    if (s.doctor_employee_id && coveringDoctorId) {
+      throw new AppError(ErrorCodes.CONFLICT, 'التغطية الآلية لمواعيد طبيب HR غير متاحة؛ سجّل الغياب بدون بديل ثم عالج المواعيد يدويًا', 409);
+    }
     let created;
     try {
       created = await client.query(
@@ -309,7 +327,7 @@ async function recordAbsence({ scheduleId, date, reason = null, coveringDoctorId
       }
       throw err;
     }
-    const absence = { ...created.rows[0], doctor_id: s.doctor_id, absence_date_text: date };
+    const absence = { ...created.rows[0], doctor_id: s.doctor_id, doctor_employee_id: s.doctor_employee_id, absence_date_text: date };
     let moved = 0;
     let coverName = null;
     if (coveringDoctorId) {
@@ -319,14 +337,17 @@ async function recordAbsence({ scheduleId, date, reason = null, coveringDoctorId
     }
     const affected = await client.query(
       `SELECT COUNT(*)::int AS n FROM appointments
-        WHERE status = 'booked' AND doctor_id = $1 AND ${CAIRO_DAY('scheduled_at')} = $2::date`, [s.doctor_id, date]);
+        WHERE branch_id = $1 AND status = 'booked'
+          AND (doctor_id = $2 OR doctor_employee_id = $3)
+          AND ${CAIRO_DAY('scheduled_at')} = $4::date`, [branchOf(user), s.doctor_id, s.doctor_employee_id, date]);
     await audit.record(client, { user, action: 'clinic_absence.record', entity: 'clinic_absence', entityId: absence.id,
-      after: { scheduleId, date, reason, doctorId: s.doctor_id, coveringDoctorId, movedAppointments: moved } });
+      after: { scheduleId, date, reason, doctorId: s.doctor_id, doctorEmployeeId: s.doctor_employee_id, coveringDoctorId, movedAppointments: moved } });
     await outbox.enqueue(client, DomainEvents.CLINIC_ABSENCE_RECORDED, {
-      absenceId: Number(absence.id), scheduleId, date, doctorId: s.doctor_id, coveringDoctorId,
+      absenceId: Number(absence.id), scheduleId, date, doctorId: s.doctor_id, doctorEmployeeId: s.doctor_employee_id, coveringDoctorId,
       specialty: s.specialty, branchId: branchOf(user) });
-    return { id: Number(absence.id), scheduleId, date, reason, doctorId: s.doctor_id,
-      coveringDoctorId, coveringDoctorName: coverName, movedAppointments: moved, needsAction: affected.rows[0].n };
+    return { id: Number(absence.id), scheduleId, date, reason, doctorId: s.doctor_id, doctorEmployeeId: s.doctor_employee_id || null,
+      doctorType: s.doctor_employee_id ? 'employee' : 'user', coveringDoctorId, coveringDoctorName: coverName,
+      movedAppointments: moved, needsAction: affected.rows[0].n };
   }, user);
   outbox.notify();
   return result;
@@ -399,7 +420,17 @@ async function sessionFor(client, doctorId, date) {
   return null;
 }
 
+async function sessionForEmployee(client, employeeId, date) {
+  const own = await client.query(
+    `SELECT s.start_time, s.end_time, s.slot_minutes,
+            EXISTS (SELECT 1 FROM clinic_absences a WHERE a.schedule_id = s.id AND a.absence_date = $2::date AND a.status = 'active') AS absent
+       FROM clinic_schedules s
+      WHERE s.doctor_employee_id = $1 AND s.is_active = true AND s.weekday = EXTRACT(ISODOW FROM $2::date)::int`, [employeeId, date]);
+  if (own.rows[0]) return { kind: own.rows[0].absent ? 'absent' : 'own', ...own.rows[0] };
+  return null;
+}
+
 module.exports = {
   listSchedules, createSchedule, updateSchedule, dayView, upcoming,
-  recordAbsence, assignCover, restore, absenceForDoctor, sessionFor
+  recordAbsence, assignCover, restore, absenceForDoctor, absenceForEmployee, sessionFor, sessionForEmployee
 };

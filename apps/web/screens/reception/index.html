@@ -417,7 +417,17 @@
 
     async function editAppointment(a) {
       const { date, time } = apptTimeParts(a.scheduledAt);
-      const docs = await api('/users/doctors').catch(() => []);
+      const [userDocs, hrDocs] = await Promise.all([
+        api('/users/doctors').catch(() => []), api('/hr/doctors').catch(() => [])
+      ]);
+      const providers = [
+        ...userDocs.map((d) => ({ key: `user:${d.id}`, fullName: d.fullName })),
+        ...hrDocs.map((d) => ({ key: `employee:${d.employeeId || d.id}`, fullName: `${d.fullName} — HR` }))
+      ];
+      const currentProvider = a.doctorEmployeeId ? `employee:${a.doctorEmployeeId}` : a.doctorId ? `user:${a.doctorId}` : '';
+      if (currentProvider && !providers.some((d) => d.key === currentProvider)) {
+        providers.push({ key: currentProvider, fullName: `${a.doctorName || 'طبيب HR'} — غير نشط` });
+      }
       const specialties = [...new Set([...SPECIALTIES, a.specialty])];
       HospitalEdit.open({
         title: `تعديل موعد ${a.patientName || ''}`,
@@ -425,14 +435,18 @@
           { name: 'date', label: 'التاريخ', type: 'date', required: true, value: date },
           { name: 'time', label: 'الوقت', type: 'time', required: true, value: time },
           { name: 'specialty', label: 'التخصص', type: 'select', options: specialties.map((s) => [s, s]), value: a.specialty },
-          { name: 'doctorId', label: 'الطبيب', type: 'select', options: [['', 'بدون'], ...docs.map((d) => [String(d.id), d.fullName])], value: a.doctorId ? String(a.doctorId) : '' },
+          { name: 'provider', label: 'الطبيب', type: 'select', options: [['', 'بدون'], ...providers.map((d) => [d.key, d.fullName])], value: currentProvider },
           { name: 'notes', label: 'ملاحظات', type: 'textarea', maxLength: 1000, value: a.notes || '' }
         ],
         onSave: async (v) => {
           const body = {};
           if (v.date !== date || v.time !== time) body.scheduledAt = new Date(`${v.date}T${v.time}`).toISOString();
           if (v.specialty !== a.specialty) body.specialty = v.specialty;
-          if (v.doctorId !== (a.doctorId ? String(a.doctorId) : '')) body.doctorId = v.doctorId ? Number(v.doctorId) : null;
+          if (v.provider !== currentProvider) {
+            const [kind, rawId] = v.provider ? v.provider.split(':') : ['', ''];
+            if (kind === 'employee') body.doctorEmployeeId = Number(rawId);
+            else body.doctorId = rawId ? Number(rawId) : null;
+          }
           if (v.notes !== (a.notes || '')) body.notes = v.notes;
           if (!Object.keys(body).length) return;
           await api(`/appointments/${a.id}`, body, { method: 'PATCH' });
@@ -674,7 +688,7 @@
       renderVisitSummary();
     }
     function showDoctorDetails() {
-      const doctor = visitDoctors.find((d) => String(d.id) === $('visitDoctor').value);
+      const doctor = visitDoctors.find((d) => d.key === $('visitDoctor').value);
       const specialties = doctor?.specialties || [];
       $('visitSpecialty').replaceChildren(...specialties.map((s) => new Option(s, s)));
       const want = $('visitSpecFilter').value;
@@ -686,7 +700,13 @@
       loadSlots().catch(() => {});
     }
     async function loadVisitDoctors() {
-      visitDoctors = await api('/users/doctors').catch(() => []);
+      const [users, employees] = await Promise.all([
+        api('/users/doctors').catch(() => []), api('/hr/doctors').catch(() => [])
+      ]);
+      visitDoctors = [
+        ...users.map((d) => ({ ...d, key: `user:${d.id}`, doctorType: 'user', userId: d.id })),
+        ...employees.map((d) => ({ ...d, key: `employee:${d.employeeId || d.id}`, doctorType: 'employee', employeeId: d.employeeId || d.id }))
+      ];
       renderSpecFilter();
     }
     function renderSpecFilter() {
@@ -697,7 +717,7 @@
     function renderDoctorOptions() {
       const spec = $('visitSpecFilter').value;
       const docs = spec ? visitDoctors.filter((d) => (d.specialties || []).includes(spec)) : visitDoctors;
-      $('visitDoctor').replaceChildren(new Option('— اختر الطبيب —', ''), ...docs.map((d) => { const o = new Option(d.fullName, d.id); o.dataset.name = d.fullName; return o; }));
+      $('visitDoctor').replaceChildren(new Option('— اختر الطبيب —', ''), ...docs.map((d) => { const o = new Option(d.fullName + (d.doctorType === 'employee' ? ' — HR' : ''), d.key); o.dataset.name = d.fullName; return o; }));
       showDoctorDetails();
       loadClinicDays().catch(() => {});
     }
@@ -712,9 +732,10 @@
     function todayStr() { return clinicDays[0]?.date || new Date().toLocaleDateString('en-CA'); }
     // doctor shown for a clinic: the cover if the doctor is absent and someone covers, none if absent
     function clinicDoctor(c) {
-      if (c.status === 'covered') return { id: c.coveringDoctorId, name: c.coveringDoctorName, cover: true };
+      if (c.status === 'covered') return { id: `user:${c.coveringDoctorId}`, name: c.coveringDoctorName, cover: true, doctorType: 'user', doctorId: c.coveringDoctorId };
       if (c.status === 'absent') return null;
-      return { id: c.doctorId, name: c.doctorName, cover: false };
+      if (c.doctorType === 'employee') return { id: `employee:${c.doctorEmployeeId}`, name: c.doctorName, cover: false, doctorType: 'employee', employeeId: c.doctorEmployeeId };
+      return { id: `user:${c.doctorId}`, name: c.doctorName, cover: false, doctorType: 'user', doctorId: c.doctorId };
     }
     function renderClinicDays() {
       const box = $('clinicDays');
@@ -785,8 +806,13 @@
       if (![...sel.options].some((o) => o.value === String(doc.id))) {
         // a cover doctor may not list this specialty on his profile
         const o = new Option(doc.name, doc.id); o.dataset.name = doc.name; sel.append(o);
-        let known = visitDoctors.find((d) => d.id === doc.id);
-        if (!known) { known = { id: doc.id, fullName: doc.name, specialties: [] }; visitDoctors.push(known); }
+        let known = visitDoctors.find((d) => d.key === doc.id);
+        if (!known) {
+          const [doctorType, rawId] = doc.id.split(':');
+          known = { key: doc.id, doctorType, userId: doctorType === 'user' ? Number(rawId) : null,
+            employeeId: doctorType === 'employee' ? Number(rawId) : null, fullName: doc.name, specialties: [] };
+          visitDoctors.push(known);
+        }
         if (!known.specialties.includes(specialty)) known.specialties.push(specialty);
       }
       sel.value = String(doc.id);
@@ -833,10 +859,12 @@
       box.replaceChildren();
       selectedSlot = null;
       if (visitMode !== 'book') return;
-      const doctorId = $('visitDoctor').value;
+      const provider = $('visitDoctor').value;
       const date = $('visitDate').value;
-      if (!doctorId || !date) { $('slotHint').textContent = 'اختر الطبيب والتاريخ لعرض الأوقات المتاحة'; return; }
-      const slots = await api(`/appointments/availability?doctorId=${encodeURIComponent(doctorId)}&date=${encodeURIComponent(date)}`);
+      if (!provider || !date) { $('slotHint').textContent = 'اختر الطبيب والتاريخ لعرض الأوقات المتاحة'; return; }
+      const [providerType, rawId] = provider.split(':');
+      const doctorParam = providerType === 'employee' ? `doctorEmployeeId=${encodeURIComponent(rawId)}` : `doctorId=${encodeURIComponent(rawId)}`;
+      const slots = await api(`/appointments/availability?${doctorParam}&date=${encodeURIComponent(date)}`);
       if (seq !== slotSeq) return; // a newer request replaced this one
       const free = slots.filter((x) => x.status === 'free').length;
       $('slotHint').textContent = free ? `${free} موعد متاح (الأخضر متاح، الرمادي محجوز أو فات)` : 'لا توجد مواعيد متاحة لهذا اليوم';
@@ -858,7 +886,7 @@
     }
     function renderVisitSummary() {
       const box = $('visitSummary');
-      const doctor = visitDoctors.find((d) => String(d.id) === $('visitDoctor').value);
+      const doctor = visitDoctors.find((d) => d.key === $('visitDoctor').value);
       const service = visitService();
       if (!patient || !doctor) { box.hidden = true; return; }
       box.replaceChildren();
@@ -879,10 +907,10 @@
       if (!patient) throw new Error('اختر المريض أولاً');
       if (!$('visitDoctor').value) throw new Error('اختر الطبيب');
       if (!selectedSlot) throw new Error('اختر وقتاً متاحاً من الجدول');
+      const [providerType, rawId] = $('visitDoctor').value.split(':');
       await api('/appointments', {
-        patientId: patient.id,
-        specialty: $('visitSpecialty').value,
-        doctorId: Number($('visitDoctor').value),
+        patientId: patient.id, specialty: $('visitSpecialty').value,
+        ...(providerType === 'employee' ? { doctorEmployeeId: Number(rawId) } : { doctorId: Number(rawId) }),
         scheduledAt: selectedSlot.startsAt
       });
       notify(`تم حجز موعد ${patient.fullName}`);
@@ -916,9 +944,10 @@
       if (!$('visitDoctor').value) throw new Error('اختر الطبيب');
       const service = visitService();
       if (!service) throw new Error('لا يوجد سعر لهذا التخصص ونوع الخدمة، أضفه من إدارة الخدمات والأسعار');
+      const [providerType, rawId] = $('visitDoctor').value.split(':');
       const inv = await api('/invoices', {
         patientId: patient.id,
-        doctorId: Number($('visitDoctor').value),
+        ...(providerType === 'employee' ? { doctorEmployeeId: Number(rawId) } : { doctorId: Number(rawId) }),
         specialty: $('visitSpecialty').value,
         items: [{ serviceId: service.id, quantity: 1 }]
       }, { idempotencyKey: newKey() });
