@@ -274,6 +274,16 @@ async function writeItemsAndTotals(client, { invoiceId, patientId, branchId, ite
   return upd.rows[0];
 }
 
+const DEPARTMENT_QUEUES = { lab: 'معمل', radiology: 'أشعة', procedure: 'إجراءات', emergency: 'طوارئ', dialysis: 'غسيل كلوي' };
+
+// Departments queue by their own name; clinics queue by specialty. The first item decides.
+async function queueName(client, items, specialty, branchId) {
+  const { rows } = await client.query('SELECT category, specialty FROM services WHERE id = $1 AND branch_id = $2',
+    [Number(items?.[0]?.serviceId) || null, branchId]);
+  return DEPARTMENT_QUEUES[rows[0]?.category]
+    || (specialty && String(specialty).trim()) || rows[0]?.specialty || 'عام';
+}
+
 async function createInvoice({ visitId = null, patientId = null, specialty = null, doctorId = null, doctorEmployeeId = null, items,
   discountPercent = 0, discountReason = null,
   approvalUsername = null, approvalPassword = null, priceApprovalUsername = null, priceApprovalPassword = null }, user) {
@@ -302,18 +312,19 @@ async function createInvoice({ visitId = null, patientId = null, specialty = nul
           [doctorEmployeeId, branchOf(user)]);
         if (!doctor.rows[0]) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'طبيب HR غير موجود أو غير مفعّل', 400, { fields: ['doctorEmployeeId'] });
       }
-      // Reuse an open visit for same patient+branch, else open one (reception desk flow).
-      // A chosen doctor only reuses today's visit with that same doctor.
+      // Every clinic and every department keeps its own daily queue
+      const spec = await queueName(client, items, specialty, branchOf(user));
+      // Reuse only today's open visit of the same queue (and the same doctor, when one is chosen)
       const open = await client.query(
         `SELECT id, patient_id, branch_id FROM visits
-         WHERE patient_id = $1 AND branch_id = $2 AND status = 'open'
-           AND (($3::int IS NULL AND $4::int IS NULL) OR ((doctor_id = $3 OR doctor_employee_id = $4) AND (opened_at AT TIME ZONE 'Africa/Cairo')::date = (NOW() AT TIME ZONE 'Africa/Cairo')::date))
+         WHERE patient_id = $1 AND branch_id = $2 AND status = 'open' AND specialty = $5
+           AND (($3::int IS NULL AND $4::int IS NULL) OR doctor_id = $3 OR doctor_employee_id = $4)
+           AND (opened_at AT TIME ZONE 'Africa/Cairo')::date = (NOW() AT TIME ZONE 'Africa/Cairo')::date
          ORDER BY opened_at DESC LIMIT 1 FOR UPDATE`,
-        [pid, branchOf(user), doctorId, doctorEmployeeId]);
+        [pid, branchOf(user), doctorId, doctorEmployeeId, spec]);
       if (open.rows[0]) {
         visit = open.rows[0];
       } else {
-        const spec = (specialty && String(specialty).trim()) || 'عام';
         // Same locked per-day counter (Cairo time) the rest of the system uses, so two desks never share a number
         const queueNumber = await nextQueueNumber(client, branchOf(user), spec);
         const ins = await client.query(

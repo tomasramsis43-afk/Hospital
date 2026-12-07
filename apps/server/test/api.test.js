@@ -1484,3 +1484,36 @@ test('ER and inpatient: cumulative charges become a payment request for the cash
   assert.strictEqual(Number(out.body.finalInvoice.total), 1650);
   assert.strictEqual(out.body.finalInvoice.status, 'sent');
 });
+
+test('each clinic and department has its own waiting number', async () => {
+  await auth.createUser({ username: 'adm_q', password, fullName: 'Admin Q', roles: ['super_admin'] });
+  const t = (await login('adm_q')).body.token;
+  const service = async (code, category, specialty) => {
+    const r = await call('/api/services', { code, nameAr: code, category, specialty, price: 100 }, t);
+    assert.strictEqual(r.status, 201, JSON.stringify(r.body));
+    return r.body.id;
+  };
+  const internal = await service('Q-INT', 'clinic', 'طابور باطنة');
+  const dental = await service('Q-DEN', 'clinic', 'طابور أسنان');
+  const lab = await service('Q-LAB', 'lab');
+  const patient = async (n) => (await call('/api/patients', { fullName: `مريض طابور ${n}`, phone: `0105555000${n}` }, t)).body.id;
+  const send = async (patientId, serviceId, specialty) => {
+    const inv = await callMoney('/api/invoices', { patientId, specialty, items: [{ serviceId, quantity: 1 }] }, t,
+      require('crypto').randomUUID());
+    assert.strictEqual(inv.status, 201, JSON.stringify(inv.body));
+    return (await call(`/api/invoices/${inv.body.id}`, null, t)).body;
+  };
+  const ids = [];
+  for (const n of [1, 2, 3, 4]) ids.push(await patient(n));
+  const numbers = [];
+  numbers.push((await send(ids[0], internal, 'طابور باطنة')).queueNumber);
+  numbers.push((await send(ids[1], internal, 'طابور باطنة')).queueNumber);
+  numbers.push((await send(ids[2], dental, 'طابور أسنان')).queueNumber);
+  numbers.push((await send(ids[3], dental, 'طابور أسنان')).queueNumber);
+  assert.deepStrictEqual(numbers, [1, 2, 1, 2]);
+
+  // The same patient going to another service joins that service's queue
+  const again = await send(ids[0], dental, 'طابور أسنان');
+  assert.deepStrictEqual([again.specialty, again.queueNumber], ['طابور أسنان', 3]);
+  assert.strictEqual((await send(ids[0], lab, 'عام')).specialty, 'معمل');
+});
