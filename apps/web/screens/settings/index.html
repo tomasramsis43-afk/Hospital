@@ -16,6 +16,15 @@
     .role-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:6px}
     .role-grid label{display:flex;gap:6px;align-items:center;font-size:.85rem;padding:6px 8px;border:1px solid var(--color-border);border-radius:8px;cursor:pointer}
     .role-grid input{margin:0}
+    .set-card{border-bottom:1px solid var(--color-border);padding:10px 0}
+    .set-card:last-child{border-bottom:0}
+    .set-card h3{margin:0 0 8px;font-size:.95rem}
+    .set-fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}
+    .set-field{display:flex;flex-direction:column;gap:4px;font-size:.82rem}
+    .set-field input[type=number],.set-field input[type=time],.set-field input[type=text]{width:100%}
+    .set-field.toggle{flex-direction:row;align-items:center;gap:10px;cursor:pointer;padding:6px 0}
+    .set-field.toggle input{width:18px;height:18px;flex:none}
+    .set-actions{display:flex;gap:10px;align-items:center;margin-top:10px}
     #roleGrid{grid-template-columns:1fr;gap:0}
     #roleGrid label{border:0;border-bottom:1px solid var(--color-border);border-radius:0;padding:8px 4px;gap:10px}
     #roleGrid label:last-child{border-bottom:0}
@@ -385,17 +394,106 @@
     });
     $('specRefresh').addEventListener('click', () => loadSpecialtyAdmin());
 
+    const SETTING_META = {
+      clinic: { title: 'إعدادات العيادات', fields: {
+        openHour: { label: 'ساعة الفتح', type: 'time' },
+        closeHour: { label: 'ساعة الإغلاق', type: 'time' },
+        slotMinutes: { label: 'مدة الموعد (دقيقة)', min: 5, max: 240 } } },
+      discount: { title: 'حدود الخصم حسب المستوى', fields: {
+        requireReason: { label: 'إلزام كتابة سبب الخصم' },
+        managerMaxPercent: { label: 'أقصى خصم للمدير (%)', min: 0, max: 100 },
+        receptionMaxPercent: { label: 'أقصى خصم للاستقبال (%)', min: 0, max: 100 },
+        supervisorMaxPercent: { label: 'أقصى خصم للمشرف (%)', min: 0, max: 100 } } },
+      features: { title: 'مفاتيح الميزات', fields: {
+        sms: { label: 'الرسائل النصية SMS' },
+        fhir: { label: 'FHIR' },
+        whatsapp: { label: 'واتساب' },
+        patientPortal: { label: 'بوابة المريض' },
+        offlineCashier: { label: 'الكاشير أوفلاين' } } },
+      queue: { title: 'إعدادات النداء', fields: {
+        callWindowSeconds: { label: 'مدة نداء المريض (ثانية)', min: 5, max: 3600 },
+        displayRefreshSeconds: { label: 'تحديث شاشة العرض (ثانية)', min: 1, max: 600 } } },
+      surgery_fees: { title: 'أجر كل دور في العملية', fields: {
+        nurse: { label: 'الممرض', min: 0 }, surgeon: { label: 'الجراح', min: 0 },
+        assistant: { label: 'المساعد', min: 0 }, anesthetist: { label: 'المخدر', min: 0 } } }
+    };
+
+    function buildSettingCard(row) {
+      const meta = SETTING_META[row.key] || { title: row.description || row.key, fields: {} };
+      const card = document.createElement('form');
+      card.className = 'set-card';
+      const h = document.createElement('h3');
+      h.textContent = meta.title;
+      const grid = document.createElement('div');
+      grid.className = 'set-fields';
+      const inputs = [];
+      const value = row.value && typeof row.value === 'object' ? row.value : {};
+      for (const [k, v] of Object.entries(value)) {
+        const fm = meta.fields[k] || {};
+        const label = document.createElement('label');
+        label.className = 'set-field';
+        const input = document.createElement('input');
+        const title = document.createElement('span');
+        title.textContent = fm.label || k;
+        const kind = typeof v === 'boolean' ? 'bool'
+          : fm.type === 'time' ? 'time'
+          : (typeof v === 'number' || (typeof v === 'string' && v.trim() !== '' && !isNaN(Number(v)) && fm.min != null)) ? (typeof v === 'string' ? 'numstr' : 'num')
+          : 'text';
+        if (kind === 'bool') {
+          label.classList.add('toggle');
+          input.type = 'checkbox'; input.checked = v;
+          label.append(input, title);
+        } else {
+          input.type = kind === 'time' ? 'time' : kind === 'text' ? 'text' : 'number';
+          if (kind === 'num' || kind === 'numstr') { input.step = 'any'; if (fm.min != null) input.min = fm.min; if (fm.max != null) input.max = fm.max; }
+          input.value = v;
+          label.append(title, input);
+        }
+        grid.append(label);
+        inputs.push({ key: k, kind, input, fm });
+      }
+      const save = document.createElement('button');
+      save.className = 'btn btn-primary'; save.type = 'submit'; save.textContent = 'حفظ';
+      const status = document.createElement('span');
+      status.className = 'list-meta';
+      const actions = document.createElement('div');
+      actions.className = 'set-actions';
+      actions.append(save, status);
+      card.append(h, grid, actions);
+      card.onsubmit = async (e) => {
+        e.preventDefault();
+        const out = {};
+        for (const { key, kind, input, fm } of inputs) {
+          if (kind === 'bool') { out[key] = input.checked; continue; }
+          if (kind === 'num' || kind === 'numstr') {
+            const n = Number(input.value);
+            if (input.value.trim() === '' || !Number.isFinite(n)) { status.textContent = `قيمة غير صحيحة: ${fm.label || key}`; return; }
+            if (fm.min != null && n < fm.min) { status.textContent = `${fm.label || key}: أقل قيمة ${fm.min}`; return; }
+            if (fm.max != null && n > fm.max) { status.textContent = `${fm.label || key}: أقصى قيمة ${fm.max}`; return; }
+            out[key] = kind === 'numstr' ? String(n) : n;
+            continue;
+          }
+          if (kind === 'time' && !/^\d{2}:\d{2}$/.test(input.value)) { status.textContent = `وقت غير صحيح: ${fm.label || key}`; return; }
+          out[key] = input.value;
+        }
+        if (row.key === 'clinic' && out.openHour >= out.closeHour) { status.textContent = 'ساعة الفتح لازم تكون قبل الإغلاق'; return; }
+        save.disabled = true; status.textContent = 'جارٍ الحفظ…';
+        try {
+          await api(`/settings/${encodeURIComponent(row.key)}`, out, { method: 'PUT' });
+          status.textContent = 'تم الحفظ ✓';
+        } catch (err) {
+          status.textContent = err.message || 'تعذر الحفظ';
+        } finally { save.disabled = false; }
+      };
+      return card;
+    }
+
     async function loadSettings() {
       const box = $('settingsBox');
       try {
         const rows = await api('/settings');
         if (!rows.length) { box.textContent = 'لا إعدادات مسجّلة بعد'; return; }
-        box.replaceChildren(...rows.map((r) => {
-          const div = document.createElement('div');
-          div.style.marginBottom = '8px';
-          div.innerHTML = html`<strong>${r.key}</strong> <span class="list-meta">${r.description || ''}</span><br><code style="font-size:.8rem">${JSON.stringify(r.value)}</code>`;
-          return div;
-        }));
+        box.replaceChildren(...rows.map(buildSettingCard));
       } catch (e) {
         box.textContent = e.message || 'لا يمكن عرض الإعدادات';
       }
