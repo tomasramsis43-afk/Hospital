@@ -66,6 +66,27 @@
         <div class="services-layout">
           <div class="stack">
             <section class="panel">
+              <h2>سعر العيادات الخارجية الموحّد</h2>
+              <form id="generalForm">
+                <div class="field-row">
+                  <div class="field"><label for="generalExam">الكشف (ج.م)</label><input id="generalExam" inputmode="decimal" /></div>
+                  <div class="field"><label for="generalCons">الاستشارة (ج.م)</label><input id="generalCons" inputmode="decimal" /></div>
+                </div>
+                <label><input type="checkbox" id="applyToAll" /> طبّقه على كل التخصصات وألغِ الأسعار الخاصة</label>
+                <div class="actions"><button class="btn btn-primary" type="submit">حفظ السعر العام</button></div>
+              </form>
+              <h3>سعر خاص لتخصص مختلف</h3>
+              <form id="exceptionForm">
+                <div class="field-row">
+                  <div class="field"><label for="exSpecialty">التخصص</label><select id="exSpecialty" required></select></div>
+                  <div class="field"><label for="exKind">النوع</label><select id="exKind"><option value="exam">كشف</option><option value="consultation">استشارة</option></select></div>
+                  <div class="field"><label for="exPrice">السعر (ج.م)</label><input id="exPrice" required inputmode="decimal" /></div>
+                </div>
+                <div class="actions"><button class="btn" type="submit">حفظ السعر الخاص</button></div>
+              </form>
+              <div id="exceptions"></div>
+            </section>
+            <section class="panel">
               <h2>إضافة خدمة جديدة</h2>
               <form id="form">
                 <div class="field-row">
@@ -172,6 +193,7 @@
         const list = await api('/specialties/catalog');
         specialtyCatalog = Array.isArray(list) ? list : [];
       } catch (_) { specialtyCatalog = []; }
+      $('exSpecialty').replaceChildren(new Option('— اختر —', ''), ...specialtyCatalog.map((c) => new Option(c.nameAr, c.nameAr)));
       $('specialty').replaceChildren(new Option('— بدون تخصص —', ''), ...specialtyCatalog.map((c) => new Option(c.nameAr, c.nameAr)));
     }
     const cats = {
@@ -398,7 +420,42 @@
       allServices = await api('/services');
       if (!Array.isArray(allServices)) allServices = [];
       renderServices();
+      renderClinicPrices();
     }
+
+    function renderClinicPrices() {
+      const clinic = allServices.filter((s) => s.category === 'clinic');
+      for (const [id, code] of [['generalExam', 'CLINIC-ALL-EXAM'], ['generalCons', 'CLINIC-ALL-CONS']]) {
+        const s = clinic.find((x) => x.code === code);
+        $(id).value = s ? money(s.price) : '';
+      }
+      const special = clinic.filter((s) => s.specialty);
+      const title = Object.assign(document.createElement('p'), { textContent: special.length ? `تخصصات بسعر خاص (${special.length})` : 'كل التخصصات على السعر العام.' });
+      $('exceptions').replaceChildren(title, ...special.map((s) => {
+        const row = Object.assign(document.createElement('div'), { className: 'row-actions' });
+        const back = Object.assign(document.createElement('button'), { type: 'button', className: 'btn', textContent: 'رجّع للعام' });
+        back.addEventListener('click', () => savePrices(async () => api(`/services/${s.id}/use-general`, {}), 'رجع للسعر العام'));
+        row.append(Object.assign(document.createElement('span'), { textContent: `${s.specialty} · ${s.visitKind === 'consultation' ? 'استشارة' : 'كشف'} · ${money(s.price)} ج.م` }), back);
+        return row;
+      }));
+    }
+    async function savePrices(action, done) {
+      try { await action(); await load(); msg(done); } catch (e) { msg(e.message || 'فشل الحفظ', true); }
+    }
+    $('generalForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const applyToAll = $('applyToAll').checked;
+      const count = allServices.filter((s) => s.category === 'clinic' && s.specialty).length;
+      if (applyToAll && count && !(await HospitalEdit.confirm({ title: 'توحيد الأسعار',
+        message: `سيتم إلغاء الأسعار الخاصة (حتى ${count}) ونصيب الطبيب المسجل عليها، للأنواع التي أدخلت سعرها.` }))) return;
+      savePrices(() => api('/services/clinic-general', { exam: $('generalExam').value.trim() || undefined,
+        consultation: $('generalCons').value.trim() || undefined, applyToAll, reason: 'تحديث السعر العام' }, { method: 'PUT' }), 'تم حفظ السعر العام');
+    });
+    $('exceptionForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      savePrices(() => api('/services/clinic-exception', { specialty: $('exSpecialty').value, visitKind: $('exKind').value,
+        price: $('exPrice').value.trim(), reason: 'سعر خاص بالتخصص' }, { method: 'PUT' }), 'تم حفظ السعر الخاص');
+    });
 
     $('serviceCategoryFilter').replaceChildren(new Option('كل الأقسام', ''), ...Object.entries(cats).map(([key, label]) => new Option(label, key)));
     ['serviceSearch', 'serviceMinPrice', 'serviceMaxPrice'].forEach((id) => $(id).addEventListener('input', renderServices));

@@ -183,6 +183,8 @@ const schemas = {
     price: moneyOrZero, specialty: optional(text(50)), visitKind: optional(z.enum(['exam', 'consultation'])),
     vatRate: z.number().min(0).max(100).optional()
   }),
+  clinicGeneral: z.object({ exam: optional(moneyOrZero), consultation: optional(moneyOrZero), applyToAll: z.boolean().optional(), reason: text(300) }),
+  clinicException: z.object({ specialty: text(50), visitKind: z.enum(['exam', 'consultation']), price: moneyOrZero, reason: text(300) }),
   servicePrice: z.object({ price: moneyOrZero, reason: text(300) }),
   serviceDoctorShare: z.object({
     type: z.enum(['percent', 'fixed', 'none']), value: z.coerce.number().min(0).max(1000000).default(0), reason: text(300)

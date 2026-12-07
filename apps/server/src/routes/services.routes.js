@@ -39,6 +39,15 @@ function registerServicesRoutes(r) {
   r.post('/services', authenticate, requirePermission('settings:prices'), validate('serviceCreate'), wrap(async (req, res) => {
     res.status(201).json(await serviceCatalog.createService(req.body, req.user));
   }));
+  r.put('/services/clinic-general', authenticate, requirePermission('settings:prices'), validate('clinicGeneral'), wrap(async (req, res) => {
+    res.json(await serviceCatalog.setClinicGeneral(req.body, req.user));
+  }));
+  r.put('/services/clinic-exception', authenticate, requirePermission('settings:prices'), validate('clinicException'), wrap(async (req, res) => {
+    res.json(await serviceCatalog.setClinicException(req.body, req.user));
+  }));
+  r.post('/services/:id/use-general', authenticate, requirePermission('settings:prices'), intParam, wrap(async (req, res) => {
+    res.json(await serviceCatalog.useGeneralPrice(req.params.id, req.user));
+  }));
   r.put('/services/:id/price', authenticate, requirePermission('settings:prices'), intParam, validate('servicePrice'), wrap(async (req, res) => {
     res.json(await serviceCatalog.changePrice(req.params.id, req.body, req.user));
   }));
