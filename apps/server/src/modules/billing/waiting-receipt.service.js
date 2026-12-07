@@ -21,10 +21,17 @@ async function getWaitingReceipt(invoiceId, user) {
       throw new AppError(ErrorCodes.CONFLICT, 'لا يُطبع إيصال الانتظار إلا بعد تحصيل الفاتورة بالكامل', 409);
     }
     const info = await client.query(
-      `SELECT p.mrn, p.full_name, v.visit_number, v.specialty, v.queue_number
-       FROM patients p LEFT JOIN visits v ON v.id = $2 WHERE p.id = $1`, [inv.patient_id, inv.visit_id]);
+      `SELECT p.mrn, p.full_name, v.visit_number, v.specialty, v.queue_number, v.opened_at,
+              COALESCE(du.full_name, de.full_name) AS doctor_name
+       FROM patients p
+       LEFT JOIN visits v ON v.id = $2
+       LEFT JOIN users du ON du.id = v.doctor_id
+       LEFT JOIN employees de ON de.id = v.doctor_employee_id
+       WHERE p.id = $1`, [inv.patient_id, inv.visit_id]);
+    const items = await client.query(
+      `SELECT description, quantity, amount * quantity AS line_total FROM invoice_items WHERE invoice_id = $1 ORDER BY id`, [invoiceId]);
     const receipts = await client.query(
-      `SELECT pay.receipt_number, pay.method, pay.amount, pay.created_at, u.full_name AS collected_by
+      `SELECT pay.receipt_number, pay.book_receipt_number, pay.method, pay.amount, pay.created_at, u.full_name AS collected_by
        FROM payments pay LEFT JOIN users u ON u.id = pay.created_by
        WHERE pay.invoice_id = $1 AND pay.kind = 'payment' ORDER BY pay.id`, [invoiceId]);
     const prior = await client.query(
@@ -39,8 +46,10 @@ async function getWaitingReceipt(invoiceId, user) {
       subtotal: inv.subtotal, vatTotal: inv.vat_total, discount: inv.discount, discountPercent: inv.discount_percent,
       total: inv.total, paidAmount: inv.paid_amount,
       patient: { mrn: i.mrn, fullName: i.full_name },
-      visit: { visitNumber: i.visit_number, specialty: i.specialty, queueNumber: i.queue_number },
-      receipts: receipts.rows.map((r) => ({ receiptNumber: r.receipt_number, method: r.method, amount: r.amount,
+      visit: { visitNumber: i.visit_number, specialty: i.specialty, queueNumber: i.queue_number,
+        doctorName: i.doctor_name || null, openedAt: i.opened_at || null },
+      items: items.rows.map((x) => ({ description: x.description, quantity: x.quantity, lineTotal: x.line_total })),
+      receipts: receipts.rows.map((r) => ({ receiptNumber: r.receipt_number, bookReceiptNumber: r.book_receipt_number || null, method: r.method, amount: r.amount,
         createdAt: r.created_at, collectedBy: r.collected_by })),
       copy,
       printedAt: new Date().toISOString()

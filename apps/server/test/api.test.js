@@ -1405,6 +1405,10 @@ test('waiting receipt: printed by the treasury only after full collection, with 
   assert.ok(Number.isInteger(first.body.visit.queueNumber));
   assert.strictEqual(first.body.total, '200.00');
   assert.strictEqual(first.body.receipts.length, 2);
+  assert.strictEqual(first.body.visit.specialty, 'باطنة');
+  assert.strictEqual(first.body.items.length, 1);
+  assert.strictEqual(first.body.items[0].description, 'كشف');
+  assert.strictEqual(first.body.receipts[0].bookReceiptNumber, 'T-1');
   assert.strictEqual(first.body.copy, 1);
   assert.strictEqual((await receipt()).body.copy, 2);
 
