@@ -9,8 +9,8 @@
   <link rel="stylesheet" href="../../assets/css/dashboard.css" />
   <link rel="stylesheet" href="../../assets/css/forms.css" />
   <style>
-    .cashier-grid { display: grid; grid-template-columns: minmax(340px, 420px) minmax(0, 1fr); gap: var(--space-5); align-items: start; }
-    .detail-col { position: sticky; top: var(--space-5); max-height: calc(100vh - 2 * var(--space-5)); overflow-y: auto; }
+    .cashier-grid { display: grid; grid-template-columns: minmax(300px, 380px) minmax(0, 1fr) minmax(300px, 360px); gap: var(--space-5); align-items: start; }
+    .detail-col, .cashbox-col { position: sticky; top: var(--space-5); max-height: calc(100vh - 2 * var(--space-5)); overflow-y: auto; }
     .detail-empty { display: none; text-align: center; padding: var(--space-10) var(--space-5); color: var(--color-text-muted); }
     #invoicePanel[hidden] ~ .detail-empty { display: block; }
     #shiftBox { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--space-3) var(--space-5); align-items: end; }
@@ -30,7 +30,8 @@
     .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
     .money-lg { font-size: 1.7rem; font-weight: 800; color: var(--color-accent); font-variant-numeric: tabular-nums; }
     .kv { display: flex; justify-content: space-between; padding: 4px 0; font-size: 0.88rem; font-variant-numeric: tabular-nums; }
-    @media (max-width: 900px) { .cashier-grid { grid-template-columns: 1fr; } .detail-col { position: static; } }
+    @media (max-width: 1280px) { .cashier-grid { grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); } .cashbox-col { grid-column: 1 / -1; position: static; max-height: none; overflow: visible; } }
+    @media (max-width: 900px) { .cashier-grid { grid-template-columns: 1fr; } .detail-col { position: static; max-height: none; overflow: visible; } }
   </style>
   <link rel="stylesheet" href="../../assets/css/theme.css" />
   <link rel="stylesheet" href="../../assets/css/components.css" />
@@ -117,6 +118,8 @@
               </div>
             </section>
             <section class="panel detail-empty">اختر فاتورة من القائمة لعرض تفاصيلها وتحصيلها.</section>
+          </div>
+          <div class="cashbox-col">
             <section class="panel" id="cashboxPanel" hidden>
               <div class="panel-title"><span>إيرادات أخرى ومصروفات الخزنة</span></div>
               <div class="actions" role="tablist" style="margin:0 0 10px">
