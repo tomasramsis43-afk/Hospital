@@ -706,12 +706,16 @@
     function visitService() {
       const specialty = $('visitSpecFilter').value;
       if (!specialty) return null;
-      return services.find((s) => s.category === 'clinic' && s.visitKind === $('visitKind').value && s.specialty === specialty) || null;
+      const entry = specialtyCatalog.find((c) => c.nameAr === specialty);
+      const sameSpecialty = (s) => (entry && s.specialtyCode ? s.specialtyCode === entry.code : s.specialty === specialty);
+      const clinic = services.filter((s) => s.category === 'clinic' && sameSpecialty(s));
+      const kind = $('visitKind').value;
+      return clinic.find((s) => s.visitKind === kind) || null;
     }
     function showVisitPrice() {
       const service = visitService();
       $('visitPrice').value = service ? money(service.price) : '';
-      $('visitPrice').placeholder = $('visitDoctor').value && !service ? 'لا يوجد سعر لهذا التخصص' : '';
+      $('visitPrice').placeholder = $('visitSpecFilter').value && !service ? 'لا يوجد سعر — أضِفه من إدارة الخدمات' : '';
       renderVisitSummary();
     }
     function showDoctorDetails() {

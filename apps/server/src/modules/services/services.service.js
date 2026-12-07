@@ -3,12 +3,12 @@ const { isDatabaseMock, getPool, withTransaction, withUserContext } = require('.
 const audit = require('../../core/audit/audit');
 const branchOf = (user) => user?.branchId || 1;
 function requireDb(){if(isDatabaseMock())throw new AppError(ErrorCodes.INTERNAL_ERROR,'إدارة الخدمات تحتاج قاعدة بيانات',503)}
-const mapService=s=>({id:s.id,code:s.code,nameAr:s.name_ar,nameEn:s.name_en,category:s.category,price:s.price,vatRate:s.vat_rate,specialty:s.specialty,visitKind:s.visit_kind,effectiveFrom:s.effective_from,isActive:s.is_active,doctorShareType:s.doctor_share_type||null,doctorShareValue:s.doctor_share_value??null});
+const mapService=s=>({id:s.id,code:s.code,nameAr:s.name_ar,nameEn:s.name_en,category:s.category,price:s.price,vatRate:s.vat_rate,specialty:s.specialty,specialtyCode:s.specialty_code||null,visitKind:s.visit_kind,effectiveFrom:s.effective_from,isActive:s.is_active,doctorShareType:s.doctor_share_type||null,doctorShareValue:s.doctor_share_value??null});
 async function listServices(category,user){
  if(isDatabaseMock())return [];
  const p=[branchOf(user)];let c='';if(category){p.push(category);c='AND category = $2'}
  return withUserContext(user, async (client) => {
-  const {rows}=await client.query(`SELECT id,code,name_ar,name_en,category,price,vat_rate,specialty,visit_kind,effective_from,is_active,doctor_share_type,doctor_share_value FROM services WHERE branch_id=$1 AND is_active=true ${c} ORDER BY category,name_ar`,p);
+  const {rows}=await client.query(`SELECT id,code,name_ar,name_en,category,price,vat_rate,specialty,specialty_code,visit_kind,effective_from,is_active,doctor_share_type,doctor_share_value FROM services WHERE branch_id=$1 AND is_active=true ${c} ORDER BY category,name_ar`,p);
   return rows.map(mapService);
  });
 }
