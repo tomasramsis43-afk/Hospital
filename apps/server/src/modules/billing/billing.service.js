@@ -173,7 +173,7 @@ async function priceOpenItem(client, { service, item, branchId, user, approval, 
 }
 
 /**
- * Price the items (contract prices when the patient has one), write them, and set
+ * Price the items from the services catalog, write them, and set
  * subtotal, discount, total and the insurance split on the invoice.
  */
 async function writeItemsAndTotals(client, { invoiceId, patientId, branchId, items, discountPercent, priceApproval = null }, user) {
@@ -185,7 +185,7 @@ async function writeItemsAndTotals(client, { invoiceId, patientId, branchId, ite
   if (byId.size !== serviceIds.length || items.some((item) => !byId.has(item.serviceId))) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'إحدى الخدمات غير متاحة لهذا الفرع أو تم إيقافها', 400, { fields: ['items'] });
   }
-  // Patient contract (coverage + optional negotiated prices) — never block billing if contracts fail
+  // Patient contract (company / hospital / patient shares only) — never block billing if contracts fail
   let linked = null;
   try {
     linked = await contracts.getPatientContract(patientId, user, client);
@@ -206,10 +206,9 @@ async function writeItemsAndTotals(client, { invoiceId, patientId, branchId, ite
     if (item.unitPrice || item.priceDoctor || item.priceNote) {
       throw new AppError(ErrorCodes.VALIDATION_ERROR, `الخدمة "${service.name_ar}" بسعر ثابت ولا يمكن تحديد سعر لها`, 400, { fields: ['items'] });
     }
-    const amount = contractId
-      ? await contracts.resolveServicePrice(client, contractId, service.id, service.price)
-      : service.price;
-    resolved.push({ serviceId: service.id, description: service.name_ar, amount, quantity: item.quantity, vatRate: service.vat_rate });
+    // The price always comes from the services catalog (إدارة الخدمات والأسعار).
+    // The contract only decides how the total is split between company, hospital and patient.
+    resolved.push({ serviceId: service.id, description: service.name_ar, amount: service.price, quantity: item.quantity, vatRate: service.vat_rate });
   }
   await client.query(
     `INSERT INTO invoice_items (invoice_id, service_id, description, amount, quantity, vat_rate,
