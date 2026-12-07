@@ -59,7 +59,6 @@
         <form id="specForm" class="field-row" style="align-items:end">
           <div class="field"><label for="specAr">اسم التخصص *</label><input id="specAr" maxlength="50" required /></div>
           <div class="field"><label for="specEn">بالإنجليزية</label><input id="specEn" maxlength="120" /></div>
-          <div class="field"><label for="specSort">الترتيب</label><input id="specSort" type="number" min="0" max="32000" value="500" /></div>
           <div class="field"><button class="btn btn-primary" type="submit">إضافة تخصص</button></div>
         </form>
         <div id="specBox" class="muted">جارٍ التحميل…</div>
@@ -388,8 +387,8 @@
     $('specForm').addEventListener('submit', (e) => {
       e.preventDefault();
       specAct(async () => {
-        await api('/specialties', { nameAr: $('specAr').value.trim(), nameEn: $('specEn').value.trim() || undefined, sortOrder: Number($('specSort').value) || 500 });
-        $('specForm').reset(); $('specSort').value = 500;
+        await api('/specialties', { nameAr: $('specAr').value.trim(), nameEn: $('specEn').value.trim() || undefined });
+        $('specForm').reset();
       }, 'تمت إضافة التخصص');
     });
     $('specRefresh').addEventListener('click', () => loadSpecialtyAdmin());

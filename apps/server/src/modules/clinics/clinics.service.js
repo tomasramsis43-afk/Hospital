@@ -128,7 +128,7 @@ async function getClinicById(id, user) {
  */
 const catalogRow = (r) => ({ code: r.code, nameAr: r.name_ar, nameEn: r.name_en, sortOrder: r.sort_order, isActive: r.is_active });
 
-async function createSpecialty({ nameAr, nameEn = null, sortOrder = 500 }, user) {
+async function createSpecialty({ nameAr, nameEn = null, sortOrder }, user) {
   if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'الكتالوج يحتاج قاعدة بيانات', 503);
   const name = String(nameAr || '').trim();
   if (!name) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'اسم التخصص مطلوب', 400, { fields: ['nameAr'] });
@@ -136,10 +136,13 @@ async function createSpecialty({ nameAr, nameEn = null, sortOrder = 500 }, user)
     // an existing name or alias (spelling variants included) means it is already there
     const dup = await client.query('SELECT resolve_specialty_code($1) AS code', [name]);
     if (dup.rows[0].code) throw new AppError(ErrorCodes.CONFLICT, 'هذا التخصص (أو مرادف له) موجود في الكتالوج', 409);
+    // the order is automatic: when none is given the new specialty goes after the last one
+    const order = Number.isInteger(sortOrder) ? sortOrder
+      : (await client.query('SELECT LEAST(COALESCE(MAX(sort_order), 0) + 10, 32000) AS next FROM medical_specialties')).rows[0].next;
     const { rows } = await client.query(
       `INSERT INTO medical_specialties (code, name_ar, name_en, sort_order)
        VALUES ('SP_' || UPPER(SUBSTRING(MD5($1) FROM 1 FOR 12)), $1, $2, $3) RETURNING *`,
-      [name, nameEn || null, sortOrder]);
+      [name, nameEn || null, order]);
     await audit.record(client, { user, action: 'specialty.create', entity: 'medical_specialty', entityId: rows[0].code,
       after: catalogRow(rows[0]) });
     return catalogRow(rows[0]);
