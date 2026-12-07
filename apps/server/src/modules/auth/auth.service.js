@@ -104,6 +104,10 @@ async function ensureDoctorEmployee(client, userRow, specialties, actor) {
     [userId, branchId]
   );
 
+  // An HR-managed employee (imported or created in HR) is never rewritten from the user side.
+  // Only the record this function itself created (DOC-<userId>) follows the user's role and specialties.
+  if (existing[0] && existing[0].employee_code !== `DOC-${userId}`) return;
+
   if (!isDoctor) {
     // If they lost the doctor role, mark employee as not doctor (keep the record)
     if (existing[0]) {
@@ -147,7 +151,7 @@ async function ensureDoctorEmployee(client, userRow, specialties, actor) {
   // Sync to specialty catalog assignments (same logic as HR)
   await client.query('DELETE FROM employee_specialty_assignments WHERE employee_id = $1', [emp.id]);
   for (const label of specs) {
-    if (!label || ['طوارئ', 'الطوارئ', 'الطواريء'].includes(label)) continue;
+    if (!label) continue;
     const { rows: matched } = await client.query(
       `SELECT m.code
          FROM medical_specialties m
@@ -178,7 +182,7 @@ async function ensureDoctorEmployee(client, userRow, specialties, actor) {
   });
 }
 
-async function createUser(data, actor) {
+async function createUser(data, actor, { skipDoctorEmployee = false } = {}) {
   if (isDatabaseMock()) return createUserMem(data);
   const { username, password, fullName, roles = [], branchId = 1, specialties = [] } = data;
   if (!username || !fullName || !password || String(password).length < 12) {
@@ -202,7 +206,7 @@ async function createUser(data, actor) {
       created.specialties = res.rows[0].specialties || [];
       await audit.record(client, { user: actor, action: 'user.create', entity: 'user', entityId: created.id, after: { username: created.username, roles } });
       // Link doctor role users to HR employees + specialty catalog
-      await ensureDoctorEmployee(client, res.rows[0], specs, actor);
+      if (!skipDoctorEmployee) await ensureDoctorEmployee(client, res.rows[0], specs, actor);
       return created;
     });
     logger.info('User created', { userId: user.id, roles });
@@ -286,7 +290,8 @@ async function updateUser(id, data, actor) {
     await audit.record(client, { user: actor, action: 'user.update', entity: 'user', entityId: id,
       after: { fullName: u.fullName, roles: u.roles } });
     // Keep HR employee + specialty catalog in sync when doctor role or specialties change
-    const finalSpecs = specialties != null ? specialties : (rows[0].specialties || []);
+    const { rows: linkedNow } = await client.query('SELECT 1 FROM employees WHERE user_id = $1 LIMIT 1', [id]);
+    const finalSpecs = linkedNow[0] ? (rows[0].specialties || []) : (specialties != null ? specialties : (rows[0].specialties || []));
     await ensureDoctorEmployee(client, rows[0], finalSpecs, actor);
     return publicUser(u);
   }, actor);

@@ -662,7 +662,7 @@
           });
         } else {
           mkBtn('فك الربط', async () => {
-            if (!window.confirm('فك ربط الحساب ' + e.account.username + ' عن هذا الموظف؟ الحساب نفسه لا يُحذف.')) return;
+            if (!(await HospitalEdit.confirm({ title: 'فك ربط الحساب', message: 'فك ربط الحساب ' + e.account.username + ' عن هذا الموظف؟ الحساب نفسه لا يُحذف.', confirmLabel: 'فك الربط' }))) return;
             try {
               await api('/hr/employees/' + e.id + '/account', { userId: null }, { method: 'PUT' });
               msg('تم فك الربط'); await loadEmployees();

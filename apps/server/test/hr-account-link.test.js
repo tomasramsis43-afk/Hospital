@@ -128,3 +128,31 @@ test('a linked doctor can open patients booked under his HR record; others canno
   const theirList = theirs.status === 200 ? (theirs.body.items || theirs.body) : [];
   assert.strictEqual(theirList.length, 0, 'an unrelated doctor must not see this patient');
 });
+
+test('a doctor account made on the users page is moved onto the real HR employee, not duplicated', async () => {
+  // the users page creates a doctor user; the system auto-creates a placeholder employee DOC-<id>
+  const u = await call('/api/users', { username: `doc_${suffix}_ph`, password, fullName: 'Placeholder Doctor', roles: ['doctor'] }, adminToken);
+  assert.strictEqual(u.status, 201, JSON.stringify(u.body));
+  const ph = await getPool().query('SELECT id, is_active FROM employees WHERE user_id = $1', [u.body.id]);
+  assert.strictEqual(ph.rows.length, 1, 'placeholder employee expected');
+
+  // later HR links the account to the real (imported) employee
+  const real = await newDoctorEmployee(`DOC-${suffix}-5`, 'عظام');
+  const moved = await call(`/api/hr/employees/${real.id}/account`, { userId: u.body.id }, adminToken, 'PUT');
+  assert.strictEqual(moved.status, 200, JSON.stringify(moved.body));
+  const rows = await getPool().query('SELECT id, is_active, is_doctor, user_id FROM employees WHERE id = ANY($1)', [[ph.rows[0].id, real.id]]);
+  const placeholder = rows.rows.find((r) => r.id === ph.rows[0].id);
+  const target = rows.rows.find((r) => r.id === real.id);
+  assert.strictEqual(placeholder.user_id, null);
+  assert.strictEqual(placeholder.is_active, false);
+  assert.strictEqual(target.user_id, u.body.id);
+
+  // HR stays the source: updating the user never rewrites the HR employee or its specialties
+  const upd = await call(`/api/users/${u.body.id}`, { fullName: 'اسم من المستخدمين', specialties: ['باطنة'] }, adminToken, 'PATCH');
+  assert.strictEqual(upd.status, 200, JSON.stringify(upd.body));
+  const after = await getPool().query('SELECT full_name, is_doctor FROM employees WHERE id = $1', [real.id]);
+  assert.strictEqual(after.rows[0].full_name, `د. DOC-${suffix}-5`);
+  assert.strictEqual(after.rows[0].is_doctor, true);
+  const spec = await getPool().query('SELECT specialties FROM users WHERE id = $1', [u.body.id]);
+  assert.deepStrictEqual(spec.rows[0].specialties, ['عظام']);
+});

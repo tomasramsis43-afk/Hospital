@@ -392,9 +392,17 @@ async function linkAccount(employeeId, { userId = null, addDoctorRole = false } 
     const { rows: usr } = await client.query('SELECT id, roles, is_active FROM users WHERE id = $1 FOR UPDATE', [userId]);
     if (!usr[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'المستخدم غير موجود', 404);
     const { rows: taken } = await client.query(
-      'SELECT id, full_name FROM employees WHERE user_id = $1 AND id <> $2', [userId, employeeId]);
+      'SELECT id, full_name, employee_code FROM employees WHERE user_id = $1 AND id <> $2', [userId, employeeId]);
     if (taken[0]) {
-      throw new AppError(ErrorCodes.VALIDATION_ERROR, `هذا الحساب مرتبط بالموظف ${taken[0].full_name}`, 409);
+      if (taken[0].employee_code === `DOC-${userId}`) {
+        // a placeholder record created automatically when the doctor account was made on the users page:
+        // retire it (kept for history) and attach the account to the real HR employee instead
+        await client.query('UPDATE employees SET user_id = NULL, is_active = false, is_doctor = false WHERE id = $1', [taken[0].id]);
+        await audit.record(client, { user: actor, action: 'hr.placeholder_retired', entity: 'employee', entityId: taken[0].id,
+          after: { replacedBy: employeeId, userId } });
+      } else {
+        throw new AppError(ErrorCodes.VALIDATION_ERROR, `هذا الحساب مرتبط بالموظف ${taken[0].full_name}`, 409);
+      }
     }
     await client.query('UPDATE employees SET user_id = $2 WHERE id = $1', [employeeId, userId]);
     if (addDoctorRole && emp[0].is_doctor && !(usr[0].roles || []).includes('doctor')) {
@@ -418,7 +426,7 @@ async function createAccount(employeeId, { username, password, roles = null } = 
   const finalRoles = Array.isArray(roles) && roles.length ? roles : (emp.is_doctor ? ['doctor'] : []);
   if (!finalRoles.length) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'اختر دورًا واحدًا على الأقل للحساب', 400);
   const created = await auth.createUser(
-    { username, password, fullName: emp.full_name, roles: finalRoles, branchId: emp.branch_id }, actor);
+    { username, password, fullName: emp.full_name, roles: finalRoles, branchId: emp.branch_id }, actor, { skipDoctorEmployee: true });
   try {
     await linkAccount(employeeId, { userId: created.id }, actor);
   } catch (e) {
