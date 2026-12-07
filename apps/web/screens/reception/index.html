@@ -34,7 +34,7 @@
     .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 12px; }
     .chip {
       border: 1px solid var(--color-border); background: var(--color-surface);
-      border-radius: 999px; padding: 8px 14px; font: inherit; font-weight: 600;
+      border-radius: 999px; padding: 8px 14px; font: inherit; font-weight: 700;
       cursor: pointer; color: var(--color-text-secondary);
     }
     .chip[aria-pressed="true"] {
@@ -54,29 +54,29 @@
     }
     .svc-combo.open #svcList { display: flex; }
     .svc-item:hover { background: var(--color-surface-soft); cursor: pointer; }
-    .svc-item .price { font-weight: 700; white-space: nowrap; }
+    .svc-item .price { font-weight: 800; white-space: nowrap; }
     .muted { color: var(--color-text-muted); font-size: 0.85rem; }
     .badge {
-      font-size: 0.72rem; padding: 2px 10px; border-radius: 999px; font-weight: 600;
+      font-size: 0.72rem; padding: 2px 10px; border-radius: 999px; font-weight: 700;
       background: rgba(205,166,47,0.18); color: var(--rc-gold);
     }
     .badge.paid { background: rgba(94,128,104,0.16); color: var(--rc-ok); }
     .badge.returned { background: rgba(245,158,11,0.18); color: var(--rc-wr); }
     .totals {
       display: flex; justify-content: space-between; align-items: center;
-      padding: 12px 0 4px; font-weight: 700; font-size: 1.05rem;
+      padding: 12px 0 4px; font-weight: 800; font-size: 1.05rem;
     }
     .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin-bottom:var(--space-4)}
     .kpi{background:var(--color-surface);border:1px solid var(--color-border);border-radius:14px;padding:10px 12px}
     .kpi b{display:block;font-size:1.3rem}
     .tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
-    .tag{font-size:.72rem;padding:2px 10px;border-radius:999px;font-weight:600;border:1px solid}
+    .tag{font-size:.72rem;padding:2px 10px;border-radius:999px;font-weight:700;border:1px solid}
     .tag.er{color:var(--rc-er);border-color:var(--rc-er)}.tag.ok{color:var(--rc-ok);border-color:var(--rc-ok)}.tag.wr{color:var(--rc-wr);border-color:var(--rc-wr)}
     .step{display:flex;align-items:center;gap:4px}
     .step button{width:28px;height:28px;border-radius:8px;border:1px solid var(--color-border);background:var(--color-surface);cursor:pointer;color:inherit}
     .sumbox{background:var(--color-surface-soft);border-radius:12px;padding:10px;margin-top:8px}
     .sumbox div{display:flex;justify-content:space-between;padding:3px 0}
-    .sumbox .tot{font-weight:700;border-top:1px dashed var(--color-border);margin-top:4px;padding-top:6px}
+    .sumbox .tot{font-weight:800;border-top:1px dashed var(--color-border);margin-top:4px;padding-top:6px}
     .hint{display:flex;flex-wrap:wrap;gap:10px;font-size:.78rem;color:var(--color-text-muted);margin-top:6px}
     kbd{border:1px solid var(--color-border);border-radius:6px;padding:0 6px;font-size:.72rem}
     .qboard{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
@@ -85,21 +85,21 @@
     .retbar{background:rgba(168,74,67,.12);border:1px solid var(--rc-er);color:var(--rc-er);border-radius:12px;padding:8px 12px;display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:var(--space-4);cursor:pointer}
     .svc-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
     .svc-tab { border: 1px solid var(--color-border); background: var(--color-surface); border-radius: 12px;
-      padding: 10px 18px; font: inherit; font-weight: 700; cursor: pointer; color: var(--color-text-secondary); }
+      padding: 10px 18px; font: inherit; font-weight: 800; cursor: pointer; color: var(--color-text-secondary); }
     .svc-tab[aria-selected="true"] { background: var(--rc-s-sel); color: #fff; border-color: transparent; }
     .svc-tab.er { border-color: var(--rc-er); color: var(--rc-er); }
     .svc-tab.er[aria-selected="true"] { background: var(--rc-s-er); color: #fff; }
     .modebar { display: flex; gap: 8px; margin-bottom: 10px; }
     .slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 6px; margin: 6px 0 10px; }
     .slot { border: 1px solid var(--rc-ok); color: var(--rc-ok); background: rgba(94,128,104,.10); border-radius: 10px;
-      padding: 6px 0; font: inherit; font-weight: 600; cursor: pointer; }
+      padding: 6px 0; font: inherit; font-weight: 700; cursor: pointer; }
     .slot[disabled] { border-color: var(--color-border); color: var(--color-text-muted); background: var(--color-surface-soft); cursor: not-allowed; text-decoration: line-through; }
     .slot[aria-pressed="true"] { background: var(--rc-s-sel); color: #fff; border-color: transparent; }
     .cdays { border: 1px solid var(--color-border); border-radius: 12px; padding: 8px 10px; margin: 6px 0 12px; background: var(--color-surface-soft); }
     .cday { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; border-bottom: 1px solid var(--color-border); }
     .cday:last-child { border-bottom: 0; }
-    .cday-label { min-width: 118px; font-weight: 700; font-size: .9rem; }
-    .cday-label small { display: block; font-weight: 600; color: var(--color-text-muted); }
+    .cday-label { min-width: 118px; font-weight: 800; font-size: .9rem; }
+    .cday-label small { display: block; font-weight: 700; color: var(--color-text-muted); }
     .cday-docs { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; }
     .cdoc { border: 1px solid var(--rc-ok); color: var(--rc-ok); background: rgba(94,128,104,.10); border-radius: 10px; padding: 5px 10px; font: inherit; font-size: .88rem; cursor: pointer; text-align: start; }
     .cdoc small { display: block; font-size: .76rem; opacity: .85; }
@@ -226,7 +226,7 @@
 
             <div class="box-section" id="erOpenPane" hidden>
               <div class="panel-title"><span>حالات الطوارئ المفتوحة</span>
-                <label class="muted" style="font-weight: 600"><input type="checkbox" id="erRecent" /> أظهر المغلقة خلال 3 أيام</label></div>
+                <label class="muted" style="font-weight: 700"><input type="checkbox" id="erRecent" /> أظهر المغلقة خلال 3 أيام</label></div>
               <div id="erCases"><div class="muted">لا توجد حالات</div></div>
             </div>
 

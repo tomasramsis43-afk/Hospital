@@ -11,11 +11,11 @@
   <style>
     .ward-grid { display: grid; grid-template-columns: 1fr 380px; gap: var(--space-5); align-items: start; }
     .panel { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--card-radius); box-shadow: var(--card-shadow); padding: var(--space-5); margin-bottom: var(--space-4); }
-    .panel-title { font-size: 1rem; font-weight: 600; margin-bottom: var(--space-3); padding-bottom: var(--space-3); border-bottom: 1px solid var(--color-border); display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-    .ward-title { font-weight: 600; margin: 12px 0 6px; font-size: 0.9rem; }
+    .panel-title { font-size: 1rem; font-weight: 700; margin-bottom: var(--space-3); padding-bottom: var(--space-3); border-bottom: 1px solid var(--color-border); display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .ward-title { font-weight: 700; margin: 12px 0 6px; font-size: 0.9rem; }
     .beds { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
     .bed { border: 1px solid var(--color-border); border-radius: 10px; padding: 8px; font-size: 0.8rem; cursor: pointer; background: var(--color-bg); }
-    .bed .code { font-weight: 700; font-size: 0.9rem; }
+    .bed .code { font-weight: 800; font-size: 0.9rem; }
     .bed.available { border-color: rgba(94,128,104,0.55); }
     .bed.occupied { border-color: rgba(180,84,75,0.35); background: rgba(180,84,75,0.06); }
     .bed.cleaning { border-color: rgba(197,155,51,0.45); background: rgba(197,155,51,0.07); }
@@ -32,7 +32,7 @@
     .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
     .adm { padding: 8px; border-bottom: 1px solid var(--color-border); cursor: pointer; border-radius: 8px; }
     .adm:hover, .adm.active { background: var(--color-bg); }
-    .adm .name { font-weight: 600; }
+    .adm .name { font-weight: 700; }
     .note { border: 1px solid var(--color-border); border-radius: 10px; padding: 8px; margin-bottom: 6px; background: var(--color-bg); }
     .note .head { font-size: 0.76rem; color: var(--color-text-muted); margin-bottom: 4px; }
     .allergy { background: rgba(180,84,75,0.08); border: 1px solid rgba(180,84,75,0.28); color: #a84a43; border-radius: 10px; padding: 6px 10px; font-size: 0.84rem; margin-bottom: 8px; }

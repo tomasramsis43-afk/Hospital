@@ -80,10 +80,10 @@
   --font-en: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
   --font-family: var(--font-ar);
   --font-display: "Cairo", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --weight-regular: 600;
-  --weight-medium: 600;
-  --weight-semibold: 700;
-  --weight-bold: 700;
+  --weight-regular: 700;
+  --weight-medium: 700;
+  --weight-semibold: 800;
+  --weight-bold: 800;
 
   /* Radius */
   --radius-sm: 6px;

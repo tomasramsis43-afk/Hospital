@@ -79,7 +79,7 @@ button.is-loading { opacity: .85; cursor: wait; }
   color: var(--text-muted, #5c6b62);
 }
 .empty-icon { font-size: 2rem; margin-bottom: 0.5rem; opacity: .7; }
-.empty-title { margin: 0 0 0.35rem; font-size: 1.05rem; color: var(--text, #1a1a1a); font-weight: 600; }
+.empty-title { margin: 0 0 0.35rem; font-size: 1.05rem; color: var(--text, #1a1a1a); font-weight: 700; }
 .empty-hint { margin: 0; font-size: 0.9rem; }
 [data-theme="dark"] .empty-title { color: #edf1e9; }
 

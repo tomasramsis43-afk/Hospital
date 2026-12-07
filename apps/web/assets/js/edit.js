@@ -35,7 +35,7 @@
 .ms-chips{display:flex;flex-wrap:wrap;gap:4px;flex:1;min-width:0}
 .ms-ph{color:var(--color-text-muted,#66756b)}
 .ms-chip{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;background:var(--color-accent-soft,#e6f0fd);font-size:.8rem}
-.ms-chip b{cursor:pointer;font-weight: 600;opacity:.7}
+.ms-chip b{cursor:pointer;font-weight: 700;opacity:.7}
 .ms-chip b:hover{opacity:1}
 .ms-panel{border:1px solid var(--color-border-strong,#b8c0cc);border-radius:10px;background:var(--color-surface,#fff);padding:6px}
 .ms-panel[hidden]{display:none}
