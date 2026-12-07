@@ -37,6 +37,24 @@ const DRAWER_SQL = (shiftRef) => `
   - COALESCE((SELECT SUM(e.amount) FROM cash_expense_requests e
                WHERE e.paid_shift_id = ${shiftRef} AND e.status = 'approved'), 0)`;
 const EXPECTED_SQL = `SELECT ${DRAWER_SQL('s.id')} AS expected FROM shifts s WHERE s.id = $1`;
+// Branch cash balance: first counted float plus every cash movement across all shifts.
+// Opening balances of later shifts are handovers, not new money, so they are not added again.
+const BRANCH_CASH_SQL = `
+  COALESCE((SELECT s.opening_balance FROM shifts s
+             WHERE s.branch_id = $1 ORDER BY s.opened_at, s.id LIMIT 1), 0)
+  + COALESCE((SELECT SUM(CASE WHEN p.kind = 'payment' THEN p.amount WHEN p.kind = 'refund' THEN -p.amount END)
+               FROM payments p WHERE p.branch_id = $1 AND p.method = 'cash'), 0)
+  + COALESCE((SELECT SUM(r.amount) FROM other_receipts r
+               WHERE r.branch_id = $1 AND r.method = 'cash'), 0)
+  - COALESCE((SELECT SUM(e.amount) FROM cash_expense_requests e
+               WHERE e.branch_id = $1 AND e.status = 'approved'), 0)`;
+
+async function getBranchCashBalance(user) {
+  requireDb();
+  const { rows: [{ branch_cash: branchCash }] } = await getPool().query(
+    `SELECT (${BRANCH_CASH_SQL}) AS branch_cash`, [user.branchId || 1]);
+  return branchCash;
+}
 
 async function openShift(countedBalance, user) {
   requireDb();
@@ -81,6 +99,7 @@ async function getCurrentShift(user) {
   if (!rows[0]) return null;
   const shiftId = rows[0].id;
   const { rows: [{ expected }] } = await getPool().query(EXPECTED_SQL, [shiftId]);
+  const branchCash = await getBranchCashBalance({ branchId: rows[0].branch_id });
   let handover = null;
   try {
     const result = await getPool().query(
@@ -120,6 +139,8 @@ async function getCurrentShift(user) {
   return {
     ...rowToShift({ ...rows[0], handover_from_user_name: handover?.user_name }),
     expectedBalance: expected,
+    branchCashBalance: branchCash,
+    cashBalance: branchCash,
     otherIncome: {
       cash: otherIncome.cash.toFixed(2), card: otherIncome.card.toFixed(2),
       transfer: otherIncome.transfer.toFixed(2), total: otherIncome.total.toFixed(2), count: otherIncome.count
@@ -176,4 +197,4 @@ async function closeShift(shiftId, closingBalance, user) {
   return shift;
 }
 
-module.exports = { openShift, getCurrentShift, listOpenShifts, closeShift, EXPECTED_SQL };
+module.exports = { openShift, getCurrentShift, getBranchCashBalance, listOpenShifts, closeShift, EXPECTED_SQL };

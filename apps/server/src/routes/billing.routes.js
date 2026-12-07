@@ -73,7 +73,8 @@ function registerBillingRoutes(r) {
     res.status(201).json(await cashier.openShift(req.body.countedBalance ?? req.body.openingBalance, req.user));
   }));
   r.get('/shifts/current', authenticate, requirePermission('shift:open'), wrap(async (req, res) => {
-    res.json({ shift: await cashier.getCurrentShift(req.user) });
+    const shift = await cashier.getCurrentShift(req.user);
+    res.json({ shift, cashBalance: shift?.cashBalance ?? await cashier.getBranchCashBalance(req.user) });
   }));
   r.get('/shifts', authenticate, requirePermission('shift:close'), wrap(async (req, res) => {
     res.json(await cashier.listOpenShifts(req.user));

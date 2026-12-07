@@ -186,6 +186,7 @@
     const canVoid = (session.user?.roles || []).some((r) => ['super_admin', 'cashier_supervisor', 'financial_director'].includes(r));
     const canCloseShift = (session.user?.roles || []).some((r) => ['super_admin', 'cashier_supervisor', 'financial_director', 'accountant'].includes(r));
     let shift = null;
+    let branchCashBalance = null;
     let selected = null;
     let lastPayment = null;
 
@@ -228,6 +229,7 @@
     async function loadShift() {
       const data = await api('/shifts/current');
       shift = data.shift || null;
+      branchCashBalance = data.cashBalance;
       renderShift();
     }
 
@@ -271,8 +273,8 @@
       const box = $('shiftBox');
       box.replaceChildren();
       $('cashBalanceBadge').textContent = shift
-        ? `الرصيد الحالي في الخزنة: ${money(shift.expectedBalance)} ج.م`
-        : 'الرصيد الحالي في الخزنة: لا توجد وردية مفتوحة';
+        ? `الرصيد الحالي في الخزنة: ${money(shift.cashBalance ?? shift.branchCashBalance ?? branchCashBalance ?? shift.expectedBalance)} ج.م`
+        : `الرصيد الحالي في الخزنة: ${money(branchCashBalance)} ج.م`;
       if (shift) {
         box.append(
           kv('الحالة', 'مفتوحة'),
@@ -283,7 +285,7 @@
             `${money(Math.abs(Number(shift.openingVariance)))} ج.م${shift.handoverFromUserName ? ` · ${shift.handoverFromUserName}` : ''}`,
             Number(shift.openingVariance) !== 0
           )] : []),
-          kv('الرصيد الحالي في الخزنة', `${money(shift.expectedBalance)} ج.م`, true),
+          kv('الرصيد الحالي في الخزنة — كل العمليات النقدية', `${money(shift.cashBalance ?? shift.branchCashBalance ?? branchCashBalance ?? shift.expectedBalance)} ج.م`, true),
           kv('محصّل هذه الوردية', `${money(shift.collected?.total)} ج.م · ${shift.collected?.paymentsCount || 0} عملية`, true),
           kv('نقدي / بطاقة / تحويل', `${money(shift.collected?.cash)} / ${money(shift.collected?.card)} / ${money(shift.collected?.transfer)}`),
           kv('استردادات', `${money(shift.collected?.refunds)} ج.م`),
