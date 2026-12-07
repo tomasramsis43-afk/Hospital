@@ -185,6 +185,23 @@ const schemas = {
   refund: z.object({ amount: money, method, reason: text(500) }),
   shiftOpen: z.object({ openingBalance: moneyOrZero.default('0') }),
   shiftClose: z.object({ closingBalance: moneyOrZero }),
+  cashboxIncomeItem: z.object({
+    nameAr: text(120),
+    accountCode: optional(text(20)),
+    active: z.boolean().optional()
+  }),
+  cashboxReceipt: z.object({
+    itemId: id, amount: money, method: method.default('cash'),
+    payerName: text(200), notes: optional(text(500))
+  }),
+  cashboxExpense: z.object({
+    amount: money, beneficiary: text(200), reason: text(500), expenseAccount: optional(text(20))
+  }),
+  cashboxDecision: z.object({
+    decision: z.enum(['approve', 'reject']),
+    note: optional(text(500)),
+    expenseAccount: optional(text(20))
+  }).refine((o) => o.decision !== 'reject' || !!o.note, { message: 'اكتب سبب الرفض' }),
   clinicalNote: z.object({
     visitId: id,
     chiefComplaint: optional(text(2000)),
