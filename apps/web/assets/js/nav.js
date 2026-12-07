@@ -238,33 +238,6 @@
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
     toggle.addEventListener('click', () => setSidebar(!aside.classList.contains('open')));
     header.prepend(toggle);
-
-    // One-click print of whatever the current screen shows (lists, reports, tables)
-    const actions = header.querySelector('.header-actions') || header;
-    const hasOwnPrint = !!document.querySelector('#printDashBtn');
-    const printBtn = document.createElement('button');
-    printBtn.type = 'button';
-    printBtn.className = 'btn';
-    printBtn.id = 'pagePrintBtn';
-    printBtn.textContent = tr('طباعة', 'Print');
-    printBtn.addEventListener('click', async () => {
-      try {
-        if (!window.HospitalPrint) {
-          await new Promise((resolve, reject) => {
-            const sc = document.createElement('script');
-            sc.src = navSrc ? navSrc.replace(/nav\.js.*$/, 'print.js') : '../../assets/js/print.js';
-            sc.onload = resolve;
-            sc.onerror = () => reject(new Error('تعذر تحميل ملف الطباعة'));
-            document.head.append(sc);
-          });
-        }
-        const title = (document.title || '').split('|')[0].trim() || 'تقرير';
-        window.HospitalPrint.printElement(main.querySelector('.page-content') || main, title);
-      } catch (e) {
-        window.alert(e.message || String(e));
-      }
-    });
-    if (!hasOwnPrint) actions.prepend(printBtn);
   }
 
   if (!header) {
