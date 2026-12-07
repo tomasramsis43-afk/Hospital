@@ -195,8 +195,17 @@ const schemas = {
     payerName: text(200), notes: optional(text(500))
   }),
   cashboxExpense: z.object({
-    amount: money, beneficiary: text(200), reason: text(500), expenseAccount: optional(text(20))
+    amount: money, beneficiary: text(200), reason: text(500), expenseAccount: optional(text(20)),
+    doctorEmployeeId: optional(id)
   }),
+  doctorShares: z.object({
+    defaultPercent: z.preprocess((v) => (v === '' || v === undefined ? null : v), z.coerce.number().min(0).max(100).nullable()),
+    services: z.array(z.object({
+      serviceId: id, type: z.enum(['percent', 'fixed']),
+      value: z.coerce.number().min(0).max(1000000000)
+    }).refine((o) => o.type !== 'percent' || o.value <= 100, { message: 'النسبة لا تتجاوز 100' })).max(500)
+  }),
+  doctorAdjustment: z.object({ kind: z.enum(['bonus', 'deduction']), amount: money, note: text(300) }),
   cashboxDecision: z.object({
     decision: z.enum(['approve', 'reject']),
     note: optional(text(500)),

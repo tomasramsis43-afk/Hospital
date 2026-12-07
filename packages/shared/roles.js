@@ -74,6 +74,8 @@ const Permissions = {
   'cashbox:collect': 'تحصيل إيراد آخر في الخزنة',
   'cashbox:expense_request': 'طلب صرف مصروف من الخزنة',
   'cashbox:expense_approve': 'اعتماد أو رفض صرف مصروف الخزنة',
+  'doctor_statement:read': 'عرض كشف حساب الطبيب',
+  'doctor_statement:manage': 'إدارة نسب الأطباء وتسويات حسابهم',
   'discount:request': 'طلب خصم',
   'discount:approve': 'اعتماد خصم',
 
@@ -160,20 +162,21 @@ const RolePermissions = {
     'appointment:read', 'schedule:manage', 'schedule:override'
   ],
   [Roles.FINANCIAL_DIRECTOR]: [
-    'accounting:manage', 'cashbox:expense_approve',
+    'accounting:manage', 'cashbox:expense_approve', 'doctor_statement:read', 'doctor_statement:manage',
     'invoice:read', 'invoice:cancel_decide', 'invoice:pay', 'invoice:void', 'invoice:refund', 'discount:approve',
     'shift:close', 'report:financial', 'audit:read', 'settings:prices',
     'contracts:read', 'contracts:manage', 'inventory:read',
     'hr:read', 'approval:request', 'approval:act', 'approval:manage'
   ],
   [Roles.ACCOUNTANT]: [
-    'accounting:manage', 'cashbox:expense_approve', 'report:financial', 'invoice:read', 'invoice:pay',
+    'accounting:manage', 'cashbox:expense_approve', 'doctor_statement:read', 'doctor_statement:manage',
+    'report:financial', 'invoice:read', 'invoice:pay',
     'discount:approve', 'audit:read', 'contracts:read', 'patient:read',
     'hr:read', 'approval:request', 'approval:act'
   ],
   [Roles.CASHIER]: [
     'patient:read', 'invoice:read', 'invoice:approve', 'invoice:cancel_decide', 'invoice:pay', 'shift:open',
-    'discount:request', 'cashbox:collect', 'cashbox:expense_request'
+    'discount:request', 'cashbox:collect', 'cashbox:expense_request', 'doctor_statement:read'
   ],
   [Roles.CASHIER_SUPERVISOR]: [
     'patient:read', 'invoice:read', 'invoice:approve', 'invoice:cancel_decide', 'invoice:pay', 'invoice:void',

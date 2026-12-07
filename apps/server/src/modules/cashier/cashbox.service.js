@@ -12,6 +12,7 @@ const { isDatabaseMock, getPool, withTransaction } = require('../../core/db/pool
 const audit = require('../../core/audit/audit');
 const ledger = require('../ledger/ledger.service');
 const { EXPECTED_SQL } = require('./cashier.service');
+const doctorStatement = require('../doctor-statement/doctor-statement.service');
 
 function requireDb() {
   if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'الخزينة تحتاج قاعدة بيانات', 503);
@@ -29,7 +30,8 @@ const rowToExpense = (r) => ({
   expenseAccount: r.expense_account, expenseAccountName: r.expense_account_name || null, status: r.status,
   requestedBy: r.requested_by, requestedByName: r.requested_by_name || null, requestedAt: r.requested_at,
   decidedBy: r.decided_by, decidedByName: r.decided_by_name || null, decidedAt: r.decided_at,
-  decisionNote: r.decision_note || null, requestedShiftId: r.requested_shift_id, paidShiftId: r.paid_shift_id
+  decisionNote: r.decision_note || null, requestedShiftId: r.requested_shift_id, paidShiftId: r.paid_shift_id,
+  doctorEmployeeId: r.doctor_employee_id || null, doctorName: r.doctor_name || null
 });
 
 // ---------- other-revenue catalog (kept by accounting) ----------
@@ -123,18 +125,25 @@ async function listReceipts({ shiftId } = {}, user) {
 }
 
 // ---------- expenses (request -> accountant approval) ----------
-async function requestExpense({ amount, beneficiary, reason, expenseAccount = '5200' }, user) {
+async function requestExpense({ amount, beneficiary, reason, expenseAccount = '5200', doctorEmployeeId = null }, user) {
   requireDb();
   return withTransaction(async (client) => {
     const shift = await openShiftOf(client, user.id);
     if (!shift) throw new AppError(ErrorCodes.CONFLICT, 'افتح وردية أولاً قبل طلب الصرف', 409);
-    await assertAccount(client, expenseAccount, 'expense');
+    // A payout to a doctor is settled against his account (2440), not booked as an expense
+    if (doctorEmployeeId) {
+      const doc = await doctorStatement.assertCanRequestPayout(client, doctorEmployeeId, amount, user);
+      beneficiary = doc.full_name;
+      expenseAccount = doctorStatement.PAYABLE;
+    } else {
+      await assertAccount(client, expenseAccount, 'expense');
+    }
     const { rows: [row] } = await client.query(
-      `INSERT INTO cash_expense_requests (request_number, amount, beneficiary, reason, expense_account, requested_by, requested_shift_id, branch_id)
-       VALUES ('EX' || lpad(nextval('cash_expense_seq')::text, 6, '0'), $1,$2,$3,$4,$5,$6,$7) RETURNING *`,
-      [amount, beneficiary, reason, expenseAccount, user.id, shift.id, branchOf(user)]);
+      `INSERT INTO cash_expense_requests (request_number, amount, beneficiary, reason, expense_account, requested_by, requested_shift_id, branch_id, doctor_employee_id)
+       VALUES ('EX' || lpad(nextval('cash_expense_seq')::text, 6, '0'), $1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+      [amount, beneficiary, reason, expenseAccount, user.id, shift.id, branchOf(user), doctorEmployeeId || null]);
     await audit.record(client, { user, action: 'cashbox.expense.request', entity: 'cash_expense_request', entityId: row.id,
-      after: { amount, beneficiary, expenseAccount } });
+      after: { amount, beneficiary, expenseAccount, doctorEmployeeId: doctorEmployeeId || null } });
     return rowToExpense(row);
   }, user);
 }
@@ -146,9 +155,11 @@ async function listExpenses({ status, mine = false } = {}, user) {
   if (['pending', 'approved', 'rejected', 'cancelled'].includes(status)) { params.push(status); where.push(`e.status = $${params.length}`); }
   if (mine) { params.push(user.id); where.push(`e.requested_by = $${params.length}`); }
   const { rows } = await getPool().query(
-    `SELECT e.*, a.name_ar AS expense_account_name, ur.full_name AS requested_by_name, ud.full_name AS decided_by_name
+    `SELECT e.*, a.name_ar AS expense_account_name, ur.full_name AS requested_by_name, ud.full_name AS decided_by_name,
+            dr.full_name AS doctor_name
        FROM cash_expense_requests e
        JOIN chart_of_accounts a ON a.code = e.expense_account
+       LEFT JOIN employees dr ON dr.id = e.doctor_employee_id
        JOIN users ur ON ur.id = e.requested_by
        LEFT JOIN users ud ON ud.id = e.decided_by
       WHERE ${where.join(' AND ')}
@@ -189,8 +200,9 @@ async function decideExpense(id, { decision, note, expenseAccount }, user) {
     // approve: the money leaves the drawer of the requester's CURRENT open shift
     const shift = await openShiftOf(client, row.requested_by);
     if (!shift) throw new AppError(ErrorCodes.CONFLICT, 'لا توجد وردية مفتوحة لصاحب الطلب، لا يمكن الصرف الآن', 409);
-    const account = expenseAccount || row.expense_account;
-    await assertAccount(client, account, 'expense');
+    const isDoctorPayout = !!row.doctor_employee_id;
+    const account = isDoctorPayout ? doctorStatement.PAYABLE : (expenseAccount || row.expense_account);
+    if (!isDoctorPayout) await assertAccount(client, account, 'expense');
     const { rows: [{ expected }] } = await client.query(EXPECTED_SQL, [shift.id]);
     if (Number(expected) < Number(row.amount)) {
       throw new AppError(ErrorCodes.CONFLICT, `رصيد الدرج (${Number(expected).toFixed(2)}) لا يكفي لهذا المبلغ`, 409);
@@ -199,6 +211,11 @@ async function decideExpense(id, { decision, note, expenseAccount }, user) {
       `UPDATE cash_expense_requests SET status = 'approved', decided_by = $2, decided_at = NOW(), decision_note = $3,
          expense_account = $4, paid_shift_id = $5 WHERE id = $1 RETURNING *`,
       [id, user.id, note || null, account, shift.id]);
+    if (isDoctorPayout) {
+      await doctorStatement.recordPayout(client, {
+        employeeId: row.doctor_employee_id, amount: row.amount, expenseRequestId: id,
+        requestNumber: row.request_number, user });
+    }
     await ledger.postEntry(client, {
       referenceType: 'cash_expense', referenceId: id,
       debitAccount: account, creditAccount: ledger.Accounts.CASH, amount: row.amount,

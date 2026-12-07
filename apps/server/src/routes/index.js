@@ -11,6 +11,7 @@ const { registerEmrRoutes } = require('./emr.routes');
 const { registerClinicalRoutes } = require('./clinical.routes');
 const { registerAppointmentsRoutes } = require('./appointments.routes');
 const { registerBillingRoutes } = require('./billing.routes');
+const { registerDoctorStatementRoutes } = require('./doctor-statement.routes');
 const { registerServicesRoutes } = require('./services.routes');
 const { registerAdminRoutes } = require('./admin.routes');
 const { registerPharmacyRoutes } = require('./pharmacy.routes');
@@ -27,6 +28,7 @@ function buildApiRouter() {
   registerClinicalRoutes(r);
   registerAppointmentsRoutes(r);
   registerBillingRoutes(r);
+  registerDoctorStatementRoutes(r);
   registerServicesRoutes(r);
   registerAdminRoutes(r);
   registerPharmacyRoutes(r);

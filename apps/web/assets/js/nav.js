@@ -37,6 +37,7 @@
     ['organization', 'الهيكل والتكليفات', 'Organization & assignments', ['general_manager', 'it_admin', 'medical_director', 'reception_supervisor']],
     ['approvals', 'الاعتمادات', 'Approvals', ['general_manager', 'medical_director', 'financial_director', 'accountant', 'internal_auditor']],
     ['accounting', 'المحاسبة', 'Accounting', ['accountant', 'financial_director', 'general_manager']],
+    ['doctor-statement', 'كشف حساب الطبيب', 'Doctor statement', ['accountant', 'financial_director', 'cashier', 'cashier_supervisor']],
     ['reports', 'التقارير', 'Reports', ['general_manager', 'medical_director', 'financial_director', 'accountant', 'quality_officer']],
     ['services', 'إدارة الخدمات والأسعار', 'Services & pricing', ['financial_director', 'general_manager']],
     ['settings', 'الإعدادات والموظفين', 'Settings & HR', ['general_manager', 'it_admin']]
@@ -78,6 +79,7 @@
     'blood-bank': '<path d="M12 3c-3 4-6 7-6 10a6 6 0 0012 0c0-3-3-6-6-10z"/>',
     quality: '<path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7l8-4z"/><path d="M9 12l2 2 4-4"/>',
     hr: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
+    'doctor-statement': '<path d="M6 3h9l4 4v14H6z"/><path d="M9 12h6M9 16h6M12 9v0"/>',
     accounting: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 8h10M7 12h6M7 16h8"/>',
     reports: '<path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/><path d="M22 20H2"/>',
     services: '<path d="M12 2v4M12 18v4M2 12h4M18 12h4"/><circle cx="12" cy="12" r="4"/><path d="M19.1 4.9l-2.8 2.8M7.7 16.3l-2.8 2.8M19.1 19.1l-2.8-2.8M7.7 7.7L4.9 4.9"/>',
@@ -171,7 +173,7 @@
     ['الاستقبال والمرضى', 'Front desk & patients', ['reception', 'patient-file', 'clinic-schedules', 'waiting-receipt']],
     ['العيادات والخدمات الطبية', 'Clinical services', ['doctor', 'lab', 'radiology', 'pharmacy', 'blood-bank']],
     ['الطوارئ والتنويم والعمليات', 'Acute care', ['er', 'ward', 'or']],
-    ['المالية', 'Finance', ['cashier', 'accounting', 'contracts', 'services']],
+    ['المالية', 'Finance', ['cashier', 'accounting', 'doctor-statement', 'contracts', 'services']],
     ['الإدارة والدعم', 'Operations', ['inventory', 'equipment', 'quality', 'hr', 'reports', 'settings']]
   ];
   const byPath = new Map(screens.map((row) => [row[0], row]));

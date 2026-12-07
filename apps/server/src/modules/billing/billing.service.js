@@ -16,6 +16,7 @@ const outbox = require('../../jobs/outbox-relay');
 const ledger = require('../ledger/ledger.service');
 const auth = require('../auth/auth.service');
 const contracts = require('../contracts/contracts.service');
+const doctorStatement = require('../doctor-statement/doctor-statement.service');
 const { nextQueueNumber } = require('../visits/visits.service');
 
 function requireDb() {
@@ -194,6 +195,8 @@ async function writeItemsAndTotals(client, { invoiceId, patientId, branchId, ite
           coverage_percent = NULL, hospital_share_percent = NULL WHERE id = $1 RETURNING *`, [invoiceId]);
     upd.rows[0] = plain.rows[0];
   }
+  // The visit's doctor earns a (pending) share for every item; it is released as the patient pays
+  await doctorStatement.syncInvoiceLines(client, invoiceId);
   return upd.rows[0];
 }
 
@@ -394,6 +397,7 @@ async function pay(invoiceId, { amount, method, bookReceiptNumber = null }, user
        WHERE id = $1 RETURNING *,
          GREATEST(0, COALESCE(patient_share, total) - paid_amount) AS remaining`,
       [invoiceId, amount, due]);
+    await doctorStatement.releaseForInvoice(client, upd.rows[0], user);
     await audit.record(client, { user, action: 'invoice.pay', entity: 'invoice', entityId: invoiceId,
       before: { paidAmount: inv.paid_amount, status: inv.status },
       after: { paidAmount: upd.rows[0].paid_amount, status: upd.rows[0].status, receipt: payment.receipt_number, amount, method } });
@@ -532,6 +536,7 @@ async function refund(invoiceId, { amount, method, reason }, user, ifMatch) {
                        WHEN paid_amount - $2::numeric < total THEN 'partial' ELSE 'paid' END,
          version = version + 1
        WHERE id = $1 RETURNING *, total - paid_amount AS remaining`, [invoiceId, amount]);
+    await doctorStatement.releaseForInvoice(client, upd.rows[0], user);
     await audit.record(client, { user, action: 'invoice.refund', entity: 'invoice', entityId: invoiceId,
       before: { paidAmount: inv.paid_amount, status: inv.status },
       after: { paidAmount: upd.rows[0].paid_amount, status: upd.rows[0].status, receipt: payment.receipt_number, amount, reason } });
@@ -692,7 +697,8 @@ async function decideCancellation(requestId, { approve, note = null, refundMetho
         refundPayment = await recordMovement(client, inv, {
           kind: 'refund', method: refundMethod, amount: inv.paid_amount, reason: req.reason, shiftId: shift.id
         }, user);
-        await client.query('UPDATE invoices SET paid_amount = 0 WHERE id = $1', [inv.id]);
+        const zeroed = await client.query('UPDATE invoices SET paid_amount = 0 WHERE id = $1 RETURNING *', [inv.id]);
+        await doctorStatement.releaseForInvoice(client, zeroed.rows[0], user);
         await outbox.enqueue(client, DomainEvents.REFUND_ISSUED, {
           invoiceId: inv.id, invoiceNumber: inv.invoice_number, receiptNumber: refundPayment.receipt_number,
           amount: inv.paid_amount, reason: req.reason });

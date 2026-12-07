@@ -1,0 +1,342 @@
+/**
+ * Doctor account statement (كشف حساب الطبيب)
+ * - Every invoice item of a visit that belongs to a doctor creates a share line (pending).
+ *   Share per item: doctor+service override -> doctor default percent -> the service's own share.
+ *   No configured share anywhere = no line.
+ * - The share becomes DUE only as the patient pays: released = share x min(1, paid / patient due).
+ *   A refund lowers `paid`, so the released part is reversed automatically. A voided or returned
+ *   invoice has nothing paid, so its lines stay pending and never reach the balance.
+ * - Payouts go through the treasury expense cycle (request -> accountant approval) and are
+ *   recorded here when approved. A payout can never exceed the doctor's balance.
+ * - Journal: release  Dr 4100 service revenue / Cr 2440 doctors payable (reversed on refund)
+ *            payout   Dr 2440 / Cr cash (posted by the cashbox on approval)
+ *            bonus    Dr 5200 / Cr 2440      deduction Dr 2440 / Cr 4300
+ * - The account entries are append-only: nothing is edited, corrections are new entries.
+ */
+const { AppError, ErrorCodes } = require('../../core/errors/AppError');
+const { isDatabaseMock, getPool, withTransaction } = require('../../core/db/pool');
+const audit = require('../../core/audit/audit');
+const ledger = require('../ledger/ledger.service');
+
+const PAYABLE = '2440';
+const branchOf = (user) => user?.branchId || 1;
+function requireDb() {
+  if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'كشف حساب الطبيب يحتاج قاعدة بيانات', 503);
+}
+const isoDate = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
+
+// ---------- accrual: share lines created with the invoice items ----------
+
+/**
+ * (Re)build the share lines of an invoice. Called every time the items are written (create / edit
+ * of a returned invoice). Lines that already released money are never touched.
+ */
+async function syncInvoiceLines(client, invoiceId) {
+  const { rows: [who] } = await client.query(
+    `SELECT COALESCE(v.doctor_employee_id,
+              (SELECT e.id FROM employees e WHERE e.user_id = v.doctor_id AND e.is_doctor LIMIT 1)) AS employee_id
+       FROM invoices i JOIN visits v ON v.id = i.visit_id WHERE i.id = $1`, [invoiceId]);
+  await client.query('DELETE FROM doctor_share_lines WHERE invoice_id = $1 AND released_amount = 0', [invoiceId]);
+  const employeeId = who?.employee_id;
+  if (!employeeId) return 0;
+  const { rows: [doc] } = await client.query('SELECT 1 FROM employees WHERE id = $1 AND is_doctor', [employeeId]);
+  if (!doc) return 0;
+  const res = await client.query(
+    `INSERT INTO doctor_share_lines (employee_id, invoice_id, invoice_item_id, service_id, patient_id, description,
+                                     base_amount, share_type, share_value, share_amount, branch_id)
+     SELECT $2, ii.invoice_id, ii.id, ii.service_id, inv.patient_id, ii.description, b.base, p.t, p.v,
+            LEAST(b.base, CASE WHEN p.t = 'percent' THEN round(b.base * p.v / 100, 2) ELSE round(p.v * ii.quantity, 2) END),
+            inv.branch_id
+       FROM invoice_items ii
+       JOIN invoices inv ON inv.id = ii.invoice_id
+      CROSS JOIN LATERAL (SELECT round(ii.amount * ii.quantity * (100 - COALESCE(inv.discount_percent, 0)) / 100, 2) AS base) b
+      CROSS JOIN LATERAL (
+        SELECT t, v FROM (
+          SELECT 1 AS pri, d.share_type::text AS t, d.share_value AS v
+            FROM doctor_service_shares d WHERE d.employee_id = $2 AND d.service_id = ii.service_id
+          UNION ALL
+          SELECT 2, 'percent', e.doctor_default_share_percent FROM employees e
+           WHERE e.id = $2 AND e.doctor_default_share_percent IS NOT NULL
+          UNION ALL
+          SELECT 3, s.doctor_share_type::text, s.doctor_share_value FROM services s
+           WHERE s.id = ii.service_id AND s.doctor_share_type IS NOT NULL
+        ) c ORDER BY pri LIMIT 1) p
+      WHERE ii.invoice_id = $1 AND ii.service_id IS NOT NULL
+     ON CONFLICT (invoice_item_id) DO NOTHING`, [invoiceId, employeeId]);
+  return res.rowCount;
+}
+
+/**
+ * Bring the released part of every line of the invoice in line with what is paid now.
+ * `inv` is the invoice row AFTER the payment / refund was applied.
+ */
+async function releaseForInvoice(client, inv, user) {
+  const due = Number(inv.patient_share != null && inv.patient_share !== '' ? inv.patient_share : inv.total) || 0;
+  if (!(due > 0)) return;
+  const { rows: lines } = await client.query(
+    `SELECT id, employee_id, description, released_amount,
+            round(share_amount * LEAST(1, GREATEST(0, $2::numeric) / $3::numeric), 2) AS target,
+            round(share_amount * LEAST(1, GREATEST(0, $2::numeric) / $3::numeric), 2) - released_amount AS delta
+       FROM doctor_share_lines WHERE invoice_id = $1 ORDER BY id FOR UPDATE`,
+    [inv.id, inv.paid_amount, String(due)]);
+  for (const line of lines) {
+    const delta = Number(line.delta);
+    if (!delta) continue;
+    const up = delta > 0;
+    const amount = Math.abs(delta).toFixed(2);
+    await client.query('UPDATE doctor_share_lines SET released_amount = $2 WHERE id = $1', [line.id, line.target]);
+    const description = `${up ? 'حصة طبيب' : 'عكس حصة طبيب'} · ${line.description} · ${inv.invoice_number}`;
+    const { rows: [entry] } = await client.query(
+      `INSERT INTO doctor_account_entries (employee_id, kind, credit, debit, line_id, invoice_id, patient_id, description, created_by, branch_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+      [line.employee_id, up ? 'share_release' : 'share_reversal', up ? amount : 0, up ? 0 : amount,
+       line.id, inv.id, inv.patient_id, description, Number.isInteger(user?.id) ? user.id : null, inv.branch_id]);
+    await ledger.postEntry(client, {
+      referenceType: 'doctor_share', referenceId: entry.id,
+      debitAccount: up ? ledger.Accounts.REVENUE : PAYABLE, creditAccount: up ? PAYABLE : ledger.Accounts.REVENUE,
+      amount, description, branchId: inv.branch_id, createdBy: Number.isInteger(user?.id) ? user.id : null
+    });
+  }
+}
+
+// ---------- balance helpers ----------
+async function balanceOf(client, employeeId) {
+  const { rows: [r] } = await client.query(
+    'SELECT COALESCE(SUM(credit - debit), 0) AS balance FROM doctor_account_entries WHERE employee_id = $1', [employeeId]);
+  return r.balance;
+}
+
+async function lockDoctor(client, employeeId, user) {
+  const { rows: [doc] } = await client.query(
+    'SELECT id, full_name FROM employees WHERE id = $1 AND branch_id = $2 AND is_doctor AND is_active FOR UPDATE',
+    [employeeId, branchOf(user)]);
+  if (!doc) throw new AppError(ErrorCodes.NOT_FOUND, 'الطبيب غير موجود أو غير مفعّل', 404);
+  return doc;
+}
+
+/** Called when the treasury asks to pay a doctor: balance minus payouts already waiting for approval. */
+async function assertCanRequestPayout(client, employeeId, amount, user) {
+  const doc = await lockDoctor(client, employeeId, user);
+  const { rows: [r] } = await client.query(
+    `SELECT (SELECT COALESCE(SUM(credit - debit), 0) FROM doctor_account_entries WHERE employee_id = $1)
+          - (SELECT COALESCE(SUM(amount), 0) FROM cash_expense_requests WHERE doctor_employee_id = $1 AND status = 'pending')
+            AS available,
+            $2::numeric > (SELECT COALESCE(SUM(credit - debit), 0) FROM doctor_account_entries WHERE employee_id = $1)
+          - (SELECT COALESCE(SUM(amount), 0) FROM cash_expense_requests WHERE doctor_employee_id = $1 AND status = 'pending')
+            AS over`, [employeeId, amount]);
+  if (r.over) {
+    throw new AppError(ErrorCodes.CONFLICT,
+      `المتاح للصرف للطبيب ${Number(r.available).toFixed(2)} فقط (الرصيد بعد الطلبات المعلقة)`, 409, { available: r.available });
+  }
+  return doc;
+}
+
+/** Called by the cashbox inside the approval transaction. Locks the doctor, checks the balance, writes the debit. */
+async function recordPayout(client, { employeeId, amount, expenseRequestId, requestNumber, user }) {
+  const doc = await lockDoctor(client, employeeId, user);
+  const balance = await balanceOf(client, employeeId);
+  if (Number(balance) < Number(amount)) {
+    throw new AppError(ErrorCodes.CONFLICT, `رصيد الطبيب (${Number(balance).toFixed(2)}) لا يكفي لهذا المبلغ`, 409, { balance });
+  }
+  await client.query(
+    `INSERT INTO doctor_account_entries (employee_id, kind, debit, expense_request_id, description, created_by, branch_id)
+     VALUES ($1,'payout',$2,$3,$4,$5,$6)`,
+    [employeeId, amount, expenseRequestId, `صرف للطبيب · ${requestNumber}`, user.id, branchOf(user)]);
+  return doc;
+}
+
+// ---------- statement ----------
+async function getStatement({ employeeId, from, to }, user) {
+  requireDb();
+  const f = isoDate(from);
+  const t = isoDate(to);
+  const pool = getPool();
+  const { rows: [doc] } = await pool.query(
+    `SELECT e.id, e.full_name, e.employee_code, e.job_title, e.doctor_default_share_percent
+       FROM employees e WHERE e.id = $1 AND e.branch_id = $2 AND e.is_doctor`, [employeeId, branchOf(user)]);
+  if (!doc) throw new AppError(ErrorCodes.NOT_FOUND, 'الطبيب غير موجود', 404);
+
+  const { rows: [open] } = await pool.query(
+    `SELECT COALESCE(SUM(credit - debit), 0) AS opening FROM doctor_account_entries
+      WHERE employee_id = $1 AND ($2::date IS NOT NULL AND (created_at AT TIME ZONE 'Africa/Cairo')::date < $2::date)`,
+    [employeeId, f]);
+  const { rows } = await pool.query(
+    `SELECT a.id, a.kind, a.credit, a.debit, a.description, a.created_at, a.invoice_id,
+            i.invoice_number, p.full_name AS patient_name, p.mrn AS patient_mrn,
+            l.base_amount, l.share_type, l.share_value, ub.full_name AS created_by_name
+       FROM doctor_account_entries a
+       LEFT JOIN invoices i ON i.id = a.invoice_id
+       LEFT JOIN patients p ON p.id = a.patient_id
+       LEFT JOIN doctor_share_lines l ON l.id = a.line_id
+       LEFT JOIN users ub ON ub.id = a.created_by
+      WHERE a.employee_id = $1
+        AND ($2::date IS NULL OR (a.created_at AT TIME ZONE 'Africa/Cairo')::date >= $2::date)
+        AND ($3::date IS NULL OR (a.created_at AT TIME ZONE 'Africa/Cairo')::date <= $3::date)
+      ORDER BY a.created_at, a.id`, [employeeId, f, t]);
+  let running = Number(open.opening);
+  const movements = rows.map((r) => {
+    running = Math.round((running + Number(r.credit) - Number(r.debit)) * 100) / 100;
+    return {
+      id: r.id, kind: r.kind, date: r.created_at, description: r.description,
+      invoiceId: r.invoice_id, invoiceNumber: r.invoice_number || null,
+      patientName: r.patient_name || null, patientMrn: r.patient_mrn || null,
+      baseAmount: r.base_amount ?? null, shareType: r.share_type || null, shareValue: r.share_value ?? null,
+      credit: r.credit, debit: r.debit, balance: running.toFixed(2), createdByName: r.created_by_name || null
+    };
+  });
+
+  // The pending part: share lines (of live invoices) that the patient has not paid for yet
+  const { rows: pending } = await pool.query(
+    `SELECT l.id, l.description, l.base_amount, l.share_type, l.share_value, l.share_amount, l.released_amount,
+            l.share_amount - l.released_amount AS pending_amount, l.created_at,
+            i.invoice_number, i.status AS invoice_status, p.full_name AS patient_name, p.mrn AS patient_mrn
+       FROM doctor_share_lines l
+       JOIN invoices i ON i.id = l.invoice_id
+       JOIN patients p ON p.id = l.patient_id
+      WHERE l.employee_id = $1 AND l.share_amount > l.released_amount
+        AND i.status NOT IN ('voided','returned')
+        AND ($2::date IS NULL OR (l.created_at AT TIME ZONE 'Africa/Cairo')::date >= $2::date)
+        AND ($3::date IS NULL OR (l.created_at AT TIME ZONE 'Africa/Cairo')::date <= $3::date)
+      ORDER BY l.created_at, l.id`, [employeeId, f, t]);
+
+  const { rows: [tot] } = await pool.query(
+    `SELECT COALESCE(SUM(credit), 0) AS credit, COALESCE(SUM(debit), 0) AS debit,
+            COALESCE(SUM(debit) FILTER (WHERE kind = 'payout'), 0) AS paid
+       FROM doctor_account_entries
+      WHERE employee_id = $1
+        AND ($2::date IS NULL OR (created_at AT TIME ZONE 'Africa/Cairo')::date >= $2::date)
+        AND ($3::date IS NULL OR (created_at AT TIME ZONE 'Africa/Cairo')::date <= $3::date)`, [employeeId, f, t]);
+  const pendingTotal = pending.reduce((s, r) => s + Number(r.pending_amount), 0);
+  await audit.recordAccess(user, [], 'doctor_statement.read');
+  return {
+    doctor: { id: doc.id, name: doc.full_name, code: doc.employee_code, jobTitle: doc.job_title,
+      defaultSharePercent: doc.doctor_default_share_percent },
+    from: f, to: t,
+    summary: {
+      opening: Number(open.opening).toFixed(2),
+      due: Number(tot.credit).toFixed(2),          // total owed to the doctor in the period (net of reversals shown in debit)
+      paid: Number(tot.paid).toFixed(2),           // payouts only
+      otherDebits: (Number(tot.debit) - Number(tot.paid)).toFixed(2), // reversals and deductions
+      closing: running.toFixed(2),
+      pending: pendingTotal.toFixed(2)
+    },
+    movements,
+    pending: pending.map((r) => ({
+      id: r.id, date: r.created_at, description: r.description, invoiceNumber: r.invoice_number,
+      invoiceStatus: r.invoice_status, patientName: r.patient_name, patientMrn: r.patient_mrn,
+      baseAmount: r.base_amount, shareType: r.share_type, shareValue: r.share_value,
+      shareAmount: r.share_amount, releasedAmount: r.released_amount, pendingAmount: r.pending_amount
+    }))
+  };
+}
+
+/** All doctors with balance and pending amount, for the pending-dues overview. */
+async function listDoctors(user) {
+  requireDb();
+  const { rows } = await getPool().query(
+    `SELECT e.id, e.full_name, e.employee_code, e.job_title, e.doctor_default_share_percent,
+            COALESCE((SELECT SUM(credit - debit) FROM doctor_account_entries a WHERE a.employee_id = e.id), 0) AS balance,
+            COALESCE((SELECT SUM(l.share_amount - l.released_amount) FROM doctor_share_lines l
+                       JOIN invoices i ON i.id = l.invoice_id
+                      WHERE l.employee_id = e.id AND i.status NOT IN ('voided','returned')), 0) AS pending
+       FROM employees e WHERE e.branch_id = $1 AND e.is_doctor AND e.is_active ORDER BY e.full_name`, [branchOf(user)]);
+  return rows.map((r) => ({
+    id: r.id, name: r.full_name, code: r.employee_code, jobTitle: r.job_title,
+    defaultSharePercent: r.doctor_default_share_percent, balance: r.balance, pending: r.pending
+  }));
+}
+
+// ---------- per-doctor share setup ----------
+async function getShares(employeeId, user) {
+  requireDb();
+  const pool = getPool();
+  const { rows: [doc] } = await pool.query(
+    'SELECT id, full_name, doctor_default_share_percent FROM employees WHERE id = $1 AND branch_id = $2 AND is_doctor',
+    [employeeId, branchOf(user)]);
+  if (!doc) throw new AppError(ErrorCodes.NOT_FOUND, 'الطبيب غير موجود', 404);
+  const { rows } = await pool.query(
+    `SELECT s.id AS service_id, s.code, s.name_ar, s.category, s.price, s.doctor_share_type, s.doctor_share_value,
+            d.share_type, d.share_value
+       FROM services s
+       LEFT JOIN doctor_service_shares d ON d.service_id = s.id AND d.employee_id = $1
+      WHERE s.branch_id = $2 AND s.is_active ORDER BY s.category, s.name_ar`, [employeeId, branchOf(user)]);
+  return {
+    doctor: { id: doc.id, name: doc.full_name, defaultSharePercent: doc.doctor_default_share_percent },
+    services: rows.map((r) => ({
+      serviceId: r.service_id, code: r.code, nameAr: r.name_ar, category: r.category, price: r.price,
+      serviceShareType: r.doctor_share_type || null, serviceShareValue: r.doctor_share_value ?? null,
+      shareType: r.share_type || null, shareValue: r.share_value ?? null
+    }))
+  };
+}
+
+/** Replace the doctor's setup: default percent + the per-service rows (a service left out loses its row). */
+async function saveShares(employeeId, { defaultPercent = null, services = [] }, user) {
+  requireDb();
+  return withTransaction(async (client) => {
+    const doc = await lockDoctor(client, employeeId, user);
+    const ids = services.map((s) => s.serviceId);
+    if (new Set(ids).size !== ids.length) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'خدمة مكررة في الإعداد', 400);
+    if (ids.length) {
+      const { rows } = await client.query(
+        'SELECT id, price FROM services WHERE id = ANY($1::int[]) AND branch_id = $2 AND is_active', [ids, branchOf(user)]);
+      const price = new Map(rows.map((r) => [r.id, Number(r.price)]));
+      for (const s of services) {
+        if (!price.has(s.serviceId)) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'إحدى الخدمات غير متاحة', 400, { fields: ['services'] });
+        if (s.type === 'fixed' && Number(s.value) > price.get(s.serviceId)) {
+          throw new AppError(ErrorCodes.VALIDATION_ERROR, 'نصيب الطبيب الثابت أكبر من سعر الخدمة', 400, { fields: ['services'] });
+        }
+      }
+    }
+    const before = await client.query(
+      'SELECT service_id, share_type, share_value FROM doctor_service_shares WHERE employee_id = $1', [employeeId]);
+    await client.query('UPDATE employees SET doctor_default_share_percent = $2 WHERE id = $1', [employeeId, defaultPercent]);
+    await client.query('DELETE FROM doctor_service_shares WHERE employee_id = $1 AND NOT (service_id = ANY($2::int[]))', [employeeId, ids]);
+    for (const s of services) {
+      await client.query(
+        `INSERT INTO doctor_service_shares (employee_id, service_id, share_type, share_value, branch_id, updated_by, updated_at)
+         VALUES ($1,$2,$3,$4,$5,$6,NOW())
+         ON CONFLICT (employee_id, service_id) DO UPDATE
+           SET share_type = EXCLUDED.share_type, share_value = EXCLUDED.share_value,
+               updated_by = EXCLUDED.updated_by, updated_at = NOW()`,
+        [employeeId, s.serviceId, s.type, s.value, branchOf(user), user.id]);
+    }
+    await audit.record(client, { user, action: 'doctor_statement.shares_saved', entity: 'employee', entityId: employeeId,
+      before: { services: before.rows }, after: { defaultPercent, services } });
+    return { doctorId: doc.id, saved: services.length, defaultPercent };
+  }, user);
+}
+
+// ---------- manual bonus / deduction ----------
+async function addAdjustment(employeeId, { kind, amount, note }, user) {
+  requireDb();
+  return withTransaction(async (client) => {
+    await lockDoctor(client, employeeId, user);
+    if (kind === 'deduction') {
+      const balance = await balanceOf(client, employeeId);
+      if (Number(balance) < Number(amount)) {
+        throw new AppError(ErrorCodes.CONFLICT, `الخصم أكبر من رصيد الطبيب (${Number(balance).toFixed(2)})`, 409, { balance });
+      }
+    }
+    const bonus = kind === 'bonus';
+    const description = `${bonus ? 'مكافأة' : 'خصم'} · ${note}`;
+    const { rows: [entry] } = await client.query(
+      `INSERT INTO doctor_account_entries (employee_id, kind, credit, debit, description, created_by, branch_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+      [employeeId, kind, bonus ? amount : 0, bonus ? 0 : amount, description, user.id, branchOf(user)]);
+    await ledger.postEntry(client, {
+      referenceType: 'doctor_adjustment', referenceId: entry.id,
+      debitAccount: bonus ? '5200' : PAYABLE, creditAccount: bonus ? PAYABLE : '4300',
+      amount, description, branchId: branchOf(user), createdBy: user.id
+    });
+    await audit.record(client, { user, action: `doctor_statement.${kind}`, entity: 'employee', entityId: employeeId,
+      after: { amount, note } });
+    return { id: entry.id, kind, amount, description };
+  }, user);
+}
+
+module.exports = {
+  PAYABLE, syncInvoiceLines, releaseForInvoice, balanceOf,
+  assertCanRequestPayout, recordPayout,
+  getStatement, listDoctors, getShares, saveShares, addAdjustment
+};

@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>كشف حساب الطبيب | Doctor statement</title>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../assets/css/tokens.css" />
+  <link rel="stylesheet" href="../../assets/css/dashboard.css" />
+  <link rel="stylesheet" href="../../assets/css/forms.css" />
+  <style>
+    .filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;align-items:end;margin-bottom:12px}
+    .metrics{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-bottom:12px}
+    .metric{background:var(--color-bg);border:1px solid var(--color-border);border-radius:10px;padding:10px;text-align:center}
+    .metric b{display:block;font-size:1.15rem;font-variant-numeric:tabular-nums}
+    .metric.pend b{color:var(--color-warning,#b26a00)}
+    .metric.bal b{color:var(--color-success,#1b7f3b)}
+    table{width:100%;border-collapse:collapse;font-size:.85rem}
+    th,td{padding:8px 6px;border-bottom:1px solid var(--color-border);text-align:right}
+    td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+    .wrap{overflow:auto;max-height:420px;border:1px solid var(--color-border);border-radius:10px}
+    .wrap th{position:sticky;top:0;background:var(--color-surface,var(--color-bg));white-space:nowrap}
+    .cr{color:var(--color-success,#1b7f3b)}.db{color:var(--color-danger,#b3261e)}
+    #msg{min-height:1.3em}#msg.error{color:var(--color-danger)}#msg.ok{color:var(--color-success)}
+    .tabs{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}
+    .tabs button[aria-selected="true"]{font-weight:700;border-color:var(--color-primary,#0A63D1)}
+    .row3{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;align-items:end;margin-bottom:8px}
+    .muted{color:var(--color-text-secondary)}
+    @media print{.noprint,.app-nav,aside{display:none!important}.wrap{max-height:none;overflow:visible}}
+  </style>
+  <link rel="stylesheet" href="../../assets/css/theme.css" />
+</head>
+<body>
+  <div class="app-layout"><main class="main-content"><div class="page-content">
+    <p id="msg" role="status"></p>
+    <div class="tabs noprint" role="tablist">
+      <button class="btn" role="tab" id="tabStmt" aria-selected="true">كشف الحساب</button>
+      <button class="btn" role="tab" id="tabShares" aria-selected="false">نسب الطبيب لكل خدمة</button>
+      <button class="btn" role="tab" id="tabAll" aria-selected="false">مستحقات كل الأطباء</button>
+    </div>
+
+    <section class="panel" id="stmtPanel">
+      <div class="filters noprint">
+        <label>الطبيب <select id="doctor"></select></label>
+        <label>من <input type="date" id="from" /></label>
+        <label>إلى <input type="date" id="to" /></label>
+        <div class="actions"><button class="btn btn-primary" id="load">عرض</button>
+          <button class="btn" id="csv">تصدير Excel</button>
+          <button class="btn" id="print">طباعة</button></div>
+      </div>
+      <h2 id="title"></h2>
+      <div class="metrics" id="metrics"></div>
+      <div class="wrap"><table>
+        <thead><tr><th>التاريخ</th><th>البيان</th><th>الفاتورة</th><th>المريض</th><th>المبلغ الأصلي</th><th>نسبة / قيمة</th><th>مستحق</th><th>مدفوع / مخصوم</th><th>الرصيد</th></tr></thead>
+        <tbody id="rows"></tbody></table></div>
+      <h3>مستحق معلّق (لم يسدده المريض بعد)</h3>
+      <div class="wrap"><table>
+        <thead><tr><th>التاريخ</th><th>الخدمة</th><th>الفاتورة</th><th>المريض</th><th>حصة الطبيب</th><th>المحرَّر</th><th>المعلّق</th></tr></thead>
+        <tbody id="pendRows"></tbody></table></div>
+
+      <div class="noprint" style="margin-top:16px">
+        <h3>صرف للطبيب</h3>
+        <p class="muted">يُنشأ كطلب صرف في الخزنة ويحتاج اعتماد المحاسب (يتطلب وردية مفتوحة). لا يزيد عن الرصيد المتاح.</p>
+        <div class="row3">
+          <label>المبلغ <input type="number" id="payAmount" min="0.01" step="0.01" /></label>
+          <label>السبب <input type="text" id="payReason" value="صرف مستحقات طبيب" /></label>
+          <div class="actions"><button class="btn btn-primary" id="payBtn">طلب صرف</button></div>
+        </div>
+        <h3>مكافأة / خصم يدوي</h3>
+        <div class="row3">
+          <label>النوع <select id="adjKind"><option value="bonus">مكافأة</option><option value="deduction">خصم / جزاء</option></select></label>
+          <label>المبلغ <input type="number" id="adjAmount" min="0.01" step="0.01" /></label>
+          <label>السبب <input type="text" id="adjNote" /></label>
+          <div class="actions"><button class="btn" id="adjBtn">تسجيل</button></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" id="sharesPanel" hidden>
+      <div class="filters">
+        <label>الطبيب <select id="shDoctor"></select></label>
+        <label>نسبة افتراضية للطبيب % <input type="number" id="shDefault" min="0" max="100" step="0.01" placeholder="بدون" /></label>
+        <div class="actions"><button class="btn btn-primary" id="shSave">حفظ</button></div>
+      </div>
+      <p class="muted">الأولوية: إعداد الطبيب للخدمة ← نسبته الافتراضية ← نصيب الطبيب المسجل على الخدمة نفسها. إن لم يوجد شيء لا يُستحق للطبيب شيء.</p>
+      <div class="wrap"><table>
+        <thead><tr><th>الخدمة</th><th>السعر</th><th>نصيب الخدمة العام</th><th>النوع</th><th>القيمة</th><th>حصة الطبيب</th></tr></thead>
+        <tbody id="shRows"></tbody></table></div>
+    </section>
+
+    <section class="panel" id="allPanel" hidden>
+      <div class="wrap"><table>
+        <thead><tr><th>الطبيب</th><th>التخصص</th><th>الرصيد المستحق</th><th>معلّق</th><th></th></tr></thead>
+        <tbody id="allRows"></tbody></table></div>
+    </section>
+  </div></main></div>
+
+  <script src="../../assets/js/i18n.js"></script>
+  <script src="../../assets/js/api.js"></script>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const money = (v) => Number(v || 0).toFixed(2);
+    const day = (d) => (d ? String(d).slice(0, 10) : '');
+    let current = null;
+    function msg(t, err) { const el = $('msg'); el.textContent = t || ''; el.classList.toggle('error', !!err); el.classList.toggle('ok', !!t && !err); }
+    const kindText = { share_release: 'حصة خدمة', share_reversal: 'عكس حصة (استرداد)', payout: 'صرف للطبيب', bonus: 'مكافأة', deduction: 'خصم' };
+    const shareText = (t, v) => (t === 'percent' ? `${Number(v)}%` : t === 'fixed' ? `${money(v)} ج` : '');
+
+    function show(tab) {
+      for (const [id, panel] of [['tabStmt', 'stmtPanel'], ['tabShares', 'sharesPanel'], ['tabAll', 'allPanel']]) {
+        $(id).setAttribute('aria-selected', String(id === tab)); $(panel).hidden = id !== tab;
+      }
+      if (tab === 'tabShares') loadShares();
+      if (tab === 'tabAll') loadAll();
+    }
+    for (const id of ['tabStmt', 'tabShares', 'tabAll']) $(id).addEventListener('click', () => show(id));
+
+    async function loadDoctors() {
+      const docs = await api('/doctor-statement/doctors');
+      const opts = docs.map((d) => html`<option value="${d.id}">${d.name}</option>`).join('');
+      $('doctor').innerHTML = opts; $('shDoctor').innerHTML = opts;
+      return docs;
+    }
+
+    async function loadStatement() {
+      const id = $('doctor').value; if (!id) return;
+      const q = new URLSearchParams(); if ($('from').value) q.set('from', $('from').value); if ($('to').value) q.set('to', $('to').value);
+      try {
+        const s = current = await api(`/doctor-statement/doctors/${id}?${q}`);
+        msg('');
+        $('title').textContent = `كشف حساب ${s.doctor.name}`;
+        const m = s.summary;
+        $('metrics').innerHTML = [
+          ['رصيد أول المدة', m.opening, ''], ['إجمالي المستحق', m.due, ''], ['المدفوع', m.paid, ''],
+          ['عكس وخصومات', m.otherDebits, ''], ['الرصيد الحالي', m.closing, 'bal'], ['معلّق لم يُسدَّد', m.pending, 'pend']
+        ].map(([k, v, c]) => html`<div class="metric ${c}"><b>${money(v)}</b>${k}</div>`).join('');
+        $('rows').innerHTML = s.movements.map((r) => html`<tr>
+          <td>${day(r.date)}</td><td>${r.description}</td><td>${r.invoiceNumber || ''}</td><td>${r.patientName || ''}</td>
+          <td class="num">${r.baseAmount != null ? money(r.baseAmount) : ''}</td><td class="num">${shareText(r.shareType, r.shareValue)}</td>
+          <td class="num cr">${Number(r.credit) ? money(r.credit) : ''}</td><td class="num db">${Number(r.debit) ? money(r.debit) : ''}</td>
+          <td class="num">${money(r.balance)}</td></tr>`).join('') || '<tr><td colspan="9" class="muted">لا حركات في هذه الفترة</td></tr>';
+        $('pendRows').innerHTML = s.pending.map((r) => html`<tr>
+          <td>${day(r.date)}</td><td>${r.description}</td><td>${r.invoiceNumber}</td><td>${r.patientName}</td>
+          <td class="num">${money(r.shareAmount)}</td><td class="num">${money(r.releasedAmount)}</td><td class="num">${money(r.pendingAmount)}</td></tr>`).join('')
+          || '<tr><td colspan="7" class="muted">لا يوجد مستحق معلّق</td></tr>';
+      } catch (e) { msg(errorMessage(e), true); }
+    }
+
+    async function loadAll() {
+      try {
+        const docs = await api('/doctor-statement/doctors');
+        $('allRows').innerHTML = docs.map((d) => html`<tr><td>${d.name}</td><td>${d.jobTitle || ''}</td>
+          <td class="num">${money(d.balance)}</td><td class="num">${money(d.pending)}</td>
+          <td><button class="btn" data-id="${d.id}">عرض الكشف</button></td></tr>`).join('');
+        $('allRows').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
+          $('doctor').value = b.dataset.id; show('tabStmt'); loadStatement();
+        }));
+      } catch (e) { msg(errorMessage(e), true); }
+    }
+
+    let shareState = null;
+    async function loadShares() {
+      const id = $('shDoctor').value; if (!id) return;
+      try {
+        shareState = await api(`/doctor-statement/doctors/${id}/shares`);
+        $('shDefault').value = shareState.doctor.defaultSharePercent ?? '';
+        $('shRows').innerHTML = shareState.services.map((s) => html`<tr data-sid="${s.serviceId}">
+          <td>${s.nameAr}</td><td class="num">${money(s.price)}</td><td>${shareText(s.serviceShareType, s.serviceShareValue) || '—'}</td>
+          <td><select class="t"><option value="">(افتراضي)</option><option value="percent" ${raw(s.shareType === 'percent' ? 'selected' : '')}>نسبة %</option><option value="fixed" ${raw(s.shareType === 'fixed' ? 'selected' : '')}>مبلغ ثابت</option></select></td>
+          <td><input class="v" type="number" min="0" step="0.01" value="${s.shareValue ?? ''}" /></td>
+          <td class="num sh"></td></tr>`).join('');
+        $('shRows').querySelectorAll('tr').forEach((tr) => {
+          const calc = () => {
+            const s = shareState.services.find((x) => x.serviceId === Number(tr.dataset.sid));
+            const t = tr.querySelector('.t').value, v = Number(tr.querySelector('.v').value);
+            tr.querySelector('.sh').textContent = !t || !v ? '' : money(t === 'percent' ? s.price * v / 100 : v);
+          };
+          tr.querySelector('.t').addEventListener('change', calc); tr.querySelector('.v').addEventListener('input', calc); calc();
+        });
+      } catch (e) { msg(errorMessage(e), true); }
+    }
+    $('shDoctor').addEventListener('change', loadShares);
+    $('shSave').addEventListener('click', async () => {
+      const services = [...$('shRows').querySelectorAll('tr')].map((tr) => ({
+        serviceId: Number(tr.dataset.sid), type: tr.querySelector('.t').value, value: tr.querySelector('.v').value
+      })).filter((s) => s.type && s.value !== '');
+      try {
+        await api(`/doctor-statement/doctors/${$('shDoctor').value}/shares`,
+          { defaultPercent: $('shDefault').value, services }, { method: 'PUT', idempotencyKey: crypto.randomUUID() });
+        msg('تم حفظ النسب. تسري على الفواتير الجديدة.'); loadShares();
+      } catch (e) { msg(errorMessage(e), true); }
+    });
+
+    $('load').addEventListener('click', loadStatement);
+    $('doctor').addEventListener('change', loadStatement);
+    $('print').addEventListener('click', () => window.print());
+    $('csv').addEventListener('click', () => {
+      if (!current) return;
+      const cell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const lines = [['التاريخ', 'البيان', 'الفاتورة', 'المريض', 'المبلغ الأصلي', 'مستحق', 'مدفوع/مخصوم', 'الرصيد']];
+      current.movements.forEach((r) => lines.push([day(r.date), r.description, r.invoiceNumber, r.patientName, r.baseAmount, r.credit, r.debit, r.balance]));
+      const blob = new Blob(['\ufeff' + lines.map((l) => l.map(cell).join(',')).join('\n')], { type: 'text/csv;charset=utf-8' });
+      const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `doctor-statement-${current.doctor.id}.csv` });
+      a.click(); URL.revokeObjectURL(a.href);
+    });
+
+    $('payBtn').addEventListener('click', async () => {
+      if (!current) return;
+      try {
+        await api('/cashbox/expenses', { amount: $('payAmount').value, beneficiary: current.doctor.name,
+          reason: $('payReason').value, doctorEmployeeId: current.doctor.id }, { idempotencyKey: crypto.randomUUID() });
+        msg('تم إرسال طلب الصرف للمحاسب للاعتماد'); $('payAmount').value = '';
+      } catch (e) { msg(errorMessage(e), true); }
+    });
+    $('adjBtn').addEventListener('click', async () => {
+      if (!current) return;
+      try {
+        await api(`/doctor-statement/doctors/${current.doctor.id}/adjustments`,
+          { kind: $('adjKind').value, amount: $('adjAmount').value, note: $('adjNote').value }, { idempotencyKey: crypto.randomUUID() });
+        msg('تم التسجيل'); $('adjAmount').value = ''; $('adjNote').value = ''; loadStatement();
+      } catch (e) { msg(errorMessage(e), true); }
+    });
+
+    loadDoctors().then(loadStatement).catch((e) => msg(errorMessage(e), true));
+    document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
+  </script>
+</body>
+</html>
