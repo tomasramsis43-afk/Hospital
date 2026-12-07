@@ -76,9 +76,8 @@
                 <div class="field"><label>المسمى</label><input id="title" maxlength="120" /></div>
                 <div class="field"><label>الهاتف</label><input id="phone" maxlength="30" /></div>
                 <div class="field"><label for="staffCategory">الفئة</label><select id="staffCategory"></select></div>
-                <div class="field"><label>التخصصات (افصل بفاصلة — من قائمة النظام)</label>
-                  <input id="specialties" list="specialtyList" maxlength="500" placeholder="باطنة، أطفال" />
-                  <datalist id="specialtyList"></datalist>
+                <div class="field"><label>التخصصات (من قائمة النظام)</label>
+                  <div id="specialtiesPicker"></div>
                 </div>
                 <div class="field"><label>الراتب الأساسي</label><input id="salary" type="number" min="0" step="0.01" value="0" /></div>
               </div>
@@ -244,6 +243,9 @@
     const msg = (t, err) => { $('msg').textContent = t || ''; $('msg').className = 'msg' + (err ? ' error' : ''); };
     let employees = [];
     let fileEmployee = null;
+    let specialtyNames = [];
+    const specPicker = Edit.multiSelect({ options: [], placeholder: 'اختر التخصصات' });
+    $('specialtiesPicker').append(specPicker.el);
 
     async function refreshEmployeeFile() {
       if (!fileEmployee) return;
@@ -608,7 +610,7 @@
                 { key: 'department', label: 'القسم', required: true, maxLength: 80 },
                 { key: 'jobTitle', label: 'الوظيفة', maxLength: 120 },
                 { key: 'staffCategory', label: 'الفئة', type: 'select', options: STAFF_ORDER.map((k) => [k, STAFF_LABELS[k]]) },
-                { key: 'specialties', label: 'التخصصات', type: 'tags', hint: 'أدخل تخصصًا أو أكثر' },
+                { key: 'specialties', label: 'التخصصات', type: 'multiselect', options: specialtyNames.map((n) => [n, n]), placeholder: 'اختر التخصصات', hint: 'يمكن اختيار أكثر من تخصص' },
                 { key: 'phone', label: 'الهاتف', type: 'tel', maxLength: 30 },
                 { key: 'hireDate', label: 'تاريخ التعيين', type: 'date' },
                 { key: 'baseSalary', label: 'الراتب الأساسي', type: 'number' },
@@ -755,12 +757,12 @@
           baseSalary: Number($('salary').value || 0),
           staffCategory: $('staffCategory').value,
           isDoctor: $('staffCategory').value === 'doctor',
-          specialties: $('specialties').value.split(/[,،]/).map((x) => x.trim()).filter(Boolean)
+          specialties: specPicker.getValue()
         });
         msg(`تم حفظ الموظف · ${created.employeeCode}. أكمل بياناته الشخصية من الملف أدناه`);
         ev.target.reset();
         $('dept').value = 'عام';
-        $('staffCategory').value = 'admin'; $('specialties').value = '';
+        $('staffCategory').value = 'admin'; specPicker.setValue([]);
         await loadEmployees();
         await openEmployeeFile(created);
       } catch (e) { msg(e.message, true); }
@@ -853,9 +855,9 @@
       async function loadSpecialtyList() {
         try {
           const list = await api('/specialties');
-          const dl = $('specialtyList');
-          if (!dl || !Array.isArray(list)) return;
-          dl.replaceChildren(...list.map((s) => { const o = document.createElement('option'); o.value = s; return o; }));
+          if (!Array.isArray(list)) return;
+          specialtyNames = list;
+          specPicker.setOptions(list);
         } catch (_) {}
       }
       await loadSpecialtyList();
