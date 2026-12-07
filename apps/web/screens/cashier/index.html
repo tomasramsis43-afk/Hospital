@@ -140,8 +140,9 @@
               </div>
               <div id="cbExpense" hidden>
                 <p class="muted">الصرف لا يتم إلا بعد اعتماد المحاسب. الطلب يبقى معلقاً حتى يُبَتّ فيه.</p>
-                <div class="field"><label for="cbExpAccount">بند المصروف</label><select id="cbExpAccount"></select></div>
-                <div class="field"><label for="cbBeneficiary">المستفيد</label><input id="cbBeneficiary" maxlength="200" autocomplete="off" /></div>
+                <div class="field"><label for="cbDoctor">صرف لطبيب (يُخصم من كشف حسابه بعد الاعتماد)</label><select id="cbDoctor"></select></div>
+                <div class="field" id="cbAccountField"><label for="cbExpAccount">بند المصروف</label><select id="cbExpAccount"></select></div>
+                <div class="field" id="cbBeneficiaryField"><label for="cbBeneficiary">المستفيد</label><input id="cbBeneficiary" maxlength="200" autocomplete="off" /></div>
                 <div class="field"><label for="cbExpAmount">المبلغ</label><input id="cbExpAmount" inputmode="decimal" /></div>
                 <div class="field"><label for="cbReason">سبب الصرف</label><input id="cbReason" maxlength="500" autocomplete="off" /></div>
                 <div class="actions"><button class="btn btn-primary" type="button" id="cbRequestBtn">إرسال للمحاسب للاعتماد</button></div>
@@ -693,7 +694,18 @@
       if (prevItem) $('cbItem').value = prevItem;
       if (prevAcc) $('cbExpAccount').value = prevAcc;
       if (!items.length) $('cbItem').replaceChildren(new Option('لا توجد بنود — اطلب من المحاسبة إضافتها', ''));
+      const prevDoc = $('cbDoctor').value;
+      const doctors = await api('/cashbox/doctors').catch(() => []);
+      $('cbDoctor').replaceChildren(new Option('— مصروف عادي (ليس لطبيب) —', ''), ...doctors.map((d) => new Option(d.name, d.id)));
+      if (prevDoc) $('cbDoctor').value = prevDoc;
+      syncDoctorPayout();
       await Promise.all([loadReceipts(), loadMyExpenses()]);
+    }
+    // A doctor payout is settled against the doctor's account, so the expense account and beneficiary are not typed.
+    function syncDoctorPayout() {
+      const isDoc = !!$('cbDoctor').value;
+      $('cbAccountField').hidden = isDoc;
+      $('cbBeneficiaryField').hidden = isDoc;
     }
     async function loadReceipts() {
       const box = $('cbReceipts'); box.replaceChildren();
@@ -713,7 +725,7 @@
       for (const e of list.slice(0, 30)) {
         const sub = `${e.requestNumber} · ${e.reason}${e.decisionNote ? ` — ${e.decisionNote}` : ''}`;
         const cls = { pending: 'status-sent', approved: 'status-paid', rejected: 'status-returned', cancelled: 'status-voided' }[e.status];
-        const { row, right } = cbRow(`${money(e.amount)} ج.م · ${e.beneficiary}`, sub, expenseStatus[e.status], cls);
+        const { row, right } = cbRow(`${money(e.amount)} ج.م · ${e.beneficiary}${e.doctorEmployeeId ? ' (صرف طبيب)' : ''}`, sub, expenseStatus[e.status], cls);
         if (e.status === 'pending') {
           const cancel = Object.assign(document.createElement('button'), { type: 'button', className: 'btn', textContent: 'إلغاء الطلب' });
           cancel.style.marginInlineStart = '8px';
@@ -727,6 +739,7 @@
       }
       if (!list.length) box.append(Object.assign(document.createElement('div'), { className: 'muted', textContent: 'لا طلبات صرف' }));
     }
+    $('cbDoctor').addEventListener('change', syncDoctorPayout);
     $('cbTabIncome').addEventListener('click', () => cbTab('income'));
     $('cbTabExpense').addEventListener('click', () => cbTab('expense'));
     $('cbCollectBtn').addEventListener('click', (e) => run(e.currentTarget, async () => {
@@ -745,15 +758,19 @@
     }));
     $('cbRequestBtn').addEventListener('click', (e) => run(e.currentTarget, async () => {
       if (!shift) throw new Error('افتح وردية أولاً قبل طلب الصرف');
-      if (!$('cbBeneficiary').value.trim()) throw new Error('اكتب اسم المستفيد');
+      const doctorId = Number($('cbDoctor').value) || null;
+      const doctorName = doctorId ? $('cbDoctor').selectedOptions[0].textContent : '';
+      if (!doctorId && !$('cbBeneficiary').value.trim()) throw new Error('اكتب اسم المستفيد');
       if (!$('cbReason').value.trim()) throw new Error('اكتب سبب الصرف');
       if (!(Number($('cbExpAmount').value) > 0)) throw new Error('اكتب مبلغاً صحيحاً');
       const r = await api('/cashbox/expenses', {
-        amount: String($('cbExpAmount').value), beneficiary: $('cbBeneficiary').value.trim(),
-        reason: $('cbReason').value.trim(), expenseAccount: $('cbExpAccount').value || undefined
+        amount: String($('cbExpAmount').value),
+        beneficiary: doctorId ? doctorName : $('cbBeneficiary').value.trim(),
+        reason: $('cbReason').value.trim(),
+        ...(doctorId ? { doctorEmployeeId: doctorId } : { expenseAccount: $('cbExpAccount').value || undefined })
       }, { idempotencyKey: newKey() });
       notify(`أُرسل الطلب ${r.requestNumber} للمحاسب`);
-      $('cbBeneficiary').value = ''; $('cbReason').value = ''; $('cbExpAmount').value = '';
+      $('cbBeneficiary').value = ''; $('cbReason').value = ''; $('cbExpAmount').value = ''; $('cbDoctor').value = ''; syncDoctorPayout();
       await Promise.all([loadShift(), loadMyExpenses()]);
     }));
     if (canCashbox) {

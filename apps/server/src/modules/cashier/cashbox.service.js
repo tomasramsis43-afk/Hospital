@@ -228,7 +228,17 @@ async function decideExpense(id, { decision, note, expenseAccount }, user) {
   }, user);
 }
 
+/** Doctors the treasury can pay out to: names only (balances are for the accountant; the server checks the balance on request). */
+async function listPayableDoctors(user) {
+  requireDb();
+  const { rows } = await getPool().query(
+    'SELECT id, full_name, employee_code FROM employees WHERE branch_id = $1 AND is_doctor AND is_active ORDER BY full_name',
+    [branchOf(user)]);
+  return rows.map((r) => ({ id: r.id, name: r.full_name, code: r.employee_code }));
+}
+
 module.exports = {
+  listPayableDoctors,
   listIncomeItems, saveIncomeItem, listExpenseAccounts,
   collectOtherIncome, listReceipts,
   requestExpense, listExpenses, cancelExpense, decideExpense
