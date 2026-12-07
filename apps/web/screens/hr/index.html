@@ -20,7 +20,11 @@
     .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; }
     .field { margin: 0; }
     .field label { display: block; font-size: 0.78rem; color: var(--color-text-muted); margin-bottom: 4px; }
-    .field input, .field select { padding: 8px; border: 1px solid var(--color-border); border-radius: 8px; font: inherit; background: var(--color-bg); color: var(--color-text-primary); }
+    .field input, .field select { width: 100%; box-sizing: border-box; min-height: 40px; padding: 8px 10px; border: 1px solid var(--color-border-strong, #b8c0cc); border-radius: 8px; font: inherit; background: var(--color-surface, #fff); color: var(--color-text-primary); }
+    .field input:hover, .field select:hover { border-color: var(--color-accent, #0a63d1); background: var(--color-surface, #fff); }
+    .field input:focus, .field select:focus { background: var(--color-surface, #fff); border-color: var(--color-accent, #0a63d1); box-shadow: 0 0 0 3px var(--color-accent-soft, rgba(10,99,209,.15)); outline: none; }
+    .field input::placeholder { color: var(--color-text-muted); opacity: .8; }
+    .row > .field { flex: 1 1 190px; min-width: 0; }
     #empList { display: flex; flex-direction: column; gap: var(--space-4); max-height: none; overflow: visible; }
     #empList > * { flex-shrink: 0; }
     #empList table { margin: 0; }
