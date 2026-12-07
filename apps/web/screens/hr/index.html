@@ -525,7 +525,7 @@
     $('shDept').addEventListener('change', () => loadRoster().catch((e) => shErr(e.message)));
     $('shManage').onclick = () => { $('shTemplates').hidden = !$('shTemplates').hidden; };
     $('shCopy').onclick = async () => {
-      if (!confirm('نسخ جدول هذا الأسبوع للأسبوع القادم؟ الأيام اللي فيها ورديات موجودة أو إجازات معتمدة ما بتتغيرش.')) return;
+      if (!(await HospitalEdit.confirm({ title: 'نسخ الجدول', message: 'نسخ جدول هذا الأسبوع للأسبوع القادم؟ الأيام اللي فيها ورديات موجودة أو إجازات معتمدة ما بتتغيرش.', confirmLabel: 'نسخ' }))) return;
       try {
         const r = await api('/hr/shifts/copy-week', { weekStart: shWeek });
         msg(`تم نسخ ${r.copied} وردية للأسبوع القادم`);
