@@ -144,9 +144,18 @@
                 </div>
                 <button class="btn" type="button" id="editPatient">تعديل البيانات</button>
                 <button class="btn" type="button" id="printPatientCard">طباعة البطاقة</button>
+                <button class="btn" type="button" id="linkContract">التعاقد</button>
                 <button class="btn" type="button" id="clearPatient">تغيير</button>
                 <a class="btn" id="openFile" href="#">ملف المريض</a>
               </div>
+              <form id="contractForm" class="field-row" hidden>
+                <div class="field"><label>جهة التعاقد</label><select name="contractId" id="contractSelect" required></select></div>
+                <div class="field"><label>رقم العضوية / الكارنيه</label><input name="membershipNumber" maxlength="100" /></div>
+                <div class="actions">
+                  <button class="btn btn-primary" type="submit">حفظ التعاقد</button>
+                  <button class="btn" type="button" id="cancelContract">إلغاء</button>
+                </div>
+              </form>
               <form id="newPatient" hidden>
                 <div class="field-row">
                   <div class="field"><label>الاسم الكامل *</label><input name="fullName" required maxlength="200" /></div>
@@ -376,6 +385,36 @@
       } catch (_) { /* no contract */ }
       renderDraft();
       renderVisitSummary();
+    }
+
+    async function openContractForm() {
+      if (!patient) throw new Error('اختر المريض أولاً');
+      const list = (await api('/contracts')) || [];
+      const today = new Date().toISOString().slice(0, 10);
+      const valid = list.filter((c) => c.active && String(c.endDate).slice(0, 10) >= today);
+      const sel = $('contractSelect');
+      sel.replaceChildren();
+      valid.forEach((c) => {
+        const o = document.createElement('option');
+        o.value = c.id;
+        o.textContent = `${c.companyName} · ${c.contractNumber} (${c.coveragePercent}%)`;
+        sel.append(o);
+      });
+      if (!valid.length) throw new Error('لا توجد عقود سارية، أضف عقداً من شاشة التعاقدات');
+      $('contractForm').hidden = false;
+    }
+
+    async function saveContract(e) {
+      e.preventDefault();
+      const f = e.currentTarget;
+      await api('/contracts/link-patient', {
+        patientId: patient.id,
+        contractId: Number(f.contractId.value),
+        membershipNumber: f.membershipNumber.value.trim() || undefined
+      });
+      f.hidden = true; f.reset();
+      await setPatient(patient);
+      notify('تم ربط المريض بالتعاقد');
     }
 
     async function editPatient() {
@@ -1305,6 +1344,9 @@
     });
     $('clearPatient').addEventListener('click', () => setPatient(null));
     $('editPatient').addEventListener('click', (e) => run(e.currentTarget, editPatient));
+    $('linkContract').addEventListener('click', (e) => run(e.currentTarget, openContractForm));
+    $('cancelContract').addEventListener('click', () => { $('contractForm').hidden = true; });
+    $('contractForm').addEventListener('submit', (e) => run(null, () => saveContract(e)));
     $('printPatientCard').addEventListener('click', (e) => run(e.currentTarget, printPatientCard));
     $('cancelEditInv').addEventListener('click', () => { endInvoiceEdit(); notify('أُلغي تعديل الفاتورة'); });
     $('toggleNew').addEventListener('click', () => { $('newPatient').hidden = !$('newPatient').hidden; });
