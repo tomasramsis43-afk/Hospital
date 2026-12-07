@@ -186,7 +186,6 @@
               <div class="field-row">
                 <div class="field"><label for="visitSpecFilter">التخصص</label><select id="visitSpecFilter"></select></div>
                 <div class="field"><label for="visitDoctor">الطبيب</label><select id="visitDoctor"></select></div>
-                <div class="field"><label for="visitSpecialty">تخصص الزيارة</label><select id="visitSpecialty" disabled></select></div>
               </div>
               <div class="cdays" id="clinicDays" hidden aria-label="أطباء العيادة اليوم والأيام القادمة"></div>
               <div class="field-row">
@@ -705,7 +704,7 @@
 
     let visitDoctors = [];
     function visitService() {
-      const specialty = $('visitSpecialty').value;
+      const specialty = $('visitSpecFilter').value;
       if (!specialty) return null;
       return services.find((s) => s.category === 'clinic' && s.visitKind === $('visitKind').value && s.specialty === specialty) || null;
     }
@@ -717,19 +716,6 @@
     }
     function showDoctorDetails() {
       const doctor = visitDoctors.find((d) => d.key === $('visitDoctor').value);
-      let specialties = [...new Set((doctor?.specialties || []).map((s) => String(s).trim()).filter(Boolean))];
-      const sel = $('visitSpecialty');
-      const prev = sel.value;
-      const want = ($('visitSpecFilter').value || '').trim();
-      // If doctor has no specialties on profile, still allow the filtered/common specialty for the visit
-      if (!specialties.length && want) specialties = [want];
-      if (!specialties.length) specialties = [...new Set((services || []).filter((s) => s.category === 'clinic' && s.specialty).map((s) => s.specialty))];
-      if (!specialties.length) specialties = SPECIALTIES.slice();
-      sel.replaceChildren(...specialties.map((s) => new Option(s, s)));
-      if (want && specialties.includes(want)) sel.value = want;
-      else if (prev && specialties.includes(prev)) sel.value = prev;
-      else if (specialties.length) sel.value = specialties[0];
-      sel.disabled = specialties.length <= 1;
       if (!doctor) $('visitDate').value = '';
       else if (visitMode === 'now' || !$('visitDate').value) $('visitDate').value = new Date().toLocaleDateString('en-CA');
       showVisitPrice();
@@ -784,24 +770,19 @@
     }
     function renderDoctorOptions() {
       const spec = ($('visitSpecFilter').value || '').trim();
-      // All HR doctors; matching specialty first so reception always sees the HR list
+      // Doctors appear only after a specialty is chosen, and only those assigned to it
       const norm = (arr) => (arr || []).map((x) => String(x).trim()).filter(Boolean);
-      let docs = visitDoctors.slice();
-      if (spec) {
-        const matched = docs.filter((d) => norm(d.specialties).includes(spec));
-        const rest = docs.filter((d) => !norm(d.specialties).includes(spec));
-        docs = matched.concat(rest);
-      }
+      const docs = spec ? visitDoctors.filter((d) => norm(d.specialties).includes(spec)) : [];
+      const placeholder = !spec ? '— اختر التخصص أولاً —' : docs.length ? '— اختر الطبيب —' : 'لا أطباء في هذا التخصص';
       $('visitDoctor').replaceChildren(
-        new Option(docs.length ? '— اختر الطبيب —' : 'لا أطباء في HR — أضِف من الموارد البشرية', ''),
+        new Option(placeholder, ''),
         ...docs.map((d) => {
-          const specs = norm(d.specialties);
-          const tag = specs.length ? ' — ' + specs.join('، ') : ' — بدون تخصص';
-          const o = new Option(d.fullName + tag, d.key);
+          const o = new Option(d.fullName, d.key);
           o.dataset.name = d.fullName;
           return o;
         })
       );
+      $('visitDoctor').disabled = !docs.length;
       showDoctorDetails();
       loadClinicDays().catch(() => {});
     }
@@ -949,7 +930,7 @@
       const date = $('visitDate').value;
       if (!provider || !date) { $('slotHint').textContent = 'اختر الطبيب والتاريخ لعرض الأوقات المتاحة'; return; }
       const [providerType, rawId] = provider.split(':');
-      const specialty = encodeURIComponent($('visitSpecialty').value || $('visitSpecFilter').value || 'عام');
+      const specialty = encodeURIComponent($('visitSpecFilter').value || 'عام');
       const doctorParam = providerType === 'employee'
         ? `doctorEmployeeId=${encodeURIComponent(rawId)}&specialty=${specialty}`
         : `doctorId=${encodeURIComponent(rawId)}&specialty=${specialty}`;
@@ -998,7 +979,7 @@
       if (!selectedSlot) throw new Error('اختر وقتاً متاحاً من الجدول');
       const [providerType, rawId] = $('visitDoctor').value.split(':');
       await api('/appointments', {
-        patientId: patient.id, specialty: $('visitSpecialty').value,
+        patientId: patient.id, specialty: $('visitSpecFilter').value,
         ...(providerType === 'employee' ? { doctorEmployeeId: Number(rawId) } : { doctorId: Number(rawId) }),
         scheduledAt: selectedSlot.startsAt
       });
@@ -1094,7 +1075,7 @@
       const inv = await api('/invoices', {
         patientId: patient.id,
         ...(providerType === 'employee' ? { doctorEmployeeId: Number(rawId) } : { doctorId: Number(rawId) }),
-        specialty: $('visitSpecialty').value,
+        specialty: $('visitSpecFilter').value,
         items: [{ serviceId: service.id, quantity: 1 }]
       }, { idempotencyKey: newKey() });
       notify(`تم إرسال ${inv.invoiceNumber} للخزنة · ${patient.fullName} · ${money(inv.total)}`);
@@ -1370,7 +1351,6 @@
       }
     });
     $('visitDoctor').addEventListener('change', () => { showDoctorDetails(); renderClinicDays(); });
-    $('visitSpecialty').addEventListener('change', showVisitPrice);
     $('visitKind').addEventListener('change', showVisitPrice);
     $('consultForm').addEventListener('submit', (e) => {
       e.preventDefault();
