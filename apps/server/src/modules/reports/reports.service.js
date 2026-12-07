@@ -17,7 +17,7 @@ const branchOf = (user) => user?.branchId || 1;
 const isoDate = (value, fallback) => {
   const s = String(value || '');
   if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
-  return fallback || new Date().toLocaleDateString('en-CA');
+  return fallback || new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
 };
 
 async function dailyRevenueReport(date, user) {
@@ -147,7 +147,7 @@ async function stockAlertsReport(user) {
 async function kpis(user) {
   requireDb();
   const branchId = branchOf(user);
-  const today = new Date().toLocaleDateString('en-CA');
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
   const pool = getPool();
   const [
     newPatients,

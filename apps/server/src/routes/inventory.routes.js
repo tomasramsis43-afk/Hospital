@@ -20,7 +20,7 @@ function registerInventoryRoutes(r) {
   }));
   r.get('/inventory/expiring', authenticate, requirePermission('inventory:read'), wrap(async (req, res) => {
     const withinDays = req.query.days ? parseInt(req.query.days, 10) : 90;
-    res.json(await inventory.getExpiringItems(withinDays));
+    res.json(await inventory.getExpiringItems(withinDays, req.user));
   }));
 }
 

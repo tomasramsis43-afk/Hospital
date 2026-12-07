@@ -173,9 +173,9 @@ async function getPatientResults(patientId, limit = 20, user) {
   const { rows } = await getPool().query(
     `SELECT r.*, u.full_name AS entered_by_name
        FROM lab_results r LEFT JOIN users u ON u.id = r.entered_by
-      WHERE r.patient_id = $1
+      WHERE r.patient_id = $1 AND r.branch_id = $3
       ORDER BY r.entered_at DESC LIMIT $2`,
-    [patientId, Math.min(Number(limit) || 20, 100)]);
+    [patientId, Math.min(Number(limit) || 20, 100), branchOf(user)]);
   if (user) await audit.recordAccess(user, [patientId], 'lab.result.view');
   return rows.map(rowToResult);
 }

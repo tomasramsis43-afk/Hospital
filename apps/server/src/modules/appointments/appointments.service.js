@@ -64,12 +64,12 @@ async function book(data, user) {
   const branchId = user?.branchId || 1;
   try {
     const created = await withTransaction(async (client) => {
-      const pat = await client.query('SELECT id FROM patients WHERE id = $1 AND is_active = true', [patientId]);
+      const pat = await client.query('SELECT id FROM patients WHERE id = $1 AND branch_id = $2 AND is_active = true', [patientId, branchId]);
       if (!pat.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'المريض غير موجود', 404);
       let doctor = null;
       if (doctorId) {
         const doc = await client.query(
-          "SELECT id, full_name FROM users WHERE id = $1 AND is_active = true AND 'doctor' = ANY(roles)", [doctorId]);
+          "SELECT id, full_name FROM users WHERE id = $1 AND branch_id = $2 AND is_active = true AND 'doctor' = ANY(roles)", [doctorId, branchId]);
         doctor = doc.rows[0];
         if (!doctor) throw new AppError(ErrorCodes.NOT_FOUND, 'الطبيب غير موجود', 404);
         await assertDoctorPresent(client, doctorId, start);
@@ -183,8 +183,8 @@ async function setStatus(id, from, to, { reason = null, event, action }, user) {
       throw new AppError(ErrorCodes.CONFLICT, 'حالة الموعد لا تسمح بهذا الإجراء', 409, { status: row.status });
     }
     const { rows } = await client.query(
-      `UPDATE appointments SET status = $2, cancel_reason = $3, updated_at = NOW() WHERE id = $1 RETURNING *`,
-      [id, to, reason]);
+      `UPDATE appointments SET status = $2, cancel_reason = $3, updated_at = NOW() WHERE id = $1 AND branch_id = $4 RETURNING *`,
+      [id, to, reason, user?.branchId || 1]);
     await audit.record(client, { user, action, entity: 'appointment', entityId: id,
       before: { status: from }, after: { status: to, reason } });
     await outbox.enqueue(client, event, { appointmentId: id, patientId: row.patient_id, reason });
@@ -284,7 +284,7 @@ async function checkIn(id, user) {
       [row.patient_id, row.specialty, row.doctor_id, row.doctor_employee_id, row.notes, row.branch_id, userId(user), queueNumber]);
     const visit = v.rows[0];
     await client.query(
-      "UPDATE appointments SET status = 'checked_in', visit_id = $2, updated_at = NOW() WHERE id = $1", [id, visit.id]);
+      "UPDATE appointments SET status = 'checked_in', visit_id = $2, updated_at = NOW() WHERE id = $1 AND branch_id = $3", [id, visit.id, row.branch_id]);
     await audit.record(client, { user, action: 'appointment.check_in', entity: 'appointment', entityId: id,
       after: { visitId: visit.id, queueNumber } });
     await outbox.enqueue(client, DomainEvents.APPOINTMENT_CHECKED_IN, {

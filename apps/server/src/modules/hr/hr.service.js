@@ -299,6 +299,9 @@ async function upsertEmployee(data, user) {
   return withTransaction(async (client) => {
     if (!id && !employeeCode) employeeCode = await nextEmployeeCode(client, branchOf(user));
     if (userId) {
+      const linkedUser = await client.query(
+        'SELECT id FROM users WHERE id = $1 AND branch_id = $2', [userId, branchOf(user)]);
+      if (!linkedUser.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'حساب المستخدم غير موجود في هذا الفرع', 404);
       const taken = await client.query(
         `SELECT id FROM employees WHERE user_id = $1 AND id IS DISTINCT FROM $2
             AND NOT (branch_id = $3 AND employee_code = $4)`,

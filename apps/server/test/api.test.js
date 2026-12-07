@@ -151,6 +151,249 @@ test('patient flow writes audit and access logs', async () => {
   assert.strictEqual(rows.length, 1);
 });
 
+test('public online appointment requests are validated before persistence', async () => {
+  const before = await getPool().query('SELECT COUNT(*)::int AS n FROM online_appointment_requests');
+  const invalid = await call('/api/appointments/online', {
+    fullName: 'Test Request', phone: 'not-a-phone', specialty: 'باطنة'
+  });
+  assert.strictEqual(invalid.status, 400);
+  const afterInvalid = await getPool().query('SELECT COUNT(*)::int AS n FROM online_appointment_requests');
+  assert.strictEqual(afterInvalid.rows[0].n, before.rows[0].n);
+
+  const valid = await call('/api/appointments/online', {
+    fullName: 'Valid Online Booking', phone: '+201022223333', specialty: 'باطنة'
+  });
+  assert.strictEqual(valid.status, 201);
+  const afterValid = await getPool().query('SELECT COUNT(*)::int AS n FROM online_appointment_requests');
+  assert.strictEqual(afterValid.rows[0].n, before.rows[0].n + 1);
+});
+
+test('patient records cannot be read across branches', async () => {
+  const branchResult = await getPool().query(
+    `INSERT INTO branches (name, code) VALUES ('Test Branch 2', 'TEST-BRANCH-2')
+     ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name RETURNING id`);
+  const branch2Id = branchResult.rows[0].id;
+  await auth.createUser({
+    username: 'branch2-reception', password, fullName: 'Branch 2 Reception',
+    roles: ['reception'], branchId: branch2Id
+  });
+  await auth.createUser({
+    username: 'branch1-reception', password, fullName: 'Branch 1 Reception',
+    roles: ['reception'], branchId: 1
+  });
+  const branch2Token = (await login('branch2-reception')).body.token;
+  const branch1Token = (await login('branch1-reception')).body.token;
+  assert.ok(branch2Token);
+  assert.ok(branch1Token);
+
+  const created = await call('/api/patients', {
+    fullName: 'Branch Two Confidential Patient', phone: '01022223333'
+  }, branch2Token);
+  assert.strictEqual(created.status, 201);
+  const branch1Patient = await call('/api/patients', {
+    fullName: 'Branch One Patient', phone: '01022223334'
+  }, branch1Token);
+  assert.strictEqual(branch1Patient.status, 201);
+  const branch1Visit = await call('/api/visits', { patientId: branch1Patient.body.id, specialty: 'باطنة' }, branch1Token);
+  assert.strictEqual(branch1Visit.status, 201);
+  await getPool().query(
+    "INSERT INTO beds (code, ward, status, branch_id) VALUES ('TEST-B2-01', 'Test Ward', 'available', $1) ON CONFLICT (code) DO UPDATE SET branch_id = EXCLUDED.branch_id, status = 'available'",
+    [branch2Id]);
+  const branch2Bed = await getPool().query("SELECT id FROM beds WHERE code = 'TEST-B2-01'");
+  await auth.createUser({
+    username: 'branch2-medical-director', password, fullName: 'Branch 2 Medical Director',
+    roles: ['medical_director'], branchId: branch2Id
+  });
+  const branch2AdminToken = (await login('branch2-medical-director')).body.token;
+  const crossBranchAdmission = await call('/api/admissions', {
+    patientId: created.body.id, visitId: branch1Visit.body.id,
+    bedId: branch2Bed.rows[0].id, diagnosis: 'isolation test'
+  }, branch2AdminToken);
+  assert.strictEqual(crossBranchAdmission.status, 404);
+
+  await auth.createUser({
+    username: 'branch2-supervisor', password, fullName: 'Branch 2 Supervisor',
+    roles: ['reception_supervisor'], branchId: branch2Id
+  });
+  const branch2SupervisorToken = (await login('branch2-supervisor')).body.token;
+  await auth.createUser({
+    username: 'branch2-doctor', password, fullName: 'Branch 2 Doctor',
+    roles: ['doctor'], branchId: branch2Id
+  });
+  await auth.createUser({
+    username: 'branch1-doctor', password, fullName: 'Branch 1 Doctor',
+    roles: ['doctor'], branchId: 1
+  });
+  const branch2DoctorToken = (await login('branch2-doctor')).body.token;
+  const branch1DoctorToken = (await login('branch1-doctor')).body.token;
+
+  const future = new Date(Date.now() + 86400e3).toISOString();
+  assert.strictEqual((await call('/api/appointments', {
+    patientId: created.body.id, specialty: 'باطنة', scheduledAt: future
+  }, branch1Token)).status, 404);
+  assert.strictEqual((await call('/api/appointments', {
+    patientId: branch1Patient.body.id, specialty: 'باطنة', doctorId: (await getPool().query("SELECT id FROM users WHERE username = 'branch2-doctor'")).rows[0].id,
+    scheduledAt: future
+  }, branch1Token)).status, 404);
+  assert.strictEqual((await call('/api/er/tickets', {
+    patientId: created.body.id, complaint: 'cross branch patient'
+  }, branch1Token)).status, 404);
+  assert.strictEqual((await call('/api/er/tickets', {
+    patientId: branch1Patient.body.id, visitId: 999999, complaint: 'cross branch visit'
+  }, branch1Token)).status, 404);
+
+  const branch2DoctorId = (await getPool().query("SELECT id FROM users WHERE username = 'branch2-doctor'")).rows[0].id;
+  const visit = await call('/api/visits', { patientId: created.body.id, specialty: 'باطنة', doctorId: branch2DoctorId }, branch2Token);
+  assert.strictEqual(visit.status, 201);
+  assert.strictEqual((await call('/api/er/tickets', {
+    patientId: branch1Patient.body.id, visitId: visit.body.id, complaint: 'visit belongs to another branch'
+  }, branch1Token)).status, 404);
+  const note = await call('/api/emr/notes', {
+    visitId: visit.body.id, chiefComplaint: 'Confidential branch 2 note'
+  }, branch2DoctorToken);
+  assert.strictEqual(note.status, 201);
+  const order = await call('/api/emr/orders', {
+    visitId: visit.body.id, orderType: 'lab', items: [{ name: 'CBC', code: 'CBC' }]
+  }, branch2DoctorToken);
+  assert.strictEqual(order.status, 201);
+  const crossBranchAttachment = await call('/api/emr/attachments', {
+    patientId: created.body.id, visitId: visit.body.id, noteId: note.body.id,
+    fileName: 'foreign.pdf', storageKey: 'branch-two/foreign.pdf'
+  }, branch1DoctorToken);
+  assert.strictEqual(crossBranchAttachment.status, 404);
+  const ownAttachment = await call('/api/emr/attachments', {
+    patientId: created.body.id, visitId: visit.body.id, noteId: note.body.id,
+    fileName: 'own.pdf', storageKey: 'branch-two/own.pdf'
+  }, branch2DoctorToken);
+  assert.strictEqual(ownAttachment.status, 201);
+
+  assert.strictEqual((await call(`/api/visits/${visit.body.id}`, null, branch1Token)).status, 404);
+  assert.strictEqual((await call(`/api/visits/${visit.body.id}/encounter`, null, branch1DoctorToken)).status, 404);
+  const patientNotes = await call(`/api/patients/${created.body.id}/notes`, null, branch1DoctorToken);
+  assert.strictEqual(patientNotes.status, 200);
+  assert.strictEqual(patientNotes.body.length, 0);
+  const visitNotes = await call(`/api/visits/${visit.body.id}/notes`, null, branch1DoctorToken);
+  assert.strictEqual(visitNotes.status, 200);
+  assert.strictEqual(visitNotes.body.length, 0);
+  const visitOrders = await call(`/api/visits/${visit.body.id}/orders`, null, branch1DoctorToken);
+  assert.strictEqual(visitOrders.status, 200);
+  assert.strictEqual(visitOrders.body.length, 0);
+  assert.strictEqual((await call(`/api/orders/${order.body.id}`, null, branch1DoctorToken)).status, 404);
+
+  await auth.createUser({
+    username: 'branch2-lab-tech', password, fullName: 'Branch 2 Lab',
+    roles: ['lab_tech'], branchId: branch2Id
+  });
+  await auth.createUser({
+    username: 'branch2-rad-tech', password, fullName: 'Branch 2 Radiology',
+    roles: ['radiology_tech'], branchId: branch2Id
+  });
+  const branch2LabToken = (await login('branch2-lab-tech')).body.token;
+  const branch2RadToken = (await login('branch2-rad-tech')).body.token;
+  const labOrder = await call('/api/emr/orders', {
+    visitId: visit.body.id, orderType: 'lab', items: [{ name: 'CBC', code: 'CBC' }]
+  }, branch2DoctorToken);
+  assert.strictEqual(labOrder.status, 201);
+  await call(`/api/orders/${labOrder.body.id}/status`, { status: 'paid' }, branch2DoctorToken);
+  const sample = await call('/api/lab/samples', { orderId: labOrder.body.id }, branch2LabToken);
+  assert.strictEqual(sample.status, 201);
+  const labResult = await call('/api/lab/results', {
+    orderId: labOrder.body.id, tests: [{ name: 'Hemoglobin', value: '13', unit: 'g/dL' }]
+  }, branch2LabToken);
+  assert.strictEqual(labResult.status, 201);
+
+  const radiologyOrder = await call('/api/emr/orders', {
+    visitId: visit.body.id, orderType: 'radiology', items: [{ name: 'Chest X-ray' }]
+  }, branch2DoctorToken);
+  assert.strictEqual(radiologyOrder.status, 201);
+  await call(`/api/orders/${radiologyOrder.body.id}/status`, { status: 'paid' }, branch2DoctorToken);
+  const radiologyReport = await call('/api/radiology/reports', {
+    orderId: radiologyOrder.body.id, modality: 'XRAY', impression: 'Normal'
+  }, branch2RadToken);
+  assert.strictEqual(radiologyReport.status, 201);
+
+  const crossBranchLabResults = await call(`/api/patients/${created.body.id}/lab-results`, null, branch1DoctorToken);
+  assert.strictEqual(crossBranchLabResults.status, 200);
+  assert.strictEqual(crossBranchLabResults.body.length, 0);
+  const crossBranchRadiologyReports = await call(`/api/patients/${created.body.id}/radiology-reports`, null, branch1DoctorToken);
+  assert.strictEqual(crossBranchRadiologyReports.status, 200);
+  assert.strictEqual(crossBranchRadiologyReports.body.length, 0);
+
+  await auth.createUser({
+    username: 'branch1-pharmacist', password, fullName: 'Branch 1 Pharmacist',
+    roles: ['pharmacist'], branchId: 1
+  });
+  const branch1PharmacistToken = (await login('branch1-pharmacist')).body.token;
+  const bloodUnit = await call('/api/blood/units', {
+    bloodType: 'O+', expiryDate: new Date(Date.now() + 30 * 86400e3).toISOString().slice(0, 10), volumeMl: 450
+  }, branch1PharmacistToken);
+  assert.strictEqual(bloodUnit.status, 201);
+  assert.strictEqual((await call('/api/blood/issue', {
+    unitId: bloodUnit.body.id, patientId: created.body.id
+  }, branch1PharmacistToken)).status, 404);
+  const crossBranchPharmacySale = await call('/api/pharmacy/sales', {
+    patientId: created.body.id, items: [{ itemId: 999999, quantity: 1 }]
+  }, branch1PharmacistToken);
+  assert.strictEqual(crossBranchPharmacySale.status, 404);
+
+  await auth.createUser({
+    username: 'branch2-storekeeper', password, fullName: 'Branch 2 Storekeeper',
+    roles: ['storekeeper'], branchId: branch2Id
+  });
+  const branch2StorekeeperToken = (await login('branch2-storekeeper')).body.token;
+  const branch2Item = await call('/api/inventory/items', {
+    sku: 'SEC-BRANCH-SPOOF', name: 'Branch scoped item', branchId: 1
+  }, branch2StorekeeperToken);
+  assert.strictEqual(branch2Item.status, 201);
+  assert.strictEqual(branch2Item.body.branchId, branch2Id);
+  await getPool().query(
+    `INSERT INTO inventory_lots (item_id, lot_number, expiry_date, received_quantity, quantity, unit_cost)
+     VALUES ($1, 'SEC-EXPIRY-LOT', CURRENT_DATE + INTERVAL '30 days', 5, 5, 2.50)`,
+    [branch2Item.body.id]);
+  const inventory = require('../src/modules/inventory/inventory.service');
+  const branch1Expiring = await inventory.getExpiringItems(90, { branchId: 1 });
+  const branch2Expiring = await inventory.getExpiringItems(90, { branchId: branch2Id });
+  assert.ok(!branch1Expiring.some((item) => item.sku === 'SEC-BRANCH-SPOOF'));
+  assert.ok(branch2Expiring.some((item) => item.sku === 'SEC-BRANCH-SPOOF'));
+
+  const crossBranchMerge = await call('/api/patients/merge', {
+    sourceId: created.body.id, targetId: branch1Patient.body.id, reason: 'cross-branch security test'
+  }, branch2SupervisorToken);
+  assert.strictEqual(crossBranchMerge.status, 404);
+
+  assert.strictEqual((await call(`/api/patients/${created.body.id}`, null, branch1Token)).status, 404);
+  assert.strictEqual((await call(`/api/patients/${created.body.id}/timeline`, null, branch1Token)).status, 404);
+  assert.strictEqual((await call(`/api/patients/${created.body.id}/card`, null, branch1Token)).status, 404);
+  const search = await call('/api/patients?q=' + encodeURIComponent('Branch Two Confidential Patient'), null, branch1Token);
+  assert.strictEqual(search.status, 200);
+  assert.ok(!search.body.some((patient) => patient.id === created.body.id));
+});
+
+test('trial balance aggregates only journal entries from the requested branch', async () => {
+  const ledger = require('../src/modules/ledger/ledger.service');
+  const branch2 = await getPool().query("SELECT id FROM branches WHERE code = 'TEST-BRANCH-2'");
+  assert.ok(branch2.rows[0]);
+  const branch2Id = branch2.rows[0].id;
+  const before = await ledger.trialBalance({}, { branchId: 1 });
+  const beforeCash = before.accounts.find((a) => a.code === '1100')?.debit || 0;
+
+  const entry = await getPool().query(
+    `INSERT INTO journal_entries (entry_number, entry_date, description, status, branch_id)
+     VALUES ('SEC-BRANCH-' || nextval('journal_entry_seq'), CURRENT_DATE, 'branch isolation test', 'posted', $1)
+     RETURNING id`, [branch2Id]);
+  await getPool().query(
+    `INSERT INTO journal_lines (entry_id, account_code, debit, credit, line_memo)
+     VALUES ($1,'1100',250,0,'branch 2 cash'),($1,'4100',0,250,'branch 2 revenue')`,
+    [entry.rows[0].id]);
+
+  const afterBranch1 = await ledger.trialBalance({}, { branchId: 1 });
+  const afterBranch2 = await ledger.trialBalance({}, { branchId: branch2Id });
+  const branch1Cash = afterBranch1.accounts.find((a) => a.code === '1100')?.debit || 0;
+  const branch2Cash = afterBranch2.accounts.find((a) => a.code === '1100')?.debit || 0;
+  assert.strictEqual(branch1Cash, beforeCash);
+  assert.ok(branch2Cash >= 250);
+});
+
 test('audit and access logs cannot be changed', async () => {
   await assert.rejects(getPool().query('DELETE FROM audit_log'), /append-only/);
   await assert.rejects(getPool().query("UPDATE access_log SET context = 'x'"), /append-only/);
