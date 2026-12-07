@@ -124,6 +124,62 @@ async function listReceipts({ shiftId } = {}, user) {
   return rows.map(rowToReceipt);
 }
 
+// Unified, branch-scoped cashbox history: invoice payments/refunds, other receipts,
+// expense requests, and shift opening/closing movements in one chronological feed.
+async function listOperations({ from, to, type, method, q, limit = 200 } = {}, user) {
+  requireDb();
+  const validDate = (value) => value && /^\d{4}-\d{2}-\d{2}$/.test(String(value)) ? String(value) : null;
+  const end = new Date();
+  const start = new Date(end.getTime() - (30 * 24 * 60 * 60 * 1000));
+  const iso = (date) => date.toISOString().slice(0, 10);
+  const fromDate = validDate(from) || iso(start);
+  const toDate = validDate(to) || iso(end);
+  const params = [branchOf(user), fromDate, toDate];
+  const filters = ['operation_branch_id = $1', 'created_at >= $2::date', "created_at < ($3::date + INTERVAL '1 day')"];
+  if (['invoice_payment', 'other_income', 'cash_expense', 'shift'].includes(type)) { params.push(type); filters.push(`operation_type = $${params.length}`); }
+  if (['cash', 'card', 'transfer'].includes(method)) { params.push(method); filters.push(`method = $${params.length}`); }
+  if (q && String(q).trim()) {
+    params.push(`%${String(q).trim()}%`);
+    filters.push(`(reference ILIKE $${params.length} OR receipt_number ILIKE $${params.length} OR book_receipt_number ILIKE $${params.length} OR counterparty ILIKE $${params.length} OR actor_name ILIKE $${params.length} OR description ILIKE $${params.length})`);
+  }
+  params.push(Math.min(Math.max(Number(limit) || 200, 1), 500));
+  const { rows } = await getPool().query(`
+    WITH operations AS (
+      SELECT p.id::text AS id, 'invoice_payment' AS operation_type, p.kind AS kind, i.status AS status,
+             i.invoice_number AS reference, p.receipt_number, p.book_receipt_number, p.amount, p.method, pat.full_name AS counterparty, pat.mrn,
+             CASE WHEN p.kind = 'refund' THEN 'استرداد فاتورة' ELSE 'تحصيل فاتورة' END AS description,
+             u.full_name AS actor_name, p.created_at, p.shift_id, p.branch_id AS operation_branch_id
+        FROM payments p JOIN invoices i ON i.id = p.invoice_id
+        LEFT JOIN patients pat ON pat.id = i.patient_id LEFT JOIN users u ON u.id = p.created_by
+      UNION ALL
+      SELECT r.id::text, 'other_income', 'receipt', 'posted', r.receipt_number, r.receipt_number, NULL, r.amount, r.method,
+             r.payer_name, NULL, i.name_ar, u.full_name, r.created_at, r.shift_id, r.branch_id
+        FROM other_receipts r JOIN other_income_items i ON i.id = r.item_id LEFT JOIN users u ON u.id = r.received_by
+      UNION ALL
+      SELECT e.id::text, 'cash_expense', 'expense', e.status, e.request_number, NULL, NULL, e.amount, NULL,
+             e.beneficiary, NULL, e.reason, u.full_name, e.requested_at, e.requested_shift_id, e.branch_id
+        FROM cash_expense_requests e LEFT JOIN users u ON u.id = e.requested_by
+      UNION ALL
+      SELECT s.id::text, 'shift', 'shift_open', s.status, ('SHIFT-' || s.id), NULL, NULL, s.opening_balance, 'cash',
+             u.full_name, NULL, 'فتح وردية', u.full_name, s.opened_at, s.id, s.branch_id
+        FROM shifts s JOIN users u ON u.id = s.user_id
+      UNION ALL
+      SELECT s.id::text, 'shift', 'shift_close', s.status, ('SHIFT-' || s.id), NULL, NULL, s.closing_balance, 'cash',
+             u.full_name, NULL, 'إقفال وردية', u.full_name, s.closed_at, s.id, s.branch_id
+        FROM shifts s JOIN users u ON u.id = s.closed_by
+       WHERE s.closed_at IS NOT NULL
+    )
+    SELECT * FROM operations WHERE ${filters.join(' AND ')}
+    ORDER BY created_at DESC LIMIT $${params.length}`, params);
+  return rows.map((r) => ({
+    id: `${r.operation_type}:${r.id}`, type: r.operation_type, kind: r.kind, status: r.status,
+    reference: r.reference, receiptNumber: r.receipt_number, bookReceiptNumber: r.book_receipt_number,
+    amount: r.amount, method: r.method, counterparty: r.counterparty,
+    mrn: r.mrn, description: r.description, actorName: r.actor_name, createdAt: r.created_at,
+    shiftId: r.shift_id
+  }));
+}
+
 // ---------- expenses (request -> accountant approval) ----------
 async function requestExpense({ amount, beneficiary, reason, expenseAccount = '5200', doctorEmployeeId = null }, user) {
   requireDb();
@@ -242,5 +298,6 @@ module.exports = {
   listPayableDoctors,
   listIncomeItems, saveIncomeItem, listExpenseAccounts,
   collectOtherIncome, listReceipts,
+  listOperations,
   requestExpense, listExpenses, cancelExpense, decideExpense
 };

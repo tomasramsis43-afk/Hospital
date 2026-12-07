@@ -27,5 +27,7 @@
 `POST/GET /api/cashbox/receipts` · `POST/GET /api/cashbox/expenses` · `POST /api/cashbox/expenses/:id/cancel` ·
 `POST /api/cashbox/expenses/:id/decision` (`approve` أو `reject`). كل كتابة تحتاج `Idempotency-Key`.
 
+سجل العمليات الموحد متاح عبر `GET /api/cashbox/operations` للمستخدمين المخولين بالخزنة أو اعتماد المصروفات. يعرض عمليات الفواتير والتحصيلات والاستردادات والإيرادات الأخرى وطلبات المصروف وفتح/إقفال الورديات، مع نطاق الفرع وفلاتر `from` و`to` و`type` و`method` و`q` و`limit`. تعرض شاشة الخزنة هذه البيانات في صندوق مستقل، والافتراضي آخر 30 يوماً.
+
 ## الاختبارات
 `apps/server/test/cashbox.test.js` (تحتاج قاعدة حقيقية).
