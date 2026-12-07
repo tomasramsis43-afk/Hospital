@@ -13,6 +13,14 @@ const moneyOrZero = z.preprocess((v) => (typeof v === 'number' ? String(v) : v),
   z.string().regex(/^\d{1,12}(\.\d{1,2})?$/));
 const method = z.enum(['cash', 'card', 'transfer']);
 const id = z.coerce.number().int().positive().max(2147483647);
+const invoiceItem = z.object({
+  serviceId: id,
+  quantity: z.coerce.number().int().min(1).max(1000).default(1),
+  // Open-price services only: the price the doctor decided, who decided it, and why (the server re-checks all of it)
+  unitPrice: optional(money),
+  priceDoctor: optional(z.string().regex(/^(user|employee):\d+$/)),
+  priceNote: optional(text(300))
+});
 const clearable = (schema) => z.union([z.literal(''), schema]).optional();
 const roles = z.array(z.string().max(40)).max(10);
 
@@ -149,19 +157,23 @@ const schemas = {
     specialty: optional(text(50)),
     doctorId: optional(id),
     doctorEmployeeId: optional(id),
-    items: z.array(z.object({ serviceId: id, quantity: z.coerce.number().int().min(1).max(1000).default(1) })).min(1).max(100),
+    items: z.array(invoiceItem).min(1).max(100),
     discountPercent: z.coerce.number().min(0).max(100).default(0),
     discountReason: optional(text(300)),
     approvalUsername: optional(text(50)),
-    approvalPassword: z.string().max(200).optional()
+    approvalPassword: z.string().max(200).optional(),
+    priceApprovalUsername: optional(text(50)),
+    priceApprovalPassword: z.string().max(200).optional()
   }).refine((d) => d.visitId || d.patientId, { message: 'patientId or visitId required', path: ['patientId'] })
     .refine((d) => !(d.doctorId && d.doctorEmployeeId), { message: 'اختر طبيبًا واحدًا فقط' }),
   invoiceEdit: z.object({
-    items: z.array(z.object({ serviceId: id, quantity: z.coerce.number().int().min(1).max(1000).default(1) })).min(1).max(100),
+    items: z.array(invoiceItem).min(1).max(100),
     discountPercent: z.coerce.number().min(0).max(100).default(0),
     discountReason: optional(text(300)),
     approvalUsername: optional(text(50)),
-    approvalPassword: z.string().max(200).optional()
+    approvalPassword: z.string().max(200).optional(),
+    priceApprovalUsername: optional(text(50)),
+    priceApprovalPassword: z.string().max(200).optional()
   }),
   serviceCreate: z.object({
     code: text(40).transform((v) => v.toUpperCase()), nameAr: text(160), nameEn: optional(text(160)),
@@ -173,6 +185,7 @@ const schemas = {
   serviceDoctorShare: z.object({
     type: z.enum(['percent', 'fixed', 'none']), value: z.coerce.number().min(0).max(1000000).default(0), reason: text(300)
   }).refine((d) => d.type !== 'percent' || d.value <= 100, { message: 'النسبة لا تزيد عن 100%', path: ['value'] }),
+  serviceOpenPricing: z.object({ priceMode: z.enum(['fixed', 'open']), minPrice: optional(money), maxPrice: optional(money), reason: text(300) }),
   serviceVat: z.object({ vatRate: z.number().min(0).max(100), reason: text(300) }),
   payment: z.object({ amount: money, method, bookReceiptNumber: text(60) }),
   voidInvoice: z.object({ reason: text(500) }),
@@ -429,7 +442,7 @@ const labels = {
   roomId: 'غرفة العمليات', surgeonId: 'الجراح', procedureName: 'اسم العملية', team: 'الفريق', validDays: 'مدة صلاحية التعقيم', code: 'الكود',
   username: 'اسم المستخدم', password: 'كلمة المرور (12 حرفاً على الأقل)', fullName: 'الاسم الكامل',
   phone: 'رقم الهاتف', nationalId: 'الرقم القومي', dateOfBirth: 'تاريخ الميلاد', gender: 'النوع',
-  bloodType: 'فصيلة الدم', amount: 'المبلغ', method: 'طريقة الدفع', items: 'بنود الفاتورة', visitId: 'الزيارة', openingBalance: 'رصيد الافتتاح', closingBalance: 'رصيد الإقفال', scheduledAt: 'موعد الحجز', durationMin: 'مدة الموعد', doctorId: 'الطبيب', reason: 'السبب', sourceId: 'الملف المراد دمجه', targetId: 'الملف المراد الإبقاء عليه', allergies: 'الحساسية', patientId: 'المريض', specialty: 'التخصص', discountPercent: 'نسبة الخصم', discountReason: 'سبب الخصم', approvalUsername: 'اسم المشرف المعتمد', approvalPassword: 'كلمة مرور المشرف', chiefComplaint: 'الشكوى الرئيسية', history: 'التاريخ المرضي', examination: 'الفحص الإكلينيكي', diagnosis: 'التشخيص', plan: 'الخطة العلاجية', orderType: 'نوع الطلب', priority: 'الأولوية', status: 'الحالة', note: 'ملاحظة', sampleType: 'نوع العينة', barcode: 'الباركود', name: 'اسم الفحص', value: 'النتيجة', unit: 'الوحدة', referenceRange: 'المعدل الطبيعي', flag: 'التنبيه', modality: 'نوع الأشعة', bodyPart: 'منطقة التصوير', findings: 'الوصف', impression: 'الانطباع التشخيصي', recommendation: 'التوصية', bedId: 'السرير', diagnosis: 'التشخيص', attendingDoctorId: 'الطبيب المعالج', vitals: 'العلامات الحيوية', complaint: 'الشكوى', triageLevel: 'درجة الفرز', disposition: 'مصير الحالة'
+  bloodType: 'فصيلة الدم', amount: 'المبلغ', method: 'طريقة الدفع', items: 'بنود الفاتورة', visitId: 'الزيارة', openingBalance: 'رصيد الافتتاح', closingBalance: 'رصيد الإقفال', scheduledAt: 'موعد الحجز', durationMin: 'مدة الموعد', doctorId: 'الطبيب', reason: 'السبب', sourceId: 'الملف المراد دمجه', targetId: 'الملف المراد الإبقاء عليه', allergies: 'الحساسية', patientId: 'المريض', specialty: 'التخصص', discountPercent: 'نسبة الخصم', discountReason: 'سبب الخصم', approvalUsername: 'اسم المشرف المعتمد', approvalPassword: 'كلمة مرور المشرف', unitPrice: 'سعر الخدمة', priceDoctor: 'الطبيب الذي قرر السعر', priceNote: 'ملاحظة السعر', priceApprovalUsername: 'اسم المشرف المعتمد للسعر', priceApprovalPassword: 'كلمة مرور المشرف', chiefComplaint: 'الشكوى الرئيسية', history: 'التاريخ المرضي', examination: 'الفحص الإكلينيكي', diagnosis: 'التشخيص', plan: 'الخطة العلاجية', orderType: 'نوع الطلب', priority: 'الأولوية', status: 'الحالة', note: 'ملاحظة', sampleType: 'نوع العينة', barcode: 'الباركود', name: 'اسم الفحص', value: 'النتيجة', unit: 'الوحدة', referenceRange: 'المعدل الطبيعي', flag: 'التنبيه', modality: 'نوع الأشعة', bodyPart: 'منطقة التصوير', findings: 'الوصف', impression: 'الانطباع التشخيصي', recommendation: 'التوصية', bedId: 'السرير', diagnosis: 'التشخيص', attendingDoctorId: 'الطبيب المعالج', vitals: 'العلامات الحيوية', complaint: 'الشكوى', triageLevel: 'درجة الفرز', disposition: 'مصير الحالة'
 };
 
 function validate(name) {

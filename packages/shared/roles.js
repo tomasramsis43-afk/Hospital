@@ -78,6 +78,7 @@ const Permissions = {
   'doctor_statement:manage': 'إدارة نسب الأطباء وتسويات حسابهم',
   'discount:request': 'طلب خصم',
   'discount:approve': 'اعتماد خصم',
+  'price:approve': 'اعتماد سعر خدمة خارج الحدود المسموحة',
 
   // Clinical
   'emr:read': 'عرض الملف الطبي',
@@ -141,7 +142,7 @@ const Permissions = {
 const RolePermissions = {
   [Roles.GENERAL_MANAGER]: [
     'surgery:read', 'cssd:read',
-    'patient:read', 'visit:read', 'invoice:read', 'invoice:pay', 'discount:approve',
+    'patient:read', 'visit:read', 'invoice:read', 'invoice:pay', 'discount:approve', 'price:approve',
     'user:manage', 'role:assign', 'settings:prices',
     'audit:read', 'report:financial', 'patient:export',
     'bed:read', 'admission:read', 'admission:discharge',
@@ -163,7 +164,7 @@ const RolePermissions = {
   ],
   [Roles.FINANCIAL_DIRECTOR]: [
     'accounting:manage', 'cashbox:expense_approve', 'doctor_statement:read', 'doctor_statement:manage',
-    'invoice:read', 'invoice:cancel_decide', 'invoice:pay', 'invoice:void', 'invoice:refund', 'discount:approve',
+    'invoice:read', 'invoice:cancel_decide', 'invoice:pay', 'invoice:void', 'invoice:refund', 'discount:approve', 'price:approve',
     'shift:close', 'report:financial', 'audit:read', 'settings:prices',
     'contracts:read', 'contracts:manage', 'inventory:read',
     'hr:read', 'approval:request', 'approval:act', 'approval:manage'
@@ -192,7 +193,7 @@ const RolePermissions = {
     'patient:create', 'patient:read', 'patient:update', 'patient:merge',
     'visit:create', 'visit:read', 'queue:manage',
     'appointment:create', 'appointment:read', 'appointment:manage',
-    'invoice:create', 'invoice:read', 'invoice:cancel_request', 'discount:request', 'discount:approve',
+    'invoice:create', 'invoice:read', 'invoice:cancel_request', 'discount:request', 'discount:approve', 'price:approve',
     'bed:read', 'admission:read',
     'er:create', 'er:read', 'employee:read', 'employee:manage', 'department:manage', 'approval:request',
     'schedule:override'

@@ -401,6 +401,10 @@
       await setPatient(p);
       draft = (full.items || []).map((it) => {
         const svc = services.find((s) => s.id === it.serviceId);
+        if (it.priceSource === 'doctor') {
+          return { serviceId: it.serviceId, nameAr: it.description, quantity: Number(it.quantity), specialty: svc?.specialty || null, open: true,
+            minPrice: svc?.minPrice, maxPrice: svc?.maxPrice, price: Number(it.amount), priceDoctor: it.priceDoctorKey, priceDoctorName: it.priceDoctorName, priceNote: it.priceNote };
+        }
         return { serviceId: it.serviceId, nameAr: it.description, price: Number(svc ? svc.price : it.amount), quantity: Number(it.quantity), specialty: svc?.specialty || null };
       });
       if (draft.some((d) => !d.serviceId)) throw new Error('هذه الفاتورة قديمة ولا تحتوي على رموز الخدمات، اطلب إلغاءها وأنشئ فاتورة جديدة');
@@ -575,15 +579,60 @@
         left.append(title, meta);
         const price = document.createElement('div');
         price.className = 'price';
-        price.textContent = money(s.price);
+        price.textContent = s.priceMode === 'open' ? `${money(s.minPrice)} – ${money(s.maxPrice)}` : money(s.price);
+        if (s.priceMode === 'open') meta.textContent += ' · سعر يحدده الطبيب';
         row.append(left, price);
-        row.addEventListener('click', () => addDraft(s));
+        row.addEventListener('click', () => addDraft(s).catch((err) => notify(err.message || 'تعذر إضافة الخدمة', true)));
         box.append(row);
       }
     }
 
-    function addDraft(s) {
-      const existing = draft.find((d) => d.serviceId === s.id);
+    // Doctors who can decide an open price: system users and HR doctors (same mapping as the appointment editor)
+    async function loadPriceDoctors() {
+      const [userDocs, hrDocs] = await Promise.all([api('/users/doctors').catch(() => []), api('/hr/doctors').catch(() => [])]);
+      const linkedUserIds = new Set(userDocs.map((d) => d.id));
+      return [
+        ...userDocs.map((d) => ({ key: `user:${d.id}`, fullName: d.fullName })),
+        ...hrDocs.filter((d) => !(d.userId && linkedUserIds.has(d.userId))).map((d) => ({ key: `employee:${d.employeeId || d.id}`, fullName: `${d.fullName} — HR` }))
+      ];
+    }
+
+    // The doctor decides the price; reception only types it. Price, doctor and a note are all required.
+    async function askOpenPrice(s, current) {
+      const doctors = await loadPriceDoctors();
+      if (!doctors.length) throw new Error('لا يوجد أطباء مسجلون لاختيار الطبيب الذي حدد السعر');
+      if (current?.priceDoctor && !doctors.some((d) => d.key === current.priceDoctor)) {
+        doctors.push({ key: current.priceDoctor, fullName: current.priceDoctorName || 'طبيب' });
+      }
+      return HospitalEdit.ask({
+        title: `سعر ${s.nameAr}`, saveLabel: 'إضافة للفاتورة',
+        message: `الطبيب هو من يحدد السعر. المسموح من ${money(s.minPrice)} إلى ${money(s.maxPrice)} ج.م، وأي سعر خارج ذلك يحتاج موافقة مشرف.`,
+        fields: [
+          { name: 'price', label: 'السعر الذي حدده الطبيب (ج.م)', type: 'number', step: '0.01', min: 0, required: true, value: current ? current.price : '' },
+          { name: 'doctor', label: 'الطبيب الذي حدد السعر', type: 'select', required: true,
+            options: [['', 'اختر الطبيب'], ...doctors.map((d) => [d.key, d.fullName])], value: current?.priceDoctor || '' },
+          { name: 'note', label: 'ملاحظة (مثال: 5 غرز - جرح قطعي)', type: 'textarea', required: true, maxLength: 300, value: current?.priceNote || '' }
+        ]
+      }).then((vals) => {
+        if (!vals) return null;
+        if (!(Number(vals.price) > 0)) throw new Error('اكتب السعر الذي حدده الطبيب');
+        if (!vals.doctor) throw new Error('اختر الطبيب الذي حدد السعر');
+        if (!String(vals.note || '').trim()) throw new Error('اكتب ملاحظة السعر');
+        const doctor = doctors.find((d) => d.key === vals.doctor);
+        return { price: Number(vals.price), priceDoctor: vals.doctor, priceDoctorName: doctor ? doctor.fullName : '', priceNote: String(vals.note).trim() };
+      });
+    }
+
+    async function addDraft(s) {
+      if (s.priceMode === 'open') {
+        // Each open-price line has its own price, doctor and note, so lines are never merged
+        const got = await askOpenPrice(s);
+        if (!got) return;
+        draft.push({ serviceId: s.id, nameAr: s.nameAr, quantity: 1, specialty: s.specialty || null, open: true, minPrice: s.minPrice, maxPrice: s.maxPrice, ...got });
+        renderDraft();
+        return;
+      }
+      const existing = draft.find((d) => d.serviceId === s.id && !d.open);
       if (existing) existing.quantity += 1;
       else draft.push({ serviceId: s.id, nameAr: s.nameAr, price: Number(s.price), quantity: 1, specialty: s.specialty || null });
       renderDraft();
@@ -608,6 +657,12 @@
         const left = document.createElement('div');
         left.dir = 'auto';
         left.textContent = d.nameAr;
+        if (d.open) {
+          const info = document.createElement('div');
+          info.className = 'muted';
+          info.textContent = `سعر الطبيب: ${money(d.price)} · ${d.priceDoctorName || ''} · ${d.priceNote || ''}`;
+          left.append(info);
+        }
         const step = document.createElement('div');
         step.className = 'step';
         const minus = document.createElement('button'); minus.type = 'button'; minus.textContent = '−'; minus.setAttribute('aria-label', 'إنقاص');
@@ -623,7 +678,16 @@
         rm.type = 'button';
         rm.textContent = 'حذف';
         rm.addEventListener('click', () => { draft.splice(i, 1); renderDraft(); });
-        row.append(left, step, amount, rm);
+        if (d.open) {
+          const edit = document.createElement('button');
+          edit.className = 'btn';
+          edit.type = 'button';
+          edit.textContent = 'تعديل السعر';
+          edit.addEventListener('click', () => askOpenPrice({ nameAr: d.nameAr, minPrice: d.minPrice, maxPrice: d.maxPrice }, d)
+            .then((got) => { if (got) { Object.assign(d, got); renderDraft(); } })
+            .catch((err) => notify(err.message || 'تعذر تعديل السعر', true)));
+          row.append(left, step, amount, edit, rm);
+        } else row.append(left, step, amount, rm);
         box.append(row);
       });
       $('draftTotal').textContent = money(total);
@@ -1384,8 +1448,15 @@
       const payload = {
         patientId: patient.id,
         specialty: (draft.find((d) => d.specialty) || {}).specialty || 'عام',
-        items: draft.map((d) => ({ serviceId: d.serviceId, quantity: d.quantity }))
+        items: draft.map((d) => d.open
+          ? { serviceId: d.serviceId, quantity: d.quantity, unitPrice: String(d.price), priceDoctor: d.priceDoctor, priceNote: d.priceNote }
+          : { serviceId: d.serviceId, quantity: d.quantity })
       };
+      // A supervisor can approve a discount above the limit and/or a doctor price outside the allowed range
+      if ($('approver').value.trim()) {
+        payload.priceApprovalUsername = $('approver').value.trim();
+        payload.priceApprovalPassword = $('approverPass').value;
+      }
       if (percent > 0) {
         payload.discountPercent = percent;
         payload.discountReason = $('discountReason').value.trim();

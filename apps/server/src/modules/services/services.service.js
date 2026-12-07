@@ -3,12 +3,12 @@ const { isDatabaseMock, getPool, withTransaction, withUserContext } = require('.
 const audit = require('../../core/audit/audit');
 const branchOf = (user) => user?.branchId || 1;
 function requireDb(){if(isDatabaseMock())throw new AppError(ErrorCodes.INTERNAL_ERROR,'إدارة الخدمات تحتاج قاعدة بيانات',503)}
-const mapService=s=>({id:s.id,code:s.code,nameAr:s.name_ar,nameEn:s.name_en,category:s.category,price:s.price,vatRate:s.vat_rate,specialty:s.specialty,specialtyCode:s.specialty_code||null,visitKind:s.visit_kind,effectiveFrom:s.effective_from,isActive:s.is_active,doctorShareType:s.doctor_share_type||null,doctorShareValue:s.doctor_share_value??null});
+const mapService=s=>({id:s.id,code:s.code,nameAr:s.name_ar,nameEn:s.name_en,category:s.category,price:s.price,vatRate:s.vat_rate,specialty:s.specialty,specialtyCode:s.specialty_code||null,visitKind:s.visit_kind,effectiveFrom:s.effective_from,isActive:s.is_active,doctorShareType:s.doctor_share_type||null,doctorShareValue:s.doctor_share_value??null,priceMode:s.price_mode||'fixed',minPrice:s.min_price??null,maxPrice:s.max_price??null});
 async function listServices(category,user){
  if(isDatabaseMock())return [];
  const p=[branchOf(user)];let c='';if(category){p.push(category);c='AND category = $2'}
  return withUserContext(user, async (client) => {
-  const {rows}=await client.query(`SELECT id,code,name_ar,name_en,category,price,vat_rate,specialty,specialty_code,visit_kind,effective_from,is_active,doctor_share_type,doctor_share_value FROM services WHERE branch_id=$1 AND is_active=true ${c} ORDER BY category,name_ar`,p);
+  const {rows}=await client.query(`SELECT id,code,name_ar,name_en,category,price,vat_rate,specialty,specialty_code,visit_kind,effective_from,is_active,doctor_share_type,doctor_share_value,price_mode,min_price,max_price FROM services WHERE branch_id=$1 AND is_active=true ${c} ORDER BY category,name_ar`,p);
   return rows.map(mapService);
  });
 }
@@ -57,6 +57,20 @@ async function changeDoctorShare(id,{type,value,reason},user){
   return mapService(upd.rows[0]);
  },user);
 }
+async function changeOpenPricing(id,{priceMode,minPrice,maxPrice,reason},user){
+ requireDb();
+ return withTransaction(async client=>{
+  const {rows}=await client.query('SELECT * FROM services WHERE id=$1 AND branch_id=$2 AND is_active=true FOR UPDATE',[id,branchOf(user)]);
+  const s=rows[0];if(!s)throw new AppError(ErrorCodes.NOT_FOUND,'الخدمة غير موجودة',404);
+  const open=priceMode==='open';
+  if(open&&(!minPrice||!maxPrice))throw new AppError(ErrorCodes.VALIDATION_ERROR,'حدد الحد الأدنى والأقصى للسعر',400,{fields:['minPrice','maxPrice']});
+  if(open&&Number(maxPrice)<Number(minPrice))throw new AppError(ErrorCodes.VALIDATION_ERROR,'الحد الأقصى أقل من الحد الأدنى',400,{fields:['maxPrice']});
+  const min=open?minPrice:null,max=open?maxPrice:null;
+  const upd=await client.query('UPDATE services SET price_mode=$2,min_price=$3,max_price=$4 WHERE id=$1 RETURNING *',[id,priceMode,min,max]);
+  await audit.record(client,{user,action:'service.open_pricing_changed',entity:'service',entityId:id,before:{priceMode:s.price_mode,minPrice:s.min_price,maxPrice:s.max_price},after:{priceMode,minPrice:min,maxPrice:max,reason}});
+  return mapService(upd.rows[0]);
+ },user);
+}
 async function getPriceHistory(id,user){
  requireDb();
  const {rows:found}=await getPool().query('SELECT id FROM services WHERE id=$1 AND branch_id=$2',[id,branchOf(user)]);
@@ -64,4 +78,4 @@ async function getPriceHistory(id,user){
  const {rows}=await getPool().query('SELECT old_price,new_price,reason,changed_by,created_at FROM service_price_history WHERE service_id=$1 AND branch_id=$2 ORDER BY id DESC',[id,branchOf(user)]);
  return rows;
 }
-module.exports={listServices,createService,changePrice,changeVat,changeDoctorShare,getPriceHistory};
+module.exports={listServices,createService,changePrice,changeVat,changeDoctorShare,changeOpenPricing,getPriceHistory};

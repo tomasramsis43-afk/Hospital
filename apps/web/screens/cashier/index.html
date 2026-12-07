@@ -469,7 +469,7 @@
       const items = document.createElement('div');
       items.className = 'muted';
       items.style.marginTop = '8px';
-      items.textContent = (inv.items || []).map((i) => `${i.description} ×${i.quantity}`).join('، ') || '';
+      items.textContent = (inv.items || []).map((i) => `${i.description} ×${i.quantity}${i.priceSource === 'doctor' ? ` (سعر حدده د. ${i.priceDoctorName || ''}${i.priceNote ? ' - ' + i.priceNote : ''})` : ''}`).join('، ') || '';
       details.append(items);
       if (inv.status === 'returned') details.append(kv('سبب الإرجاع', inv.returnReason || ''));
       if (inv.cancelRequest?.status === 'pending') details.append(kv('طلب إلغاء من الاستقبال', inv.cancelRequest.reason || ''));
