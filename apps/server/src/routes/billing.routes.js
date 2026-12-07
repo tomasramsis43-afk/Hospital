@@ -98,7 +98,7 @@ function registerBillingRoutes(r) {
   r.get('/cashbox/receipts', authenticate, requirePermission('cashbox:collect'), wrap(async (req, res) => {
     res.json(await cashbox.listReceipts({ shiftId: parseInt(req.query.shiftId, 10) || undefined }, req.user));
   }));
-  r.get('/cashbox/operations', authenticate, requireAnyPermission('cashbox:collect', 'cashbox:expense_approve'), wrap(async (req, res) => {
+  r.get('/cashbox/operations', authenticate, requireAnyPermission('cashbox:collect', 'cashbox:expense_approve', 'report:financial', 'accounting:manage'), wrap(async (req, res) => {
     res.json(await cashbox.listOperations({
       from: req.query.from, to: req.query.to, type: req.query.type,
       method: req.query.method, q: req.query.q, limit: req.query.limit
