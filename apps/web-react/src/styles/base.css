@@ -1,0 +1,6 @@
+/* Same sheets, same order as the legacy screens, so migrated screens look identical. */
+@import '../../../web/assets/css/tokens.css';
+@import '../../../web/assets/css/dashboard.css';
+@import '../../../web/assets/css/forms.css';
+@import '../../../web/assets/css/theme.css';
+@import '../../../web/assets/css/components.css';

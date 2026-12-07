@@ -10,7 +10,7 @@
   "scripts": {
     "start": "node apps/server/src/main.js",
     "dev": "node apps/server/src/main.js",
-    "dev:web": "echo 'Open apps/web/screens/dashboard/index.html'",
+    "dev:web": "npm run dev -w apps/web-react",
     "db:migrate": "node scripts/init-schema.js",
     "db:encrypt-fields": "node scripts/encrypt-fields.js",
     "test": "node --test --test-concurrency=1 apps/server/test/*.test.js",
@@ -18,7 +18,11 @@
     "start:prod": "node scripts/init-schema.js && node apps/server/src/main.js",
     "db:seed": "node scripts/seed-demo.js",
     "db:reset": "node scripts/reset-data.js",
-    "start:local": "node scripts/init-schema.js && node apps/server/src/main.js"
+    "start:local": "node scripts/init-schema.js && node apps/server/src/main.js",
+    "build:web": "npm run build -w apps/web-react",
+    "lint:web": "npm run lint -w apps/web-react",
+    "typecheck:web": "npm run typecheck -w apps/web-react",
+    "test:web": "npm run test -w apps/web-react"
   },
   "engines": {
     "node": ">=20"
