@@ -1,5 +1,5 @@
 /* Only what the legacy stylesheets lack. Look and feel come from apps/web/assets/css (parity first, redesign later). */
-body { margin: 0; background: var(--color-bg); color: var(--color-text-primary); font-family: 'IBM Plex Sans Arabic', -apple-system, 'Segoe UI', Tahoma, sans-serif; }
+body { margin: 0; background: var(--color-bg); color: var(--color-text-primary); font-family: var(--font-family); }
 .shell { max-width: 960px; margin: 0 auto; padding: 24px 16px 64px; display: grid; gap: 16px; }
 .shell h1 { margin: 0; font-size: 1.35rem; }
 .stack { display: grid; gap: 12px; }
