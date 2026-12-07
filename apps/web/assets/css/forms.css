@@ -381,9 +381,9 @@
   place-items: center;
   border-radius: 18px;
   margin-bottom: 12px;
-  background: linear-gradient(150deg, #13a3b4, #0a6f80);
+  background: var(--color-accent);
   color: #ffffff;
-  box-shadow: 0 12px 26px rgba(10, 111, 128, 0.32);
+  box-shadow: 0 12px 26px rgba(10, 99, 209, );
 }
 
 .login-mark svg {

@@ -125,7 +125,7 @@ textarea {
   display: grid;
   place-items: center;
   border-radius: 14px;
-  background: linear-gradient(145deg, #13a3b4, #0a6f80);
+  background: var(--color-accent);
   color: #ffffff;
   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.18);
 }
@@ -176,7 +176,7 @@ textarea {
   font-weight: 700;
   font-size: 0.86rem;
   letter-spacing: 0.03em;
-  box-shadow: 0 0 0 3px rgba(234, 249, 251, 0.16);
+  box-shadow: 0 0 0 3px var(--color-accent-soft);
 }
 
 .sidebar-profile-meta {
@@ -348,7 +348,7 @@ textarea {
   flex: 1;
   min-height: 6px;
   border-radius: 4px 4px 2px 2px;
-  background: linear-gradient(180deg, #4da3ff, rgba(10, 99, 209, 0.25));
+  background: linear-gradient(180deg, var(--color-accent), rgba(10, 99, 209, 0.25));
 }
 
 .sidebar-logout {
@@ -807,14 +807,14 @@ textarea {
 
 .chart-bar {
   flex: 1;
-  background: linear-gradient(180deg, #4da3ff, rgba(18, 160, 177, 0.2));
+  background: linear-gradient(180deg, var(--color-accent), rgba(10, 99, 209, 0.2));
   border-radius: 7px 7px 3px 3px;
   min-height: 20px;
   transition: height 0.5s cubic-bezier(0.22, 0.61, 0.36, 1), opacity var(--transition-fast);
 }
 
 .chart-bar:nth-child(odd) {
-  background: linear-gradient(180deg, #2f7fc0, rgba(47, 127, 192, 0.2));
+  background: linear-gradient(180deg, var(--color-accent), rgba(10, 99, 209, 0.2));
 }
 
 .chart-bar:hover {
@@ -834,28 +834,10 @@ textarea {
   font-size: 0.85rem;
 }
 
-/* Hero card (deep clinical teal, dotted texture) — selector raised above theme.css .chart-card background */
+/* Hero card: shares the glass surface from theme.css; only layout is set here */
 .chart-card.hero-card {
   position: relative;
   overflow: hidden;
-  color: var(--color-text-primary);
-  border: 0;
-  background:
-    radial-gradient(560px 260px at 80% 0%, rgba(255, 255, 255, 0.1), transparent 65%),
-    linear-gradient(140deg, #0f6b7a 0%, #0b5361 48%, #083f4b 100%);
-  box-shadow: 0 18px 44px rgba(8, 63, 75, 0.28);
-}
-
-.chart-card.hero-card::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background-image: radial-gradient(rgba(234, 249, 251, 0.42) 1px, transparent 1.4px);
-  background-size: 11px 11px;
-  opacity: 0.24;
-  -webkit-mask-image: radial-gradient(ellipse 70% 75% at 72% 40%, #000 20%, transparent 74%);
-  mask-image: radial-gradient(ellipse 70% 75% at 72% 40%, #000 20%, transparent 74%);
-  pointer-events: none;
 }
 
 .chart-card.hero-card > * {
@@ -877,7 +859,7 @@ textarea {
   font-weight: 600;
   letter-spacing: 0.2em;
   text-transform: uppercase;
-  color: rgba(234, 249, 251, 0.65);
+  color: var(--color-text-muted);
   margin-bottom: 6px;
 }
 
@@ -888,12 +870,12 @@ textarea {
 .hero-pill {
   padding: 5px 11px;
   border-radius: var(--radius-pill);
-  background: rgba(234, 249, 251, 0.14);
-  border: 1px solid rgba(234, 249, 251, 0.18);
+  background: var(--color-accent-soft);
+  border: 1px solid var(--color-border);
   font-family: var(--font-display);
   font-size: 0.7rem;
   font-weight: 600;
-  color: #f0d98c;
+  color: var(--color-accent);
   white-space: nowrap;
 }
 
@@ -914,7 +896,7 @@ textarea {
 
 .hero-amount small {
   font-size: 0.8rem;
-  color: rgba(234, 249, 251, 0.62);
+  color: var(--color-text-muted);
 }
 
 .hero-spark {
@@ -931,7 +913,7 @@ textarea {
 
 .hero-spark .line {
   fill: none;
-  stroke: #7fe3ee;
+  stroke: #4da3ff;
   stroke-width: 2.5;
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -943,13 +925,13 @@ textarea {
   grid-template-columns: repeat(4, 1fr);
   gap: 8px;
   padding-top: 14px;
-  border-top: 1px solid rgba(234, 249, 251, 0.14);
+  border-top: 1px solid var(--color-border);
 }
 
 .hero-stats span {
   display: block;
   font-size: 0.66rem;
-  color: rgba(234, 249, 251, 0.6);
+  color: var(--color-text-muted);
   margin-bottom: 3px;
 }
 
@@ -1482,7 +1464,7 @@ div[id$="Box"]:not(.panel):not(.pf-end):not(.sumbox),
   position: sticky;
   top: 0;
   z-index: 1;
-  background: var(--color-surface, #fff);
+  background: var(--color-surface);
 }
 @media print {
   div[id$="List"], div[id$="Results"], div[id$="Box"], .scroll-box, .table-wrap, .scroll-wrap { max-height: none !important; overflow: visible !important; }

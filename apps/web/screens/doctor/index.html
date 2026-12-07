@@ -402,8 +402,8 @@
       if (drugs.length < 2) throw new Error('أدخل دواءين على الأقل مفصولين بفاصلة');
       const hits = await api('/emr/drug-interactions', { drugs });
       const box = $('interactionResult');
-      if (!hits.length) { box.textContent = 'لا تداخلات معروفة في القاعدة المحلية'; box.style.color = '#027a48'; return; }
-      box.style.color = '#b42318';
+      if (!hits.length) { box.textContent = 'لا تداخلات معروفة في القاعدة المحلية'; box.style.color = 'var(--color-success)'; return; }
+      box.style.color = 'var(--color-danger)';
       box.textContent = hits.map((h) => `${h.drugA} + ${h.drugB} (${h.severity}): ${h.description}`).join(' | ');
     }));
 
