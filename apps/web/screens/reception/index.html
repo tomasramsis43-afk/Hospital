@@ -517,12 +517,13 @@
         meta.className = 'muted';
         meta.textContent = `${p.mrn || ''} · ${p.phone || ''}`;
         info.append(name, meta);
-        const btn = document.createElement('button');
-        btn.className = 'btn btn-primary';
-        btn.type = 'button';
-        btn.textContent = 'اختيار';
-        btn.addEventListener('click', () => { setPatient(p); box.replaceChildren(); $('searchQ').value = ''; notify(`تم اختيار ${p.fullName}`); });
-        row.append(info, btn);
+        row.style.cursor = 'pointer';
+        row.tabIndex = 0;
+        row.setAttribute('role', 'button');
+        const choose = () => { setPatient(p); box.replaceChildren(); $('searchQ').value = ''; notify(`تم اختيار ${p.fullName}`); };
+        row.addEventListener('click', choose);
+        row.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(); } });
+        row.append(info);
         box.append(row);
       }
     }

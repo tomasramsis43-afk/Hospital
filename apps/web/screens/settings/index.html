@@ -16,6 +16,11 @@
     .role-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:6px}
     .role-grid label{display:flex;gap:6px;align-items:center;font-size:.85rem;padding:6px 8px;border:1px solid var(--color-border);border-radius:8px;cursor:pointer}
     .role-grid input{margin:0}
+    #roleGrid{grid-template-columns:1fr;gap:0}
+    #roleGrid label{border:0;border-bottom:1px solid var(--color-border);border-radius:0;padding:8px 4px;gap:10px}
+    #roleGrid label:last-child{border-bottom:0}
+    #roleGrid label:hover{background:var(--color-surface-2,rgba(0,0,0,.03))}
+    #roleGrid input{flex:none;width:18px;height:18px}
     .badge{display:inline-block;padding:2px 8px;border-radius:999px;background:var(--color-bg);font-size:.72rem;margin:1px}
     .badge.off{opacity:.5;text-decoration:line-through}
     #msg{min-height:1.3em;margin-bottom:10px}
