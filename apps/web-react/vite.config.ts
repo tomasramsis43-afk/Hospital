@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { listScreens } from './scripts/screens.mjs';
+import { cjsShared } from './scripts/cjs-shared.mjs';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
 
@@ -12,7 +13,8 @@ export default defineConfig(({ command }) => ({
   root,
   base: '/',
   appType: 'mpa',
-  plugins: [react()],
+  plugins: [cjsShared(), react()],
+  resolve: { alias: { '@shared': join(root, '../../packages/shared') } },
   server: {
     port: 5173,
     // shared design tokens live in apps/web/assets/css

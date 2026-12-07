@@ -14,4 +14,9 @@ npm run build:web      # builds screens/* (folders starting with "_" are dev-onl
 - `src/styles/base.css` imports the legacy stylesheets in the same order as the legacy screens (visual parity).
 - Not installed in the production image: the Dockerfile runs `npm ci --omit=dev` before `apps/` is copied.
 
-Next PRs: `lib/api.ts` + `session.ts` + `i18n.ts`, shared components, Express serving `dist` first (`REACT_SCREENS`), first screen `approvals`.
+## lib (PR 2)
+
+- `src/lib/api.ts`, `session.ts`, `i18n.ts`: ports of `apps/web/assets/js/api.js` / `i18n.js` (same storage keys, headers, error messages, `status` + `details`). `session.can(permission)` uses `packages/shared/roles.js` (single source of truth, exposed as ESM by `scripts/cjs-shared.mjs`).
+- `tests/api.parity.test.ts` loads the legacy `api.js` and runs every scenario against both implementations, comparing the requests and the errors.
+
+Next PRs: shared components, Express serving `dist` first (`REACT_SCREENS`), first screen `approvals`.
