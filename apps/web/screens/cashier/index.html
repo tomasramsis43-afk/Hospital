@@ -272,8 +272,14 @@
       if (shift) {
         box.append(
           kv('الحالة', 'مفتوحة'),
-          kv('رصيد الافتتاح', `${money(shift.openingBalance)} ج.م`),
-          kv('المتوقع في الدرج', `${money(shift.expectedBalance)} ج.م`, true),
+          kv('رصيد التسليم المتوقع', `${money(shift.handoverExpectedBalance)} ج.م`),
+          kv('المبلغ المستلم والمعدود', `${money(shift.openingBalance)} ج.م`),
+          ...(shift.handoverFromShiftId ? [kv(
+            Number(shift.openingVariance) < 0 ? 'عجز التسليم على عهدة' : 'زيادة التسليم من الوردية السابقة',
+            `${money(Math.abs(Number(shift.openingVariance)))} ج.م${shift.handoverFromUserName ? ` · ${shift.handoverFromUserName}` : ''}`,
+            Number(shift.openingVariance) !== 0
+          )] : []),
+          kv('الرصيد الحالي في الخزنة', `${money(shift.expectedBalance)} ج.م`, true),
           kv('محصّل هذه الوردية', `${money(shift.collected?.total)} ج.م · ${shift.collected?.paymentsCount || 0} عملية`, true),
           kv('نقدي / بطاقة / تحويل', `${money(shift.collected?.cash)} / ${money(shift.collected?.card)} / ${money(shift.collected?.transfer)}`),
           kv('استردادات', `${money(shift.collected?.refunds)} ج.م`),
@@ -311,9 +317,9 @@
       } else {        box.append(kv('الحالة', 'مغلقة'));
         const field = document.createElement('div');
         field.className = 'field';
-        field.innerHTML = '<label for="openingBalance">رصيد الافتتاح</label>';
+        field.innerHTML = '<label for="countedBalance">المبلغ الفعلي المستلم والمعدود من الوردية السابقة</label>';
         const input = document.createElement('input');
-        input.id = 'openingBalance';
+        input.id = 'countedBalance';
         input.inputMode = 'decimal';
         input.value = '0';
         field.append(input);
@@ -322,8 +328,20 @@
         open.type = 'button';
         open.textContent = 'فتح وردية';
         open.addEventListener('click', () => run(open, async () => {
-          await api('/shifts/open', { openingBalance: String(input.value || '0') }, { idempotencyKey: newKey() });
-          notify('تم فتح الوردية');
+          const counted = String(input.value || '0');
+          const confirmed = await HospitalEdit.confirm({
+            title: 'تأكيد التسليم والتسلم',
+            message: `تم عد واستلام ${money(counted)} ج.م فعليًا. هل تؤكد استلام هذا المبلغ؟`,
+            confirmLabel: 'تأكيد الاستلام'
+          });
+          if (!confirmed) return;
+          const opened = await api('/shifts/open', { countedBalance: counted }, { idempotencyKey: newKey() });
+          const variance = Number(opened.openingVariance || 0);
+          notify(variance < 0
+            ? `تم فتح الوردية. عجز التسليم ${money(Math.abs(variance))} ج.م على عهدة ${opened.handoverFromUserName || 'مسؤول الوردية السابقة'}`
+            : variance > 0
+              ? `تم فتح الوردية. زيادة التسليم ${money(variance)} ج.م`
+              : 'تم فتح الوردية واستلام العهدة كاملة');
           await loadShift();
         }));
         box.append(field, open);

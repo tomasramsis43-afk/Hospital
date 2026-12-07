@@ -417,7 +417,7 @@ paths:
   /shifts/open:
     post:
       tags: [Cashier]
-      summary: Open a cashier shift
+      summary: Open a cashier shift by confirming the physically counted handover amount
       parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
       responses:
         '201': { description: Shift opened }

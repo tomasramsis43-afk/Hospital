@@ -19,6 +19,11 @@ const rowToShift = (r) => r && ({
   id: r.id, userId: r.user_id, branchId: r.branch_id, status: r.status,
   openingBalance: r.opening_balance, closingBalance: r.closing_balance,
   expectedBalance: r.expected_balance, variance: r.variance,
+  handoverExpectedBalance: r.handover_expected_balance,
+  openingVariance: r.opening_variance,
+  handoverFromShiftId: r.handover_from_shift_id,
+  handoverFromUserId: r.handover_from_user_id,
+  handoverFromUserName: r.handover_from_user_name || null,
   openedAt: r.opened_at, closedAt: r.closed_at, closedBy: r.closed_by
 });
 
@@ -33,16 +38,34 @@ const DRAWER_SQL = (shiftRef) => `
                WHERE e.paid_shift_id = ${shiftRef} AND e.status = 'approved'), 0)`;
 const EXPECTED_SQL = `SELECT ${DRAWER_SQL('s.id')} AS expected FROM shifts s WHERE s.id = $1`;
 
-async function openShift(openingBalance, user) {
+async function openShift(countedBalance, user) {
   requireDb();
   try {
     const shift = await withTransaction(async (client) => {
+      const branchId = user.branchId || 1;
+      const { rows: [previous] } = await client.query(
+        `SELECT s.id, s.user_id, s.closing_balance, u.full_name AS user_name
+           FROM shifts s JOIN users u ON u.id = s.user_id
+          WHERE s.branch_id = $1 AND s.status = 'closed' AND s.closing_balance IS NOT NULL
+          ORDER BY s.closed_at DESC NULLS LAST, s.id DESC LIMIT 1 FOR UPDATE`, [branchId]);
+      const actual = Number(countedBalance);
+      const expected = previous ? Number(previous.closing_balance) : actual;
+      const openingVariance = actual - expected;
       const { rows } = await client.query(
-        'INSERT INTO shifts (user_id, branch_id, opening_balance) VALUES ($1,$2,$3) RETURNING *',
-        [user.id, user.branchId || 1, openingBalance]);
-      await audit.record(client, { user, action: 'shift.open', entity: 'shift', entityId: rows[0].id, after: { openingBalance } });
-      await outbox.enqueue(client, DomainEvents.SHIFT_OPENED, { shiftId: rows[0].id, userId: user.id });
-      return rowToShift(rows[0]);
+        `INSERT INTO shifts
+           (user_id, branch_id, opening_balance, handover_expected_balance, opening_variance,
+            handover_from_shift_id, handover_from_user_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+        [user.id, branchId, actual, expected, openingVariance,
+          previous?.id || null, previous?.user_id || null]);
+      const opened = rowToShift({ ...rows[0], handover_from_user_name: previous?.user_name });
+      await audit.record(client, { user, action: 'shift.open', entity: 'shift', entityId: rows[0].id,
+        after: { countedBalance: actual, handoverExpectedBalance: expected, openingVariance,
+          handoverFromShiftId: previous?.id || null, handoverFromUserId: previous?.user_id || null } });
+      await outbox.enqueue(client, DomainEvents.SHIFT_OPENED, {
+        shiftId: rows[0].id, userId: user.id, openingVariance,
+        handoverFromUserId: previous?.user_id || null });
+      return opened;
     }, user);
     outbox.notify();
     return shift;
@@ -58,6 +81,8 @@ async function getCurrentShift(user) {
   if (!rows[0]) return null;
   const shiftId = rows[0].id;
   const { rows: [{ expected }] } = await getPool().query(EXPECTED_SQL, [shiftId]);
+  const { rows: [handover] } = await getPool().query(
+    `SELECT u.full_name AS user_name FROM shifts s LEFT JOIN users u ON u.id = s.handover_from_user_id WHERE s.id = $1`, [shiftId]);
   const { rows: movements } = await getPool().query(
     `SELECT method, kind, COALESCE(SUM(amount),0) AS amount, COUNT(*)::int AS n
        FROM payments WHERE shift_id = $1
@@ -86,7 +111,7 @@ async function getCurrentShift(user) {
             COALESCE(SUM(amount) FILTER (WHERE status = 'pending' AND requested_by = $2), 0) AS pending_total
        FROM cash_expense_requests WHERE branch_id = $3`, [shiftId, user.id, rows[0].branch_id]);
   return {
-    ...rowToShift(rows[0]),
+    ...rowToShift({ ...rows[0], handover_from_user_name: handover?.user_name }),
     expectedBalance: expected,
     otherIncome: {
       cash: otherIncome.cash.toFixed(2), card: otherIncome.card.toFixed(2),
@@ -108,9 +133,10 @@ async function getCurrentShift(user) {
 async function listOpenShifts(user) {
   requireDb();
   const { rows } = await getPool().query(
-    `SELECT s.*, u.full_name AS user_name,
+    `SELECT s.*, u.full_name AS user_name, hu.full_name AS handover_from_user_name,
        (${DRAWER_SQL('s.id')}) AS expected
      FROM shifts s JOIN users u ON u.id = s.user_id
+     LEFT JOIN users hu ON hu.id = s.handover_from_user_id
      WHERE s.status = 'open' AND s.branch_id = $1
      ORDER BY s.opened_at`, [user.branchId || 1]);
   return rows.map((r) => ({ ...rowToShift(r), userName: r.user_name, expectedBalance: r.expected }));

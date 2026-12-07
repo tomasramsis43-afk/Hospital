@@ -196,7 +196,11 @@ const schemas = {
   }),
   cancelReject: z.object({ note: text(500) }),
   refund: z.object({ amount: money, method, reason: text(500) }),
-  shiftOpen: z.object({ openingBalance: moneyOrZero.default('0') }),
+  // New flow: count the cash physically received from the previous shift.
+  // openingBalance remains accepted as a legacy alias for older clients.
+  shiftOpen: z.object({ countedBalance: optional(moneyOrZero), openingBalance: optional(moneyOrZero) })
+    .refine((v) => v.countedBalance !== undefined || v.openingBalance !== undefined,
+      { message: 'أدخل المبلغ الفعلي المستلم والمعدود' }),
   shiftClose: z.object({ closingBalance: moneyOrZero }),
   cashboxIncomeItem: z.object({
     nameAr: text(120),

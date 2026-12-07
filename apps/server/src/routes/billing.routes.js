@@ -70,7 +70,7 @@ function registerBillingRoutes(r) {
 
   // ---------- Shifts ----------
   r.post('/shifts/open', authenticate, requirePermission('shift:open'), idempotent, validate('shiftOpen'), wrap(async (req, res) => {
-    res.status(201).json(await cashier.openShift(req.body.openingBalance, req.user));
+    res.status(201).json(await cashier.openShift(req.body.countedBalance ?? req.body.openingBalance, req.user));
   }));
   r.get('/shifts/current', authenticate, requirePermission('shift:open'), wrap(async (req, res) => {
     res.json({ shift: await cashier.getCurrentShift(req.user) });
