@@ -2,13 +2,14 @@
  * Invoices, Cashier shifts & Clinic schedules routes
  */
 const { authenticate } = require('../middleware/authenticate');
-const { requirePermission } = require('../middleware/rbac');
+const { requirePermission, requireAnyPermission } = require('../middleware/rbac');
 const { validate } = require('../middleware/validate');
 const { idempotent } = require('../middleware/idempotency');
 const billing = require('../modules/billing/billing.service');
 const clinicSchedules = require('../modules/clinics/schedules.service');
 const waitingReceipt = require('../modules/billing/waiting-receipt.service');
 const cashier = require('../modules/cashier/cashier.service');
+const cashbox = require('../modules/cashier/cashbox.service');
 const { intParam, ifMatch, wrap, isoDate } = require('./helpers');
 
 function registerBillingRoutes(r) {
@@ -76,6 +77,39 @@ function registerBillingRoutes(r) {
   }));
   r.get('/shifts', authenticate, requirePermission('shift:close'), wrap(async (req, res) => {
     res.json(await cashier.listOpenShifts(req.user));
+  }));
+  // ---------- Cashbox: other revenues and cash expenses (expenses need the accountant's approval) ----------
+  r.get('/cashbox/income-items', authenticate, requireAnyPermission('cashbox:collect', 'accounting:manage'), wrap(async (req, res) => {
+    res.json(await cashbox.listIncomeItems({ includeInactive: req.query.all === '1' }));
+  }));
+  r.post('/cashbox/income-items', authenticate, requirePermission('accounting:manage'), idempotent, validate('cashboxIncomeItem'), wrap(async (req, res) => {
+    res.status(201).json(await cashbox.saveIncomeItem(req.body, req.user));
+  }));
+  r.put('/cashbox/income-items/:id', authenticate, requirePermission('accounting:manage'), intParam, validate('cashboxIncomeItem'), wrap(async (req, res) => {
+    res.json(await cashbox.saveIncomeItem({ ...req.body, id: req.params.id, active: req.body.active !== false }, req.user));
+  }));
+  r.get('/cashbox/expense-accounts', authenticate, requireAnyPermission('cashbox:expense_request', 'cashbox:expense_approve'), wrap(async (req, res) => {
+    res.json(await cashbox.listExpenseAccounts());
+  }));
+  r.post('/cashbox/receipts', authenticate, requirePermission('cashbox:collect'), idempotent, validate('cashboxReceipt'), wrap(async (req, res) => {
+    res.status(201).json(await cashbox.collectOtherIncome(req.body, req.user));
+  }));
+  r.get('/cashbox/receipts', authenticate, requirePermission('cashbox:collect'), wrap(async (req, res) => {
+    res.json(await cashbox.listReceipts({ shiftId: parseInt(req.query.shiftId, 10) || undefined }, req.user));
+  }));
+  r.post('/cashbox/expenses', authenticate, requirePermission('cashbox:expense_request'), idempotent, validate('cashboxExpense'), wrap(async (req, res) => {
+    res.status(201).json(await cashbox.requestExpense(req.body, req.user));
+  }));
+  r.get('/cashbox/expenses', authenticate, requireAnyPermission('cashbox:expense_request', 'cashbox:expense_approve'), wrap(async (req, res) => {
+    let canApprove = true;
+    try { require('../modules/auth/auth.service').checkPermission(req.user, 'cashbox:expense_approve'); } catch (e) { canApprove = false; }
+    res.json(await cashbox.listExpenses({ status: req.query.status, mine: !canApprove }, req.user));
+  }));
+  r.post('/cashbox/expenses/:id/cancel', authenticate, requirePermission('cashbox:expense_request'), intParam, idempotent, wrap(async (req, res) => {
+    res.json(await cashbox.cancelExpense(req.params.id, req.user));
+  }));
+  r.post('/cashbox/expenses/:id/decision', authenticate, requirePermission('cashbox:expense_approve'), intParam, idempotent, validate('cashboxDecision'), wrap(async (req, res) => {
+    res.json(await cashbox.decideExpense(req.params.id, req.body, req.user));
   }));
   r.post('/shifts/:id/close', authenticate, requirePermission('shift:close'), intParam, idempotent, validate('shiftClose'), wrap(async (req, res) => {
     res.json(await cashier.closeShift(req.params.id, req.body.closingBalance, req.user));

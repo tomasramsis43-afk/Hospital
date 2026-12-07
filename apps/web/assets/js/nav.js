@@ -216,6 +216,23 @@
   });
   layout.prepend(aside);
 
+  // Each screen is its own page, so the sidebar is rebuilt on every navigation: keep its scroll position.
+  const navScroller = aside.querySelector('.sidebar-nav');
+  const SCROLL_KEY = 'sidebarScroll';
+  const saveScroll = () => {
+    try { sessionStorage.setItem(SCROLL_KEY, String(navScroller.scrollTop)); } catch (e) { /* storage blocked */ }
+  };
+  let savedScroll = null;
+  try { savedScroll = sessionStorage.getItem(SCROLL_KEY); } catch (e) { /* storage blocked */ }
+  if (savedScroll !== null) {
+    navScroller.scrollTop = Number(savedScroll) || 0;
+  } else {
+    aside.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' });
+  }
+  navScroller.addEventListener('scroll', saveScroll, { passive: true });
+  aside.addEventListener('click', (event) => { if (event.target.closest('.sidebar-link')) saveScroll(); });
+  window.addEventListener('pagehide', saveScroll);
+
   const header = main.querySelector('.top-header');
   const backdrop = document.createElement('div');
   backdrop.className = 'sidebar-backdrop';
@@ -238,33 +255,6 @@
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
     toggle.addEventListener('click', () => setSidebar(!aside.classList.contains('open')));
     header.prepend(toggle);
-
-    // One-click print of whatever the current screen shows (lists, reports, tables)
-    const actions = header.querySelector('.header-actions') || header;
-    const hasOwnPrint = !!document.querySelector('#printDashBtn');
-    const printBtn = document.createElement('button');
-    printBtn.type = 'button';
-    printBtn.className = 'btn';
-    printBtn.id = 'pagePrintBtn';
-    printBtn.textContent = tr('طباعة', 'Print');
-    printBtn.addEventListener('click', async () => {
-      try {
-        if (!window.HospitalPrint) {
-          await new Promise((resolve, reject) => {
-            const sc = document.createElement('script');
-            sc.src = navSrc ? navSrc.replace(/nav\.js.*$/, 'print.js') : '../../assets/js/print.js';
-            sc.onload = resolve;
-            sc.onerror = () => reject(new Error('تعذر تحميل ملف الطباعة'));
-            document.head.append(sc);
-          });
-        }
-        const title = (document.title || '').split('|')[0].trim() || 'تقرير';
-        window.HospitalPrint.printElement(main.querySelector('.page-content') || main, title);
-      } catch (e) {
-        window.alert(e.message || String(e));
-      }
-    });
-    if (!hasOwnPrint) actions.prepend(printBtn);
   }
 
   if (!header) {

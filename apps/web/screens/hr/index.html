@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>الموارد البشرية | HR</title>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="../../assets/css/tokens.css" />
   <link rel="stylesheet" href="../../assets/css/dashboard.css" />
   <link rel="stylesheet" href="../../assets/css/forms.css" />
@@ -20,7 +20,11 @@
     .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; }
     .field { margin: 0; }
     .field label { display: block; font-size: 0.78rem; color: var(--color-text-muted); margin-bottom: 4px; }
-    .field input, .field select { padding: 8px; border: 1px solid var(--color-border); border-radius: 8px; font: inherit; background: var(--color-bg); color: var(--color-text-primary); }
+    .field input, .field select { width: 100%; box-sizing: border-box; min-height: 40px; padding: 8px 10px; border: 1px solid var(--color-border-strong, #b8c0cc); border-radius: 8px; font: inherit; background: var(--color-surface, #fff); color: var(--color-text-primary); }
+    .field input:hover, .field select:hover { border-color: var(--color-accent, #0a63d1); background: var(--color-surface, #fff); }
+    .field input:focus, .field select:focus { background: var(--color-surface, #fff); border-color: var(--color-accent, #0a63d1); box-shadow: 0 0 0 3px var(--color-accent-soft, rgba(10,99,209,.15)); outline: none; }
+    .field input::placeholder { color: var(--color-text-muted); opacity: .8; }
+    .row > .field { flex: 1 1 190px; min-width: 0; }
     #empList { display: flex; flex-direction: column; gap: var(--space-4); max-height: none; overflow: visible; }
     #empList > * { flex-shrink: 0; }
     #empList table { margin: 0; }
@@ -39,25 +43,24 @@
     .pf-grid .field input, .pf-grid .field select { width: 100%; box-sizing: border-box; min-width: 0; height: 40px; }
     .pf-grid .wide { grid-column: 1 / -1; }
     .pf-group { border: 0; border-top: 1px solid var(--color-border); margin: 14px 0 0; padding: 12px 0 0; }
-    .pf-group legend { font-weight: 700; font-size: .92rem; padding: 0 0 0 8px; }
+    .pf-group legend { font-weight: 800; font-size: .92rem; padding: 0 0 0 8px; }
     .pf-hint { font-size: .8rem; color: var(--color-text-muted); margin-top: 4px; }
     .pf-end { margin-top: 14px; padding: 12px; border: 1px dashed var(--color-border); border-radius: 12px; }
     .roster { border-collapse: collapse; width: 100%; min-width: 880px; }
     .roster th, .roster td { border: 1px solid var(--color-border); padding: 6px 8px; text-align: center; font-size: .85rem; }
-    .roster th small { display: block; font-weight: 400; color: var(--color-text-muted); }
-    .roster td.who { text-align: start; min-width: 150px; font-weight: 600; }
-    .roster td.who small { display: block; font-weight: 400; color: var(--color-text-muted); }
+    .roster th small { display: block; font-weight: 700; color: var(--color-text-muted); }
+    .roster td.who { text-align: start; min-width: 150px; font-weight: 700; }
+    .roster td.who small { display: block; font-weight: 700; color: var(--color-text-muted); }
     .roster select { width: 100%; min-width: 92px; height: 34px; }
     .roster td.leave { background: var(--color-danger-soft); color: var(--color-danger); font-size: .8rem; }
     .roster tr.cover td { background: var(--color-surface-soft); font-size: .8rem; }
-    .roster .low { color: var(--color-danger); font-weight: 700; }
+    .roster .low { color: var(--color-danger); font-weight: 800; }
     .tpl-row { display: flex; gap: 10px; align-items: center; padding: 4px 0; flex-wrap: wrap; }
   </style>
 </head>
 <body>
   <div class="app-layout">
     <main class="main-content">
-      <div style="display:flex;justify-content:flex-end;padding:8px 16px 0"><button class="btn" type="button" id="printPageBtn">طباعة</button></div>
       <div class="page-content">
         <p class="msg" id="msg" role="status"></p>
         <div class="hr-grid">
@@ -69,13 +72,12 @@
                 <div class="field"><label>الاسم *</label><input id="name" required maxlength="200" /></div>
               </div>
               <div class="row">
-                <div class="field"><label>القسم</label><input id="dept" value="عام" maxlength="80" /></div>
-                <div class="field"><label>المسمى</label><input id="title" maxlength="120" /></div>
+                <div class="field"><label for="dept">القسم</label><select id="dept" required></select></div>
+                <div class="field"><label for="title">الوظيفة</label><select id="title"></select></div>
                 <div class="field"><label>الهاتف</label><input id="phone" maxlength="30" /></div>
                 <div class="field"><label for="staffCategory">الفئة</label><select id="staffCategory"></select></div>
-                <div class="field"><label>التخصصات (افصل بفاصلة — من قائمة النظام)</label>
-                  <input id="specialties" list="specialtyList" maxlength="500" placeholder="باطنة، أطفال" />
-                  <datalist id="specialtyList"></datalist>
+                <div class="field"><label>التخصصات (من قائمة النظام)</label>
+                  <div id="specialtiesPicker"></div>
                 </div>
                 <div class="field"><label>الراتب الأساسي</label><input id="salary" type="number" min="0" step="0.01" value="0" /></div>
               </div>
@@ -241,6 +243,9 @@
     const msg = (t, err) => { $('msg').textContent = t || ''; $('msg').className = 'msg' + (err ? ' error' : ''); };
     let employees = [];
     let fileEmployee = null;
+    let specialtyNames = [];
+    const specPicker = Edit.multiSelect({ options: [], placeholder: 'اختر التخصصات' });
+    $('specialtiesPicker').append(specPicker.el);
 
     async function refreshEmployeeFile() {
       if (!fileEmployee) return;
@@ -546,7 +551,39 @@
 
     const STAFF_LABELS = { doctor: 'الأطباء', nursing: 'التمريض', technician: 'الفنيون (معمل وأشعة)', pharmacy: 'الصيادلة', admin: 'الإداريون', support: 'الخدمات المعاونة', other: 'أخرى' };
     const STAFF_ORDER = Object.keys(STAFF_LABELS);
+    // every job title belongs to exactly one category; the first one is the default
+    const JOB_TITLES = {
+      doctor: ['طبيب'],
+      nursing: ['ممرض', 'ممرضة', 'رئيس تمريض', 'مشرف تمريض'],
+      technician: ['فني معمل', 'فني أشعة', 'أخصائي تحاليل', 'أخصائي أشعة'],
+      pharmacy: ['صيدلي', 'مساعد صيدلي', 'مدير صيدلية'],
+      admin: ['موظف استقبال', 'محاسب', 'أمين خزنة', 'سكرتير', 'موظف موارد بشرية', 'مدير إداري'],
+      support: ['عامل نظافة', 'أمن', 'سائق', 'عامل'],
+      other: ['أخرى']
+    };
+    const jobTitleOptions = (cat) => (JOB_TITLES[cat] || JOB_TITLES.other).map((t) => [t, t]);
+    // departments: doctors belong to a medical specialty; everyone else to an organization department
+    let orgDepartments = [];
+    const deptOptions = (cat) => (cat === 'doctor'
+      ? [['', 'اختر القسم / التخصص'], ...specialtyNames.map((n) => [n, n])]
+      : [['عام', 'عام'], ...orgDepartments.filter((n) => n !== 'عام').map((n) => [n, n])]);
+    function refreshDept(keep) {
+      const sel = $('dept');
+      const opts = deptOptions($('staffCategory').value);
+      sel.replaceChildren(...opts.map(([v, l]) => new Option(l, v)));
+      if (keep && !opts.some(([v]) => v === keep)) sel.append(new Option(keep, keep));
+      sel.value = keep || opts[0][0];
+    }
+    function fillJobTitles(selectEl, cat, keep) {
+      const opts = jobTitleOptions(cat);
+      selectEl.replaceChildren(...opts.map(([v, l]) => new Option(l, v)));
+      if (keep && !opts.some(([v]) => v === keep)) selectEl.append(new Option(keep, keep));
+      selectEl.value = keep || opts[0][0];
+    }
     $('staffCategory').replaceChildren(...STAFF_ORDER.map((k) => new Option(STAFF_LABELS[k], k)));
+    fillJobTitles($('title'), $('staffCategory').value);
+    $('staffCategory').addEventListener('change', () => { fillJobTitles($('title'), $('staffCategory').value); refreshDept(); });
+    refreshDept();
     $('staffCategory').value = 'admin';
     $('empTypeFilter').replaceChildren(new Option('كل الفئات', ''), ...STAFF_ORDER.map((k) => new Option(STAFF_LABELS[k], k)));
 
@@ -602,10 +639,10 @@
               values: e,
               fields: [
                 { key: 'fullName', label: 'الاسم', required: true, maxLength: 200 },
-                { key: 'department', label: 'القسم', required: true, maxLength: 80 },
-                { key: 'jobTitle', label: 'الوظيفة', maxLength: 120 },
+                { key: 'department', label: 'القسم', required: true, type: 'select', options: [], dependsOn: 'staffCategory', optionsFor: deptOptions },
                 { key: 'staffCategory', label: 'الفئة', type: 'select', options: STAFF_ORDER.map((k) => [k, STAFF_LABELS[k]]) },
-                { key: 'specialties', label: 'التخصصات', type: 'tags', hint: 'أدخل تخصصًا أو أكثر' },
+                { key: 'jobTitle', label: 'الوظيفة', type: 'select', options: [], dependsOn: 'staffCategory', optionsFor: jobTitleOptions },
+                { key: 'specialties', label: 'التخصصات', type: 'multiselect', options: specialtyNames.map((n) => [n, n]), placeholder: 'اختر التخصصات', hint: 'يمكن اختيار أكثر من تخصص' },
                 { key: 'phone', label: 'الهاتف', type: 'tel', maxLength: 30 },
                 { key: 'hireDate', label: 'تاريخ التعيين', type: 'date' },
                 { key: 'baseSalary', label: 'الراتب الأساسي', type: 'number' },
@@ -746,18 +783,17 @@
         const created = await api('/hr/employees', {
           employeeCode: $('code').value.trim() || undefined,
           fullName: $('name').value.trim(),
-          department: $('dept').value.trim() || 'عام',
-          jobTitle: $('title').value.trim() || undefined,
+          department: $('dept').value || 'عام',
+          jobTitle: $('title').value || undefined,
           phone: $('phone').value.trim() || undefined,
           baseSalary: Number($('salary').value || 0),
           staffCategory: $('staffCategory').value,
           isDoctor: $('staffCategory').value === 'doctor',
-          specialties: $('specialties').value.split(/[,،]/).map((x) => x.trim()).filter(Boolean)
+          specialties: specPicker.getValue()
         });
         msg(`تم حفظ الموظف · ${created.employeeCode}. أكمل بياناته الشخصية من الملف أدناه`);
         ev.target.reset();
-        $('dept').value = 'عام';
-        $('staffCategory').value = 'admin'; $('specialties').value = '';
+        $('staffCategory').value = 'admin'; fillJobTitles($('title'), 'admin'); refreshDept(); specPicker.setValue([]);
         await loadEmployees();
         await openEmployeeFile(created);
       } catch (e) { msg(e.message, true); }
@@ -840,7 +876,6 @@
       } catch (e) { msg(e.message, true); }
     });
 
-    $('printPageBtn')?.addEventListener('click', () => window.print());
 
     i18n.ready.then(async () => {
       if (typeof initTheme === 'function') initTheme(null);
@@ -851,12 +886,18 @@
       async function loadSpecialtyList() {
         try {
           const list = await api('/specialties');
-          const dl = $('specialtyList');
-          if (!dl || !Array.isArray(list)) return;
-          dl.replaceChildren(...list.map((s) => { const o = document.createElement('option'); o.value = s; return o; }));
+          if (!Array.isArray(list)) return;
+          specialtyNames = list;
+          specPicker.setOptions(list);
+          refreshDept($('dept').value);
         } catch (_) {}
       }
       await loadSpecialtyList();
+      try {
+        const deps = await api('/organization/departments');
+        orgDepartments = [...new Set((Array.isArray(deps) ? deps : []).map((d) => d.nameAr).filter(Boolean))];
+        refreshDept($('dept').value);
+      } catch (_) { /* no access to the organization list: only "عام" is offered */ }
       loadShiftTemplates().then(loadRoster).catch((e) => shErr(e.message));
       loadLeaveTypes().then(loadLeaves).catch((e) => { $('leaveErr').textContent = e.message; });
       return Promise.all([loadEmployees(), loadPayroll()]);

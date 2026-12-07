@@ -22,12 +22,16 @@ const rowToShift = (r) => r && ({
   openedAt: r.opened_at, closedAt: r.closed_at, closedBy: r.closed_by
 });
 
-// Cash the drawer should hold: opening + cash payments - cash refunds taken in this shift
-const EXPECTED_SQL = `
-  SELECT s.opening_balance
-       + COALESCE(SUM(CASE WHEN p.kind = 'payment' THEN p.amount WHEN p.kind = 'refund' THEN -p.amount END), 0) AS expected
-  FROM shifts s LEFT JOIN payments p ON p.shift_id = s.id AND p.method = 'cash'
-  WHERE s.id = $1 GROUP BY s.id`;
+// Cash the drawer should hold: opening + cash payments - cash refunds
+// + other revenue collected in cash - approved cash expenses paid in this shift
+const DRAWER_SQL = (shiftRef) => `
+  s.opening_balance
+  + COALESCE((SELECT SUM(CASE WHEN p.kind = 'payment' THEN p.amount WHEN p.kind = 'refund' THEN -p.amount END)
+               FROM payments p WHERE p.shift_id = ${shiftRef} AND p.method = 'cash'), 0)
+  + COALESCE((SELECT SUM(r.amount) FROM other_receipts r WHERE r.shift_id = ${shiftRef} AND r.method = 'cash'), 0)
+  - COALESCE((SELECT SUM(e.amount) FROM cash_expense_requests e
+               WHERE e.paid_shift_id = ${shiftRef} AND e.status = 'approved'), 0)`;
+const EXPECTED_SQL = `SELECT ${DRAWER_SQL('s.id')} AS expected FROM shifts s WHERE s.id = $1`;
 
 async function openShift(openingBalance, user) {
   requireDb();
@@ -69,9 +73,26 @@ async function getCurrentShift(user) {
       collected.refunds += amt;
     }
   }
+  const otherIncome = { cash: 0, card: 0, transfer: 0, total: 0, count: 0 };
+  for (const m of (await getPool().query(
+    `SELECT method, COALESCE(SUM(amount),0) AS amount, COUNT(*)::int AS n FROM other_receipts WHERE shift_id = $1 GROUP BY method`, [shiftId])).rows) {
+    otherIncome[m.method] += Number(m.amount);
+    otherIncome.total += Number(m.amount);
+    otherIncome.count += m.n;
+  }
+  const { rows: [ex] } = await getPool().query(
+    `SELECT COALESCE(SUM(amount) FILTER (WHERE status = 'approved' AND paid_shift_id = $1), 0) AS approved,
+            COUNT(*) FILTER (WHERE status = 'pending' AND requested_by = $2)::int AS pending_n,
+            COALESCE(SUM(amount) FILTER (WHERE status = 'pending' AND requested_by = $2), 0) AS pending_total
+       FROM cash_expense_requests WHERE branch_id = $3`, [shiftId, user.id, rows[0].branch_id]);
   return {
     ...rowToShift(rows[0]),
     expectedBalance: expected,
+    otherIncome: {
+      cash: otherIncome.cash.toFixed(2), card: otherIncome.card.toFixed(2),
+      transfer: otherIncome.transfer.toFixed(2), total: otherIncome.total.toFixed(2), count: otherIncome.count
+    },
+    expenses: { approved: Number(ex.approved).toFixed(2), pendingCount: ex.pending_n, pendingTotal: Number(ex.pending_total).toFixed(2) },
     collected: {
       cash: collected.cash.toFixed(2),
       card: collected.card.toFixed(2),
@@ -88,9 +109,7 @@ async function listOpenShifts(user) {
   requireDb();
   const { rows } = await getPool().query(
     `SELECT s.*, u.full_name AS user_name,
-       s.opening_balance + COALESCE((
-         SELECT SUM(CASE WHEN p.kind = 'payment' THEN p.amount WHEN p.kind = 'refund' THEN -p.amount END)
-         FROM payments p WHERE p.shift_id = s.id AND p.method = 'cash'), 0) AS expected
+       (${DRAWER_SQL('s.id')}) AS expected
      FROM shifts s JOIN users u ON u.id = s.user_id
      WHERE s.status = 'open' AND s.branch_id = $1
      ORDER BY s.opened_at`, [user.branchId || 1]);
@@ -124,4 +143,4 @@ async function closeShift(shiftId, closingBalance, user) {
   return shift;
 }
 
-module.exports = { openShift, getCurrentShift, listOpenShifts, closeShift };
+module.exports = { openShift, getCurrentShift, listOpenShifts, closeShift, EXPECTED_SQL };

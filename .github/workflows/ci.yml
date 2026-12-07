@@ -31,3 +31,9 @@ jobs:
       - run: npm audit --audit-level=high
       - run: npm run db:migrate
       - run: npm test
+      - name: Web (React) - typecheck, lint, unit tests, build
+        run: |
+          npm run typecheck:web
+          npm run lint:web
+          npm run test:web
+          npm run build:web

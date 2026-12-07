@@ -138,7 +138,7 @@ textarea {
 .sidebar-brand strong {
   display: block;
   font-size: 0.98rem;
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: -0.01em;
   white-space: nowrap;
 }
@@ -173,7 +173,7 @@ textarea {
   border-radius: 50%;
   background: var(--color-accent-soft);
   color: var(--color-text-primary);
-  font-weight: 700;
+  font-weight: 800;
   font-size: 0.86rem;
   letter-spacing: 0.03em;
   box-shadow: 0 0 0 3px var(--color-accent-soft);
@@ -187,7 +187,7 @@ textarea {
   display: block;
   color: #ffffff;
   font-size: 0.84rem;
-  font-weight: 600;
+  font-weight: 700;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -234,7 +234,7 @@ textarea {
 .sidebar-label {
   font-family: var(--font-display);
   font-size: 0.62rem;
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: 0.2em;
   text-transform: uppercase;
   color: var(--sidebar-muted);
@@ -256,7 +256,7 @@ textarea {
   color: var(--sidebar-text);
   text-decoration: none;
   font-size: 0.87rem;
-  font-weight: 500;
+  font-weight: 700;
   border: 0;
   background: transparent;
   cursor: pointer;
@@ -279,7 +279,7 @@ textarea {
 .sidebar-link[aria-current="page"] {
   background: var(--sidebar-active-bg);
   color: var(--sidebar-active-text);
-  font-weight: 600;
+  font-weight: 700;
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.16);
 }
 
@@ -332,7 +332,7 @@ textarea {
   display: block;
   color: #ffffff;
   font-size: 0.8rem;
-  font-weight: 500;
+  font-weight: 700;
   line-height: 1.5;
 }
 
@@ -362,7 +362,7 @@ textarea {
   background: transparent;
   color: var(--sidebar-text);
   font-size: 0.82rem;
-  font-weight: 500;
+  font-weight: 700;
   cursor: pointer;
   transition: all var(--transition-fast);
 }
@@ -407,7 +407,7 @@ textarea {
 .top-header h1,
 .top-header strong {
   font-size: 1.08rem;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--color-text-primary);
   letter-spacing: -0.01em;
 }
@@ -482,7 +482,7 @@ textarea {
   color: var(--color-text-secondary);
   font: inherit;
   font-size: 0.84rem;
-  font-weight: 500;
+  font-weight: 700;
   white-space: nowrap;
   cursor: pointer;
   text-decoration: none;
@@ -500,7 +500,7 @@ textarea {
   background: var(--color-accent);
   border-color: transparent;
   color: #ffffff;
-  font-weight: 600;
+  font-weight: 700;
   box-shadow: none;
 }
 
@@ -612,7 +612,7 @@ textarea {
   gap: 8px;
   font-family: var(--font-display);
   font-size: 0.64rem;
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: 0.2em;
   text-transform: uppercase;
   color: var(--color-text-muted);
@@ -628,7 +628,7 @@ textarea {
 
 .page-title {
   font-size: 1.9rem;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--color-text-primary);
   letter-spacing: -0.025em;
   line-height: 1.25;
@@ -696,7 +696,7 @@ textarea {
 
 .metric-label {
   font-size: 0.76rem;
-  font-weight: 500;
+  font-weight: 700;
   letter-spacing: 0.03em;
   color: var(--color-text-muted);
 }
@@ -704,7 +704,7 @@ textarea {
 .metric-value {
   font-family: var(--font-display);
   font-size: 2rem;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--color-text-primary);
   letter-spacing: -0.04em;
   line-height: 1.05;
@@ -716,7 +716,7 @@ textarea {
   align-items: center;
   gap: 4px;
   font-size: 0.72rem;
-  font-weight: 500;
+  font-weight: 700;
   padding: 3px 9px;
   border-radius: var(--radius-pill);
 }
@@ -779,7 +779,7 @@ textarea {
 
 .chart-title {
   font-size: 1rem;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--color-text-primary);
   letter-spacing: -0.01em;
 }
@@ -856,7 +856,7 @@ textarea {
   display: block;
   font-family: var(--font-display);
   font-size: 0.62rem;
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: 0.2em;
   text-transform: uppercase;
   color: var(--color-text-muted);
@@ -874,7 +874,7 @@ textarea {
   border: 1px solid var(--color-border);
   font-family: var(--font-display);
   font-size: 0.7rem;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--color-accent);
   white-space: nowrap;
 }
@@ -889,7 +889,7 @@ textarea {
 .hero-amount span {
   font-family: var(--font-display);
   font-size: 2.5rem;
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: -0.04em;
   line-height: 1;
 }
@@ -938,7 +938,7 @@ textarea {
 .hero-stats strong {
   font-family: var(--font-display);
   font-size: 0.98rem;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--color-text-primary);
 }
 
@@ -969,7 +969,7 @@ textarea {
 
 .list-card-title {
   font-size: 0.98rem;
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: -0.01em;
 }
 
@@ -983,7 +983,7 @@ textarea {
   border-radius: var(--radius-pill);
   font-family: var(--font-display);
   font-size: 0.7rem;
-  font-weight: 600;
+  font-weight: 700;
   background: var(--color-danger-soft);
   color: var(--color-danger);
 }
@@ -1021,7 +1021,7 @@ textarea {
 
 .list-item-title {
   font-size: 0.86rem;
-  font-weight: 500;
+  font-weight: 700;
   color: var(--color-text-primary);
 }
 
@@ -1093,7 +1093,7 @@ table {
 th {
   text-align: start;
   font-size: 0.68rem;
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--color-text-muted);
@@ -1161,7 +1161,7 @@ tbody tr:last-child td {
   background: var(--color-warning-soft);
   color: var(--color-warning);
   font-size: 0.8rem;
-  font-weight: 500;
+  font-weight: 700;
 }
 
 /* ========== Entrance animation ========== */
@@ -1475,3 +1475,7 @@ div[id$="List"]:not(.panel):not(.app-shell) > *,
 div[id$="Results"]:not(.panel) > *,
 div[id$="Box"]:not(.panel):not(.pf-end):not(.sumbox) > *,
 .scroll-box > * { flex-shrink: 0; }
+
+/* All UI text is bold (no thin weights): form controls and tables included */
+body, button, input, select, textarea, table, th, td, label { font-weight: 700; }
+h1, h2, h3, h4, th, strong, b { font-weight: 800; }

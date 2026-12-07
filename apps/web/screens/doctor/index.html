@@ -4,17 +4,17 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>العيادات | Clinics</title>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="../../assets/css/tokens.css" />
   <link rel="stylesheet" href="../../assets/css/dashboard.css" />
   <link rel="stylesheet" href="../../assets/css/forms.css" />
   <style>
     .doctor-grid { display: grid; grid-template-columns: 320px 1fr; gap: var(--space-5); align-items: start; }
     .panel { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--card-radius); box-shadow: var(--card-shadow); padding: var(--space-5); margin-bottom: var(--space-4); }
-    .panel-title { font-size: 1rem; font-weight: 600; margin-bottom: var(--space-3); padding-bottom: var(--space-3); border-bottom: 1px solid var(--color-border); display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .panel-title { font-size: 1rem; font-weight: 700; margin-bottom: var(--space-3); padding-bottom: var(--space-3); border-bottom: 1px solid var(--color-border); display: flex; justify-content: space-between; align-items: center; gap: 8px; }
     .visit-row { padding: 10px 8px; border-bottom: 1px solid var(--color-border); cursor: pointer; border-radius: 8px; }
     .visit-row:hover, .visit-row.active { background: var(--color-bg); }
-    .visit-row .name { font-weight: 600; }
+    .visit-row .name { font-weight: 700; }
     .visit-row .meta { color: var(--color-text-muted); font-size: 0.8rem; }
     .field { margin-bottom: 10px; }
     .field label { display: block; font-size: 0.8rem; color: var(--color-text-muted); margin-bottom: 4px; }
@@ -30,7 +30,7 @@
     .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
     .note { border: 1px solid var(--color-border); border-radius: 10px; padding: 10px; margin-bottom: 8px; background: var(--color-bg); }
     .note .head { display: flex; justify-content: space-between; gap: 8px; font-size: 0.82rem; color: var(--color-text-muted); margin-bottom: 4px; }
-    .status { font-size: 0.72rem; padding: 2px 9px; border-radius: 20px; font-weight: 600; }
+    .status { font-size: 0.72rem; padding: 2px 9px; border-radius: 20px; font-weight: 700; }
     .status-pending { background: var(--color-warning-soft); color: var(--color-warning); }
     .status-paid { background: var(--color-accent-soft); color: var(--color-accent); }
     .status-in_progress { background: var(--color-warning-soft); color: var(--color-warning); }

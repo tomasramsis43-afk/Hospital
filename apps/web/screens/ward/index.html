@@ -4,18 +4,18 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>القسم الداخلي | Inpatient</title>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="../../assets/css/tokens.css" />
   <link rel="stylesheet" href="../../assets/css/dashboard.css" />
   <link rel="stylesheet" href="../../assets/css/forms.css" />
   <style>
     .ward-grid { display: grid; grid-template-columns: 1fr 380px; gap: var(--space-5); align-items: start; }
     .panel { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--card-radius); box-shadow: var(--card-shadow); padding: var(--space-5); margin-bottom: var(--space-4); }
-    .panel-title { font-size: 1rem; font-weight: 600; margin-bottom: var(--space-3); padding-bottom: var(--space-3); border-bottom: 1px solid var(--color-border); display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-    .ward-title { font-weight: 600; margin: 12px 0 6px; font-size: 0.9rem; }
+    .panel-title { font-size: 1rem; font-weight: 700; margin-bottom: var(--space-3); padding-bottom: var(--space-3); border-bottom: 1px solid var(--color-border); display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .ward-title { font-weight: 700; margin: 12px 0 6px; font-size: 0.9rem; }
     .beds { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
     .bed { border: 1px solid var(--color-border); border-radius: 10px; padding: 8px; font-size: 0.8rem; cursor: pointer; background: var(--color-bg); }
-    .bed .code { font-weight: 700; font-size: 0.9rem; }
+    .bed .code { font-weight: 800; font-size: 0.9rem; }
     .bed.available { border-color: var(--color-success); }
     .bed.occupied { border-color: var(--color-danger); background: var(--color-danger-soft); }
     .bed.cleaning { border-color: var(--color-warning); background: var(--color-warning-soft); }
@@ -32,7 +32,7 @@
     .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
     .adm { padding: 8px; border-bottom: 1px solid var(--color-border); cursor: pointer; border-radius: 8px; }
     .adm:hover, .adm.active { background: var(--color-bg); }
-    .adm .name { font-weight: 600; }
+    .adm .name { font-weight: 700; }
     .note { border: 1px solid var(--color-border); border-radius: 10px; padding: 8px; margin-bottom: 6px; background: var(--color-bg); }
     .note .head { font-size: 0.76rem; color: var(--color-text-muted); margin-bottom: 4px; }
     .allergy { background: var(--color-danger-soft); border: 1px solid var(--color-danger); color: var(--color-danger); border-radius: 10px; padding: 6px 10px; font-size: 0.84rem; margin-bottom: 8px; }

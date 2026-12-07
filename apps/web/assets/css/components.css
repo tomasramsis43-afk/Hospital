@@ -69,10 +69,10 @@ button.is-loading { opacity: .85; cursor: wait; }
 .empty-state {
   text-align: center;
   padding: 2.5rem 1.25rem;
-  color: var(--color-text-muted);
+  color: var(--color-text-muted, #55555a);
 }
 .empty-icon { font-size: 2rem; margin-bottom: 0.5rem; opacity: .7; }
-.empty-title { margin: 0 0 0.35rem; font-size: 1.05rem; color: var(--color-text-primary); font-weight: 600; }
+.empty-title { margin: 0 0 0.35rem; font-size: 1.05rem; color: var(--color-text-primary, #1d1d1f); font-weight: 700; }
 .empty-hint { margin: 0; font-size: 0.9rem; }
 
 .field-error {

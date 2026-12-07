@@ -4,27 +4,27 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>المخازن | Inventory</title>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="../../assets/css/tokens.css" />
   <link rel="stylesheet" href="../../assets/css/dashboard.css" />
   <link rel="stylesheet" href="../../assets/css/forms.css" />
   <style>
     .panel{background:var(--color-surface);border:1px solid var(--color-border);border-radius:var(--card-radius);box-shadow:var(--card-shadow);padding:var(--space-5);margin-bottom:var(--space-5)}
     table{width:100%;border-collapse:collapse;font-size:0.9rem}
-    th{text-align:right;padding:10px 8px;border-bottom:1px solid var(--color-border);color:var(--color-text-muted);font-weight:500}
+    th{text-align:right;padding:10px 8px;border-bottom:1px solid var(--color-border);color:var(--color-text-muted);font-weight: 700}
     td{padding:10px 8px;border-bottom:1px solid var(--color-border)}
-    .low{color:var(--color-danger);font-weight:600}.ok{color:var(--color-success)}
+    .low{color:var(--color-danger);font-weight:700}.ok{color:var(--color-success)}
     .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:var(--space-4)}
     .field{display:flex:flex-direction:column;gap:6px}
     .field label{font-size:0.85rem;color:var(--color-text-muted)}
     .field input,.field select{width:100%;padding:10px;border:1px solid var(--color-border);border-radius:8px;background:var(--color-bg);color:var(--color-text-primary);font:inherit}
     .row{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end}
-    .btn{padding:10px 16px;border:none;border-radius:8px;background:var(--color-accent);color:#fff;font:inherit;cursor:pointer;font-weight:600}
+    .btn{padding:10px 16px;border:none;border-radius:8px;background:var(--color-accent);color:#fff;font:inherit;cursor:pointer;font-weight:700}
     .btn.secondary{background:var(--color-surface);color:var(--color-text-primary);border:1px solid var(--color-border)}
     .btn-sm{padding:6px 10px;font-size:0.85rem}
     .message{color:var(--color-success);min-height:20px;font-size:0.9rem}
     .message.error{color:var(--color-danger)}
-    .badge{display:inline-block;padding:2px 8px;border-radius:10px;font-size:0.75rem;font-weight:700;background:var(--color-surface);color:var(--color-text-primary);border:1px solid var(--color-border)}
+    .badge{display:inline-block;padding:2px 8px;border-radius:10px;font-size:0.75rem;font-weight:800;background:var(--color-surface);color:var(--color-text-primary);border:1px solid var(--color-border)}
     .badge.warn{background:rgba(196,92,92,0.15);color:var(--color-danger)}
     .form-panel{display:none}
     .form-panel.open{display:block}
@@ -52,7 +52,7 @@
 
         <div class="panel">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
-            <div style="font-weight:600">أصناف منخفضة المخزون</div>
+            <div style="font-weight:700">أصناف منخفضة المخزون</div>
             <span id="lowCount" class="badge warn">0</span>
           </div>
           <table id="lowStockTable">
@@ -63,7 +63,7 @@
 
         <div class="panel">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
-            <div style="font-weight:600">جميع الأصناف</div>
+            <div style="font-weight:700">جميع الأصناف</div>
             <input id="itemSearch" type="search" placeholder="بحث بالكود أو الباركود أو EDA أو الاسم" aria-label="بحث في الأصناف" style="min-width:260px;padding:6px 10px;border:1px solid var(--color-border-strong);border-radius:8px" autocomplete="off">
             <label style="font-size:0.85rem;color:var(--color-text-muted)"><input type="checkbox" id="lowOnly"> عرض المنخفض مخزوناً فقط</label>
           </div>
@@ -75,7 +75,7 @@
 
         <div class="panel">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
-            <div style="font-weight:600">تنبيهات قرب انتهاء الصلاحية</div>
+            <div style="font-weight:700">تنبيهات قرب انتهاء الصلاحية</div>
             <span id="expiryCount" class="badge warn">0</span>
           </div>
           <table id="expiryTable">
@@ -85,7 +85,7 @@
         </div>
 
         <div class="panel form-panel" id="itemForm">
-          <div style="font-weight:600;margin-bottom:12px">بيانات الصنف</div>
+          <div style="font-weight:700;margin-bottom:12px">بيانات الصنف</div>
           <form id="itemFormEl">
             <div class="grid">
               <div class="field"><label>الكود (SKU)</label><input id="iSku" required maxlength="80"></div>
@@ -107,7 +107,7 @@
         </div>
 
         <div class="panel form-panel" id="moveForm">
-          <div style="font-weight:600;margin-bottom:12px">تسجيل حركة مخزون</div>
+          <div style="font-weight:700;margin-bottom:12px">تسجيل حركة مخزون</div>
           <form id="moveFormEl">
             <div class="grid">
               <div class="field"><label>كود الصنف (SKU)</label><input id="mSku" required maxlength="80"></div>
