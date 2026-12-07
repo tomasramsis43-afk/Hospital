@@ -216,6 +216,23 @@
   });
   layout.prepend(aside);
 
+  // Each screen is its own page, so the sidebar is rebuilt on every navigation: keep its scroll position.
+  const navScroller = aside.querySelector('.sidebar-nav');
+  const SCROLL_KEY = 'sidebarScroll';
+  const saveScroll = () => {
+    try { sessionStorage.setItem(SCROLL_KEY, String(navScroller.scrollTop)); } catch (e) { /* storage blocked */ }
+  };
+  let savedScroll = null;
+  try { savedScroll = sessionStorage.getItem(SCROLL_KEY); } catch (e) { /* storage blocked */ }
+  if (savedScroll !== null) {
+    navScroller.scrollTop = Number(savedScroll) || 0;
+  } else {
+    aside.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' });
+  }
+  navScroller.addEventListener('scroll', saveScroll, { passive: true });
+  aside.addEventListener('click', (event) => { if (event.target.closest('.sidebar-link')) saveScroll(); });
+  window.addEventListener('pagehide', saveScroll);
+
   const header = main.querySelector('.top-header');
   const backdrop = document.createElement('div');
   backdrop.className = 'sidebar-backdrop';
