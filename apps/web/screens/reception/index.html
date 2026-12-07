@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="../../assets/css/dashboard.css" />
   <link rel="stylesheet" href="../../assets/css/forms.css" />
   <link rel="stylesheet" href="../../assets/css/theme.css" />
+  <link rel="stylesheet" href="../../assets/css/shell.css" />
   <link rel="stylesheet" href="../../assets/css/components.css" />
   <style>
     :root {
@@ -802,12 +803,22 @@
       box.replaceChildren();
       for (const [key, label] of cols) {
         const col = document.createElement('div');
-        const h = document.createElement('h4'); h.textContent = label; col.append(h);
-        openVisits.filter((v) => (key === 'in_service' ? ['in_service'].includes(v.queueStatus) : v.queueStatus === key)).slice(0, 8).forEach((v) => {
+        const rows = openVisits.filter((v) => v.queueStatus === key);
+        const h = document.createElement('h4');
+        const hl = document.createElement('span'); hl.textContent = label;
+        const hc = document.createElement('span'); hc.className = 'qcount'; hc.textContent = String(rows.length);
+        h.append(hl, hc); col.append(h);
+        if (!rows.length) {
+          const e = document.createElement('div'); e.className = 'qempty'; e.textContent = 'لا يوجد'; col.append(e);
+        }
+        rows.slice(0, 8).forEach((v) => {
           const c = document.createElement('div'); c.className = 'qcard';
+          const av = document.createElement('span'); av.className = 'qavatar'; av.setAttribute('aria-hidden', 'true');
+          av.textContent = (String(v.patientName || '?').trim().charAt(0) || '?');
+          const wrap = document.createElement('div'); wrap.className = 'qmeta';
           const n = document.createElement('b'); n.dir = 'auto'; n.textContent = v.patientName || '';
           const m = document.createElement('div'); m.className = 'muted'; m.textContent = `${v.specialty || ''}${v.queueNumber ? ' · دور ' + v.queueNumber : ''}`;
-          c.append(n, m); col.append(c);
+          wrap.append(n, m); c.append(av, wrap); col.append(c);
         });
         box.append(col);
       }
