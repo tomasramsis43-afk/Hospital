@@ -156,6 +156,12 @@
   }
 
   function printPaymentReceipt(inv, payment) {
+    const row = (label, value) => (value || value === 0) && value !== '—'
+      ? `<tr><th>${label}</th><td>${esc(value)}</td></tr>` : '';
+    const items = (inv.items || []).map((it) => {
+      const line = Number(it.lineTotal ?? (Number(it.amount) * Number(it.quantity || 1)));
+      return `<tr><td>${esc(it.description || '')}</td><td>${esc(it.quantity ?? 1)}</td><td>${money(line)}</td></tr>`;
+    }).join('');
     const body = `
       <div class="head">
         <div>
@@ -171,9 +177,22 @@
         <tr><th>رقم السند الدفتري</th><td><strong>${esc(payment.bookReceiptNumber || '—')}</strong></td></tr>
         <tr><th>الفاتورة</th><td>${esc(inv.invoiceNumber || '')}</td></tr>
         <tr><th>المريض</th><td>${esc(inv.patientName || '')} — ${esc(inv.patientMrn || '')}</td></tr>
-        <tr><th>المبلغ</th><td><strong>${money(payment.amount)} ج.م</strong></td></tr>
+        ${row('الطبيب', inv.doctorName)}
+        ${row('العيادة', inv.specialty)}
+        ${row('رقم الزيارة', inv.visitNumber)}
+        ${row('رقم الدور', inv.queueNumber)}
+      </table>
+      ${items ? `<table>
+        <thead><tr><th>الخدمة</th><th>الكمية</th><th>الإجمالي</th></tr></thead>
+        <tbody>${items}</tbody>
+      </table>` : ''}
+      <table>
+        <tr><th>إجمالي الفاتورة</th><td>${money(inv.total)} ج.م</td></tr>
+        <tr><th>المبلغ المسدد الآن</th><td><strong>${money(payment.amount)} ج.م</strong></td></tr>
         <tr><th>الطريقة</th><td>${esc({ cash: 'نقدي', card: 'بطاقة', transfer: 'تحويل' }[payment.method] || payment.method || '')}</td></tr>
+        <tr><th>إجمالي المدفوع</th><td>${money(inv.paidAmount)} ج.م</td></tr>
         <tr><th>المتبقي على الفاتورة</th><td>${money(inv.remaining)} ج.م</td></tr>
+        ${row('أمين الخزنة', payment.cashierName)}
       </table>
       <div class="foot">شكراً لزيارتكم</div>`;
     return openPrintWindow(payment.receiptNumber || 'إيصال', body);
