@@ -79,11 +79,35 @@
     form.querySelectorAll('.field-error').forEach((el) => el.remove());
   }
 
+  /**
+   * Marks the inputs the API rejected. The server sends the names of the invalid fields in
+   * err.details.fields (same names as the request body), so a form whose inputs carry those
+   * `name`s needs no mapping. Returns true when at least one input was marked.
+   *   try { await api('/patients', data); } catch (err) { ui.applyApiErrors(form, err); throw err; }
+   */
+  function applyApiErrors(form, err, opts = {}) {
+    if (!form || !form.elements) return false;
+    const fields = err && err.details && Array.isArray(err.details.fields) ? err.details.fields : [];
+    let first = null;
+    for (const name of fields) {
+      const found = form.elements[name];
+      const input = found && found.tagName ? found : (found && found[0]) || null;
+      if (!input) continue;
+      const message = (opts.messages && opts.messages[name]) || opts.defaultMessage || 'قيمة غير صحيحة';
+      setFieldError(input, message);
+      input.addEventListener('input', () => setFieldError(input, ''), { once: true });
+      if (!first) first = input;
+    }
+    if (first && typeof first.focus === 'function') first.focus();
+    return Boolean(first);
+  }
+
   window.ui = {
     emptyState,
     confirmDialog,
     renderTable,
     setFieldError,
-    clearFormErrors
+    clearFormErrors,
+    applyApiErrors
   };
 })();
