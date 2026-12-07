@@ -18,9 +18,9 @@
   gap: 0.65rem;
   padding: 0.75rem 0.9rem;
   border-radius: 10px;
-  background: var(--surface, #fff);
-  color: var(--text, #1a1a1a);
-  box-shadow: 0 8px 28px rgba(0,0,0,.12), 0 0 0 1px rgba(0,0,0,.06);
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  box-shadow: 0 8px 28px rgba(0,0,0,.12), 0 0 0 1px var(--color-border);
   opacity: 0;
   transform: translateY(-8px);
   transition: opacity .2s ease, transform .2s ease;
@@ -37,20 +37,14 @@
   color: inherit;
 }
 .toast-close:hover { opacity: 1; }
-.toast-success { border-inline-start: 3px solid #027a48; }
-.toast-success .toast-icon { color: #027a48; }
-.toast-error { border-inline-start: 3px solid #b42318; }
-.toast-error .toast-icon { color: #b42318; }
-.toast-info { border-inline-start: 3px solid #3E5C4C; }
-.toast-info .toast-icon { color: #3E5C4C; }
-.toast-warning { border-inline-start: 3px solid #CDA62F; }
-.toast-warning .toast-icon { color: #CDA62F; }
-
-[data-theme="dark"] .toast {
-  background: #1e2a24;
-  color: #edf1e9;
-  box-shadow: 0 8px 28px rgba(0,0,0,.4), 0 0 0 1px rgba(255,255,255,.06);
-}
+.toast-success { border-inline-start: 3px solid var(--color-success); }
+.toast-success .toast-icon { color: var(--color-success); }
+.toast-error { border-inline-start: 3px solid var(--color-danger); }
+.toast-error .toast-icon { color: var(--color-danger); }
+.toast-info { border-inline-start: 3px solid var(--color-accent); }
+.toast-info .toast-icon { color: var(--color-accent); }
+.toast-warning { border-inline-start: 3px solid var(--color-warning); }
+.toast-warning .toast-icon { color: var(--color-warning); }
 
 .spinner {
   display: inline-block;
@@ -67,10 +61,9 @@ button.is-loading { opacity: .85; cursor: wait; }
 
 .page-loading {
   position: fixed; inset: 0; z-index: 9000;
-  background: rgba(237, 241, 233, 0.55);
+  background: var(--glass-bar);
   display: grid; place-items: center;
 }
-[data-theme="dark"] .page-loading { background: rgba(20, 28, 24, 0.6); }
 .page-loading[hidden] { display: none !important; }
 
 .empty-state {
@@ -85,13 +78,13 @@ button.is-loading { opacity: .85; cursor: wait; }
 .field-error {
   margin: 0.25rem 0 0;
   font-size: 0.8rem;
-  color: #b42318;
+  color: var(--color-danger);
 }
 .field input.is-invalid,
 .field select.is-invalid,
 .field textarea.is-invalid {
-  border-color: #b42318;
-  outline-color: #b42318;
+  border-color: var(--color-danger);
+  outline-color: var(--color-danger);
 }
 
 .table-wrap { overflow-x: auto; }
@@ -99,7 +92,7 @@ button.is-loading { opacity: .85; cursor: wait; }
 /* Data table (ui.renderTable) — mirrors the former inline cashier operations table */
 .data-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
 .data-table th,
-.data-table td { text-align: start; padding: 6px; border-bottom: 1px solid var(--color-border, #d8ded4); }
+.data-table td { text-align: start; padding: 6px; border-bottom: 1px solid var(--color-border); }
 .data-table.is-clickable tbody tr { cursor: pointer; }
 .data-table.is-clickable tbody tr:hover { background: rgba(0, 0, 0, 0.03); }
 [data-theme="dark"] .data-table.is-clickable tbody tr:hover { background: rgba(255, 255, 255, 0.05); }

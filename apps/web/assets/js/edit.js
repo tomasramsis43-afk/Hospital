@@ -13,21 +13,21 @@
     st.id = STYLE_ID;
     st.textContent = `
 .ed-back{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;display:flex;align-items:center;justify-content:center;padding:12px}
-.ed-box{background:var(--color-surface,#fff);color:var(--color-text,#1f2a24);border:1px solid var(--color-border,#d5ddd1);border-radius:16px;width:min(560px,100%);max-height:92vh;overflow:auto;padding:16px 18px;font-family:inherit}
+.ed-box{background:var(--color-surface);color:var(--color-text-primary);border:1px solid var(--color-border);border-radius:16px;width:min(560px,100%);max-height:92vh;overflow:auto;padding:16px 18px;font-family:inherit}
 .ed-box h3{margin:0 0 12px;font-size:1.05rem}
 .ed-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 @media(max-width:520px){.ed-grid{grid-template-columns:1fr}}
 .ed-f{display:flex;flex-direction:column;gap:4px;min-width:0}
 .ed-f.wide{grid-column:1/-1}
-.ed-f label{font-size:.82rem;color:var(--color-text-muted,#66756b)}
-.ed-f input,.ed-f select,.ed-f textarea{font:inherit;padding:9px 10px;border:1px solid var(--color-border,#d5ddd1);border-radius:10px;background:var(--color-surface,#fff);color:inherit;width:100%}
-.ed-f .hint{font-size:.74rem;color:var(--color-text-muted,#66756b)}
+.ed-f label{font-size:.82rem;color:var(--color-text-muted)}
+.ed-f input,.ed-f select,.ed-f textarea{font:inherit;padding:9px 10px;border:1px solid var(--color-border);border-radius:10px;background:var(--color-surface);color:inherit;width:100%}
+.ed-f .hint{font-size:.74rem;color:var(--color-text-muted)}
 .ed-chk{flex-direction:row;align-items:center;gap:8px}
 .ed-chk input{width:auto}
-.ed-err{color:#a84a43;font-size:.85rem;min-height:1.2em;margin-top:8px}
+.ed-err{color:var(--color-danger);font-size:.85rem;min-height:1.2em;margin-top:8px}
 .ed-act{display:flex;gap:8px;justify-content:flex-start;margin-top:12px}
 .ed-act button{font:inherit;padding:9px 18px;border-radius:10px;border:1px solid var(--color-border,#d5ddd1);background:var(--color-surface,#fff);color:inherit;cursor:pointer}
-.ed-act .ed-save{background:#2e4a3b;color:#fff;border-color:transparent}
+.ed-act .ed-save{background:var(--color-accent);color:#fff;border-color:transparent}
 .ed-act button:disabled{opacity:.55;cursor:wait}
 .ms{position:relative;display:flex;flex-direction:column;gap:6px;min-width:0}
 .ms-btn{font:inherit;display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:40px;padding:6px 10px;border:1px solid var(--color-border-strong,#b8c0cc);border-radius:10px;background:var(--color-surface,#fff);color:inherit;cursor:pointer;text-align:start}

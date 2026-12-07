@@ -12,12 +12,8 @@
   <link rel="stylesheet" href="../../assets/css/components.css" />
   <style>
     :root {
-      --rc-ok:#4f735c; --rc-er:#a84a43; --rc-wr:#92400e; --rc-gold:#8a6f18; --rc-orange:#9a5412; --rc-blue:#4d6f98;
-      --rc-s-sel:#2e4a3b; --rc-s-er:#a84a43; --rc-s-o:#a15a14; --rc-s-g:#86690f; --rc-s-ok:#4f735c; --rc-s-b:#4d6f98;
-    }
-    [data-theme="dark"] {
-      --rc-ok:#7fbf93; --rc-er:#ec958d; --rc-wr:#f0b25e; --rc-gold:#dfc15a; --rc-orange:#f0a35e; --rc-blue:#8fb3dd;
-      --rc-s-sel:#3d7557;
+      --rc-ok:var(--color-success); --rc-er:var(--color-danger); --rc-wr:var(--color-warning); --rc-gold:var(--color-warning); --rc-orange:var(--color-warning); --rc-blue:var(--color-accent);
+      --rc-s-sel:var(--color-accent); --rc-s-er:var(--color-danger); --rc-s-o:var(--color-warning); --rc-s-g:var(--color-warning); --rc-s-ok:var(--color-success); --rc-s-b:var(--color-accent);
     }
     [hidden] { display: none !important; }
     .desk { display: flex; flex-direction: column; gap: var(--space-5); min-width: 0; }
@@ -58,9 +54,9 @@
     .muted { color: var(--color-text-muted); font-size: 0.85rem; }
     .badge {
       font-size: 0.72rem; padding: 2px 10px; border-radius: 999px; font-weight: 700;
-      background: rgba(205,166,47,0.18); color: var(--rc-gold);
+      background: var(--color-warning-soft); color: var(--rc-gold);
     }
-    .badge.paid { background: rgba(94,128,104,0.16); color: var(--rc-ok); }
+    .badge.paid { background: var(--color-success-soft); color: var(--rc-ok); }
     .badge.returned { background: rgba(245,158,11,0.18); color: var(--rc-wr); }
     .totals {
       display: flex; justify-content: space-between; align-items: center;
@@ -91,7 +87,7 @@
     .svc-tab.er[aria-selected="true"] { background: var(--rc-s-er); color: #fff; }
     .modebar { display: flex; gap: 8px; margin-bottom: 10px; }
     .slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 6px; margin: 6px 0 10px; }
-    .slot { border: 1px solid var(--rc-ok); color: var(--rc-ok); background: rgba(94,128,104,.10); border-radius: 10px;
+    .slot { border: 1px solid var(--rc-ok); color: var(--rc-ok); background: var(--color-success-soft); border-radius: 10px;
       padding: 6px 0; font: inherit; font-weight: 700; cursor: pointer; }
     .slot[disabled] { border-color: var(--color-border); color: var(--color-text-muted); background: var(--color-surface-soft); cursor: not-allowed; text-decoration: line-through; }
     .slot[aria-pressed="true"] { background: var(--rc-s-sel); color: #fff; border-color: transparent; }
@@ -101,7 +97,7 @@
     .cday-label { min-width: 118px; font-weight: 800; font-size: .9rem; }
     .cday-label small { display: block; font-weight: 700; color: var(--color-text-muted); }
     .cday-docs { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; }
-    .cdoc { border: 1px solid var(--rc-ok); color: var(--rc-ok); background: rgba(94,128,104,.10); border-radius: 10px; padding: 5px 10px; font: inherit; font-size: .88rem; cursor: pointer; text-align: start; }
+    .cdoc { border: 1px solid var(--rc-ok); color: var(--rc-ok); background: var(--color-success-soft); border-radius: 10px; padding: 5px 10px; font: inherit; font-size: .88rem; cursor: pointer; text-align: start; }
     .cdoc small { display: block; font-size: .76rem; opacity: .85; }
     .cdoc[aria-pressed="true"] { background: var(--rc-s-sel); color: #fff; border-color: transparent; }
     .cdoc.cover { border-style: dashed; }

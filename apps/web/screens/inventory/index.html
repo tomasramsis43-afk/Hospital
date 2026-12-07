@@ -13,19 +13,19 @@
     table{width:100%;border-collapse:collapse;font-size:0.9rem}
     th{text-align:right;padding:10px 8px;border-bottom:1px solid var(--color-border);color:var(--color-text-muted);font-weight: 700}
     td{padding:10px 8px;border-bottom:1px solid var(--color-border)}
-    .low{color:#C45C5C;font-weight:700}.ok{color:#4f735c}
+    .low{color:var(--color-danger);font-weight:700}.ok{color:var(--color-success)}
     .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:var(--space-4)}
     .field{display:flex:flex-direction:column;gap:6px}
     .field label{font-size:0.85rem;color:var(--color-text-muted)}
     .field input,.field select{width:100%;padding:10px;border:1px solid var(--color-border);border-radius:8px;background:var(--color-bg);color:var(--color-text-primary);font:inherit}
     .row{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end}
-    .btn{padding:10px 16px;border:none;border-radius:8px;background:var(--color-primary,#17263C);color:#fff;font:inherit;cursor:pointer;font-weight:700}
+    .btn{padding:10px 16px;border:none;border-radius:8px;background:var(--color-accent);color:#fff;font:inherit;cursor:pointer;font-weight:700}
     .btn.secondary{background:var(--color-surface);color:var(--color-text-primary);border:1px solid var(--color-border)}
     .btn-sm{padding:6px 10px;font-size:0.85rem}
-    .message{color:#4f735c;min-height:20px;font-size:0.9rem}
-    .message.error{color:#C45C5C}
+    .message{color:var(--color-success);min-height:20px;font-size:0.9rem}
+    .message.error{color:var(--color-danger)}
     .badge{display:inline-block;padding:2px 8px;border-radius:10px;font-size:0.75rem;font-weight:800;background:var(--color-surface);color:var(--color-text-primary);border:1px solid var(--color-border)}
-    .badge.warn{background:rgba(196,92,92,0.15);color:#C45C5C}
+    .badge.warn{background:rgba(196,92,92,0.15);color:var(--color-danger)}
     .form-panel{display:none}
     .form-panel.open{display:block}
     @media(max-width:650px){.grid{grid-template-columns:1fr}}

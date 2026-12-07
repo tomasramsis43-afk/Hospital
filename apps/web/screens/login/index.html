@@ -52,14 +52,14 @@
         const r = await fetch('/health');
         const d = await r.json();
         if (d.database === 'mock') {
-          el.style.color = '#b42318';
+          el.style.color = 'var(--color-danger)';
           el.textContent = 'تحذير: الخادم يعمل بدون قاعدة بيانات — لن تُحفظ الفواتير والمرضى. اضبط DATABASE_URL.';
         } else {
-          el.style.color = '#027a48';
+          el.style.color = 'var(--color-success)';
           el.textContent = 'الخادم متصل بقاعدة البيانات';
         }
       } catch (_) {
-        el.style.color = '#b42318';
+        el.style.color = 'var(--color-danger)';
         el.textContent = 'تعذّر الاتصال بالخادم. تحقق من الشبكة أو تواصل مع قسم تقنية المعلومات.';
       }
     })();

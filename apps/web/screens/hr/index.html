@@ -15,8 +15,8 @@
     table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
     th, td { text-align: right; padding: 8px; border-bottom: 1px solid var(--color-border); }
     .muted { color: var(--color-text-muted); }
-    .msg { min-height: 22px; color: #4f735c; }
-    .msg.error { color: #a84a43; }
+    .msg { min-height: 22px; color: var(--color-success); }
+    .msg.error { color: var(--color-danger); }
     .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; }
     .field { margin: 0; }
     .field label { display: block; font-size: 0.78rem; color: var(--color-text-muted); margin-bottom: 4px; }
@@ -37,8 +37,8 @@
     .employee-filters .field.search { flex: 2 1 240px; }
     .employee-filter-meta { margin: 4px 0 8px; }
     .employee-status { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: .78rem; }
-    .employee-status.active { color: #027a48; background: #ecfdf3; }
-    .employee-status.inactive { color: #b42318; background: #fef3f2; }
+    .employee-status.active { color: var(--color-success); background: var(--color-success-soft); }
+    .employee-status.inactive { color: var(--color-danger); background: var(--color-danger-soft); }
     .pf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px 14px; align-items: end; }
     .pf-grid .field input, .pf-grid .field select { width: 100%; box-sizing: border-box; min-width: 0; height: 40px; }
     .pf-grid .wide { grid-column: 1 / -1; }
@@ -52,9 +52,9 @@
     .roster td.who { text-align: start; min-width: 150px; font-weight: 700; }
     .roster td.who small { display: block; font-weight: 700; color: var(--color-text-muted); }
     .roster select { width: 100%; min-width: 92px; height: 34px; }
-    .roster td.leave { background: #f3dedb; color: #8a3a33; font-size: .8rem; }
-    .roster tr.cover td { background: var(--color-surface-soft, #f4f4f4); font-size: .8rem; }
-    .roster .low { color: #a84a43; font-weight: 800; }
+    .roster td.leave { background: var(--color-danger-soft); color: var(--color-danger); font-size: .8rem; }
+    .roster tr.cover td { background: var(--color-surface-soft); font-size: .8rem; }
+    .roster .low { color: var(--color-danger); font-weight: 800; }
     .tpl-row { display: flex; gap: 10px; align-items: center; padding: 4px 0; flex-wrap: wrap; }
   </style>
 </head>
@@ -133,7 +133,7 @@
               <div class="pf-grid" id="endForm">
                 <div class="field"><label for="pEndDate">تاريخ انتهاء الخدمة</label><input id="pEndDate" type="date" /></div>
                 <div class="field"><label for="pEndReason">السبب</label><select id="pEndReason"><option>استقالة</option><option>انتهاء عقد</option><option>إنهاء خدمة</option><option>بلوغ سن المعاش</option><option>نقل</option><option>وفاة</option><option>أخرى</option></select></div>
-                <div class="field"><label>&nbsp;</label><button class="btn" type="button" id="endConfirm" style="height:40px;color:#a84a43">إنهاء الخدمة</button></div>
+                <div class="field"><label>&nbsp;</label><button class="btn" type="button" id="endConfirm" style="height:40px;color:var(--color-danger)">إنهاء الخدمة</button></div>
               </div>
               <div class="pf-hint" id="endHint"></div>
             </div>
