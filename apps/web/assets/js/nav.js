@@ -282,6 +282,131 @@
     if (event.key === 'Escape') setSidebar(false);
   });
 
+  // ---- Shell v2: floating dock + command palette (Ctrl+/) ----
+  const labelOf = (row) => t(`nav.${row[0]}`, tr(row[1], row[2]));
+  const mkIcon = (path, size) => {
+    const w = document.createElement('span');
+    w.innerHTML = icon(path);
+    const svg = w.firstElementChild;
+    if (size) { svg.setAttribute('width', size); svg.setAttribute('height', size); }
+    return svg;
+  };
+  const MENU_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
+  const SEARCH_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>';
+
+  const PINNED = ['reception', 'patient-file', 'doctor', 'lab', 'radiology', 'pharmacy', 'cashier', 'dashboard', 'er', 'ward'];
+  const pinned = PINNED.map((p) => byPath.get(p)).filter(Boolean).slice(0, 4);
+  if (!pinned.length) screens.slice(0, 4).forEach((row) => pinned.push(row));
+
+  const dock = document.createElement('div');
+  dock.className = 'dock';
+  const dockInner = document.createElement('nav');
+  dockInner.className = 'dock-inner';
+  dockInner.setAttribute('aria-label', tr('تنقل سريع', 'Quick navigation'));
+
+  const searchBtn = document.createElement('button');
+  searchBtn.type = 'button';
+  searchBtn.className = 'dock-btn dock-search';
+  searchBtn.innerHTML = SEARCH_SVG;
+  const sLbl = document.createElement('span'); sLbl.className = 'lbl'; sLbl.textContent = tr('بحث وأوامر', 'Search');
+  const sKbd = document.createElement('kbd'); sKbd.textContent = 'Ctrl /';
+  searchBtn.append(sLbl, sKbd);
+  searchBtn.setAttribute('aria-label', tr('بحث وأوامر', 'Search and commands'));
+  dockInner.append(searchBtn);
+
+  const sep = document.createElement('span'); sep.className = 'dock-sep'; dockInner.append(sep);
+
+  pinned.forEach((row) => {
+    const a = document.createElement('a');
+    a.className = 'dock-btn';
+    a.href = `../${row[0]}/`;
+    a.setAttribute('aria-label', labelOf(row));
+    if (row[0] === current) a.setAttribute('aria-current', 'page');
+    a.append(mkIcon(row[0]));
+    const tip = document.createElement('span'); tip.className = 'dock-tip'; tip.textContent = labelOf(row);
+    a.append(tip);
+    dockInner.append(a);
+  });
+
+  const sep2 = document.createElement('span'); sep2.className = 'dock-sep'; dockInner.append(sep2);
+  const menuBtn = document.createElement('button');
+  menuBtn.type = 'button';
+  menuBtn.className = 'dock-btn';
+  menuBtn.innerHTML = MENU_SVG;
+  menuBtn.setAttribute('aria-label', tr('كل الأقسام', 'All sections'));
+  menuBtn.addEventListener('click', () => setSidebar(!aside.classList.contains('open')));
+  dockInner.append(menuBtn);
+  dock.append(dockInner);
+  document.body.append(dock);
+
+  // Command palette
+  const overlay = document.createElement('div');
+  overlay.className = 'cmdk-overlay';
+  const box = document.createElement('div');
+  box.className = 'cmdk';
+  box.setAttribute('role', 'dialog');
+  box.setAttribute('aria-modal', 'true');
+  box.setAttribute('aria-label', tr('بحث وأوامر', 'Search and commands'));
+  const input = document.createElement('input');
+  input.className = 'cmdk-input';
+  input.type = 'text';
+  input.autocomplete = 'off';
+  input.placeholder = tr('اكتب اسم قسم…', 'Type a section name…');
+  const list = document.createElement('div');
+  list.className = 'cmdk-list';
+  list.setAttribute('role', 'listbox');
+  const foot = document.createElement('div');
+  foot.className = 'cmdk-foot';
+  foot.textContent = tr('↑↓ للتنقل · Enter للفتح · Esc للإغلاق', '↑↓ move · Enter open · Esc close');
+  box.append(input, list, foot);
+  overlay.append(box);
+  document.body.append(overlay);
+
+  let results = [];
+  let active = 0;
+  const norm = (x) => String(x || '').toLowerCase().replace(/[\u064B-\u065F\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه');
+  const paintList = () => {
+    list.replaceChildren();
+    if (!results.length) {
+      const e = document.createElement('div'); e.className = 'cmdk-empty'; e.textContent = tr('لا توجد نتائج', 'No results'); list.append(e); return;
+    }
+    const g = document.createElement('div'); g.className = 'cmdk-group'; g.textContent = tr('الأقسام', 'Sections'); list.append(g);
+    results.forEach((row, i) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'cmdk-item';
+      b.setAttribute('role', 'option');
+      b.setAttribute('aria-selected', String(i === active));
+      b.append(mkIcon(row[0]));
+      const sp = document.createElement('span'); sp.textContent = labelOf(row); b.append(sp);
+      b.addEventListener('click', () => { location.href = `../${row[0]}/`; });
+      b.addEventListener('mousemove', () => { if (active !== i) { active = i; paintList(); } });
+      list.append(b);
+    });
+    list.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
+  };
+  const filter = () => {
+    const q = norm(input.value.trim());
+    results = !q ? screens.slice() : screens.filter((row) => norm(labelOf(row)).includes(q) || norm(row[1]).includes(q) || norm(row[2]).includes(q) || row[0].includes(q));
+    active = 0;
+    paintList();
+  };
+  const openPalette = () => { setSidebar(false); overlay.classList.add('open'); input.value = ''; filter(); input.focus(); };
+  const closePalette = () => overlay.classList.remove('open');
+  searchBtn.addEventListener('click', openPalette);
+  overlay.addEventListener('mousedown', (e) => { if (e.target === overlay) closePalette(); });
+  input.addEventListener('input', filter);
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); active = Math.min(active + 1, results.length - 1); paintList(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); active = Math.max(active - 1, 0); paintList(); }
+    else if (e.key === 'Enter') { e.preventDefault(); const row = results[active]; if (row) location.href = `../${row[0]}/`; }
+    else if (e.key === 'Escape') { e.preventDefault(); closePalette(); }
+  });
+  document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === '/') { e.preventDefault(); overlay.classList.contains('open') ? closePalette() : openPalette(); }
+    else if (e.key === 'Escape' && overlay.classList.contains('open')) closePalette();
+  });
+
   const refreshLabels = () => {
     aside.querySelector('[data-sidebar="brand"]').textContent = t('app.name', tr('المستشفى التخصصي', 'Specialized Hospital'));
     aside.querySelector('[data-sidebar="tagline"]').textContent = t('app.tagline', tr('نظام إدارة المستشفيات', 'Hospital Management'));
