@@ -7,7 +7,7 @@ export type SafeMarkup = { markup: string };
 
 export function escapeHtml(value: unknown): string {
   return String(value ?? '').replace(/[&<>"']/g, (c) =>
-    ({ '&': '&', '<': '<', '>': '>', '"': '"', "'": '&#39;' })[c]!
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!
   );
 }
 
