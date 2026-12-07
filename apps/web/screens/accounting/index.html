@@ -537,7 +537,7 @@
         const head = document.createElement('div');
         head.innerHTML = html`<b>${money(r.amount)} ج.م</b> · ${r.beneficiary} <span class="list-meta">· ${r.requestNumber} · ${r.expenseAccount} ${r.expenseAccountName}</span>`;
         const why = document.createElement('div');
-        why.className = 'list-meta'; why.textContent = `${r.reason} — طلب: ${r.requestedByName} · ${new Date(r.requestedAt).toLocaleString('ar-EG-u-nu-latn')}`;
+        why.className = 'list-meta'; why.textContent = `${r.doctorEmployeeId ? 'صرف مستحقات طبيب — يُخصم من كشف حسابه بعد الاعتماد · ' : ''}${r.reason} — طلب: ${r.requestedByName} · ${new Date(r.requestedAt).toLocaleString('ar-EG-u-nu-latn')}`;
         const note = document.createElement('input');
         note.placeholder = 'ملاحظة (إجبارية عند الرفض)'; note.maxLength = 500; note.style.marginTop = '6px';
         const acts = document.createElement('div'); acts.className = 'actions';

@@ -97,6 +97,9 @@ function registerBillingRoutes(r) {
   r.get('/cashbox/receipts', authenticate, requirePermission('cashbox:collect'), wrap(async (req, res) => {
     res.json(await cashbox.listReceipts({ shiftId: parseInt(req.query.shiftId, 10) || undefined }, req.user));
   }));
+  r.get('/cashbox/doctors', authenticate, requireAnyPermission('cashbox:expense_request', 'cashbox:expense_approve'), wrap(async (req, res) => {
+    res.json(await cashbox.listPayableDoctors(req.user));
+  }));
   r.post('/cashbox/expenses', authenticate, requirePermission('cashbox:expense_request'), idempotent, validate('cashboxExpense'), wrap(async (req, res) => {
     res.status(201).json(await cashbox.requestExpense(req.body, req.user));
   }));
