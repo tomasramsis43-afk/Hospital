@@ -74,6 +74,35 @@
             </div>
             <div id="invoicesList"><div class="muted">جارٍ التحميل…</div></div>
           </div>
+          <section class="panel" id="cashboxPanel" hidden>
+            <div class="panel-title"><span>إيرادات أخرى ومصروفات الخزنة</span></div>
+            <div class="actions" role="tablist" style="margin:0 0 10px">
+              <button class="btn btn-primary" type="button" id="cbTabIncome" role="tab" aria-selected="true">تحصيل إيراد آخر</button>
+              <button class="btn" type="button" id="cbTabExpense" role="tab" aria-selected="false">طلب صرف</button>
+            </div>
+            <div id="cbIncome">
+              <div class="field"><label for="cbItem">بند الإيراد</label><select id="cbItem"></select></div>
+              <div class="field"><label for="cbPayer">الدافع / الجهة</label><input id="cbPayer" maxlength="200" autocomplete="off" placeholder="مثلاً: د. أحمد محمود" /></div>
+              <div class="field"><label for="cbAmount">المبلغ</label><input id="cbAmount" inputmode="decimal" /></div>
+              <div class="field"><label for="cbMethod">طريقة الدفع</label>
+                <select id="cbMethod"><option value="cash">نقدي</option><option value="card">بطاقة</option><option value="transfer">تحويل</option></select>
+              </div>
+              <div class="field"><label for="cbNotes">ملاحظات</label><input id="cbNotes" maxlength="500" autocomplete="off" /></div>
+              <div class="actions"><button class="btn btn-primary" type="button" id="cbCollectBtn">تحصيل وإصدار إيصال</button></div>
+              <div class="muted" style="margin-top:12px">إيصالات هذه الوردية</div>
+              <div id="cbReceipts"></div>
+            </div>
+            <div id="cbExpense" hidden>
+              <p class="muted">الصرف لا يتم إلا بعد اعتماد المحاسب. الطلب يبقى معلقاً حتى يُبَتّ فيه.</p>
+              <div class="field"><label for="cbExpAccount">بند المصروف</label><select id="cbExpAccount"></select></div>
+              <div class="field"><label for="cbBeneficiary">المستفيد</label><input id="cbBeneficiary" maxlength="200" autocomplete="off" /></div>
+              <div class="field"><label for="cbExpAmount">المبلغ</label><input id="cbExpAmount" inputmode="decimal" /></div>
+              <div class="field"><label for="cbReason">سبب الصرف</label><input id="cbReason" maxlength="500" autocomplete="off" /></div>
+              <div class="actions"><button class="btn btn-primary" type="button" id="cbRequestBtn">إرسال للمحاسب للاعتماد</button></div>
+              <div class="muted" style="margin-top:12px">طلباتي</div>
+              <div id="cbExpenses"></div>
+            </div>
+          </section>
           </div>
 
           <div class="detail-col">
@@ -229,6 +258,9 @@
           kv('محصّل هذه الوردية', `${money(shift.collected?.total)} ج.م · ${shift.collected?.paymentsCount || 0} عملية`, true),
           kv('نقدي / بطاقة / تحويل', `${money(shift.collected?.cash)} / ${money(shift.collected?.card)} / ${money(shift.collected?.transfer)}`),
           kv('استردادات', `${money(shift.collected?.refunds)} ج.م`),
+          kv('إيرادات أخرى', `${money(shift.otherIncome?.total)} ج.م · ${shift.otherIncome?.count || 0} إيصال`),
+          kv('مصروفات معتمدة', `${money(shift.expenses?.approved)} ج.م`),
+          ...(Number(shift.expenses?.pendingCount) ? [kv('طلبات صرف معلقة', `${shift.expenses.pendingCount} · ${money(shift.expenses.pendingTotal)} ج.م`)] : []),
           kv('بدأت', new Date(shift.openedAt).toLocaleString('ar-EG-u-nu-latn'))
         );
         const actions = document.createElement('div');
@@ -629,6 +661,104 @@
       try { HospitalPrint.printPaymentReceipt(selected, lastPayment); } catch (e) { notify(e.message, true); }
     });
 
+    // ---------- Cashbox: other revenue + expense requests (accountant approves) ----------
+    const canCashbox = (session.user?.roles || []).some((r) => ['super_admin', 'cashier', 'cashier_supervisor'].includes(r));
+    const expenseStatus = { pending: 'بانتظار المحاسب', approved: 'معتمد ومصروف', rejected: 'مرفوض', cancelled: 'ملغي' };
+    function cbTab(which) {
+      const income = which === 'income';
+      $('cbIncome').hidden = !income; $('cbExpense').hidden = income;
+      $('cbTabIncome').classList.toggle('btn-primary', income); $('cbTabExpense').classList.toggle('btn-primary', !income);
+      $('cbTabIncome').setAttribute('aria-selected', String(income)); $('cbTabExpense').setAttribute('aria-selected', String(!income));
+    }
+    function cbRow(main, sub, badgeText, badgeClass) {
+      const row = document.createElement('div');
+      row.className = 'kv'; row.style.cssText = 'align-items:center;border-bottom:1px solid var(--color-border);padding:6px 0';
+      const left = document.createElement('div');
+      const t = document.createElement('div'); t.textContent = main;
+      const m = document.createElement('div'); m.className = 'muted'; m.textContent = sub;
+      left.append(t, m);
+      const right = document.createElement('div'); right.style.textAlign = 'end';
+      if (badgeText) { const b = document.createElement('span'); b.className = `status-badge ${badgeClass || ''}`; b.textContent = badgeText; right.append(b); }
+      row.append(left, right);
+      return { row, right };
+    }
+    async function loadCashbox() {
+      const [items, accounts] = await Promise.all([api('/cashbox/income-items'), api('/cashbox/expense-accounts')]);
+      const prevItem = $('cbItem').value; const prevAcc = $('cbExpAccount').value;
+      $('cbItem').replaceChildren(...items.map((i) => new Option(i.nameAr, i.id)));
+      $('cbExpAccount').replaceChildren(...accounts.map((a) => new Option(`${a.code} — ${a.nameAr}`, a.code)));
+      if (prevItem) $('cbItem').value = prevItem;
+      if (prevAcc) $('cbExpAccount').value = prevAcc;
+      if (!items.length) $('cbItem').replaceChildren(new Option('لا توجد بنود — اطلب من المحاسبة إضافتها', ''));
+      await Promise.all([loadReceipts(), loadMyExpenses()]);
+    }
+    async function loadReceipts() {
+      const box = $('cbReceipts'); box.replaceChildren();
+      if (!shift) { box.append(Object.assign(document.createElement('div'), { className: 'muted', textContent: 'افتح وردية لتظهر الإيصالات' })); return; }
+      const list = await api('/cashbox/receipts');
+      for (const r of list) {
+        const { row, right } = cbRow(`${r.itemName} · ${r.payerName}`,
+          `${r.receiptNumber} · ${new Date(r.createdAt).toLocaleTimeString('ar-EG-u-nu-latn')} · ${({ cash: 'نقدي', card: 'بطاقة', transfer: 'تحويل' })[r.method]}`);
+        const amt = document.createElement('div'); amt.className = 'amount'; amt.textContent = money(r.amount);
+        right.append(amt); box.append(row);
+      }
+      if (!list.length) box.append(Object.assign(document.createElement('div'), { className: 'muted', textContent: 'لا إيصالات بعد' }));
+    }
+    async function loadMyExpenses() {
+      const box = $('cbExpenses'); box.replaceChildren();
+      const list = await api('/cashbox/expenses?mine=1');
+      for (const e of list.slice(0, 30)) {
+        const sub = `${e.requestNumber} · ${e.reason}${e.decisionNote ? ` — ${e.decisionNote}` : ''}`;
+        const cls = { pending: 'status-sent', approved: 'status-paid', rejected: 'status-returned', cancelled: 'status-voided' }[e.status];
+        const { row, right } = cbRow(`${money(e.amount)} ج.م · ${e.beneficiary}`, sub, expenseStatus[e.status], cls);
+        if (e.status === 'pending') {
+          const cancel = Object.assign(document.createElement('button'), { type: 'button', className: 'btn', textContent: 'إلغاء الطلب' });
+          cancel.style.marginInlineStart = '8px';
+          cancel.addEventListener('click', () => run(cancel, async () => {
+            await api(`/cashbox/expenses/${e.id}/cancel`, {}, { idempotencyKey: newKey() });
+            notify('تم إلغاء الطلب'); await Promise.all([loadMyExpenses(), loadShift()]);
+          }));
+          right.append(cancel);
+        }
+        box.append(row);
+      }
+      if (!list.length) box.append(Object.assign(document.createElement('div'), { className: 'muted', textContent: 'لا طلبات صرف' }));
+    }
+    $('cbTabIncome').addEventListener('click', () => cbTab('income'));
+    $('cbTabExpense').addEventListener('click', () => cbTab('expense'));
+    $('cbCollectBtn').addEventListener('click', (e) => run(e.currentTarget, async () => {
+      if (!shift) throw new Error('افتح وردية أولاً قبل التحصيل');
+      const itemId = Number($('cbItem').value);
+      if (!itemId) throw new Error('اختر بند الإيراد');
+      if (!$('cbPayer').value.trim()) throw new Error('اكتب اسم الدافع');
+      if (!(Number($('cbAmount').value) > 0)) throw new Error('اكتب مبلغاً صحيحاً');
+      const r = await api('/cashbox/receipts', {
+        itemId, amount: String($('cbAmount').value), method: $('cbMethod').value,
+        payerName: $('cbPayer').value.trim(), notes: $('cbNotes').value.trim() || undefined
+      }, { idempotencyKey: newKey() });
+      notify(`تم التحصيل · إيصال ${r.receiptNumber}`);
+      $('cbAmount').value = ''; $('cbPayer').value = ''; $('cbNotes').value = '';
+      await Promise.all([loadShift(), loadReceipts()]);
+    }));
+    $('cbRequestBtn').addEventListener('click', (e) => run(e.currentTarget, async () => {
+      if (!shift) throw new Error('افتح وردية أولاً قبل طلب الصرف');
+      if (!$('cbBeneficiary').value.trim()) throw new Error('اكتب اسم المستفيد');
+      if (!$('cbReason').value.trim()) throw new Error('اكتب سبب الصرف');
+      if (!(Number($('cbExpAmount').value) > 0)) throw new Error('اكتب مبلغاً صحيحاً');
+      const r = await api('/cashbox/expenses', {
+        amount: String($('cbExpAmount').value), beneficiary: $('cbBeneficiary').value.trim(),
+        reason: $('cbReason').value.trim(), expenseAccount: $('cbExpAccount').value || undefined
+      }, { idempotencyKey: newKey() });
+      notify(`أُرسل الطلب ${r.requestNumber} للمحاسب`);
+      $('cbBeneficiary').value = ''; $('cbReason').value = ''; $('cbExpAmount').value = '';
+      await Promise.all([loadShift(), loadMyExpenses()]);
+    }));
+    if (canCashbox) {
+      $('cashboxPanel').hidden = false;
+      // Decisions are made by the accountant on another screen: keep the cashier's view fresh
+      setInterval(() => { if (!document.hidden) { loadMyExpenses().catch(() => {}); } }, 15000);
+    }
+
     i18n.ready.then(() => {
       initTheme(null);
       document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
@@ -638,7 +768,8 @@
         loadCancelRequests().catch(() => {});
         if ($('statusFilter').value.startsWith('sent')) loadInvoices().catch(() => {});
       }, 10000);
-      return Promise.all([loadShift(), loadInvoices(), loadCancelRequests(), loadOps().catch(() => {})]);
+      return Promise.all([loadShift(), loadInvoices(), loadCancelRequests(), loadOps().catch(() => {})])
+        .then(() => canCashbox ? loadCashbox().catch((err) => notify(err.message, true)) : null);
     }).catch((err) => notify(err.message, true));
   </script>
 </body>

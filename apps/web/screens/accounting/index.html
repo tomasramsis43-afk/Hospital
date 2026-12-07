@@ -151,6 +151,25 @@
               <table><thead><tr><th>كود</th><th>اسم</th><th>نوع</th><th></th></tr></thead><tbody id="accRows"></tbody></table>
             </div>
           </section>
+          <section class="panel" id="incomeItemsPanel">
+            <h2>بنود الإيرادات الأخرى</h2>
+            <p class="list-meta">القائمة التي تختار منها الخزنة عند تحصيل إيراد غير فواتير المرضى (عمولة طبيب، إيجار، ...).</p>
+            <form id="incomeItemForm">
+              <div class="field-row">
+                <div class="field"><label for="iiName">اسم البند *</label><input id="iiName" required maxlength="120" placeholder="مثلاً: عمولة طبيب" /></div>
+                <div class="field"><label for="iiAccount">حساب الإيراد</label><select id="iiAccount"></select></div>
+              </div>
+              <div class="actions"><button class="btn btn-primary" type="submit">إضافة بند</button></div>
+            </form>
+            <div style="max-height:220px;overflow:auto;margin-top:8px">
+              <table><thead><tr><th>البند</th><th>الحساب</th><th>الحالة</th><th></th></tr></thead><tbody id="iiRows"></tbody></table>
+            </div>
+          </section>
+          <section class="panel" id="expenseApprovalPanel">
+            <div class="panel-title"><span>اعتماد مصروفات الخزنة <span id="expPendingCount" class="list-meta"></span></span><button class="btn" type="button" id="expRefresh">تحديث</button></div>
+            <p class="list-meta">لا يخرج مبلغ من الدرج إلا بعد اعتمادك. لا يمكنك اعتماد طلب أنشأته بنفسك.</p>
+            <div id="expList"></div>
+          </section>
         </div>
         <div class="stack">
           <section class="panel">
@@ -470,12 +489,83 @@
       } catch (err) { msg(err.message, true); }
     };
 
+    // ---------- other revenue items (catalog the cashier picks from) ----------
+    async function loadIncomeItems() {
+      const sel = $('iiAccount');
+      const revenue = accounts.filter((a) => a.isPostable && a.type === 'revenue' && a.active !== false);
+      const prev = sel.value;
+      sel.replaceChildren(...revenue.map((a) => { const o = document.createElement('option'); o.value = a.code; o.textContent = `${a.code} — ${a.nameAr}`; return o; }));
+      sel.value = prev || (revenue.find((a) => a.code === '4300') ? '4300' : (revenue[0]?.code || ''));
+      const items = await api('/cashbox/income-items?all=1');
+      const tb = $('iiRows');
+      tb.replaceChildren();
+      for (const it of items) {
+        const tr = document.createElement('tr');
+        tr.innerHTML = html`<td>${it.nameAr}</td><td>${it.accountCode} — ${it.accountName}</td><td>${it.active ? 'فعّال' : 'موقوف'}</td>`;
+        const td = document.createElement('td');
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'btn'; b.textContent = it.active ? 'إيقاف' : 'تفعيل';
+        b.onclick = async () => {
+          try {
+            await api('/cashbox/income-items/' + it.id, { nameAr: it.nameAr, accountCode: it.accountCode, active: !it.active }, { method: 'PUT' });
+            await loadIncomeItems();
+          } catch (e) { msg(e.message, true); }
+        };
+        td.append(b); tr.append(td); tb.append(tr);
+      }
+      if (!items.length) tb.innerHTML = '<tr><td colspan="4">لا توجد بنود بعد</td></tr>';
+    }
+    $('incomeItemForm').onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        await api('/cashbox/income-items', { nameAr: $('iiName').value.trim(), accountCode: $('iiAccount').value },
+          { idempotencyKey: crypto.randomUUID() });
+        msg('تمت إضافة البند'); $('iiName').value = ''; await loadIncomeItems();
+      } catch (err) { msg(err.message, true); }
+    };
+
+    // ---------- cash expense approvals ----------
+    async function loadExpenseApprovals() {
+      const list = await api('/cashbox/expenses?status=pending');
+      const box = $('expList');
+      box.replaceChildren();
+      $('expPendingCount').textContent = list.length ? `(${list.length} معلّق)` : '';
+      if (!list.length) { box.innerHTML = '<div class="tx-empty">لا توجد طلبات صرف بانتظار الاعتماد</div>'; return; }
+      for (const r of list) {
+        const card = document.createElement('div');
+        card.style.cssText = 'border:1px solid var(--color-border);border-radius:10px;padding:10px;margin-bottom:8px';
+        const head = document.createElement('div');
+        head.innerHTML = html`<b>${money(r.amount)} ج.م</b> · ${r.beneficiary} <span class="list-meta">· ${r.requestNumber} · ${r.expenseAccount} ${r.expenseAccountName}</span>`;
+        const why = document.createElement('div');
+        why.className = 'list-meta'; why.textContent = `${r.reason} — طلب: ${r.requestedByName} · ${new Date(r.requestedAt).toLocaleString('ar-EG-u-nu-latn')}`;
+        const note = document.createElement('input');
+        note.placeholder = 'ملاحظة (إجبارية عند الرفض)'; note.maxLength = 500; note.style.marginTop = '6px';
+        const acts = document.createElement('div'); acts.className = 'actions';
+        const decide = (decision) => async () => {
+          try {
+            if (decision === 'reject' && !note.value.trim()) return msg('اكتب سبب الرفض', true);
+            await api(`/cashbox/expenses/${r.id}/decision`, { decision, note: note.value.trim() || undefined },
+              { idempotencyKey: crypto.randomUUID() });
+            msg(decision === 'approve' ? 'تم الاعتماد وخرج المبلغ من الدرج' : 'تم رفض الطلب');
+            await Promise.all([loadExpenseApprovals(), loadDash(), loadJournals()]);
+          } catch (e) { msg(e.message, true); }
+        };
+        const ok = Object.assign(document.createElement('button'), { type: 'button', className: 'btn btn-primary', textContent: 'اعتماد وصرف', onclick: decide('approve') });
+        const no = Object.assign(document.createElement('button'), { type: 'button', className: 'btn', textContent: 'رفض', onclick: decide('reject') });
+        acts.append(ok, no);
+        card.append(head, why, note, acts);
+        box.append(card);
+      }
+    }
+    $('expRefresh').onclick = () => loadExpenseApprovals().catch((e) => msg(e.message, true));
+
     i18n.ready.then(async () => {
       initTheme(null);
       document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
       await loadAccounts();
       addLine(); addLine();
       await Promise.all([loadDash(), loadJournals(), loadTransactions()]);
+      await Promise.all([loadIncomeItems(), loadExpenseApprovals()]).catch((e) => msg(e.message, true));
     }).catch((e) => msg(e.message, true));
   </script>
 </body>
