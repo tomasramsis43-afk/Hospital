@@ -33,6 +33,7 @@
     .operations-tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
     .operations-list { overflow-x: auto; }
     .operations-list table { min-width: 760px; }
+    .cash-balance-badge { color: var(--color-success); font-size: 1.08rem; font-weight: 800; font-variant-numeric: tabular-nums; }
     @media (max-width: 1280px) { .cashier-grid { grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); } .cashbox-col { grid-column: 1 / -1; position: static; max-height: none; overflow: visible; } }
     @media (max-width: 900px) { .cashier-grid { grid-template-columns: 1fr; } .detail-col { position: static; max-height: none; overflow: visible; } }
   </style>
@@ -44,7 +45,7 @@
     <main class="main-content">
       <div class="page-content">
         <section class="panel shift-strip">
-          <div class="panel-title">الوردية</div>
+          <div class="panel-title"><span>الوردية</span><strong id="cashBalanceBadge" class="cash-balance-badge">الرصيد الحالي في الخزنة: —</strong></div>
           <div id="shiftBox"></div>
         </section>
         <div class="cashier-grid">
@@ -269,6 +270,9 @@
     function renderShift() {
       const box = $('shiftBox');
       box.replaceChildren();
+      $('cashBalanceBadge').textContent = shift
+        ? `الرصيد الحالي في الخزنة: ${money(shift.expectedBalance)} ج.م`
+        : 'الرصيد الحالي في الخزنة: لا توجد وردية مفتوحة';
       if (shift) {
         box.append(
           kv('الحالة', 'مفتوحة'),

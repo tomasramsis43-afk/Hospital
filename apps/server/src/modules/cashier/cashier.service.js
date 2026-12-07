@@ -81,8 +81,15 @@ async function getCurrentShift(user) {
   if (!rows[0]) return null;
   const shiftId = rows[0].id;
   const { rows: [{ expected }] } = await getPool().query(EXPECTED_SQL, [shiftId]);
-  const { rows: [handover] } = await getPool().query(
-    `SELECT u.full_name AS user_name FROM shifts s LEFT JOIN users u ON u.id = s.handover_from_user_id WHERE s.id = $1`, [shiftId]);
+  let handover = null;
+  try {
+    const result = await getPool().query(
+      `SELECT u.full_name AS user_name FROM shifts s LEFT JOIN users u ON u.id = s.handover_from_user_id WHERE s.id = $1`, [shiftId]);
+    handover = result.rows[0] || null;
+  } catch (err) {
+    // The balance itself is still available on installations waiting for 0059.
+    if (err.code !== '42703' && err.code !== '42P01') throw err;
+  }
   const { rows: movements } = await getPool().query(
     `SELECT method, kind, COALESCE(SUM(amount),0) AS amount, COUNT(*)::int AS n
        FROM payments WHERE shift_id = $1
