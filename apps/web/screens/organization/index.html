@@ -15,6 +15,8 @@
     .org-list small{color:var(--muted,#66756b)}.org-toolbar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:18px}
     .org-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px}.org-form button{align-self:end}
     .assignment-table{width:100%;border-collapse:collapse}.assignment-table th,.assignment-table td{text-align:right;padding:9px;border-bottom:1px solid var(--border,#edf0ed);white-space:nowrap}
+    .org-list{max-height:min(65vh,560px);overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
+    .org-list>li{flex-shrink:0}
     .table-wrap{overflow:auto}.error{color:#9d2d2d;margin:10px 0}.success{color:#276542;margin:10px 0}
   </style>
 </head>
