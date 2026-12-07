@@ -119,14 +119,67 @@ async function resolveDiscount(user, percent, reason, approvalUsername, approval
   return { percent: value, reason: String(reason).trim(), approvedBy: approver.id, approverName: approver.fullName };
 }
 
+const PRICE_DOCTOR_RE = /^(user|employee):(\d+)$/;
+
+/** The doctor who decided an open price: an active doctor, either a system user or an HR employee. */
+async function resolvePriceDoctor(client, key, branchId) {
+  const m = PRICE_DOCTOR_RE.exec(String(key || ''));
+  if (!m) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'حدد الطبيب الذي قرر سعر الخدمة', 400, { fields: ['priceDoctor'] });
+  const id = Number(m[2]);
+  const found = m[1] === 'user'
+    ? await client.query("SELECT id, full_name FROM users WHERE id = $1 AND is_active = true AND 'doctor' = ANY(roles)", [id])
+    : await client.query('SELECT id, full_name FROM employees WHERE id = $1 AND branch_id = $2 AND is_active = true AND is_doctor = true', [id, branchId]);
+  if (!found.rows[0]) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'الطبيب الذي قرر السعر غير موجود أو غير مفعّل', 400, { fields: ['priceDoctor'] });
+  }
+  return { userId: m[1] === 'user' ? id : null, employeeId: m[1] === 'employee' ? id : null, name: found.rows[0].full_name };
+}
+
+/**
+ * Open-price service: the doctor decides the price and reception enters it. The server requires the price,
+ * the deciding doctor and a note, keeps the price inside the range management set, and asks for a
+ * supervisor (price:approve, never the person who entered it) when it falls outside that range.
+ */
+async function priceOpenItem(client, { service, item, branchId, user, approval, state }) {
+  if (!item.unitPrice) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, `حدد السعر الذي قرره الطبيب لخدمة "${service.name_ar}"`, 400, { fields: ['items'] });
+  }
+  if (!item.priceNote) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, `اكتب ملاحظة السعر لخدمة "${service.name_ar}"`, 400, { fields: ['items'] });
+  }
+  const doctor = await resolvePriceDoctor(client, item.priceDoctor, branchId);
+  const price = Number(item.unitPrice);
+  let approvedBy = null;
+  if (price < Number(service.min_price) || price > Number(service.max_price)) {
+    if (!state.approver) {
+      if (!approval?.username || !approval?.password) {
+        throw new AppError(ErrorCodes.INSUFFICIENT_PERMISSION,
+          `سعر "${service.name_ar}" خارج الحدود المسموحة (${service.min_price} – ${service.max_price}) ويحتاج موافقة مشرف`,
+          403, { requiresApproval: true, requiresPriceApproval: true, serviceId: service.id, minPrice: service.min_price, maxPrice: service.max_price });
+      }
+      const approver = await auth.verifyCredentials(approval.username, approval.password, 'price:approve');
+      if (approver.id === userId(user)) {
+        throw new AppError(ErrorCodes.FORBIDDEN, 'لا يمكنك اعتماد سعر أدخلته بنفسك', 403);
+      }
+      state.approver = approver;
+    }
+    approvedBy = state.approver.id;
+  }
+  return {
+    serviceId: service.id, description: service.name_ar, amount: item.unitPrice, quantity: item.quantity, vatRate: service.vat_rate,
+    priceSource: 'doctor', priceDoctorUserId: doctor.userId, priceDoctorEmployeeId: doctor.employeeId, priceDoctorName: doctor.name,
+    priceNote: String(item.priceNote).trim(), priceEnteredBy: userId(user), priceApprovedBy: approvedBy
+  };
+}
+
 /**
  * Price the items (contract prices when the patient has one), write them, and set
  * subtotal, discount, total and the insurance split on the invoice.
  */
-async function writeItemsAndTotals(client, { invoiceId, patientId, branchId, items, discountPercent }, user) {
+async function writeItemsAndTotals(client, { invoiceId, patientId, branchId, items, discountPercent, priceApproval = null }, user) {
   const serviceIds = [...new Set(items.map((item) => item.serviceId))];
   const catalog = await client.query(
-    `SELECT id, name_ar, price, vat_rate FROM services WHERE id = ANY($1::int[])
+    `SELECT id, name_ar, price, vat_rate, price_mode, min_price, max_price FROM services WHERE id = ANY($1::int[])
      AND branch_id = $2 AND is_active = true FOR SHARE`, [serviceIds, branchId]);
   const byId = new Map(catalog.rows.map((service) => [service.id, service]));
   if (byId.size !== serviceIds.length || items.some((item) => !byId.has(item.serviceId))) {
@@ -143,17 +196,36 @@ async function writeItemsAndTotals(client, { invoiceId, patientId, branchId, ite
   const contract = linked?.contract || null;
 
   const resolved = [];
+  const approvalState = { approver: null };
   for (const item of items) {
     const service = byId.get(item.serviceId);
+    if (service.price_mode === 'open') {
+      resolved.push(await priceOpenItem(client, { service, item, branchId, user, approval: priceApproval, state: approvalState }));
+      continue;
+    }
+    if (item.unitPrice || item.priceDoctor || item.priceNote) {
+      throw new AppError(ErrorCodes.VALIDATION_ERROR, `الخدمة "${service.name_ar}" بسعر ثابت ولا يمكن تحديد سعر لها`, 400, { fields: ['items'] });
+    }
     const amount = contractId
       ? await contracts.resolveServicePrice(client, contractId, service.id, service.price)
       : service.price;
     resolved.push({ serviceId: service.id, description: service.name_ar, amount, quantity: item.quantity, vatRate: service.vat_rate });
   }
   await client.query(
-    `INSERT INTO invoice_items (invoice_id, service_id, description, amount, quantity, vat_rate)
-     SELECT $1, sid, d, a::numeric, q, v::numeric FROM unnest($2::int[], $3::text[], $4::text[], $5::int[], $6::text[]) AS t(sid,d,a,q,v)`,
-    [invoiceId, resolved.map(i=>i.serviceId), resolved.map(i=>i.description), resolved.map(i=>i.amount), resolved.map(i=>i.quantity), resolved.map(i=>i.vatRate)]);
+    `INSERT INTO invoice_items (invoice_id, service_id, description, amount, quantity, vat_rate,
+       price_source, price_doctor_user_id, price_doctor_employee_id, price_doctor_name, price_note, price_entered_by, price_approved_by)
+     SELECT $1, sid, d, a::numeric, q, v::numeric, ps, pdu, pde, pdn, pn, peb, pab
+       FROM unnest($2::int[], $3::text[], $4::text[], $5::int[], $6::text[], $7::text[], $8::int[], $9::int[], $10::text[], $11::text[], $12::int[], $13::int[])
+         AS t(sid,d,a,q,v,ps,pdu,pde,pdn,pn,peb,pab)`,
+    [invoiceId, resolved.map(i=>i.serviceId), resolved.map(i=>i.description), resolved.map(i=>i.amount), resolved.map(i=>i.quantity), resolved.map(i=>i.vatRate),
+     resolved.map(i=>i.priceSource || 'catalog'), resolved.map(i=>i.priceDoctorUserId ?? null), resolved.map(i=>i.priceDoctorEmployeeId ?? null),
+     resolved.map(i=>i.priceDoctorName ?? null), resolved.map(i=>i.priceNote ?? null), resolved.map(i=>i.priceEnteredBy ?? null), resolved.map(i=>i.priceApprovedBy ?? null)]);
+  const openPriced = resolved.filter((i) => i.priceSource === 'doctor');
+  if (openPriced.length) {
+    await audit.record(client, { user, action: 'invoice.open_price', entity: 'invoice', entityId: invoiceId,
+      after: { items: openPriced.map((i) => ({ serviceId: i.serviceId, amount: i.amount, quantity: i.quantity,
+        doctor: i.priceDoctorName, note: i.priceNote, approvedBy: i.priceApprovedBy })) } });
+  }
   const upd = await client.query(
     `WITH s AS (
        SELECT COALESCE(SUM(amount * quantity), 0) AS subtotal,
@@ -202,7 +274,7 @@ async function writeItemsAndTotals(client, { invoiceId, patientId, branchId, ite
 
 async function createInvoice({ visitId = null, patientId = null, specialty = null, doctorId = null, doctorEmployeeId = null, items,
   discountPercent = 0, discountReason = null,
-  approvalUsername = null, approvalPassword = null }, user) {
+  approvalUsername = null, approvalPassword = null, priceApprovalUsername = null, priceApprovalPassword = null }, user) {
   requireDb();
   if (doctorId && doctorEmployeeId) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'اختر طبيبًا واحدًا فقط', 400);
   const discount = await resolveDiscount(user, discountPercent, discountReason, approvalUsername, approvalPassword);
@@ -259,7 +331,8 @@ async function createInvoice({ visitId = null, patientId = null, specialty = nul
       [visit.id, visit.patient_id, visit.branch_id, userId(user), discount.percent, discount.reason, userId(user), discount.approvedBy]);
     const invoiceId = rows[0].id;
     const inv = await writeItemsAndTotals(client, {
-      invoiceId, patientId: visit.patient_id, branchId: visit.branch_id, items, discountPercent: discount.percent }, user);
+      invoiceId, patientId: visit.patient_id, branchId: visit.branch_id, items, discountPercent: discount.percent,
+      priceApproval: { username: priceApprovalUsername, password: priceApprovalPassword } }, user);
     await ledger.postInvoiceAccrual(client, {
       invoiceId, invoiceNumber: inv.invoice_number, total: inv.total, vatTotal: inv.vat_total,
       branchId: visit.branch_id, createdBy: userId(user) });
@@ -292,14 +365,21 @@ async function getInvoice(id, user) {
     const inv = rows[0];
     if (!inv || inv.branch_id !== branchOf(user)) throw new AppError(ErrorCodes.NOT_FOUND, 'الفاتورة غير موجودة', 404);
     const [items, payments] = await Promise.all([
-      client.query('SELECT service_id, description, amount, quantity, vat_rate, amount * quantity AS line_total FROM invoice_items WHERE invoice_id = $1 ORDER BY id', [id]),
+      client.query(`SELECT service_id, description, amount, quantity, vat_rate, amount * quantity AS line_total,
+        price_source, price_doctor_user_id, price_doctor_employee_id, price_doctor_name, price_note
+        FROM invoice_items WHERE invoice_id = $1 ORDER BY id`, [id]),
       client.query('SELECT * FROM payments WHERE invoice_id = $1 ORDER BY id', [id])
     ]);
     const entries = payments.rows.length ? await ledger.getEntriesByReference('payment', payments.rows.map((p) => p.id)) : [];
     await audit.recordAccess(user, [inv.patient_id], 'invoice.view');
     return {
       ...rowToInvoice(inv),
-      items: items.rows.map((i) => ({ serviceId: i.service_id, description: i.description, amount: i.amount, quantity: i.quantity, vatRate: i.vat_rate, lineTotal: i.line_total })),
+      items: items.rows.map((i) => ({ serviceId: i.service_id, description: i.description, amount: i.amount, quantity: i.quantity, vatRate: i.vat_rate, lineTotal: i.line_total,
+        priceSource: i.price_source,
+        ...(i.price_source === 'doctor' ? {
+          priceDoctorName: i.price_doctor_name, priceNote: i.price_note,
+          priceDoctorKey: i.price_doctor_employee_id ? `employee:${i.price_doctor_employee_id}` : `user:${i.price_doctor_user_id}`
+        } : {}) })),
       payments: payments.rows.map(rowToPayment),
       ledger: entries
     };
@@ -738,7 +818,7 @@ async function decideCancellation(requestId, { approve, note = null, refundMetho
  * Only while nothing has been paid; the accrual is adjusted by the difference.
  */
 async function editReturned(invoiceId, { items, discountPercent = 0, discountReason = null,
-  approvalUsername = null, approvalPassword = null }, user, ifMatch) {
+  approvalUsername = null, approvalPassword = null, priceApprovalUsername = null, priceApprovalPassword = null }, user, ifMatch) {
   requireDb();
   const discount = await resolveDiscount(user, discountPercent, discountReason, approvalUsername, approvalPassword);
   const result = await withTransaction(async (client) => {
@@ -757,7 +837,8 @@ async function editReturned(invoiceId, { items, discountPercent = 0, discountRea
          discount_approved_by = $5, version = version + 1 WHERE id = $1`,
       [invoiceId, discount.percent, discount.reason, userId(user), discount.approvedBy]);
     const updated = await writeItemsAndTotals(client, {
-      invoiceId, patientId: inv.patient_id, branchId: inv.branch_id, items, discountPercent: discount.percent }, user);
+      invoiceId, patientId: inv.patient_id, branchId: inv.branch_id, items, discountPercent: discount.percent,
+      priceApproval: { username: priceApprovalUsername, password: priceApprovalPassword } }, user);
     await ledger.adjustInvoiceAccrual(client, {
       invoiceId, invoiceNumber: inv.invoice_number, oldTotal: inv.total, newTotal: updated.total, oldVat: inv.vat_total, newVat: updated.vat_total,
       branchId: inv.branch_id, createdBy: userId(user) });
