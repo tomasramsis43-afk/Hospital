@@ -769,15 +769,14 @@
     }
     let specialtyCatalog = [];
     function renderSpecFilter() {
-      // The official catalog (same list HR uses) decides names and order; only specialties that
-      // have a doctor are offered. Names a doctor carries that are not in the catalog stay visible
-      // at the end so nobody disappears from the list.
+      // The official catalog (medical_specialties, same list HR uses) decides names and order and
+      // every active specialty is offered. Names a doctor carries that are not in the catalog stay
+      // visible at the end so nobody disappears from the list.
       const norm = (x) => String(x).trim();
       const withDoctor = new Set(visitDoctors.flatMap((d) => (d.specialties || []).map(norm)).filter(Boolean));
       const official = specialtyCatalog.map((c) => c.nameAr);
-      const listed = official.filter((n) => withDoctor.has(n));
       const legacy = [...withDoctor].filter((n) => !official.includes(n)).sort((x, y) => x.localeCompare(y, 'ar'));
-      const all = [...listed, ...legacy];
+      const all = [...official, ...legacy];
       const keep = $('visitSpecFilter').value;
       $('visitSpecFilter').replaceChildren(new Option('— كل التخصصات —', ''), ...all.map((x) => new Option(x, x)));
       if (keep && all.includes(keep)) $('visitSpecFilter').value = keep;
