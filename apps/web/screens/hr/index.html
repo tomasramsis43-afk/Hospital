@@ -72,7 +72,7 @@
                 <div class="field"><label>الاسم *</label><input id="name" required maxlength="200" /></div>
               </div>
               <div class="row">
-                <div class="field"><label>القسم</label><input id="dept" value="عام" maxlength="80" /></div>
+                <div class="field"><label for="dept">القسم</label><select id="dept" required></select></div>
                 <div class="field"><label for="title">الوظيفة</label><select id="title"></select></div>
                 <div class="field"><label>الهاتف</label><input id="phone" maxlength="30" /></div>
                 <div class="field"><label for="staffCategory">الفئة</label><select id="staffCategory"></select></div>
@@ -562,6 +562,18 @@
       other: ['أخرى']
     };
     const jobTitleOptions = (cat) => (JOB_TITLES[cat] || JOB_TITLES.other).map((t) => [t, t]);
+    // departments: doctors belong to a medical specialty; everyone else to an organization department
+    let orgDepartments = [];
+    const deptOptions = (cat) => (cat === 'doctor'
+      ? [['', 'اختر القسم / التخصص'], ...specialtyNames.map((n) => [n, n])]
+      : [['عام', 'عام'], ...orgDepartments.filter((n) => n !== 'عام').map((n) => [n, n])]);
+    function refreshDept(keep) {
+      const sel = $('dept');
+      const opts = deptOptions($('staffCategory').value);
+      sel.replaceChildren(...opts.map(([v, l]) => new Option(l, v)));
+      if (keep && !opts.some(([v]) => v === keep)) sel.append(new Option(keep, keep));
+      sel.value = keep || opts[0][0];
+    }
     function fillJobTitles(selectEl, cat, keep) {
       const opts = jobTitleOptions(cat);
       selectEl.replaceChildren(...opts.map(([v, l]) => new Option(l, v)));
@@ -570,7 +582,8 @@
     }
     $('staffCategory').replaceChildren(...STAFF_ORDER.map((k) => new Option(STAFF_LABELS[k], k)));
     fillJobTitles($('title'), $('staffCategory').value);
-    $('staffCategory').addEventListener('change', () => fillJobTitles($('title'), $('staffCategory').value));
+    $('staffCategory').addEventListener('change', () => { fillJobTitles($('title'), $('staffCategory').value); refreshDept(); });
+    refreshDept();
     $('staffCategory').value = 'admin';
     $('empTypeFilter').replaceChildren(new Option('كل الفئات', ''), ...STAFF_ORDER.map((k) => new Option(STAFF_LABELS[k], k)));
 
@@ -626,7 +639,7 @@
               values: e,
               fields: [
                 { key: 'fullName', label: 'الاسم', required: true, maxLength: 200 },
-                { key: 'department', label: 'القسم', required: true, maxLength: 80 },
+                { key: 'department', label: 'القسم', required: true, type: 'select', options: [], dependsOn: 'staffCategory', optionsFor: deptOptions },
                 { key: 'staffCategory', label: 'الفئة', type: 'select', options: STAFF_ORDER.map((k) => [k, STAFF_LABELS[k]]) },
                 { key: 'jobTitle', label: 'الوظيفة', type: 'select', options: [], dependsOn: 'staffCategory', optionsFor: jobTitleOptions },
                 { key: 'specialties', label: 'التخصصات', type: 'multiselect', options: specialtyNames.map((n) => [n, n]), placeholder: 'اختر التخصصات', hint: 'يمكن اختيار أكثر من تخصص' },
@@ -770,7 +783,7 @@
         const created = await api('/hr/employees', {
           employeeCode: $('code').value.trim() || undefined,
           fullName: $('name').value.trim(),
-          department: $('dept').value.trim() || 'عام',
+          department: $('dept').value || 'عام',
           jobTitle: $('title').value || undefined,
           phone: $('phone').value.trim() || undefined,
           baseSalary: Number($('salary').value || 0),
@@ -780,8 +793,7 @@
         });
         msg(`تم حفظ الموظف · ${created.employeeCode}. أكمل بياناته الشخصية من الملف أدناه`);
         ev.target.reset();
-        $('dept').value = 'عام';
-        $('staffCategory').value = 'admin'; fillJobTitles($('title'), 'admin'); specPicker.setValue([]);
+        $('staffCategory').value = 'admin'; fillJobTitles($('title'), 'admin'); refreshDept(); specPicker.setValue([]);
         await loadEmployees();
         await openEmployeeFile(created);
       } catch (e) { msg(e.message, true); }
@@ -877,9 +889,15 @@
           if (!Array.isArray(list)) return;
           specialtyNames = list;
           specPicker.setOptions(list);
+          refreshDept($('dept').value);
         } catch (_) {}
       }
       await loadSpecialtyList();
+      try {
+        const deps = await api('/organization/departments');
+        orgDepartments = [...new Set((Array.isArray(deps) ? deps : []).map((d) => d.nameAr).filter(Boolean))];
+        refreshDept($('dept').value);
+      } catch (_) { /* no access to the organization list: only "عام" is offered */ }
       loadShiftTemplates().then(loadRoster).catch((e) => shErr(e.message));
       loadLeaveTypes().then(loadLeaves).catch((e) => { $('leaveErr').textContent = e.message; });
       return Promise.all([loadEmployees(), loadPayroll()]);
