@@ -37,7 +37,7 @@
     ['organization', 'الهيكل والتكليفات', 'Organization & assignments', ['general_manager', 'it_admin', 'medical_director', 'reception_supervisor']],
     ['approvals', 'الاعتمادات', 'Approvals', ['general_manager', 'medical_director', 'financial_director', 'accountant', 'internal_auditor']],
     ['accounting', 'المحاسبة', 'Accounting', ['accountant', 'financial_director', 'general_manager']],
-    ['doctor-statement', 'كشف حساب الطبيب', 'Doctor statement', ['accountant', 'financial_director', 'cashier', 'cashier_supervisor']],
+    ['doctor-statement', 'كشف حساب الطبيب', 'Doctor statement', ['accountant', 'financial_director']],
     ['reports', 'التقارير', 'Reports', ['general_manager', 'medical_director', 'financial_director', 'accountant', 'quality_officer']],
     ['services', 'إدارة الخدمات والأسعار', 'Services & pricing', ['financial_director', 'general_manager']],
     ['settings', 'الإعدادات والموظفين', 'Settings & HR', ['general_manager', 'it_admin']]

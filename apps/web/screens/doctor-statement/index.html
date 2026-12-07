@@ -59,13 +59,6 @@
         <tbody id="pendRows"></tbody></table></div>
 
       <div class="noprint" style="margin-top:16px">
-        <h3>صرف للطبيب</h3>
-        <p class="muted">يُنشأ كطلب صرف في الخزنة ويحتاج اعتماد المحاسب (يتطلب وردية مفتوحة). لا يزيد عن الرصيد المتاح.</p>
-        <div class="row3">
-          <label>المبلغ <input type="number" id="payAmount" min="0.01" step="0.01" /></label>
-          <label>السبب <input type="text" id="payReason" value="صرف مستحقات طبيب" /></label>
-          <div class="actions"><button class="btn btn-primary" id="payBtn">طلب صرف</button></div>
-        </div>
         <h3>مكافأة / خصم يدوي</h3>
         <div class="row3">
           <label>النوع <select id="adjKind"><option value="bonus">مكافأة</option><option value="deduction">خصم / جزاء</option></select></label>
@@ -204,14 +197,6 @@
       a.click(); URL.revokeObjectURL(a.href);
     });
 
-    $('payBtn').addEventListener('click', async () => {
-      if (!current) return;
-      try {
-        await api('/cashbox/expenses', { amount: $('payAmount').value, beneficiary: current.doctor.name,
-          reason: $('payReason').value, doctorEmployeeId: current.doctor.id }, { idempotencyKey: crypto.randomUUID() });
-        msg('تم إرسال طلب الصرف للمحاسب للاعتماد'); $('payAmount').value = '';
-      } catch (e) { msg(errorMessage(e), true); }
-    });
     $('adjBtn').addEventListener('click', async () => {
       if (!current) return;
       try {

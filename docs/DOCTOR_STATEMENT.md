@@ -13,7 +13,7 @@
 - الفاتورة الملغاة أو المرتجعة لا يصل منها شيء للرصيد. حصة الجزء الذي تتحمله جهة التأمين تُحرَّر مع سداد حصة المريض.
 
 ## الصرف
-- الخزنة تطلب من `POST /api/cashbox/expenses` مع `doctorEmployeeId` (يتحول الحساب إلى 2440) والمحاسب يعتمد (نفس دورة المصروفات).
+- طلب الصرف `POST /api/cashbox/expenses` مع `doctorEmployeeId` (يتحول الحساب إلى 2440) والمحاسب يعتمد (نفس دورة المصروفات).
 - لا يزيد الطلب عن (الرصيد − الطلبات المعلقة)، ويُتحقق ثانية عند الاعتماد.
 - عند الاعتماد: قيد من ح/ 2440 إلى الصندوق وحركة مدين في الكشف.
 
@@ -26,7 +26,7 @@
 | خصم/جزاء | من ح/ 2440 إلى ح/ 4300 (لا يزيد عن الرصيد) |
 
 ## الصلاحيات
-`doctor_statement:read` (المحاسب، المدير المالي، أمين الخزنة ومشرفها) · `doctor_statement:manage` للنسب والتسويات اليدوية (المحاسب، المدير المالي).
+`doctor_statement:read` و`doctor_statement:manage`: **المحاسب والمدير المالي فقط** (مع مدير النظام). أمين الخزنة لا يرى الكشف.
 
 ## المسارات
 `GET /api/doctor-statement/doctors` · `GET /api/doctor-statement/doctors/:id?from&to` · `GET|PUT /api/doctor-statement/doctors/:id/shares` · `POST /api/doctor-statement/doctors/:id/adjustments`

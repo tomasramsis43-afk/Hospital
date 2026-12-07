@@ -61,6 +61,10 @@ test.after(async () => {
 test('doctor statement: pending -> released by payment -> payout needs approval -> no overdraw', async (t) => {
   if (isDatabaseMock() || !base) return t.skip('requires real DATABASE_URL');
 
+  // the cashier and reception cannot see a doctor's account at all
+  assert.equal((await call(`/api/doctor-statement/doctors/${doctorId}`, { token: tokens.cashier })).status, 403);
+  assert.equal((await call('/api/doctor-statement/doctors', { token: tokens.reception })).status, 403);
+
   // only finance may set shares
   const denied = await call(`/api/doctor-statement/doctors/${doctorId}/shares`, { method: 'PUT', token: tokens.reception,
     body: { defaultPercent: null, services: [] } });
