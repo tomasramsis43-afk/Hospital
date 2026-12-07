@@ -71,6 +71,9 @@ const Permissions = {
   'approval:manage': 'إدارة مسارات الاعتماد',
   'shift:open': 'فتح وردية',
   'shift:close': 'قفل وردية',
+  'cashbox:collect': 'تحصيل إيراد آخر في الخزنة',
+  'cashbox:expense_request': 'طلب صرف مصروف من الخزنة',
+  'cashbox:expense_approve': 'اعتماد أو رفض صرف مصروف الخزنة',
   'discount:request': 'طلب خصم',
   'discount:approve': 'اعتماد خصم',
 
@@ -157,24 +160,24 @@ const RolePermissions = {
     'appointment:read', 'schedule:manage', 'schedule:override'
   ],
   [Roles.FINANCIAL_DIRECTOR]: [
-    'accounting:manage',
+    'accounting:manage', 'cashbox:expense_approve',
     'invoice:read', 'invoice:cancel_decide', 'invoice:pay', 'invoice:void', 'invoice:refund', 'discount:approve',
     'shift:close', 'report:financial', 'audit:read', 'settings:prices',
     'contracts:read', 'contracts:manage', 'inventory:read',
     'hr:read', 'approval:request', 'approval:act', 'approval:manage'
   ],
   [Roles.ACCOUNTANT]: [
-    'accounting:manage', 'report:financial', 'invoice:read', 'invoice:pay',
+    'accounting:manage', 'cashbox:expense_approve', 'report:financial', 'invoice:read', 'invoice:pay',
     'discount:approve', 'audit:read', 'contracts:read', 'patient:read',
     'hr:read', 'approval:request', 'approval:act'
   ],
   [Roles.CASHIER]: [
     'patient:read', 'invoice:read', 'invoice:approve', 'invoice:cancel_decide', 'invoice:pay', 'shift:open',
-    'discount:request'
+    'discount:request', 'cashbox:collect', 'cashbox:expense_request'
   ],
   [Roles.CASHIER_SUPERVISOR]: [
     'patient:read', 'invoice:read', 'invoice:approve', 'invoice:cancel_decide', 'invoice:pay', 'invoice:void',
-    'shift:open', 'shift:close', 'discount:request', 'discount:approve'
+    'shift:open', 'shift:close', 'discount:request', 'discount:approve', 'cashbox:collect', 'cashbox:expense_request'
   ],
   [Roles.RECEPTION]: [
     'patient:create', 'patient:read', 'patient:update', 'visit:create',

@@ -33,7 +33,7 @@ function readUser(): SessionUser | null {
 }
 
 /** Default login redirect path (relative to a screen under /screens/<name>/). */
-export let logoutRedirect = '../login/';
+export const logoutRedirect = '../login/';
 
 export const session = {
   get token(): string | null {

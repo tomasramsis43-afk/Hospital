@@ -502,6 +502,9 @@ test('booking: no double-booking, check-in opens the visit with a daily queue nu
 test('availability: free and booked slots for a doctor on a Cairo day', async () => {
   const t = (await login('admin')).body.token;
   const { rows: [doc] } = await getPool().query("SELECT id FROM users WHERE username = 'doctor'");
+  // earlier tests may leave clinic schedules for this doctor; the default 09:00-17:00 grid applies only without one
+  await getPool().query('DELETE FROM clinic_absences WHERE schedule_id IN (SELECT id FROM clinic_schedules WHERE doctor_id = $1)', [doc.id]);
+  await getPool().query('DELETE FROM clinic_schedules WHERE doctor_id = $1', [doc.id]);
   const p = await call('/api/patients', { fullName: 'مريض الأوقات', phone: '01077770000' }, t);
   const day = new Date(Date.now() + 36 * 3600000).toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
   const path = `/api/appointments/availability?doctorId=${doc.id}&date=${day}`;

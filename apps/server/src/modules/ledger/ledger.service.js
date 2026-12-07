@@ -412,7 +412,7 @@ const REFERENCE_LABELS = {
   payment: 'تحصيل / استرداد', invoice_issue: 'إصدار فاتورة', invoice_void: 'إلغاء فاتورة', invoice_adjust: 'تعديل فاتورة',
   insurance_claim: 'مطالبة تأمين', pharmacy_sale: 'بيع صيدلية', pharmacy_sale_void: 'إلغاء بيع صيدلية',
   pharmacy_purchase: 'شراء صيدلية', payroll_accrual: 'استحقاق مرتبات', payroll_payment: 'صرف مرتبات',
-  surgery: 'عملية جراحية', manual: 'قيد يدوي'
+  surgery: 'عملية جراحية', other_income: 'إيراد آخر', cash_expense: 'مصروف خزنة', manual: 'قيد يدوي'
 };
 const referenceLabel = (type) => REFERENCE_LABELS[type] || (type ? type : REFERENCE_LABELS.manual);
 
