@@ -1517,3 +1517,23 @@ test('each clinic and department has its own waiting number', async () => {
   assert.deepStrictEqual([again.specialty, again.queueNumber], ['طابور أسنان', 3]);
   assert.strictEqual((await send(ids[0], lab, 'عام')).specialty, 'معمل');
 });
+
+test('one general outpatient price, with exceptions that can return to it', async () => {
+  await auth.createUser({ username: 'adm_gp', password, fullName: 'Admin GP', roles: ['super_admin'] });
+  const t = (await login('adm_gp')).body.token;
+  const send = async (method, path, body) => {
+    const res = await fetch(base + path, { method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${t}` }, body: JSON.stringify(body) });
+    return { status: res.status, body: await res.json() };
+  };
+  const general = await send('PUT', '/api/services/clinic-general', { exam: '200', consultation: '100', applyToAll: true, reason: 'اختبار' });
+  assert.strictEqual(general.status, 200, JSON.stringify(general.body));
+  const clinic = async () => (await call('/api/services?category=clinic', null, t)).body;
+  assert.strictEqual((await clinic()).filter((s) => s.specialty && s.priceMode === 'fixed').length, 0);
+  const special = await send('PUT', '/api/services/clinic-exception', { specialty: 'باطنة', visitKind: 'exam', price: '350', reason: 'اختبار' });
+  assert.strictEqual(special.status, 200, JSON.stringify(special.body));
+  assert.strictEqual(Number(special.body.price), 350);
+  assert.strictEqual((await send('POST', `/api/services/${special.body.id}/use-general`, {})).status, 200);
+  assert.ok(!(await clinic()).some((s) => s.id === special.body.id));
+  const again = await send('PUT', '/api/services/clinic-exception', { specialty: 'باطنة', visitKind: 'exam', price: '300', reason: 'اختبار' });
+  assert.strictEqual(again.status, 200, JSON.stringify(again.body));
+});

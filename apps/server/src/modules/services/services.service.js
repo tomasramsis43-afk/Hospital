@@ -78,4 +78,59 @@ async function getPriceHistory(id,user){
  const {rows}=await getPool().query('SELECT old_price,new_price,reason,changed_by,created_at FROM service_price_history WHERE service_id=$1 AND branch_id=$2 ORDER BY id DESC',[id,branchOf(user)]);
  return rows;
 }
-module.exports={listServices,createService,changePrice,changeVat,changeDoctorShare,changeOpenPricing,getPriceHistory};
+// One general outpatient price per visit kind; a specialty has its own row only when it differs.
+const KINDS={exam:['EXAM','كشف'],consultation:['CONS','استشارة']};
+const generalCode=kind=>`CLINIC-ALL-${KINDS[kind][0]}`;
+async function savePrice(client,{existing,code,name,specialty,kind,price,reason},user){
+ let s=existing;
+ if(!s)s=(await client.query('SELECT * FROM services WHERE code=$1 AND branch_id=$2 ORDER BY effective_from DESC LIMIT 1 FOR UPDATE',[code,branchOf(user)])).rows[0];
+ const old=s?s.price:null;
+ if(s&&s.is_active&&Number(old)===Number(price))return mapService(s);
+ const {rows}=s
+  ?await client.query('UPDATE services SET price=$2,is_active=true WHERE id=$1 RETURNING *',[s.id,price])
+  :await client.query(`INSERT INTO services(code,name_ar,category,price,specialty,visit_kind,branch_id,created_by) VALUES($1,$2,'clinic',$3,$4,$5,$6,$7) RETURNING *`,[code,name,price,specialty,kind,branchOf(user),user.id]);
+ await client.query('INSERT INTO service_price_history(service_id,branch_id,old_price,new_price,changed_by,reason) VALUES($1,$2,$3,$4,$5,$6)',[rows[0].id,branchOf(user),old,price,user.id,reason]);
+ await audit.record(client,{user,action:'service.price_changed',entity:'service',entityId:rows[0].id,before:{price:old},after:{price,reason}});
+ return mapService(rows[0]);
+}
+async function retire(client,ids,reason,user){
+ if(!ids.length)return;
+ await client.query('UPDATE services SET is_active=false WHERE id=ANY($1::int[])',[ids]);
+ for(const id of ids)await audit.record(client,{user,action:'service.use_general_price',entity:'service',entityId:id,after:{reason}});
+}
+async function setClinicGeneral({exam,consultation,applyToAll,reason},user){
+ requireDb();
+ return withTransaction(async client=>{
+  const saved=[];let removed=0;
+  for(const [kind,price] of Object.entries({exam,consultation})){
+   if(price===undefined||price===null||price==='')continue;
+   saved.push(await savePrice(client,{code:generalCode(kind),name:`${KINDS[kind][1]} عيادات خارجية (السعر العام)`,specialty:null,kind,price,reason},user));
+   if(applyToAll){
+    const {rows}=await client.query(`SELECT id FROM services WHERE branch_id=$1 AND category='clinic' AND is_active=true AND visit_kind=$2 AND specialty IS NOT NULL AND COALESCE(price_mode,'fixed')='fixed' FOR UPDATE`,[branchOf(user),kind]);
+    await retire(client,rows.map(r=>r.id),reason,user);removed+=rows.length;
+   }
+  }
+  if(!saved.length)throw new AppError(ErrorCodes.VALIDATION_ERROR,'أدخل سعر الكشف أو الاستشارة',400);
+  return {saved,removed};
+ },user);
+}
+async function setClinicException({specialty,visitKind,price,reason},user){
+ requireDb();
+ return withTransaction(async client=>{
+  const {rows}=await client.query(`SELECT * FROM services WHERE branch_id=$1 AND category='clinic' AND is_active=true AND visit_kind=$2 AND (specialty=$3 OR specialty_code=resolve_specialty_code($3)) ORDER BY id LIMIT 1 FOR UPDATE`,[branchOf(user),visitKind,specialty]);
+  const key=require('crypto').createHash('sha1').update(specialty).digest('hex').slice(0,10).toUpperCase();
+  return savePrice(client,{existing:rows[0],code:`CLINIC-X-${key}-${KINDS[visitKind][0]}`,name:`${KINDS[visitKind][1]} ${specialty}`,specialty,kind:visitKind,price,reason},user);
+ },user);
+}
+async function useGeneralPrice(id,user){
+ requireDb();
+ return withTransaction(async client=>{
+  const {rows}=await client.query(`SELECT * FROM services WHERE id=$1 AND branch_id=$2 AND category='clinic' AND is_active=true AND specialty IS NOT NULL FOR UPDATE`,[id,branchOf(user)]);
+  const s=rows[0];if(!s)throw new AppError(ErrorCodes.NOT_FOUND,'لا يوجد سعر خاص بهذا الرقم',404);
+  const general=await client.query('SELECT 1 FROM services WHERE branch_id=$1 AND code=$2 AND is_active=true',[branchOf(user),generalCode(s.visit_kind||'exam')]);
+  if(!general.rows[0])throw new AppError(ErrorCodes.CONFLICT,'حدد السعر العام أولاً',409);
+  await retire(client,[s.id],'الرجوع للسعر العام',user);
+  return {id:s.id};
+ },user);
+}
+module.exports={setClinicGeneral,setClinicException,useGeneralPrice,listServices,createService,changePrice,changeVat,changeDoctorShare,changeOpenPricing,getPriceHistory};

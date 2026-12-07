@@ -849,7 +849,9 @@
       const sameSpecialty = (s) => (entry && s.specialtyCode ? s.specialtyCode === entry.code : s.specialty === specialty);
       const clinic = services.filter((s) => s.category === 'clinic' && sameSpecialty(s));
       const kind = $('visitKind').value;
-      return clinic.find((s) => s.visitKind === kind) || null;
+      // No special price for this specialty: the general outpatient price applies
+      const general = kind === 'exam' ? 'CLINIC-ALL-EXAM' : 'CLINIC-ALL-CONS';
+      return clinic.find((s) => s.visitKind === kind) || services.find((s) => s.code === general) || null;
     }
     function showVisitPrice() {
       const service = visitService();
