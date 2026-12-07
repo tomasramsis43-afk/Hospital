@@ -85,19 +85,27 @@
         el('div', 'sep'),
         line('المريض', r.patient.fullName),
         line('رقم الملف', r.patient.mrn),
-        line('التخصص', r.visit.specialty || ''),
+        line('الطبيب', r.visit.doctorName || ''),
+        line('العيادة / التخصص', r.visit.specialty || ''),
+        line('رقم الزيارة', r.visit.visitNumber || ''),
+        r.visit.openedAt ? line('تاريخ الزيارة', when(r.visit.openedAt)) : null,
         el('div', 'sep'),
-        line('رقم الفاتورة', r.invoiceNumber),
-        line('قبل الخصم', fmt(r.subtotal))
+        line('رقم الفاتورة', r.invoiceNumber)
       ];
+      for (const it of r.items || []) parts.push(line(`${it.description}${Number(it.quantity) > 1 ? ` ×${it.quantity}` : ''}`, fmt(it.lineTotal)));
+      parts.push(line('قبل الخصم', fmt(r.subtotal)));
       if (Number(r.discount) > 0) parts.push(line(`خصم ${Number(r.discountPercent)}%`, `-${fmt(r.discount)}`));
-      parts.push(line('الإجمالي', fmt(r.total)), el('div', 'sep'));
-      for (const p of r.receipts) parts.push(line(`إيصال السداد ${p.receiptNumber}`, `${fmt(p.amount)} · ${METHODS[p.method] || p.method}`));
+      parts.push(line('الإجمالي', fmt(r.total)), line('المدفوع', fmt(r.paidAmount)),
+        line('المتبقي', fmt(Number(r.total) - Number(r.paidAmount))), el('div', 'sep'));
+      for (const p of r.receipts) {
+        parts.push(line(`إيصال السداد ${p.receiptNumber}`, `${fmt(p.amount)} · ${METHODS[p.method] || p.method}`));
+        if (p.bookReceiptNumber) parts.push(line('رقم السند الدفتري', p.bookReceiptNumber));
+      }
       parts.push(el('div', 'sep'),
         line('المحصّل', r.receipts[0]?.collectedBy || ''),
         line('وقت الطباعة', when(r.printedAt)),
         el('div', 'foot', `نسخة رقم ${r.copy} · يرجى الانتظار حتى يُنادى عليك`));
-      $('receipt').replaceChildren(...parts);
+      $('receipt').replaceChildren(...parts.filter(Boolean));
       window.print();
     }
 
