@@ -366,16 +366,26 @@ async function getInvoice(id, user) {
        WHERE i.id = $1`, [id]);
     const inv = rows[0];
     if (!inv || inv.branch_id !== branchOf(user)) throw new AppError(ErrorCodes.NOT_FOUND, 'الفاتورة غير موجودة', 404);
-    const [items, payments] = await Promise.all([
+    const [items, payments, visit] = await Promise.all([
       client.query(`SELECT service_id, description, amount, quantity, vat_rate, amount * quantity AS line_total,
         price_source, price_doctor_user_id, price_doctor_employee_id, price_doctor_name, price_note
         FROM invoice_items WHERE invoice_id = $1 ORDER BY id`, [id]),
-      client.query('SELECT * FROM payments WHERE invoice_id = $1 ORDER BY id', [id])
+      client.query('SELECT * FROM payments WHERE invoice_id = $1 ORDER BY id', [id]),
+      inv.visit_id ? client.query(
+        `SELECT v.visit_number, v.specialty, v.queue_number,
+                COALESCE(du.full_name, de.full_name) AS doctor_name
+           FROM visits v
+           LEFT JOIN users du ON du.id = v.doctor_id
+           LEFT JOIN employees de ON de.id = v.doctor_employee_id
+          WHERE v.id = $1`, [inv.visit_id]) : { rows: [] }
     ]);
+    const v = visit.rows[0];
     const entries = payments.rows.length ? await ledger.getEntriesByReference('payment', payments.rows.map((p) => p.id)) : [];
     await audit.recordAccess(user, [inv.patient_id], 'invoice.view');
     return {
       ...rowToInvoice(inv),
+      visitNumber: v?.visit_number || null, specialty: v?.specialty || null,
+      queueNumber: v?.queue_number ?? null, doctorName: v?.doctor_name || null,
       items: items.rows.map((i) => ({ serviceId: i.service_id, description: i.description, amount: i.amount, quantity: i.quantity, vatRate: i.vat_rate, lineTotal: i.line_total,
         priceSource: i.price_source,
         ...(i.price_source === 'doctor' ? {
@@ -494,7 +504,7 @@ async function pay(invoiceId, { amount, method, bookReceiptNumber = null }, user
         invoiceId, visitId: inv.visit_id, patientId: inv.patient_id, branchId: inv.branch_id, user
       });
     }
-    return { invoice: rowToInvoice(upd.rows[0]), payment: rowToPayment(payment), routing };
+    return { invoice: rowToInvoice(upd.rows[0]), payment: { ...rowToPayment(payment), cashierName: user.fullName || null }, routing };
   }, user);
   outbox.notify();
   logger.info('Payment confirmed', { invoice: result.invoice.invoiceNumber, receipt: result.payment.receiptNumber, routing: result.routing });
