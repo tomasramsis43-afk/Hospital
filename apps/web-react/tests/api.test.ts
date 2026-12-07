@@ -48,9 +48,9 @@ describe('formatErrorMessage', () => {
   it('uses error code key in English and appends fields', () => {
     const msg = formatErrorMessage(
       { error: { message: 'Arabic only', code: 'VALIDATION_ERROR', details: { fields: ['fullName', 'phone'] } } },
-      { lang: 'en' }
+      { lang: 'en', t: (key, fallback) => (key === 'error.VALIDATION_ERROR' ? 'Invalid data' : (fallback ?? key)) }
     );
-    expect(msg).toBe('بيانات غير صحيحة: fullName, phone');
+    expect(msg).toBe('Invalid data: fullName, phone');
   });
 });
 
@@ -66,7 +66,7 @@ describe('api', () => {
 
   it('sends POST with JSON body and Authorization when session has a token', async () => {
     session.save({ token: 'tok-1', user: { roles: ['reception'] } });
-    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+    const fetchMock = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
       expect(init?.method).toBe('POST');
       expect((init?.headers as Record<string, string>).Authorization).toBe('Bearer tok-1');
       expect((init?.headers as Record<string, string>)['Content-Type']).toBe('application/json');
@@ -78,7 +78,7 @@ describe('api', () => {
   });
 
   it('forwards Idempotency-Key and If-Match', async () => {
-    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+    const fetchMock = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
       const h = init?.headers as Record<string, string>;
       expect(h['Idempotency-Key']).toBe('abc');
       expect(h['If-Match']).toBe('3');
