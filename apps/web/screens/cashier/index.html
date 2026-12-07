@@ -32,8 +32,15 @@
     .kv { display: flex; justify-content: space-between; padding: 4px 0; font-size: 0.88rem; font-variant-numeric: tabular-nums; }
     .operations-tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
     .operations-list { overflow-x: auto; }
-    .operations-list table { min-width: 760px; }
+    .operations-list table { min-width: 1180px; }
     .cash-balance-badge { color: var(--color-success); font-size: 1.08rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+    .operations-summary { display: grid; grid-template-columns: repeat(5, minmax(120px, 1fr)); gap: 8px; margin: 12px 0; }
+    .operations-summary .summary-card { border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: 10px; background: var(--glass-field); }
+    .operations-summary .summary-label { color: var(--color-text-muted); font-size: .78rem; }
+    .operations-summary .summary-value { display: block; margin-top: 3px; font-weight: 800; font-variant-numeric: tabular-nums; }
+    .operations-summary .in { color: var(--color-success); }
+    .operations-summary .out { color: var(--color-danger); }
+    @media (max-width: 760px) { .operations-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     @media (max-width: 1280px) { .cashier-grid { grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); } .cashbox-col { grid-column: 1 / -1; position: static; max-height: none; overflow: visible; } }
     @media (max-width: 900px) { .cashier-grid { grid-template-columns: 1fr; } .detail-col { position: static; max-height: none; overflow: visible; } }
   </style>
@@ -164,6 +171,7 @@
                 <div class="field"><label for="opsMethod">طريقة الدفع</label><select id="opsMethod"><option value="">كل الطرق</option><option value="cash">نقدي</option><option value="card">بطاقة</option><option value="transfer">تحويل</option></select></div>
               </div>
               <div class="field"><label for="opsQ">بحث بالمرجع أو الاسم أو الوصف</label><input id="opsQ" type="search" placeholder="رقم إيصال، فاتورة، اسم، أو سبب…" autocomplete="off" /></div>
+              <div id="opsSummary" class="operations-summary" aria-live="polite"></div>
               <div id="opsList" class="operations-list"><div class="muted">جارٍ التحميل…</div></div>
             </section>
           </div>
@@ -231,6 +239,7 @@
       shift = data.shift || null;
       branchCashBalance = data.cashBalance;
       renderShift();
+      if (typeof loadOps === 'function') loadOps().catch(() => {});
     }
 
     async function renderOpenShifts(box) {
@@ -639,6 +648,27 @@
       const list = await api('/cashbox/operations?' + params.toString()).catch(() => []);
       const box = $('opsList');
       if (!box) return;
+      const incoming = list.filter((p) => p.flow === 'in').reduce((sum, p) => sum + Number(p.amount || 0), 0);
+      const outgoing = list.filter((p) => p.flow === 'out').reduce((sum, p) => sum + Number(p.amount || 0), 0);
+      const cashIncoming = list.filter((p) => p.flow === 'in' && p.method === 'cash').reduce((sum, p) => sum + Number(p.amount || 0), 0);
+      const cashOutgoing = list.filter((p) => p.flow === 'out' && (!p.method || p.method === 'cash')).reduce((sum, p) => sum + Number(p.amount || 0), 0);
+      const summary = $('opsSummary');
+      if (summary) {
+        const cards = [
+          ['عدد العمليات', String(list.length), ''],
+          ['إجمالي الداخل', `${money(incoming)} ج.م`, 'in'],
+          ['إجمالي الخارج', `${money(outgoing)} ج.م`, 'out'],
+          ['صافي الفترة', `${money(incoming - outgoing)} ج.م`, incoming >= outgoing ? 'in' : 'out'],
+          ['الرصيد الحالي', `${money(branchCashBalance)} ج.م`, 'in']
+        ];
+        summary.replaceChildren(...cards.map(([label, value, tone]) => {
+          const card = document.createElement('div'); card.className = 'summary-card';
+          const l = document.createElement('span'); l.className = 'summary-label'; l.textContent = label;
+          const v = document.createElement('span'); v.className = `summary-value ${tone}`; v.textContent = value;
+          card.append(l, v); return card;
+        }));
+        summary.title = `النقد الداخل: ${money(cashIncoming)} ج.م · النقد الخارج: ${money(cashOutgoing)} ج.م`;
+      }
       if (!list.length) {
         ui.emptyState(box, { title: 'لا عمليات مطابقة للفلاتر' });
         return;
@@ -649,7 +679,7 @@
       const table = document.createElement('table');
       table.className = 'data-table';
       const head = document.createElement('thead');
-      head.innerHTML = '<tr><th>التاريخ</th><th>النوع</th><th>المرجع</th><th>إيصال النظام</th><th>الدفتري</th><th>المبلغ</th><th>الطريقة</th><th>الطرف/الوصف</th><th>الحالة</th><th>المسجل</th></tr>';
+      head.innerHTML = '<tr><th>التاريخ</th><th>العملية</th><th>المرجع</th><th>الإيصالات</th><th>داخل</th><th>خارج</th><th>الطريقة</th><th>الطرف / الرقم الطبي / التفاصيل</th><th>الوردية</th><th>الحالة</th><th>المسجل / المعتمد</th></tr>';
       const body = document.createElement('tbody');
       for (const p of list) {
         const tr = document.createElement('tr');
@@ -657,13 +687,14 @@
           p.createdAt ? new Date(p.createdAt).toLocaleString('ar-EG-u-nu-latn') : '',
           kindAr[p.kind] || kindAr[p.type] || p.kind || p.type,
           p.reference || '',
-          p.receiptNumber || '—',
-          p.bookReceiptNumber || '—',
-          `${money(p.amount)} ج.م`,
+          [p.receiptNumber, p.bookReceiptNumber ? `دفتري: ${p.bookReceiptNumber}` : ''].filter(Boolean).join(' · ') || '—',
+          p.flow === 'in' ? `${money(p.amount)} ج.م` : '—',
+          p.flow === 'out' ? `${money(p.amount)} ج.م` : '—',
           methodAr[p.method] || '—',
           [p.counterparty, p.description, p.mrn ? `(${p.mrn})` : ''].filter(Boolean).join(' · '),
+          p.shiftId ? `#${p.shiftId}` : '—',
           statusAr[p.status] || p.status || '—',
-          p.actorName || ''
+          [p.actorName, p.approverName ? `اعتمد: ${p.approverName}` : ''].filter(Boolean).join(' · ')
         ].forEach((value) => { const td = document.createElement('td'); td.textContent = value; tr.append(td); });
         body.append(tr);
       }

@@ -147,25 +147,26 @@ async function listOperations({ from, to, type, method, q, limit = 200 } = {}, u
     WITH operations AS (
       SELECT p.id::text AS id, 'invoice_payment' AS operation_type, p.kind AS kind, i.status AS status,
              i.invoice_number AS reference, p.receipt_number, p.book_receipt_number, p.amount, p.method, pat.full_name AS counterparty, pat.mrn,
-             CASE WHEN p.kind = 'refund' THEN 'استرداد فاتورة' ELSE 'تحصيل فاتورة' END AS description,
-             u.full_name AS actor_name, p.created_at, p.shift_id, p.branch_id AS operation_branch_id
+             CONCAT_WS(' · ', CASE WHEN p.kind = 'refund' THEN 'استرداد فاتورة' ELSE 'تحصيل فاتورة' END, NULLIF(p.reason, '')) AS description,
+             u.full_name AS actor_name, NULL::text AS approver_name, p.created_at, p.shift_id, p.branch_id AS operation_branch_id
         FROM payments p JOIN invoices i ON i.id = p.invoice_id
         LEFT JOIN patients pat ON pat.id = i.patient_id LEFT JOIN users u ON u.id = p.created_by
       UNION ALL
       SELECT r.id::text, 'other_income', 'receipt', 'posted', r.receipt_number, r.receipt_number, NULL, r.amount, r.method,
-             r.payer_name, NULL, i.name_ar, u.full_name, r.created_at, r.shift_id, r.branch_id
+             r.payer_name, NULL, CONCAT_WS(' · ', i.name_ar, NULLIF(r.notes, '')), u.full_name, NULL::text, r.created_at, r.shift_id, r.branch_id
         FROM other_receipts r JOIN other_income_items i ON i.id = r.item_id LEFT JOIN users u ON u.id = r.received_by
       UNION ALL
       SELECT e.id::text, 'cash_expense', 'expense', e.status, e.request_number, NULL, NULL, e.amount, NULL,
-             e.beneficiary, NULL, e.reason, u.full_name, e.requested_at, e.requested_shift_id, e.branch_id
-        FROM cash_expense_requests e LEFT JOIN users u ON u.id = e.requested_by
+             e.beneficiary, NULL, CONCAT_WS(' · ', e.reason, NULLIF(e.decision_note, '')), u.full_name, ud.full_name,
+             e.requested_at, e.requested_shift_id, e.branch_id
+        FROM cash_expense_requests e LEFT JOIN users u ON u.id = e.requested_by LEFT JOIN users ud ON ud.id = e.decided_by
       UNION ALL
       SELECT s.id::text, 'shift', 'shift_open', s.status, ('SHIFT-' || s.id), NULL, NULL, s.opening_balance, 'cash',
-             u.full_name, NULL, 'فتح وردية', u.full_name, s.opened_at, s.id, s.branch_id
+             u.full_name, NULL::text, 'فتح وردية', u.full_name, NULL::text, s.opened_at, s.id, s.branch_id
         FROM shifts s JOIN users u ON u.id = s.user_id
       UNION ALL
       SELECT s.id::text, 'shift', 'shift_close', s.status, ('SHIFT-' || s.id), NULL, NULL, s.closing_balance, 'cash',
-             u.full_name, NULL, 'إقفال وردية', u.full_name, s.closed_at, s.id, s.branch_id
+             u.full_name, NULL::text, 'إقفال وردية', u.full_name, NULL::text, s.closed_at, s.id, s.branch_id
         FROM shifts s JOIN users u ON u.id = s.closed_by
        WHERE s.closed_at IS NOT NULL
     )
@@ -175,7 +176,9 @@ async function listOperations({ from, to, type, method, q, limit = 200 } = {}, u
     id: `${r.operation_type}:${r.id}`, type: r.operation_type, kind: r.kind, status: r.status,
     reference: r.reference, receiptNumber: r.receipt_number, bookReceiptNumber: r.book_receipt_number,
     amount: r.amount, method: r.method, counterparty: r.counterparty,
-    mrn: r.mrn, description: r.description, actorName: r.actor_name, createdAt: r.created_at,
+    mrn: r.mrn, description: r.description, actorName: r.actor_name, approverName: r.approver_name,
+    flow: r.kind === 'payment' || r.kind === 'receipt' ? 'in' : r.kind === 'refund' || r.kind === 'expense' ? 'out' : 'neutral',
+    createdAt: r.created_at,
     shiftId: r.shift_id
   }));
 }
