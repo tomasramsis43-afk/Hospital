@@ -44,7 +44,6 @@
 ## 5. APIs added/fixed (selected)
 - `POST /invoices` patientId path
 - `POST /invoices/:id/resend`
-- `GET /debug/billing-pipeline`
 - `POST /visits/queue/call-next` (doctor allowed)
 - `POST /visits/:id/complete`
 - Pay uses patient remaining under insurance
