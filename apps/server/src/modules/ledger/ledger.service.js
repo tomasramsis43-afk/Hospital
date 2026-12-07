@@ -408,9 +408,121 @@ async function dashboard(user) {
   };
 }
 
+const REFERENCE_LABELS = {
+  payment: 'تحصيل / استرداد', invoice_issue: 'إصدار فاتورة', invoice_void: 'إلغاء فاتورة', invoice_adjust: 'تعديل فاتورة',
+  insurance_claim: 'مطالبة تأمين', pharmacy_sale: 'بيع صيدلية', pharmacy_sale_void: 'إلغاء بيع صيدلية',
+  pharmacy_purchase: 'شراء صيدلية', payroll_accrual: 'استحقاق مرتبات', payroll_payment: 'صرف مرتبات',
+  surgery: 'عملية جراحية', manual: 'قيد يدوي'
+};
+const referenceLabel = (type) => REFERENCE_LABELS[type] || (type ? type : REFERENCE_LABELS.manual);
+
+/**
+ * Every financial operation in the program is a posted journal entry. This lists them with the
+ * data of the document that caused them (patient, invoice, receipt, payment method, user),
+ * so accounting sees one box instead of hunting across screens.
+ */
+async function listTransactions({ from, to, type, q, limit = 100 } = {}, user) {
+  requireDb();
+  const params = [branchOf(user)];
+  const where = ['je.branch_id = $1'];
+  if (from) { params.push(from); where.push(`je.entry_date >= $${params.length}::date`); }
+  if (to) { params.push(to); where.push(`je.entry_date <= $${params.length}::date`); }
+  if (type === 'manual') where.push('je.reference_type IS NULL');
+  else if (type) { params.push(type); where.push(`je.reference_type = $${params.length}`); }
+  if (q && String(q).trim()) {
+    params.push(`%${String(q).trim()}%`);
+    const n = params.length;
+    where.push(`(je.entry_number ILIKE $${n} OR je.description ILIKE $${n} OR pt.full_name ILIKE $${n}
+      OR pt.mrn ILIKE $${n} OR i.invoice_number ILIKE $${n} OR p.receipt_number ILIKE $${n} OR p.book_receipt_number ILIKE $${n})`);
+  }
+  params.push(Math.min(Number(limit) || 100, 300));
+  const { rows } = await getPool().query(
+    `SELECT je.id, je.entry_number, je.entry_date, je.created_at, je.description, je.reference_type, je.reference_id, je.status,
+            (SELECT COALESCE(SUM(debit), 0) FROM journal_lines WHERE entry_id = je.id) AS amount,
+            u.full_name AS created_by_name,
+            pt.full_name AS patient_name, pt.mrn AS patient_mrn,
+            i.invoice_number, p.receipt_number, p.book_receipt_number, p.method AS payment_method, p.kind AS payment_kind
+       FROM journal_entries je
+       LEFT JOIN users u ON u.id = je.created_by
+       LEFT JOIN payments p ON p.id = CASE WHEN je.reference_type = 'payment' AND je.reference_id ~ '^[0-9]+$' THEN je.reference_id::int END
+       LEFT JOIN invoices i ON i.id = CASE
+            WHEN je.reference_type = 'payment' THEN p.invoice_id
+            WHEN je.reference_type LIKE 'invoice\\_%' AND je.reference_id ~ '^[0-9]+$' THEN je.reference_id::int END
+       LEFT JOIN patients pt ON pt.id = i.patient_id
+      WHERE ${where.join(' AND ')}
+      ORDER BY je.created_at DESC, je.id DESC LIMIT $${params.length}`, params);
+  return rows.map((r) => ({
+    id: r.id, entryNumber: r.entry_number, entryDate: r.entry_date, createdAt: r.created_at,
+    description: r.description, status: r.status,
+    referenceType: r.reference_type, referenceLabel: referenceLabel(r.reference_type), referenceId: r.reference_id,
+    amount: Number(r.amount), createdByName: r.created_by_name || null,
+    patientName: r.patient_name || null, patientMrn: r.patient_mrn || null,
+    invoiceNumber: r.invoice_number || null, receiptNumber: r.receipt_number || null,
+    bookReceiptNumber: r.book_receipt_number || null,
+    paymentMethod: r.payment_method || null, paymentKind: r.payment_kind || null
+  }));
+}
+
+/** Full data of the document behind a journal entry (null for entries with no linked document). */
+async function loadSource(q, referenceType, referenceId) {
+  if (!referenceType || !/^[0-9]+$/.test(String(referenceId || ''))) return null;
+  const id = Number(referenceId);
+  let invoiceId = null;
+  let payment = null;
+  if (referenceType === 'payment') {
+    const { rows } = await q.query(
+      `SELECT p.id, p.receipt_number, p.book_receipt_number, p.kind, p.method, p.amount, p.reason, p.created_at,
+              p.shift_id, p.invoice_id, u.full_name AS cashier_name
+         FROM payments p LEFT JOIN users u ON u.id = p.created_by WHERE p.id = $1`, [id]);
+    if (!rows[0]) return null;
+    payment = {
+      receiptNumber: rows[0].receipt_number, bookReceiptNumber: rows[0].book_receipt_number,
+      kind: rows[0].kind, method: rows[0].method, amount: Number(rows[0].amount), reason: rows[0].reason,
+      createdAt: rows[0].created_at, shiftId: rows[0].shift_id, cashierName: rows[0].cashier_name
+    };
+    invoiceId = rows[0].invoice_id;
+  } else if (referenceType.startsWith('invoice_')) {
+    invoiceId = id;
+  } else {
+    return null;
+  }
+  const { rows: inv } = await q.query(
+    `SELECT i.id, i.invoice_number, i.total, i.paid_amount, i.status, i.created_at, i.voided_at, i.void_reason,
+            pt.full_name AS patient_name, pt.mrn AS patient_mrn, u.full_name AS created_by_name
+       FROM invoices i JOIN patients pt ON pt.id = i.patient_id LEFT JOIN users u ON u.id = i.created_by
+      WHERE i.id = $1`, [invoiceId]);
+  if (!inv[0]) return { payment, invoice: null };
+  const { rows: items } = await q.query(
+    `SELECT description, amount, quantity FROM invoice_items WHERE invoice_id = $1 ORDER BY id`, [invoiceId]);
+  const i = inv[0];
+  return {
+    payment,
+    invoice: {
+      invoiceNumber: i.invoice_number, status: i.status, total: Number(i.total), paidAmount: Number(i.paid_amount),
+      createdAt: i.created_at, createdByName: i.created_by_name, voidedAt: i.voided_at, voidReason: i.void_reason,
+      patientName: i.patient_name, patientMrn: i.patient_mrn,
+      items: items.map((x) => ({ description: x.description, amount: Number(x.amount), quantity: Number(x.quantity) }))
+    }
+  };
+}
+
+async function getTransaction(id, user) {
+  requireDb();
+  const pool = getPool();
+  const entry = await getJournal(id, user, pool);
+  const { rows } = await pool.query(
+    `SELECT u.full_name FROM journal_entries je LEFT JOIN users u ON u.id = je.created_by WHERE je.id = $1`, [id]);
+  return {
+    ...entry,
+    referenceLabel: referenceLabel(entry.referenceType),
+    createdByName: rows[0]?.full_name || null,
+    source: await loadSource(pool, entry.referenceType, entry.referenceId)
+  };
+}
+
 module.exports = {
   Accounts, accountForMethod, postEntry, postBalancedJournal, getEntriesByReference,
   hasAccrual, postInvoiceAccrual, reverseInvoiceAccrual, adjustInvoiceAccrual,
-  listAccounts, upsertAccount, postJournal, getJournal, listJournals,
+  listAccounts, upsertAccount, postJournal, getJournal, listJournals, listTransactions, getTransaction,
   trialBalance, incomeStatement, accountStatement, dashboard
 };

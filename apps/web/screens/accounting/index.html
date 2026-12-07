@@ -44,6 +44,22 @@
     }
     .line-row select,.line-row input{width:100%;min-width:0}
     .actions{flex-wrap:wrap}
+    .tx-panel{margin-bottom:var(--space-5)}
+    .tx-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;align-items:end;margin-bottom:10px}
+    .tx-table-wrap{max-height:360px;overflow:auto;border:1px solid var(--color-border);border-radius:10px}
+    .tx-table th{position:sticky;top:0;background:var(--color-surface,var(--color-bg));z-index:1;white-space:nowrap}
+    .tx-table tbody tr{cursor:pointer}
+    .tx-table tbody tr:hover,.tx-table tbody tr[aria-selected="true"]{background:var(--sidebar-active-bg,rgba(10,99,209,.08))}
+    .tx-table td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+    .tx-table tr.voided td{opacity:.55;text-decoration:line-through}
+    .tx-detail{margin-top:12px;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+    .tx-detail section{border:1px solid var(--color-border);border-radius:10px;padding:10px 12px;min-width:0}
+    .tx-detail h3{margin:0 0 8px;font-size:.9rem}
+    .tx-kv{display:grid;grid-template-columns:minmax(90px,auto) 1fr;gap:4px 10px;font-size:.85rem;margin:0}
+    .tx-kv dt{color:var(--color-text-secondary)}
+    .tx-kv dd{margin:0;overflow-wrap:anywhere}
+    .tx-detail table{font-size:.82rem}
+    .tx-empty{padding:18px;text-align:center;color:var(--color-text-secondary)}
     @media(max-width:960px){
       .layout{grid-template-columns:1fr}
       .line-row{grid-template-columns:1fr 1fr}
@@ -56,6 +72,39 @@
     <div class="page-content">
       <p id="msg" role="status"></p>
       <div class="metrics" id="metrics"></div>
+      <section class="panel tx-panel" aria-labelledby="txTitle">
+        <div class="panel-title"><span id="txTitle">صندوق العمليات المالية</span><button class="btn" type="button" id="txRefresh">تحديث</button></div>
+        <div class="tx-filters">
+          <div class="field"><label for="txFrom">من</label><input id="txFrom" type="date" /></div>
+          <div class="field"><label for="txTo">إلى</label><input id="txTo" type="date" /></div>
+          <div class="field"><label for="txType">نوع العملية</label>
+            <select id="txType">
+              <option value="">كل العمليات</option>
+              <option value="payment">تحصيل / استرداد</option>
+              <option value="invoice_issue">إصدار فاتورة</option>
+              <option value="invoice_void">إلغاء فاتورة</option>
+              <option value="invoice_adjust">تعديل فاتورة</option>
+              <option value="insurance_claim">مطالبة تأمين</option>
+              <option value="pharmacy_sale">بيع صيدلية</option>
+              <option value="pharmacy_sale_void">إلغاء بيع صيدلية</option>
+              <option value="pharmacy_purchase">شراء صيدلية</option>
+              <option value="payroll_accrual">استحقاق مرتبات</option>
+              <option value="payroll_payment">صرف مرتبات</option>
+              <option value="surgery">عملية جراحية</option>
+              <option value="manual">قيد يدوي</option>
+            </select>
+          </div>
+          <div class="field"><label for="txQuery">بحث</label><input id="txQuery" type="search" placeholder="مريض، رقم طبي، فاتورة، إيصال، قيد" /></div>
+        </div>
+        <div class="tx-table-wrap">
+          <table class="tx-table">
+            <thead><tr><th>رقم القيد</th><th>التاريخ والوقت</th><th>نوع العملية</th><th>البيان</th><th>المريض</th><th>المستند</th><th>المبلغ (ج.م)</th><th>المستخدم</th></tr></thead>
+            <tbody id="txRows"></tbody>
+          </table>
+        </div>
+        <p class="list-meta" id="txCount"></p>
+        <div class="tx-detail" id="txDetail" hidden></div>
+      </section>
       <div class="layout">
         <div class="stack">
           <section class="panel">
@@ -242,8 +291,97 @@
       $('jDesc').value = '';
       $('jLines').replaceChildren();
       addLine(); addLine();
-      await Promise.all([loadDash(), loadJournals()]);
+      await Promise.all([loadDash(), loadJournals(), loadTransactions()]);
     }
+
+
+    const METHODS = { cash: 'نقدي', card: 'بطاقة', transfer: 'تحويل' };
+    const fmtDateTime = (v) => (v ? new Date(v).toLocaleString('ar-EG-u-nu-latn', { dateStyle: 'short', timeStyle: 'short' }) : '—');
+    function el(tag, text, cls) { const n = document.createElement(tag); if (text != null) n.textContent = text; if (cls) n.className = cls; return n; }
+    function kvList(pairs) {
+      const dl = el('dl', null, 'tx-kv');
+      for (const [k, v] of pairs) { if (v === null || v === undefined || v === '') continue; dl.append(el('dt', k), el('dd', String(v))); }
+      return dl;
+    }
+    function detailSection(title, ...children) { const s = el('section'); s.append(el('h3', title), ...children); return s; }
+    function simpleTable(headers, rows) {
+      const t = el('table'); const h = el('tr');
+      headers.forEach((x) => h.append(el('th', x)));
+      t.append(el('thead')); t.firstChild.append(h);
+      const b = el('tbody');
+      rows.forEach((r) => { const tr = el('tr'); r.forEach((c) => tr.append(el('td', c))); b.append(tr); });
+      t.append(b); return t;
+    }
+
+    async function loadTransactions() {
+      const q = new URLSearchParams({ limit: '150' });
+      if ($('txFrom').value) q.set('from', $('txFrom').value);
+      if ($('txTo').value) q.set('to', $('txTo').value);
+      if ($('txType').value) q.set('type', $('txType').value);
+      if ($('txQuery').value.trim()) q.set('q', $('txQuery').value.trim());
+      const list = await api('/accounting/transactions?' + q.toString());
+      const tb = $('txRows');
+      tb.replaceChildren();
+      $('txDetail').hidden = true;
+      if (!list.length) {
+        const tr = el('tr'); const td = el('td', 'لا توجد عمليات مالية مطابقة', 'tx-empty'); td.colSpan = 8; tr.append(td); tb.append(tr);
+      }
+      for (const t of list) {
+        const tr = document.createElement('tr');
+        if (t.status === 'voided') tr.className = 'voided';
+        const doc = [t.invoiceNumber && 'فاتورة ' + t.invoiceNumber, t.receiptNumber && 'إيصال ' + t.receiptNumber].filter(Boolean).join(' · ');
+        const label = t.referenceType === 'payment' && t.paymentKind === 'refund' ? 'استرداد' : t.referenceLabel;
+        const cells = [t.entryNumber, fmtDateTime(t.createdAt), label, t.description || '', t.patientName ? `${t.patientName}${t.patientMrn ? ' (' + t.patientMrn + ')' : ''}` : '—', doc || '—', money(t.amount), t.createdByName || '—'];
+        cells.forEach((c, i) => tr.append(el('td', c, i === 6 ? 'num' : '')));
+        tr.tabIndex = 0;
+        const open = () => { tb.querySelectorAll('tr[aria-selected]').forEach((r) => r.removeAttribute('aria-selected')); tr.setAttribute('aria-selected', 'true'); showTransaction(t.id).catch((e) => msg(e.message, true)); };
+        tr.addEventListener('click', open);
+        tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') open(); });
+        tb.append(tr);
+      }
+      $('txCount').textContent = list.length ? `${list.length} عملية` : '';
+    }
+
+    async function showTransaction(id) {
+      const t = await api('/accounting/transactions/' + id);
+      const box = $('txDetail');
+      box.replaceChildren();
+      box.append(detailSection('بيانات القيد', kvList([
+        ['رقم القيد', t.entryNumber], ['نوع العملية', t.referenceLabel], ['البيان', t.description],
+        ['تاريخ القيد', String(t.entryDate).slice(0, 10)], ['وقت التسجيل', fmtDateTime(t.createdAt)],
+        ['المستخدم', t.createdByName], ['الحالة', t.status === 'posted' ? 'مرحّل' : t.status === 'voided' ? 'ملغي' : 'مسودة'],
+        ['المرجع', t.referenceType ? `${t.referenceType} #${t.referenceId}` : 'قيد يدوي']
+      ])));
+      const src = t.source;
+      if (src && src.payment) {
+        const p = src.payment;
+        box.append(detailSection('بيانات الدفع', kvList([
+          ['العملية', p.kind === 'refund' ? 'استرداد' : 'تحصيل'], ['رقم الإيصال', p.receiptNumber], ['إيصال الدفتر', p.bookReceiptNumber],
+          ['طريقة الدفع', METHODS[p.method] || p.method], ['المبلغ', money(p.amount) + ' ج.م'], ['السبب', p.reason],
+          ['أمين الخزينة', p.cashierName], ['وردية رقم', p.shiftId], ['وقت العملية', fmtDateTime(p.createdAt)]
+        ])));
+      }
+      if (src && src.invoice) {
+        const i = src.invoice;
+        const sec = detailSection('بيانات الفاتورة', kvList([
+          ['رقم الفاتورة', i.invoiceNumber], ['المريض', i.patientName], ['الرقم الطبي', i.patientMrn],
+          ['الإجمالي', money(i.total) + ' ج.م'], ['المدفوع', money(i.paidAmount) + ' ج.م'], ['المتبقي', money(i.total - i.paidAmount) + ' ج.م'],
+          ['الحالة', i.status], ['أصدرها', i.createdByName], ['تاريخ الإصدار', fmtDateTime(i.createdAt)],
+          ['تاريخ الإلغاء', i.voidedAt ? fmtDateTime(i.voidedAt) : null], ['سبب الإلغاء', i.voidReason]
+        ]));
+        if (i.items.length) sec.append(simpleTable(['البند', 'الكمية', 'السعر'], i.items.map((x) => [x.description, x.quantity, money(x.amount)])));
+        box.append(sec);
+      }
+      box.append(detailSection('أسطر القيد', simpleTable(['الحساب', 'مدين', 'دائن'],
+        [...t.lines.map((l) => [`${l.accountCode} ${l.accountName}`, l.debit ? money(l.debit) : '', l.credit ? money(l.credit) : '']),
+          ['الإجمالي', money(t.totalDebit), money(t.totalCredit)]])));
+      box.hidden = false;
+      box.scrollIntoView({ block: 'nearest' });
+    }
+    ['txFrom', 'txTo', 'txType'].forEach((id) => $(id).addEventListener('change', () => loadTransactions().catch((e) => msg(e.message, true))));
+    let txTimer;
+    $('txQuery').addEventListener('input', () => { clearTimeout(txTimer); txTimer = setTimeout(() => loadTransactions().catch((e) => msg(e.message, true)), 300); });
+    $('txRefresh').addEventListener('click', () => loadTransactions().catch((e) => msg(e.message, true)));
 
     async function loadJournals() {
       const list = await api('/accounting/journals?limit=30');
@@ -323,7 +461,7 @@
       document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
       await loadAccounts();
       addLine(); addLine();
-      await Promise.all([loadDash(), loadJournals()]);
+      await Promise.all([loadDash(), loadJournals(), loadTransactions()]);
     }).catch((e) => msg(e.message, true));
   </script>
 </body>
