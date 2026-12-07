@@ -421,7 +421,7 @@ const referenceLabel = (type) => REFERENCE_LABELS[type] || (type ? type : REFERE
  * data of the document that caused them (patient, invoice, receipt, payment method, user),
  * so accounting sees one box instead of hunting across screens.
  */
-async function listTransactions({ from, to, type, q, limit = 100 } = {}, user) {
+async function listTransactions({ from, to, type, q, method, status, by, minAmount, maxAmount, limit = 100 } = {}, user) {
   requireDb();
   const params = [branchOf(user)];
   const where = ['je.branch_id = $1'];
@@ -429,6 +429,12 @@ async function listTransactions({ from, to, type, q, limit = 100 } = {}, user) {
   if (to) { params.push(to); where.push(`je.entry_date <= $${params.length}::date`); }
   if (type === 'manual') where.push('je.reference_type IS NULL');
   else if (type) { params.push(type); where.push(`je.reference_type = $${params.length}`); }
+  if (['cash', 'card', 'transfer'].includes(method)) { params.push(method); where.push(`p.method = $${params.length}`); }
+  if (['posted', 'voided', 'draft'].includes(status)) { params.push(status); where.push(`je.status = $${params.length}`); }
+  if (by && String(by).trim()) { params.push(`%${String(by).trim()}%`); where.push(`u.full_name ILIKE $${params.length}`); }
+  const amountSql = '(SELECT COALESCE(SUM(debit), 0) FROM journal_lines WHERE entry_id = je.id)';
+  if (minAmount !== undefined && minAmount !== '' && Number.isFinite(Number(minAmount))) { params.push(Number(minAmount)); where.push(`${amountSql} >= $${params.length}`); }
+  if (maxAmount !== undefined && maxAmount !== '' && Number.isFinite(Number(maxAmount))) { params.push(Number(maxAmount)); where.push(`${amountSql} <= $${params.length}`); }
   if (q && String(q).trim()) {
     params.push(`%${String(q).trim()}%`);
     const n = params.length;

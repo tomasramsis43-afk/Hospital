@@ -228,7 +228,7 @@ function registerAdminRoutes(r) {
     res.json(await ledger.getJournal(req.params.id, req.user));
   }));
   r.get('/accounting/transactions', authenticate, requireAnyPermission('report:financial', 'accounting:manage'), wrap(async (req, res) => {
-    res.json(await ledger.listTransactions({ from: req.query.from, to: req.query.to, type: req.query.type, q: req.query.q, limit: req.query.limit }, req.user));
+    res.json(await ledger.listTransactions({ from: req.query.from, to: req.query.to, type: req.query.type, q: req.query.q, method: req.query.method, status: req.query.status, by: req.query.by, minAmount: req.query.minAmount, maxAmount: req.query.maxAmount, limit: req.query.limit }, req.user));
   }));
   r.get('/accounting/transactions/:id', authenticate, requireAnyPermission('report:financial', 'accounting:manage'), intParam, wrap(async (req, res) => {
     res.json(await ledger.getTransaction(req.params.id, req.user));

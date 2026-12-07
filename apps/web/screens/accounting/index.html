@@ -94,6 +94,15 @@
               <option value="manual">قيد يدوي</option>
             </select>
           </div>
+          <div class="field"><label for="txMethod">طريقة الدفع</label>
+            <select id="txMethod"><option value="">الكل</option><option value="cash">نقدي</option><option value="card">بطاقة</option><option value="transfer">تحويل</option></select>
+          </div>
+          <div class="field"><label for="txStatus">الحالة</label>
+            <select id="txStatus"><option value="">الكل</option><option value="posted">مرحّل</option><option value="voided">ملغي</option></select>
+          </div>
+          <div class="field"><label for="txBy">المستخدم</label><input id="txBy" type="search" placeholder="اسم الموظف" /></div>
+          <div class="field"><label for="txMin">المبلغ من</label><input id="txMin" type="number" min="0" step="0.01" /></div>
+          <div class="field"><label for="txMax">المبلغ إلى</label><input id="txMax" type="number" min="0" step="0.01" /></div>
           <div class="field"><label for="txQuery">بحث</label><input id="txQuery" type="search" placeholder="مريض، رقم طبي، فاتورة، إيصال، قيد" /></div>
         </div>
         <div class="tx-table-wrap">
@@ -319,6 +328,11 @@
       if ($('txTo').value) q.set('to', $('txTo').value);
       if ($('txType').value) q.set('type', $('txType').value);
       if ($('txQuery').value.trim()) q.set('q', $('txQuery').value.trim());
+      if ($('txMethod').value) q.set('method', $('txMethod').value);
+      if ($('txStatus').value) q.set('status', $('txStatus').value);
+      if ($('txBy').value.trim()) q.set('by', $('txBy').value.trim());
+      if ($('txMin').value !== '') q.set('minAmount', $('txMin').value);
+      if ($('txMax').value !== '') q.set('maxAmount', $('txMax').value);
       const list = await api('/accounting/transactions?' + q.toString());
       const tb = $('txRows');
       tb.replaceChildren();
@@ -378,9 +392,9 @@
       box.hidden = false;
       box.scrollIntoView({ block: 'nearest' });
     }
-    ['txFrom', 'txTo', 'txType'].forEach((id) => $(id).addEventListener('change', () => loadTransactions().catch((e) => msg(e.message, true))));
+    ['txFrom', 'txTo', 'txType', 'txMethod', 'txStatus'].forEach((id) => $(id).addEventListener('change', () => loadTransactions().catch((e) => msg(e.message, true))));
     let txTimer;
-    $('txQuery').addEventListener('input', () => { clearTimeout(txTimer); txTimer = setTimeout(() => loadTransactions().catch((e) => msg(e.message, true)), 300); });
+    ['txQuery', 'txBy', 'txMin', 'txMax'].forEach((id) => $(id).addEventListener('input', () => { clearTimeout(txTimer); txTimer = setTimeout(() => loadTransactions().catch((e) => msg(e.message, true)), 300); }));
     $('txRefresh').addEventListener('click', () => loadTransactions().catch((e) => msg(e.message, true)));
 
     async function loadJournals() {
