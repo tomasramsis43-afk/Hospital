@@ -327,6 +327,8 @@
     let category = 'all';
     let draft = [];
     let coverPct = 0;
+    let contractPrices = {}; // serviceId -> agreed contract price
+    let contractInfo = null; // { coveragePercent, hospitalSharePercent, maxCoverageAmount } — same split rules as the server
     let openVisits = [];
     let editingInvoice = null;
     let SPECIALTIES = ['عام', 'باطنة', 'أطفال', 'جراحة', 'عظام', 'نساء وتوليد', 'جلدية'];
@@ -366,6 +368,8 @@
       $('patientBar').hidden = !p;
       $('pTags').replaceChildren();
       coverPct = 0;
+      contractInfo = null;
+      contractPrices = {};
       if (!p) { renderDraft(); return; }
       $('pName').textContent = p.fullName;
       $('pMeta').textContent = `${p.mrn || ''} · ${p.phone || ''}`;
@@ -379,6 +383,10 @@
         if (cov && cov.contract) {
           const c = cov.contract;
           coverPct = Number(c.coveragePercent || 0);
+          contractInfo = c;
+          try {
+            (await api(`/contracts/${c.id}/prices`)).forEach((r) => { contractPrices[r.serviceId] = Number(r.price); });
+          } catch (_) { /* no permission: preview falls back to catalog prices */ }
           $('pMeta').textContent += ` · تأمين: ${c.companyName || ''} (${c.coveragePercent || 0}%)`;
           tag('ok', `تأمين ${c.companyName || ''} · ${coverPct}%`);
         }
@@ -444,7 +452,7 @@
           return { serviceId: it.serviceId, nameAr: it.description, quantity: Number(it.quantity), specialty: svc?.specialty || null, open: true,
             minPrice: svc?.minPrice, maxPrice: svc?.maxPrice, price: Number(it.amount), priceDoctor: it.priceDoctorKey, priceDoctorName: it.priceDoctorName, priceNote: it.priceNote };
         }
-        return { serviceId: it.serviceId, nameAr: it.description, price: Number(svc ? svc.price : it.amount), quantity: Number(it.quantity), specialty: svc?.specialty || null };
+        return { serviceId: it.serviceId, nameAr: it.description, price: Number(it.amount), quantity: Number(it.quantity), specialty: svc?.specialty || null };
       });
       if (draft.some((d) => !d.serviceId)) throw new Error('هذه الفاتورة قديمة ولا تحتوي على رموز الخدمات، اطلب إلغاءها وأنشئ فاتورة جديدة');
       editingInvoice = full;
@@ -673,8 +681,19 @@
       }
       const existing = draft.find((d) => d.serviceId === s.id && !d.open);
       if (existing) existing.quantity += 1;
-      else draft.push({ serviceId: s.id, nameAr: s.nameAr, price: Number(s.price), quantity: 1, specialty: s.specialty || null });
+      else draft.push({ serviceId: s.id, nameAr: s.nameAr, price: unitPrice(s), quantity: 1, specialty: s.specialty || null });
       renderDraft();
+    }
+
+    const unitPrice = (svc) => (contractPrices[svc.id] != null ? contractPrices[svc.id] : Number(svc.price));
+
+    // Mirrors calculateCoverage() on the server: company % (capped by max), hospital %, patient pays the rest.
+    function splitShares(total) {
+      if (!contractInfo) return null;
+      let company = total * Number(contractInfo.coveragePercent || 0) / 100;
+      if (contractInfo.maxCoverageAmount != null) company = Math.min(company, Number(contractInfo.maxCoverageAmount));
+      const hospital = total * Number(contractInfo.hospitalSharePercent || 0) / 100;
+      return { company, hospital, patient: Math.max(0, total - company - hospital) };
     }
 
     function renderDraft() {
@@ -688,9 +707,13 @@
         return;
       }
       let total = 0;
+      let vatRaw = 0;
       draft.forEach((d, i) => {
+        const svc = services.find((x) => x.id === d.serviceId);
+        if (!d.open && svc) d.price = unitPrice(svc);
         const line = d.price * d.quantity;
         total += line;
+        vatRaw += line * Number(svc?.vatRate || 0) / 100;
         const row = document.createElement('div');
         row.className = 'draft-item';
         const left = document.createElement('div');
@@ -732,13 +755,19 @@
       $('draftTotal').textContent = money(total);
       const pct = Math.min(100, Math.max(0, Number($('discount').value || 0)));
       const disc = total * pct / 100;
-      const net = total - disc;
-      const co = coverPct ? net * coverPct / 100 : 0;
+      const vat = vatRaw * (100 - pct) / 100;
+      const net = total - disc + vat;
+      const sh = splitShares(net);
       sum.replaceChildren();
       const line = (label, val, cls) => { const r = document.createElement('div'); if (cls) r.className = cls; const a = document.createElement('span'); a.textContent = label; const b = document.createElement('span'); b.textContent = val; r.append(a, b); sum.append(r); };
       if (disc) line(`خصم ${pct}%`, '−' + money(disc));
-      if (co) line(`حصة شركة التأمين (${coverPct}%)`, '−' + money(co));
-      line('المستحق على المريض', money(net - co), 'tot');
+      if (vat) line('الضريبة', '+' + money(vat));
+      if (sh) {
+        line('إجمالي الفاتورة', money(net));
+        line(`حصة جهة التعاقد (${coverPct}%)`, '−' + money(sh.company));
+        if (sh.hospital) line(`حصة المستشفى (${Number(contractInfo.hospitalSharePercent || 0)}%)`, '−' + money(sh.hospital));
+      }
+      line('المستحق على المريض', money(sh ? sh.patient : net), 'tot');
       sum.hidden = false;
     }
 
@@ -1070,9 +1099,13 @@
         line('الموعد', selectedSlot ? `${$('visitDate').value} · ${new Date(selectedSlot.startsAt).toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit' })}` : 'لم يُحدد بعد');
       }
       if (service) {
-        const price = Number(service.price);
-        if (coverPct) line(`حصة التأمين (${coverPct}%)`, '−' + money(price * coverPct / 100));
-        line('المستحق على المريض', money(price - (coverPct ? price * coverPct / 100 : 0)), 'tot');
+        const price = unitPrice(service) * (1 + Number(service.vatRate || 0) / 100);
+        const sh = splitShares(price);
+        if (sh) {
+          line(`حصة جهة التعاقد (${coverPct}%)`, '−' + money(sh.company));
+          if (sh.hospital) line(`حصة المستشفى (${Number(contractInfo.hospitalSharePercent || 0)}%)`, '−' + money(sh.hospital));
+        }
+        line('المستحق على المريض', money(sh ? sh.patient : price), 'tot');
       }
       box.hidden = false;
     }

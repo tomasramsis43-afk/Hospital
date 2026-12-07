@@ -206,6 +206,8 @@ async function writeItemsAndTotals(client, { invoiceId, patientId, branchId, ite
     if (item.unitPrice || item.priceDoctor || item.priceNote) {
       throw new AppError(ErrorCodes.VALIDATION_ERROR, `الخدمة "${service.name_ar}" بسعر ثابت ولا يمكن تحديد سعر لها`, 400, { fields: ['items'] });
     }
+    // Price from the services catalog (إدارة الخدمات والأسعار); a price agreed in the patient's contract overrides it.
+    // The contract also splits the total between company, hospital and patient.
     const amount = contractId
       ? await contracts.resolveServicePrice(client, contractId, service.id, service.price)
       : service.price;
