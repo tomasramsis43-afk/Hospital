@@ -110,7 +110,7 @@ test('financial path: create patient, invoice 1000, pay 400 then 600', async (t)
   const arr = Array.isArray(list.body) ? list.body : (list.body?.data || []);
   assert.ok(arr.some((x) => x.id === invoice.id) || found, 'invoice must appear in cashier sent list');
 
-  const shift = await call('/api/shifts/open', { body: { openingBalance: 0 }, token: cTok, key: crypto.randomUUID() });
+  const shift = await call('/api/shifts/open', { body: { openingBalance: 0, varianceReason: 'فرق اختبار' }, token: cTok, key: crypto.randomUUID() });
   assert.ok([200, 201, 409].includes(shift.status), JSON.stringify(shift.body)); // 409 = shift already open
 
   const appr = await call(`/api/invoices/${invoice.id}/approve`, { body: {}, token: cTok, key: crypto.randomUUID() });
@@ -230,7 +230,7 @@ test('reject collection above remaining balance', async (t) => {
     key: crypto.randomUUID()
   });
   assert.ok([200, 201].includes(inv.status));
-  await call('/api/shifts/open', { body: { openingBalance: 0 }, token: cTok, key: crypto.randomUUID() }).catch(() => {});
+  await call('/api/shifts/open', { body: { openingBalance: 0, varianceReason: 'فرق اختبار' }, token: cTok, key: crypto.randomUUID() }).catch(() => {});
   await call(`/api/invoices/${inv.body.id}/approve`, { body: {}, token: cTok, key: crypto.randomUUID() });
   const total = Number(inv.body.total);
   const over = await call(`/api/invoices/${inv.body.id}/pay`, {

@@ -212,6 +212,7 @@
   <script src="../../assets/js/api.js"></script>
   <script src="../../assets/js/edit.js"></script>
   <script src="../../assets/js/print.js"></script>
+  <script src="../../assets/js/treasury.js"></script>
   <script>
     const $ = (id) => document.getElementById(id);
     let accounts = [];
@@ -554,6 +555,8 @@
         const ok = Object.assign(document.createElement('button'), { type: 'button', className: 'btn btn-primary', textContent: 'اعتماد وصرف', onclick: decide('approve') });
         const no = Object.assign(document.createElement('button'), { type: 'button', className: 'btn', textContent: 'رفض', onclick: decide('reject') });
         acts.append(ok, no);
+        if (r.attachmentName) acts.append(Object.assign(document.createElement('button'), { type: 'button', className: 'btn', textContent: 'تنزيل المرفق',
+          onclick: () => Treasury.openAttachment(r.id).catch((e) => msg(e.message, true)) }));
         card.append(head, why, note, acts);
         box.append(card);
       }

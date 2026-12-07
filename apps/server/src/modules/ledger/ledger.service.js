@@ -363,25 +363,47 @@ async function incomeStatement({ from, to } = {}, user) {
 
 async function accountStatement(accountCode, { from, to } = {}, user) {
   requireDb();
-  const params = [branchOf(user), accountCode];
+  const base = [branchOf(user), accountCode];
+  const scope = "e.branch_id = $1 AND e.status = 'posted' AND jl.account_code = $2";
+  let opening = 0;
+  if (from) {
+    const { rows: [r] } = await getPool().query(
+      `SELECT COALESCE(SUM(jl.debit - jl.credit), 0) AS balance
+         FROM journal_lines jl JOIN journal_entries e ON e.id = jl.entry_id
+        WHERE ${scope} AND e.entry_date < $3::date`, [...base, from]);
+    opening = Number(r.balance);
+  }
+  const params = [...base];
   let dateFilter = '';
   if (from) { params.push(from); dateFilter += ` AND e.entry_date >= $${params.length}::date`; }
   if (to) { params.push(to); dateFilter += ` AND e.entry_date <= $${params.length}::date`; }
   const { rows } = await getPool().query(
-    `SELECT e.entry_number, e.entry_date, e.description, jl.debit, jl.credit, jl.line_memo
+    `SELECT e.id AS entry_id, e.entry_number, e.entry_date::text AS entry_date, e.created_at, e.reference_type, e.reference_id,
+            e.description, jl.debit, jl.credit, jl.line_memo
        FROM journal_lines jl
        JOIN journal_entries e ON e.id = jl.entry_id
-      WHERE e.branch_id = $1 AND e.status = 'posted' AND jl.account_code = $2 ${dateFilter}
+      WHERE ${scope} ${dateFilter}
       ORDER BY e.entry_date, e.id, jl.id`, params);
-  let running = 0;
+  const round = (n) => Number(Money.normalize(n));
+  let running = opening;
+  let totalDebit = 0;
+  let totalCredit = 0;
   const lines = rows.map((r) => {
     running += Number(r.debit) - Number(r.credit);
+    totalDebit += Number(r.debit);
+    totalCredit += Number(r.credit);
     return {
-      entryNumber: r.entry_number, entryDate: r.entry_date, description: r.description || r.line_memo,
-      debit: Number(r.debit), credit: Number(r.credit), balance: Number(Money.normalize(running))
+      entryId: r.entry_id, entryNumber: r.entry_number, entryDate: r.entry_date, createdAt: r.created_at,
+      referenceType: r.reference_type || 'manual', referenceId: r.reference_id,
+      description: r.description || r.line_memo,
+      debit: Number(r.debit), credit: Number(r.credit), balance: round(running)
     };
   });
-  return { accountCode, from: from || null, to: to || null, lines, closingBalance: Number(Money.normalize(running)) };
+  return {
+    accountCode, from: from || null, to: to || null, lines,
+    openingBalance: round(opening), totalDebit: round(totalDebit), totalCredit: round(totalCredit),
+    closingBalance: round(running)
+  };
 }
 
 async function dashboard(user) {
@@ -412,7 +434,7 @@ const REFERENCE_LABELS = {
   payment: 'تحصيل / استرداد', invoice_issue: 'إصدار فاتورة', invoice_void: 'إلغاء فاتورة', invoice_adjust: 'تعديل فاتورة',
   insurance_claim: 'مطالبة تأمين', pharmacy_sale: 'بيع صيدلية', pharmacy_sale_void: 'إلغاء بيع صيدلية',
   pharmacy_purchase: 'شراء صيدلية', payroll_accrual: 'استحقاق مرتبات', payroll_payment: 'صرف مرتبات',
-  surgery: 'عملية جراحية', other_income: 'إيراد آخر', cash_expense: 'مصروف خزنة', manual: 'قيد يدوي'
+  surgery: 'عملية جراحية', other_income: 'إيراد آخر', cash_expense: 'مصروف خزنة', cash_deposit: 'توريد نقدية', shift_variance: 'عجز أو زيادة وردية', manual: 'قيد يدوي'
 };
 const referenceLabel = (type) => REFERENCE_LABELS[type] || (type ? type : REFERENCE_LABELS.manual);
 

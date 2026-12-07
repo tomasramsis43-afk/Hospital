@@ -91,7 +91,7 @@ test('collect other revenue: needs an open shift, posts a journal, moves the dra
   const noPerm = await call('/api/cashbox/receipts', { body: { itemId, amount: '100', payerName: 'د. أحمد' }, token: tokens.reception });
   assert.equal(noPerm.status, 403);
 
-  const open = await call('/api/shifts/open', { body: { openingBalance: '100' }, token: tokens.cashier });
+  const open = await call('/api/shifts/open', { body: { openingBalance: '100', varianceReason: 'فرق اختبار' }, token: tokens.cashier });
   assert.equal(open.status, 201, JSON.stringify(open.body));
 
   const cash = await call('/api/cashbox/receipts', { body: { itemId, amount: '250.50', method: 'cash', payerName: 'د. أحمد محمود', notes: 'عمولة شهر ديسمبر' }, token: tokens.cashier });
@@ -170,7 +170,7 @@ test('reject, cancel, insufficient drawer and no self-approval', async (t) => {
   assert.equal(await expected(tokens.cashier), 150.5);
 
   // a user who holds both permissions still cannot approve their own request
-  await call('/api/shifts/open', { body: { openingBalance: '500' }, token: tokens.both });
+  await call('/api/shifts/open', { body: { openingBalance: '500', varianceReason: 'فرق اختبار' }, token: tokens.both });
   const mine = await call('/api/cashbox/expenses', { body: { amount: '10', beneficiary: 'س', reason: 'ص' }, token: tokens.both });
   assert.equal(mine.status, 201, JSON.stringify(mine.body));
   const self = await call(`/api/cashbox/expenses/${mine.body.id}/decision`, { body: { decision: 'approve' }, token: tokens.both });
