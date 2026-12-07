@@ -21,7 +21,8 @@
     .field { margin: 0; }
     .field label { display: block; font-size: 0.78rem; color: var(--color-text-muted); margin-bottom: 4px; }
     .field input, .field select { padding: 8px; border: 1px solid var(--color-border); border-radius: 8px; font: inherit; background: var(--color-bg); color: var(--color-text-primary); }
-    #empList { display: flex; flex-direction: column; gap: var(--space-4); }
+    #empList { display: flex; flex-direction: column; gap: var(--space-4); max-height: none; overflow: visible; }
+    #empList > * { flex-shrink: 0; }
     #empList table { margin: 0; }
     .emp-group { border: 1px solid var(--color-border); border-radius: 8px; overflow: hidden; }
     .emp-group h4 { margin: 0; padding: 10px 14px; font-size: .95rem; background: var(--color-surface-soft); border-bottom: 1px solid var(--color-border); }

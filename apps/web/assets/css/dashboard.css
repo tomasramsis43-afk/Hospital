@@ -1514,3 +1514,9 @@ div[id$="Box"]:not(.panel):not(.pf-end):not(.sumbox),
 @media print {
   div[id$="List"], div[id$="Results"], div[id$="Box"], .scroll-box, .table-wrap, .scroll-wrap { max-height: none !important; overflow: visible !important; }
 }
+
+/* children of a scroll box keep their natural height (flex columns would otherwise squash them) */
+div[id$="List"]:not(.panel):not(.app-shell) > *,
+div[id$="Results"]:not(.panel) > *,
+div[id$="Box"]:not(.panel):not(.pf-end):not(.sumbox) > *,
+.scroll-box > * { flex-shrink: 0; }
