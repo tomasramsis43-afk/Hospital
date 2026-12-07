@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="../../assets/css/forms.css" />
   <style>
     .cashier-grid { display: grid; grid-template-columns: minmax(340px, 420px) minmax(0, 1fr); gap: var(--space-5); align-items: start; }
-    .detail-col { position: sticky; top: var(--space-5); }
+    .detail-col { position: sticky; top: var(--space-5); max-height: calc(100vh - 2 * var(--space-5)); overflow-y: auto; }
     .detail-empty { display: none; text-align: center; padding: var(--space-10) var(--space-5); color: var(--color-text-muted); }
     #invoicePanel[hidden] ~ .detail-empty { display: block; }
     #shiftBox { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--space-3) var(--space-5); align-items: end; }
@@ -74,35 +74,6 @@
             </div>
             <div id="invoicesList"><div class="muted">جارٍ التحميل…</div></div>
           </div>
-          <section class="panel" id="cashboxPanel" hidden>
-            <div class="panel-title"><span>إيرادات أخرى ومصروفات الخزنة</span></div>
-            <div class="actions" role="tablist" style="margin:0 0 10px">
-              <button class="btn btn-primary" type="button" id="cbTabIncome" role="tab" aria-selected="true">تحصيل إيراد آخر</button>
-              <button class="btn" type="button" id="cbTabExpense" role="tab" aria-selected="false">طلب صرف</button>
-            </div>
-            <div id="cbIncome">
-              <div class="field"><label for="cbItem">بند الإيراد</label><select id="cbItem"></select></div>
-              <div class="field"><label for="cbPayer">الدافع / الجهة</label><input id="cbPayer" maxlength="200" autocomplete="off" placeholder="مثلاً: د. أحمد محمود" /></div>
-              <div class="field"><label for="cbAmount">المبلغ</label><input id="cbAmount" inputmode="decimal" /></div>
-              <div class="field"><label for="cbMethod">طريقة الدفع</label>
-                <select id="cbMethod"><option value="cash">نقدي</option><option value="card">بطاقة</option><option value="transfer">تحويل</option></select>
-              </div>
-              <div class="field"><label for="cbNotes">ملاحظات</label><input id="cbNotes" maxlength="500" autocomplete="off" /></div>
-              <div class="actions"><button class="btn btn-primary" type="button" id="cbCollectBtn">تحصيل وإصدار إيصال</button></div>
-              <div class="muted" style="margin-top:12px">إيصالات هذه الوردية</div>
-              <div id="cbReceipts"></div>
-            </div>
-            <div id="cbExpense" hidden>
-              <p class="muted">الصرف لا يتم إلا بعد اعتماد المحاسب. الطلب يبقى معلقاً حتى يُبَتّ فيه.</p>
-              <div class="field"><label for="cbExpAccount">بند المصروف</label><select id="cbExpAccount"></select></div>
-              <div class="field"><label for="cbBeneficiary">المستفيد</label><input id="cbBeneficiary" maxlength="200" autocomplete="off" /></div>
-              <div class="field"><label for="cbExpAmount">المبلغ</label><input id="cbExpAmount" inputmode="decimal" /></div>
-              <div class="field"><label for="cbReason">سبب الصرف</label><input id="cbReason" maxlength="500" autocomplete="off" /></div>
-              <div class="actions"><button class="btn btn-primary" type="button" id="cbRequestBtn">إرسال للمحاسب للاعتماد</button></div>
-              <div class="muted" style="margin-top:12px">طلباتي</div>
-              <div id="cbExpenses"></div>
-            </div>
-          </section>
           </div>
 
           <div class="detail-col">
@@ -146,6 +117,35 @@
               </div>
             </section>
             <section class="panel detail-empty">اختر فاتورة من القائمة لعرض تفاصيلها وتحصيلها.</section>
+            <section class="panel" id="cashboxPanel" hidden>
+              <div class="panel-title"><span>إيرادات أخرى ومصروفات الخزنة</span></div>
+              <div class="actions" role="tablist" style="margin:0 0 10px">
+                <button class="btn btn-primary" type="button" id="cbTabIncome" role="tab" aria-selected="true">تحصيل إيراد آخر</button>
+                <button class="btn" type="button" id="cbTabExpense" role="tab" aria-selected="false">طلب صرف</button>
+              </div>
+              <div id="cbIncome">
+                <div class="field"><label for="cbItem">بند الإيراد</label><select id="cbItem"></select></div>
+                <div class="field"><label for="cbPayer">الدافع / الجهة</label><input id="cbPayer" maxlength="200" autocomplete="off" placeholder="مثلاً: د. أحمد محمود" /></div>
+                <div class="field"><label for="cbAmount">المبلغ</label><input id="cbAmount" inputmode="decimal" /></div>
+                <div class="field"><label for="cbMethod">طريقة الدفع</label>
+                  <select id="cbMethod"><option value="cash">نقدي</option><option value="card">بطاقة</option><option value="transfer">تحويل</option></select>
+                </div>
+                <div class="field"><label for="cbNotes">ملاحظات</label><input id="cbNotes" maxlength="500" autocomplete="off" /></div>
+                <div class="actions"><button class="btn btn-primary" type="button" id="cbCollectBtn">تحصيل وإصدار إيصال</button></div>
+                <div class="muted" style="margin-top:12px">إيصالات هذه الوردية</div>
+                <div id="cbReceipts"></div>
+              </div>
+              <div id="cbExpense" hidden>
+                <p class="muted">الصرف لا يتم إلا بعد اعتماد المحاسب. الطلب يبقى معلقاً حتى يُبَتّ فيه.</p>
+                <div class="field"><label for="cbExpAccount">بند المصروف</label><select id="cbExpAccount"></select></div>
+                <div class="field"><label for="cbBeneficiary">المستفيد</label><input id="cbBeneficiary" maxlength="200" autocomplete="off" /></div>
+                <div class="field"><label for="cbExpAmount">المبلغ</label><input id="cbExpAmount" inputmode="decimal" /></div>
+                <div class="field"><label for="cbReason">سبب الصرف</label><input id="cbReason" maxlength="500" autocomplete="off" /></div>
+                <div class="actions"><button class="btn btn-primary" type="button" id="cbRequestBtn">إرسال للمحاسب للاعتماد</button></div>
+                <div class="muted" style="margin-top:12px">طلباتي</div>
+                <div id="cbExpenses"></div>
+              </div>
+            </section>
           </div>
         </div>
       </div>
