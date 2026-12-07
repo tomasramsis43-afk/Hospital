@@ -4,7 +4,7 @@
 const { rateLimit } = require('express-rate-limit');
 const { isDatabaseMock, getPool } = require('../core/db/pool');
 const { authenticate } = require('../middleware/authenticate');
-const { requirePermission, requireAnyPermission } = require('../middleware/rbac');
+const { requirePermission } = require('../middleware/rbac');
 const { validate } = require('../middleware/validate');
 const auth = require('../modules/auth/auth.service');
 const { intParam, wrap, limited } = require('./helpers');
@@ -21,27 +21,6 @@ function registerAuthRoutes(r) {
     res.json(await auth.verify2fa(req.body.challengeToken, req.body.code, req.requestId));
   }));
   r.get('/auth/me', authenticate, (req, res) => res.json({ user: req.user }));
-  // Ops diagnostic: counts by invoice status for the caller's branch (proves transfer pipeline)
-  r.get('/debug/billing-pipeline', authenticate, requireAnyPermission('invoice:read', 'invoice:create'), wrap(async (req, res) => {
-    if (isDatabaseMock()) return res.json({ mock: true, byStatus: {}, message: 'قاعدة البيانات غير متصلة (mock)' });
-    const branchId = req.user.branchId || 1;
-    const { rows } = await getPool().query(
-      `SELECT status, COUNT(*)::int AS n, COALESCE(SUM(total),0) AS total
-         FROM invoices WHERE branch_id = $1 GROUP BY status ORDER BY status`, [branchId]);
-    const recent = await getPool().query(
-      `SELECT id, invoice_number, status, total, patient_id, created_at, sent_at
-         FROM invoices WHERE branch_id = $1 ORDER BY id DESC LIMIT 10`, [branchId]);
-    res.json({
-      branchId,
-      mock: false,
-      byStatus: Object.fromEntries(rows.map((r) => [r.status, { count: r.n, total: r.total }])),
-      recent: recent.rows.map((r) => ({
-        id: r.id, number: r.invoice_number, status: r.status, total: r.total,
-        patientId: r.patient_id, createdAt: r.created_at, sentAt: r.sent_at
-      }))
-    });
-  }));
-
   r.post('/auth/2fa/setup', authenticate, wrap(async (req, res) => {
     res.json(await auth.setup2fa(req.user));
   }));

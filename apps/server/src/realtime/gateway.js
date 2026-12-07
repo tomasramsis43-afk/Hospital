@@ -9,6 +9,7 @@
 const { eventBus } = require('../core/events/EventBus');
 const { verifyToken } = require('../core/auth/token');
 const { logger } = require('../core/logger/logger');
+const { getPool, isDatabaseMock } = require('../core/db/pool');
 
 let io = null;
 let stopListening = null;
@@ -89,13 +90,23 @@ function initRealtime(httpServer) {
     }
   }
 
-  io.use((socket, next) => {
+  io.use(async (socket, next) => {
     const raw = socket.handshake.auth?.token
       || (socket.handshake.headers.authorization || '').replace(/^Bearer /i, '');
     try {
       const user = verifyToken(raw);
       if (user.type && user.type !== 'access') throw new Error('wrong token type');
       socket.user = { id: user.sub, roles: user.roles || [], branchId: user.branchId || 1, username: user.username };
+      // Same revocation rules as HTTP: roles and status come from the database, not the token.
+      if (!isDatabaseMock()) {
+        const { rows } = await getPool().query(
+          'SELECT roles, branch_id, is_active, token_version, totp_enabled FROM users WHERE id = $1', [user.sub]);
+        const row = rows[0];
+        if (!row || !row.is_active || row.token_version !== (user.tv || 0)) throw new Error('revoked');
+        if (row.totp_enabled && user.mfa !== true) throw new Error('mfa required');
+        socket.user.roles = row.roles || [];
+        socket.user.branchId = row.branch_id || 1;
+      }
       next();
     } catch (e) {
       next(new Error('unauthorized'));
@@ -107,7 +118,7 @@ function initRealtime(httpServer) {
     const joined = [`user:${id}`, `branch:${branchId}`, ...roles.map((r) => `role:${r}`)];
     // Screens can opt into a department room, but only after authentication
     for (const room of joined) socket.join(room);
-    for (const room of ['clinic', 'queue-display', 'ward', 'patient', 'er', 'lab', 'radiology']) {
+    for (const room of ['clinic', 'queue-display', 'ward', 'er', 'lab', 'radiology']) {
       socket.on(`join:${room}`, (suffix) => {
         if (typeof suffix === 'string' && /^[\w\u0600-\u06FF -]{1,60}$/.test(suffix)) {
           socket.join(`${room}:${suffix}`);
