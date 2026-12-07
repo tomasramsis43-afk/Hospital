@@ -73,7 +73,7 @@
               </div>
               <div class="row">
                 <div class="field"><label>القسم</label><input id="dept" value="عام" maxlength="80" /></div>
-                <div class="field"><label>المسمى</label><input id="title" maxlength="120" /></div>
+                <div class="field"><label for="title">الوظيفة</label><select id="title"></select></div>
                 <div class="field"><label>الهاتف</label><input id="phone" maxlength="30" /></div>
                 <div class="field"><label for="staffCategory">الفئة</label><select id="staffCategory"></select></div>
                 <div class="field"><label>التخصصات (من قائمة النظام)</label>
@@ -551,7 +551,26 @@
 
     const STAFF_LABELS = { doctor: 'الأطباء', nursing: 'التمريض', technician: 'الفنيون (معمل وأشعة)', pharmacy: 'الصيادلة', admin: 'الإداريون', support: 'الخدمات المعاونة', other: 'أخرى' };
     const STAFF_ORDER = Object.keys(STAFF_LABELS);
+    // every job title belongs to exactly one category; the first one is the default
+    const JOB_TITLES = {
+      doctor: ['طبيب'],
+      nursing: ['ممرض', 'ممرضة', 'رئيس تمريض', 'مشرف تمريض'],
+      technician: ['فني معمل', 'فني أشعة', 'أخصائي تحاليل', 'أخصائي أشعة'],
+      pharmacy: ['صيدلي', 'مساعد صيدلي', 'مدير صيدلية'],
+      admin: ['موظف استقبال', 'محاسب', 'أمين خزنة', 'سكرتير', 'موظف موارد بشرية', 'مدير إداري'],
+      support: ['عامل نظافة', 'أمن', 'سائق', 'عامل'],
+      other: ['أخرى']
+    };
+    const jobTitleOptions = (cat) => (JOB_TITLES[cat] || JOB_TITLES.other).map((t) => [t, t]);
+    function fillJobTitles(selectEl, cat, keep) {
+      const opts = jobTitleOptions(cat);
+      selectEl.replaceChildren(...opts.map(([v, l]) => new Option(l, v)));
+      if (keep && !opts.some(([v]) => v === keep)) selectEl.append(new Option(keep, keep));
+      selectEl.value = keep || opts[0][0];
+    }
     $('staffCategory').replaceChildren(...STAFF_ORDER.map((k) => new Option(STAFF_LABELS[k], k)));
+    fillJobTitles($('title'), $('staffCategory').value);
+    $('staffCategory').addEventListener('change', () => fillJobTitles($('title'), $('staffCategory').value));
     $('staffCategory').value = 'admin';
     $('empTypeFilter').replaceChildren(new Option('كل الفئات', ''), ...STAFF_ORDER.map((k) => new Option(STAFF_LABELS[k], k)));
 
@@ -608,8 +627,8 @@
               fields: [
                 { key: 'fullName', label: 'الاسم', required: true, maxLength: 200 },
                 { key: 'department', label: 'القسم', required: true, maxLength: 80 },
-                { key: 'jobTitle', label: 'الوظيفة', maxLength: 120 },
                 { key: 'staffCategory', label: 'الفئة', type: 'select', options: STAFF_ORDER.map((k) => [k, STAFF_LABELS[k]]) },
+                { key: 'jobTitle', label: 'الوظيفة', type: 'select', options: [], dependsOn: 'staffCategory', optionsFor: jobTitleOptions },
                 { key: 'specialties', label: 'التخصصات', type: 'multiselect', options: specialtyNames.map((n) => [n, n]), placeholder: 'اختر التخصصات', hint: 'يمكن اختيار أكثر من تخصص' },
                 { key: 'phone', label: 'الهاتف', type: 'tel', maxLength: 30 },
                 { key: 'hireDate', label: 'تاريخ التعيين', type: 'date' },
@@ -752,7 +771,7 @@
           employeeCode: $('code').value.trim() || undefined,
           fullName: $('name').value.trim(),
           department: $('dept').value.trim() || 'عام',
-          jobTitle: $('title').value.trim() || undefined,
+          jobTitle: $('title').value || undefined,
           phone: $('phone').value.trim() || undefined,
           baseSalary: Number($('salary').value || 0),
           staffCategory: $('staffCategory').value,
@@ -762,7 +781,7 @@
         msg(`تم حفظ الموظف · ${created.employeeCode}. أكمل بياناته الشخصية من الملف أدناه`);
         ev.target.reset();
         $('dept').value = 'عام';
-        $('staffCategory').value = 'admin'; specPicker.setValue([]);
+        $('staffCategory').value = 'admin'; fillJobTitles($('title'), 'admin'); specPicker.setValue([]);
         await loadEmployees();
         await openEmployeeFile(created);
       } catch (e) { msg(e.message, true); }

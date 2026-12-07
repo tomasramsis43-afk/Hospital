@@ -244,6 +244,23 @@
         grid.append(b.wrap);
         return { f, input: b.input, initial: read(f, b.input) };
       });
+      // a select whose options depend on another field of the dialog (field.dependsOn + field.optionsFor(value))
+      for (const entry of inputs) {
+        const { f, input } = entry;
+        if (!f.dependsOn || typeof f.optionsFor !== 'function') continue;
+        const src = inputs.find((x) => x.f.key === f.dependsOn);
+        if (!src) continue;
+        const refill = (keepCurrent) => {
+          const cur = input.value || (values[f.key] ?? '');
+          const opts = f.optionsFor(read(src.f, src.input)) || [];
+          input.replaceChildren(...opts.map(([v, l]) => new Option(l, v)));
+          if (keepCurrent && cur && !opts.some(([v]) => v === cur)) input.append(new Option(cur, cur));
+          input.value = keepCurrent && cur ? cur : (opts[0] ? opts[0][0] : '');
+        };
+        refill(true);
+        entry.initial = read(f, input);
+        src.input.addEventListener('change', () => refill(false));
+      }
       const err = document.createElement('div');
       err.className = 'ed-err';
       err.setAttribute('role', 'alert');
