@@ -310,3 +310,23 @@ document.addEventListener('keydown', (e) => {
     if (input) { e.preventDefault(); input.focus(); input.select(); }
   }
 });
+
+// Tables scroll inside their own box: wrap any table that is not already in a scrolling wrapper.
+(() => {
+  const wrap = (table) => {
+    if (table.closest('.table-wrap, .scroll-wrap')) return;
+    const parent = table.parentElement;
+    if (parent && /(auto|scroll)/.test(getComputedStyle(parent).overflowY + getComputedStyle(parent).overflowX)) return;
+    const box = document.createElement('div');
+    box.className = 'scroll-wrap';
+    table.replaceWith(box);
+    box.append(table);
+  };
+  const scan = (root) => (root.matches?.('table') ? [root] : []).concat([...(root.querySelectorAll?.('table') || [])]).forEach(wrap);
+  const start = () => {
+    scan(document);
+    new MutationObserver((muts) => muts.forEach((m) => m.addedNodes.forEach((n) => n.nodeType === 1 && scan(n))))
+      .observe(document.body, { childList: true, subtree: true });
+  };
+  if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);
+})();

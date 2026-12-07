@@ -1486,3 +1486,31 @@ tbody tr:last-child td {
 /* Grouped navigation */
 .app-nav .sidebar-label.nav-group { display: block; margin: 16px 12px 6px; font-size: 0.7rem; letter-spacing: 0.04em; color: var(--sidebar-muted); opacity: 0.85; }
 .app-nav .sidebar-label.nav-group:first-child { margin-top: 4px; }
+
+/* Global scroll boxes: any list/result/box container, and any table, scrolls inside itself
+   once it outgrows the available height instead of stretching the whole page. */
+div[id$="List"]:not(.panel):not(.app-shell),
+div[id$="Results"]:not(.panel),
+div[id$="Box"]:not(.panel):not(.pf-end):not(.sumbox),
+.scroll-box {
+  max-height: min(60vh, 520px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.table-wrap,
+.scroll-wrap {
+  max-height: min(65vh, 560px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.table-wrap thead th,
+.scroll-wrap thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--color-surface, #fff);
+}
+@media print {
+  div[id$="List"], div[id$="Results"], div[id$="Box"], .scroll-box, .table-wrap, .scroll-wrap { max-height: none !important; overflow: visible !important; }
+}
