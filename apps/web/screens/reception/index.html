@@ -327,6 +327,7 @@
     let category = 'all';
     let draft = [];
     let coverPct = 0;
+    let contractPrices = {}; // serviceId -> agreed contract price
     let contractInfo = null; // { coveragePercent, hospitalSharePercent, maxCoverageAmount } — same split rules as the server
     let openVisits = [];
     let editingInvoice = null;
@@ -368,6 +369,7 @@
       $('pTags').replaceChildren();
       coverPct = 0;
       contractInfo = null;
+      contractPrices = {};
       if (!p) { renderDraft(); return; }
       $('pName').textContent = p.fullName;
       $('pMeta').textContent = `${p.mrn || ''} · ${p.phone || ''}`;
@@ -382,6 +384,9 @@
           const c = cov.contract;
           coverPct = Number(c.coveragePercent || 0);
           contractInfo = c;
+          try {
+            (await api(`/contracts/${c.id}/prices`)).forEach((r) => { contractPrices[r.serviceId] = Number(r.price); });
+          } catch (_) { /* no permission: preview falls back to catalog prices */ }
           $('pMeta').textContent += ` · تأمين: ${c.companyName || ''} (${c.coveragePercent || 0}%)`;
           tag('ok', `تأمين ${c.companyName || ''} · ${coverPct}%`);
         }
@@ -447,7 +452,7 @@
           return { serviceId: it.serviceId, nameAr: it.description, quantity: Number(it.quantity), specialty: svc?.specialty || null, open: true,
             minPrice: svc?.minPrice, maxPrice: svc?.maxPrice, price: Number(it.amount), priceDoctor: it.priceDoctorKey, priceDoctorName: it.priceDoctorName, priceNote: it.priceNote };
         }
-        return { serviceId: it.serviceId, nameAr: it.description, price: Number(svc ? svc.price : it.amount), quantity: Number(it.quantity), specialty: svc?.specialty || null };
+        return { serviceId: it.serviceId, nameAr: it.description, price: Number(it.amount), quantity: Number(it.quantity), specialty: svc?.specialty || null };
       });
       if (draft.some((d) => !d.serviceId)) throw new Error('هذه الفاتورة قديمة ولا تحتوي على رموز الخدمات، اطلب إلغاءها وأنشئ فاتورة جديدة');
       editingInvoice = full;
@@ -676,9 +681,11 @@
       }
       const existing = draft.find((d) => d.serviceId === s.id && !d.open);
       if (existing) existing.quantity += 1;
-      else draft.push({ serviceId: s.id, nameAr: s.nameAr, price: Number(s.price), quantity: 1, specialty: s.specialty || null });
+      else draft.push({ serviceId: s.id, nameAr: s.nameAr, price: unitPrice(s), quantity: 1, specialty: s.specialty || null });
       renderDraft();
     }
+
+    const unitPrice = (svc) => (contractPrices[svc.id] != null ? contractPrices[svc.id] : Number(svc.price));
 
     // Mirrors calculateCoverage() on the server: company % (capped by max), hospital %, patient pays the rest.
     function splitShares(total) {
@@ -702,9 +709,10 @@
       let total = 0;
       let vatRaw = 0;
       draft.forEach((d, i) => {
+        const svc = services.find((x) => x.id === d.serviceId);
+        if (!d.open && svc) d.price = unitPrice(svc);
         const line = d.price * d.quantity;
         total += line;
-        const svc = services.find((x) => x.id === d.serviceId);
         vatRaw += line * Number(svc?.vatRate || 0) / 100;
         const row = document.createElement('div');
         row.className = 'draft-item';
@@ -1091,7 +1099,7 @@
         line('الموعد', selectedSlot ? `${$('visitDate').value} · ${new Date(selectedSlot.startsAt).toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit' })}` : 'لم يُحدد بعد');
       }
       if (service) {
-        const price = Number(service.price) * (1 + Number(service.vatRate || 0) / 100);
+        const price = unitPrice(service) * (1 + Number(service.vatRate || 0) / 100);
         const sh = splitShares(price);
         if (sh) {
           line(`حصة جهة التعاقد (${coverPct}%)`, '−' + money(sh.company));
