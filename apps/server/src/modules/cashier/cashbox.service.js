@@ -191,6 +191,7 @@ async function decideExpense(id, { decision, note, expenseAccount }, user) {
       throw new AppError(ErrorCodes.FORBIDDEN, 'لا يمكنك اعتماد طلب صرف أنشأته بنفسك', 403);
     }
     if (decision === 'reject') {
+      if (!note) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'اكتب سبب الرفض', 400);
       const { rows: [upd] } = await client.query(
         `UPDATE cash_expense_requests SET status = 'rejected', decided_by = $2, decided_at = NOW(), decision_note = $3
           WHERE id = $1 RETURNING *`, [id, user.id, note]);

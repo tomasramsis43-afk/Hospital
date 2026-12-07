@@ -223,7 +223,7 @@ const schemas = {
     decision: z.enum(['approve', 'reject']),
     note: optional(text(500)),
     expenseAccount: optional(text(20))
-  }).refine((o) => o.decision !== 'reject' || !!o.note, { message: 'اكتب سبب الرفض' }),
+  }),
   clinicalNote: z.object({
     visitId: id,
     chiefComplaint: optional(text(2000)),
