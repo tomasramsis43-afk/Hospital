@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="../../assets/css/dashboard.css" />
   <link rel="stylesheet" href="../../assets/css/forms.css" />
   <style>
+    .services-table td.spec-unmatched { color: var(--color-warning); background: var(--color-warning-soft); font-weight: 600; }
     .services-layout {
       display: grid;
       grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
@@ -119,8 +120,7 @@
                   </div>
                   <div class="field">
                     <label for="specialty">التخصص (من القائمة الموحّدة)</label>
-                    <input id="specialty" list="specialtyList" maxlength="80" placeholder="مثال: باطنة" />
-                    <datalist id="specialtyList"></datalist>
+                    <select id="specialty"><option value="">— بدون تخصص —</option></select>
                   </div>
                 </div>
                 <div class="actions">
@@ -153,63 +153,26 @@
     </main>
   </div>
   <script src="../../assets/js/i18n.js">
-  async function fillSpecialtyList() {
-    try {
-      const list = await api('/specialties');
-      const dl = document.getElementById('specialtyList');
-      if (!dl || !Array.isArray(list)) return;
-      dl.replaceChildren(...list.map((s) => { const o = document.createElement('option'); o.value = s; return o; }));
-    } catch (_) {}
-  }
-  if (typeof session !== 'undefined' && session.token) fillSpecialtyList();
 </script>
   <script>document.getElementById('printPageBtn')?.addEventListener('click',()=>window.print());
-  async function fillSpecialtyList() {
-    try {
-      const list = await api('/specialties');
-      const dl = document.getElementById('specialtyList');
-      if (!dl || !Array.isArray(list)) return;
-      dl.replaceChildren(...list.map((s) => { const o = document.createElement('option'); o.value = s; return o; }));
-    } catch (_) {}
-  }
-  if (typeof session !== 'undefined' && session.token) fillSpecialtyList();
 </script>
   <script src="../../assets/js/api.js">
-  async function fillSpecialtyList() {
-    try {
-      const list = await api('/specialties');
-      const dl = document.getElementById('specialtyList');
-      if (!dl || !Array.isArray(list)) return;
-      dl.replaceChildren(...list.map((s) => { const o = document.createElement('option'); o.value = s; return o; }));
-    } catch (_) {}
-  }
-  if (typeof session !== 'undefined' && session.token) fillSpecialtyList();
 </script>
   <script src="../../assets/js/edit-dialog.js"></script>
   <script src="../../assets/js/edit.js">
-  async function fillSpecialtyList() {
-    try {
-      const list = await api('/specialties');
-      const dl = document.getElementById('specialtyList');
-      if (!dl || !Array.isArray(list)) return;
-      dl.replaceChildren(...list.map((s) => { const o = document.createElement('option'); o.value = s; return o; }));
-    } catch (_) {}
-  }
-  if (typeof session !== 'undefined' && session.token) fillSpecialtyList();
 </script>
   <script src="../../assets/js/print.js">
-  async function fillSpecialtyList() {
-    try {
-      const list = await api('/specialties');
-      const dl = document.getElementById('specialtyList');
-      if (!dl || !Array.isArray(list)) return;
-      dl.replaceChildren(...list.map((s) => { const o = document.createElement('option'); o.value = s; return o; }));
-    } catch (_) {}
-  }
-  if (typeof session !== 'undefined' && session.token) fillSpecialtyList();
 </script>
   <script>
     const $ = (id) => document.getElementById(id);
+    let specialtyCatalog = [];
+    async function loadSpecialtyCatalog() {
+      try {
+        const list = await api('/specialties/catalog');
+        specialtyCatalog = Array.isArray(list) ? list : [];
+      } catch (_) { specialtyCatalog = []; }
+      $('specialty').replaceChildren(new Option('— بدون تخصص —', ''), ...specialtyCatalog.map((c) => new Option(c.nameAr, c.nameAr)));
+    }
     const cats = {
       clinic: 'العيادات الخارجية', emergency: 'الطوارئ', lab: 'المعمل', radiology: 'الأشعة',
       pharmacy: 'الصيدلية', inpatient: 'الإقامة الداخلية', intermediate: 'العناية المتوسطة',
@@ -282,13 +245,20 @@
       scroller.className = 'scroll-box';
       const table = document.createElement('table');
       table.className = 'services-table';
-      table.innerHTML = '<thead><tr><th>الخدمة</th><th>الكود</th><th>السعر</th><th>الضريبة</th><th>نصيب الطبيب</th><th>إجراءات</th></tr></thead>';
+      table.innerHTML = '<thead><tr><th>الخدمة</th><th>التخصص</th><th>الكود</th><th>السعر</th><th>الضريبة</th><th>نصيب الطبيب</th><th>إجراءات</th></tr></thead>';
       const tbody = document.createElement('tbody');
       for (const x of catRows) {
         const tr = document.createElement('tr');
         const tdName = document.createElement('td');
         tdName.textContent = x.nameAr || '';
         tdName.dir = 'auto';
+        const tdSpec = document.createElement('td');
+        if (!x.specialty) tdSpec.textContent = x.category === 'clinic' ? 'بدون تخصص' : '—';
+        else if (!x.specialtyCode) {
+          tdSpec.textContent = x.specialty + ' · غير مطابق للكتالوج';
+          tdSpec.className = 'spec-unmatched';
+          tdSpec.title = 'اختر التخصص من القائمة عبر زر تعديل';
+        } else tdSpec.textContent = x.specialty;
         const tdCode = document.createElement('td');
         tdCode.textContent = x.code || '';
         const tdPrice = document.createElement('td');
@@ -369,12 +339,12 @@
           try {
             const r = await Edit.open({
               title: 'تعديل الخدمة ' + (x.code || ''),
-              values: x,
+              values: { ...x, specialty: x.specialtyCode ? x.specialty : '' },
               fields: [
                 { key: 'nameAr', label: 'الاسم بالعربية', required: true, maxLength: 160 },
                 { key: 'nameEn', label: 'الاسم بالإنجليزية', maxLength: 160 },
                 { key: 'category', label: 'التصنيف', type: 'select', options: Object.entries(cats) },
-                { key: 'specialty', label: 'التخصص', maxLength: 50 },
+                { key: 'specialty', label: 'التخصص', type: 'select', options: [['', '— اختر التخصص —'], ...specialtyCatalog.map((c) => [c.nameAr, c.nameAr])] },
                 { key: 'isActive', label: 'الخدمة فعّالة', type: 'checkbox', wide: true }
               ],
               save: (payload) => Edit.patch('/services/' + x.id, payload)
@@ -384,7 +354,7 @@
         });
         actions.append(btnPrice, btnVat, btnShare, btnHist, btnEdit);
         tdAct.append(actions);
-        tr.append(tdName, tdCode, tdPrice, tdVat, tdShare, tdAct);
+        tr.append(tdName, tdSpec, tdCode, tdPrice, tdVat, tdShare, tdAct);
         tbody.append(tr);
       }
       table.append(tbody);
@@ -423,7 +393,7 @@
           visitKind: $('category').value === 'clinic' ? $('visitKind').value : undefined,
           price: $('price').value,
           vatRate: Number($('vatRate').value) || 0,
-          specialty: $('specialty').value.trim() || undefined
+          specialty: $('specialty').value || undefined
         });
         $('form').reset();
         msg('تمت إضافة الخدمة بنجاح');
@@ -437,18 +407,9 @@
     i18n.ready.then(() => {
       initTheme(null);
       document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
-      return load();
+      return loadSpecialtyCatalog().then(load);
     }).catch((err) => msg(err.message, true));
   
-  async function fillSpecialtyList() {
-    try {
-      const list = await api('/specialties');
-      const dl = document.getElementById('specialtyList');
-      if (!dl || !Array.isArray(list)) return;
-      dl.replaceChildren(...list.map((s) => { const o = document.createElement('option'); o.value = s; return o; }));
-    } catch (_) {}
-  }
-  if (typeof session !== 'undefined' && session.token) fillSpecialtyList();
 </script>
 </body>
 </html>
