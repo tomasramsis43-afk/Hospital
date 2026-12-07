@@ -30,17 +30,8 @@
     .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
     .money-lg { font-size: 1.7rem; font-weight: 800; color: var(--color-accent); font-variant-numeric: tabular-nums; }
     .kv { display: flex; justify-content: space-between; padding: 4px 0; font-size: 0.88rem; font-variant-numeric: tabular-nums; }
-    .operations-tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
-    .operations-list { overflow-x: auto; }
-    .operations-list table { min-width: 1180px; }
     .cash-balance-badge { color: var(--color-success); font-size: 1.08rem; font-weight: 800; font-variant-numeric: tabular-nums; }
-    .operations-summary { display: grid; grid-template-columns: repeat(5, minmax(120px, 1fr)); gap: 8px; margin: 12px 0; }
-    .operations-summary .summary-card { border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: 10px; background: var(--glass-field); }
-    .operations-summary .summary-label { color: var(--color-text-muted); font-size: .78rem; }
-    .operations-summary .summary-value { display: block; margin-top: 3px; font-weight: 800; font-variant-numeric: tabular-nums; }
-    .operations-summary .in { color: var(--color-success); }
-    .operations-summary .out { color: var(--color-danger); }
-    @media (max-width: 760px) { .operations-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .drawer-warning { color: var(--color-warning); font-weight: 700; margin: var(--space-3) 0 0; }
     @media (max-width: 1280px) { .cashier-grid { grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); } .cashbox-col { grid-column: 1 / -1; position: static; max-height: none; overflow: visible; } }
     @media (max-width: 900px) { .cashier-grid { grid-template-columns: 1fr; } .detail-col { position: static; max-height: none; overflow: visible; } }
   </style>
@@ -53,8 +44,9 @@
     <main class="main-content">
       <div class="page-content">
         <section class="panel shift-strip">
-          <div class="panel-title"><span>الوردية</span><strong id="cashBalanceBadge" class="cash-balance-badge">الرصيد الحالي في الخزنة: —</strong></div>
+          <div class="panel-title"><span>الوردية <a class="btn" href="../cash-statement/">كشف الخزنة وسجل العمليات</a></span><strong id="cashBalanceBadge" class="cash-balance-badge">الرصيد الحالي في الخزنة: —</strong></div>
           <div id="shiftBox"></div>
+          <p id="drawerWarning" class="drawer-warning" role="status" hidden></p>
         </section>
         <div class="cashier-grid">
           <div>
@@ -137,6 +129,7 @@
               <div class="actions" role="tablist" style="margin:0 0 10px">
                 <button class="btn btn-primary" type="button" id="cbTabIncome" role="tab" aria-selected="true">تحصيل إيراد آخر</button>
                 <button class="btn" type="button" id="cbTabExpense" role="tab" aria-selected="false">طلب صرف</button>
+                <button class="btn" type="button" id="cbTabDeposit" role="tab" aria-selected="false">توريد</button>
               </div>
               <div id="cbIncome">
                 <div class="field"><label for="cbItem">بند الإيراد</label><select id="cbItem"></select></div>
@@ -157,23 +150,18 @@
                 <div class="field" id="cbBeneficiaryField"><label for="cbBeneficiary">المستفيد</label><input id="cbBeneficiary" maxlength="200" autocomplete="off" /></div>
                 <div class="field"><label for="cbExpAmount">المبلغ</label><input id="cbExpAmount" inputmode="decimal" /></div>
                 <div class="field"><label for="cbReason">سبب الصرف</label><input id="cbReason" maxlength="500" autocomplete="off" /></div>
+                <div class="field"><label for="cbFile">مرفق (صورة الفاتورة أو PDF)</label><input id="cbFile" type="file" accept="image/jpeg,image/png,application/pdf" /></div>
                 <div class="actions"><button class="btn btn-primary" type="button" id="cbRequestBtn">إرسال للمحاسب للاعتماد</button></div>
                 <div class="muted" style="margin-top:12px">طلباتي</div>
                 <div id="cbExpenses"></div>
               </div>
-            </section>
-            <section class="panel" id="operationsPanel" hidden>
-              <div class="panel-title"><span>سجل كل عمليات الخزنة</span><button class="btn" type="button" id="opsRefresh">تحديث</button></div>
-              <p class="muted">التحصيلات والاستردادات والإيرادات الأخرى وطلبات المصروف وفتح وإقفال الورديات خلال الفترة المحددة.</p>
-              <div class="operations-tools">
-                <div class="field"><label for="opsFrom">من تاريخ</label><input id="opsFrom" type="date" /></div>
-                <div class="field"><label for="opsTo">إلى تاريخ</label><input id="opsTo" type="date" /></div>
-                <div class="field"><label for="opsKind">نوع العملية</label><select id="opsKind"><option value="">كل العمليات</option><option value="invoice_payment">فواتير</option><option value="other_income">إيرادات أخرى</option><option value="cash_expense">مصروفات</option><option value="shift">الورديات</option></select></div>
-                <div class="field"><label for="opsMethod">طريقة الدفع</label><select id="opsMethod"><option value="">كل الطرق</option><option value="cash">نقدي</option><option value="card">بطاقة</option><option value="transfer">تحويل</option></select></div>
+              <div id="cbDeposit" hidden>
+                <div class="field"><label for="dpDestination">التوريد إلى</label><select id="dpDestination"><option value="main_safe">الخزنة الرئيسية</option><option value="bank">البنك</option></select></div>
+                <div class="field"><label for="dpAmount">المبلغ</label><input id="dpAmount" inputmode="decimal" /></div>
+                <div class="field"><label for="dpSlip">رقم إيصال الإيداع أو الاستلام</label><input id="dpSlip" maxlength="60" autocomplete="off" /></div>
+                <div class="field"><label for="dpNotes">ملاحظات</label><input id="dpNotes" maxlength="500" autocomplete="off" /></div>
+                <div class="actions"><button class="btn btn-primary" type="button" id="dpBtn">تسجيل التوريد</button></div>
               </div>
-              <div class="field"><label for="opsQ">بحث بالمرجع أو الاسم أو الوصف</label><input id="opsQ" type="search" placeholder="رقم إيصال، فاتورة، اسم، أو سبب…" autocomplete="off" /></div>
-              <div id="opsSummary" class="operations-summary" aria-live="polite"></div>
-              <div id="opsList" class="operations-list"><div class="muted">جارٍ التحميل…</div></div>
             </section>
           </div>
         </div>
@@ -187,6 +175,7 @@
   <script src="../../assets/js/ui.js"></script>
   <script src="../../assets/js/edit-dialog.js"></script>
   <script src="../../assets/js/print.js"></script>
+  <script src="../../assets/js/treasury.js"></script>
   <script>
     const $ = (id) => document.getElementById(id);
     const money = (v) => Number(v || 0).toFixed(2);
@@ -240,7 +229,6 @@
       shift = data.shift || null;
       branchCashBalance = data.cashBalance;
       renderShift();
-      if (typeof loadOps === 'function') loadOps().catch(() => {});
     }
 
     async function renderOpenShifts(box) {
@@ -262,18 +250,16 @@
         btn.className = 'btn';
         btn.type = 'button';
         btn.textContent = 'إقفال';
-        btn.addEventListener('click', async () => {
-          const vals = await HospitalEdit.ask({ title: `إقفال وردية ${s.userName}`, saveLabel: 'إقفال',
-            fields: [HospitalEdit.amountField('رصيد الإقفال الفعلي (ج.م)', money(s.expectedBalance))] });
-          if (!vals) return;
-          const value = vals.amount;
-          run(btn, async () => {
-            const closed = await api(`/shifts/${s.id}/close`, { closingBalance: String(value) },
+        btn.addEventListener('click', () => Treasury.countCash({
+          title: `إقفال وردية ${s.userName}`, saveLabel: 'إقفال',
+          onSave: async ({ total, counts, varianceReason }) => {
+            const closed = await api(`/shifts/${s.id}/close`, { closingBalance: total, counts, varianceReason },
               { idempotencyKey: newKey() });
             notify(`تم إقفال وردية ${s.userName}. الفرق: ${money(closed.variance)} ج.م`);
+            Treasury.printShiftReport(s.id).catch((err) => notify(err.message, true));
             await loadShift();
-          });
-        });
+          }
+        }));
         row.append(name, btn);
         box.append(row);
       }
@@ -282,6 +268,9 @@
     function renderShift() {
       const box = $('shiftBox');
       box.replaceChildren();
+      const over = shift && shift.drawerMax > 0 && Number(shift.expectedBalance) > shift.drawerMax;
+      $('drawerWarning').hidden = !over;
+      if (over) $('drawerWarning').textContent = `نقدية الدرج ${money(shift.expectedBalance)} ج.م تجاوزت الحد ${money(shift.drawerMax)} ج.م. سجّل توريداً.`;
       $('cashBalanceBadge').textContent = shift
         ? `الرصيد الحالي في الخزنة: ${money(shift.cashBalance ?? shift.branchCashBalance ?? branchCashBalance ?? shift.expectedBalance)} ج.م`
         : `الرصيد الحالي في الخزنة: ${money(branchCashBalance)} ج.م`;
@@ -331,36 +320,24 @@
           className: 'muted', textContent: 'الإقفال يتم بواسطة مشرف الخزينة حسب فصل المهام.'
         }));
       } else {        box.append(kv('الحالة', 'مغلقة'));
-        const field = document.createElement('div');
-        field.className = 'field';
-        field.innerHTML = '<label for="countedBalance">المبلغ الفعلي المستلم والمعدود من الوردية السابقة</label>';
-        const input = document.createElement('input');
-        input.id = 'countedBalance';
-        input.inputMode = 'decimal';
-        input.value = '0';
-        field.append(input);
         const open = document.createElement('button');
         open.className = 'btn btn-primary';
         open.type = 'button';
-        open.textContent = 'فتح وردية';
-        open.addEventListener('click', () => run(open, async () => {
-          const counted = String(input.value || '0');
-          const confirmed = await HospitalEdit.confirm({
-            title: 'تأكيد التسليم والتسلم',
-            message: `تم عد واستلام ${money(counted)} ج.م فعليًا. هل تؤكد استلام هذا المبلغ؟`,
-            confirmLabel: 'تأكيد الاستلام'
-          });
-          if (!confirmed) return;
-          const opened = await api('/shifts/open', { countedBalance: counted }, { idempotencyKey: newKey() });
-          const variance = Number(opened.openingVariance || 0);
-          notify(variance < 0
-            ? `تم فتح الوردية. عجز التسليم ${money(Math.abs(variance))} ج.م على عهدة ${opened.handoverFromUserName || 'مسؤول الوردية السابقة'}`
-            : variance > 0
-              ? `تم فتح الوردية. زيادة التسليم ${money(variance)} ج.م`
-              : 'تم فتح الوردية واستلام العهدة كاملة');
-          await loadShift();
+        open.textContent = 'عد النقدية وفتح وردية';
+        open.addEventListener('click', () => Treasury.countCash({
+          title: 'استلام العهدة', saveLabel: 'تأكيد الاستلام وفتح الوردية',
+          onSave: async ({ total, counts, varianceReason }) => {
+            const opened = await api('/shifts/open', { countedBalance: total, counts, varianceReason }, { idempotencyKey: newKey() });
+            const variance = Number(opened.openingVariance || 0);
+            notify(variance < 0
+              ? `تم فتح الوردية. عجز التسليم ${money(Math.abs(variance))} ج.م على عهدة ${opened.handoverFromUserName || 'مسؤول الوردية السابقة'}`
+              : variance > 0
+                ? `تم فتح الوردية. زيادة التسليم ${money(variance)} ج.م`
+                : 'تم فتح الوردية واستلام العهدة كاملة');
+            await loadShift();
+          }
         }));
-        box.append(field, open);
+        box.append(open);
         renderOpenShifts(box).catch(() => {});
       }
     }
@@ -466,7 +443,7 @@
           notify(out.refund
             ? `تم إلغاء ${r.invoiceNumber} ورد ${money(out.refund.amount)} — إيصال رد ${out.refund.receiptNumber}`
             : `تم إلغاء الفاتورة ${r.invoiceNumber}`);
-          await Promise.all([loadCancelRequests(), loadInvoices(), loadShift(), loadOps()]);
+          await Promise.all([loadCancelRequests(), loadInvoices(), loadShift()]);
           if (selected?.id === r.invoiceId) await openInvoice(r.invoiceId);
         }));
         const no = document.createElement('button');
@@ -570,7 +547,6 @@
       printReceipt({ ...selected, ...result.invoice }, result.payment);
       await openInvoice(selected.id);
       await loadShift();
-      await loadOps();
     }
 
     function validAmount() {
@@ -603,7 +579,6 @@
       }
       await openInvoice(id);
       await loadShift();
-      await loadOps();
     }
 
     async function returnToReception() {
@@ -638,73 +613,6 @@
     $('refreshInvoices').addEventListener('click', (e) => run(e.currentTarget, loadInvoices));
     $('statusFilter').addEventListener('change', () => run(null, loadInvoices));
     $('invoiceSearch')?.addEventListener('input', () => renderInvoiceRows());
-    async function loadOps() {
-      const params = new URLSearchParams();
-      if ($('opsFrom')?.value) params.set('from', $('opsFrom').value);
-      if ($('opsTo')?.value) params.set('to', $('opsTo').value);
-      if ($('opsKind')?.value) params.set('type', $('opsKind').value);
-      if ($('opsMethod')?.value) params.set('method', $('opsMethod').value);
-      if ($('opsQ')?.value.trim()) params.set('q', $('opsQ').value.trim());
-      params.set('limit', '200');
-      const list = await api('/cashbox/operations?' + params.toString()).catch(() => []);
-      const box = $('opsList');
-      if (!box) return;
-      const incoming = list.filter((p) => p.flow === 'in').reduce((sum, p) => sum + Number(p.amount || 0), 0);
-      const outgoing = list.filter((p) => p.flow === 'out').reduce((sum, p) => sum + Number(p.amount || 0), 0);
-      const cashIncoming = list.filter((p) => p.flow === 'in' && p.method === 'cash').reduce((sum, p) => sum + Number(p.amount || 0), 0);
-      const cashOutgoing = list.filter((p) => p.flow === 'out' && (!p.method || p.method === 'cash')).reduce((sum, p) => sum + Number(p.amount || 0), 0);
-      const summary = $('opsSummary');
-      if (summary) {
-        const cards = [
-          ['عدد العمليات', String(list.length), ''],
-          ['إجمالي الداخل', `${money(incoming)} ج.م`, 'in'],
-          ['إجمالي الخارج', `${money(outgoing)} ج.م`, 'out'],
-          ['صافي الفترة', `${money(incoming - outgoing)} ج.م`, incoming >= outgoing ? 'in' : 'out'],
-          ['الرصيد الحالي', `${money(branchCashBalance)} ج.م`, 'in']
-        ];
-        summary.replaceChildren(...cards.map(([label, value, tone]) => {
-          const card = document.createElement('div'); card.className = 'summary-card';
-          const l = document.createElement('span'); l.className = 'summary-label'; l.textContent = label;
-          const v = document.createElement('span'); v.className = `summary-value ${tone}`; v.textContent = value;
-          card.append(l, v); return card;
-        }));
-        summary.title = `النقد الداخل: ${money(cashIncoming)} ج.م · النقد الخارج: ${money(cashOutgoing)} ج.م`;
-      }
-      if (!list.length) {
-        ui.emptyState(box, { title: 'لا عمليات مطابقة للفلاتر' });
-        return;
-      }
-      const methodAr = { cash: 'نقدي', card: 'بطاقة', transfer: 'تحويل' };
-      const kindAr = { payment: 'تحصيل فاتورة', refund: 'استرداد فاتورة', receipt: 'إيراد آخر', expense: 'مصروف خزنة', shift_open: 'فتح وردية', shift_close: 'إقفال وردية' };
-      const statusAr = { posted: 'مرحل', approved: 'معتمد', pending: 'معلق', rejected: 'مرفوض', cancelled: 'ملغي', open: 'مفتوحة', closed: 'مغلقة' };
-      const table = document.createElement('table');
-      table.className = 'data-table';
-      const head = document.createElement('thead');
-      head.innerHTML = '<tr><th>التاريخ</th><th>العملية</th><th>المرجع</th><th>الإيصالات</th><th>داخل</th><th>خارج</th><th>الطريقة</th><th>الطرف / الرقم الطبي / التفاصيل</th><th>الوردية</th><th>الحالة</th><th>المسجل / المعتمد</th></tr>';
-      const body = document.createElement('tbody');
-      for (const p of list) {
-        const tr = document.createElement('tr');
-        [
-          p.createdAt ? new Date(p.createdAt).toLocaleString('ar-EG-u-nu-latn') : '',
-          kindAr[p.kind] || kindAr[p.type] || p.kind || p.type,
-          p.reference || '',
-          [p.receiptNumber, p.bookReceiptNumber ? `دفتري: ${p.bookReceiptNumber}` : ''].filter(Boolean).join(' · ') || '—',
-          p.flow === 'in' ? `${money(p.amount)} ج.م` : '—',
-          p.flow === 'out' ? `${money(p.amount)} ج.م` : '—',
-          methodAr[p.method] || '—',
-          [p.counterparty, p.description, p.mrn ? `(${p.mrn})` : ''].filter(Boolean).join(' · '),
-          p.shiftId ? `#${p.shiftId}` : '—',
-          statusAr[p.status] || p.status || '—',
-          [p.actorName, p.approverName ? `اعتمد: ${p.approverName}` : ''].filter(Boolean).join(' · ')
-        ].forEach((value) => { const td = document.createElement('td'); td.textContent = value; tr.append(td); });
-        body.append(tr);
-      }
-      table.append(head, body); box.replaceChildren(table);
-    }
-    ['opsFrom', 'opsTo', 'opsKind', 'opsMethod', 'opsQ'].forEach((id) => $(id)?.addEventListener('change', () => run(null, loadOps)));
-    $('opsQ')?.addEventListener('input', () => { clearTimeout(window.__opsTimer); window.__opsTimer = setTimeout(() => loadOps().catch(() => {}), 300); });
-    $('opsRefresh')?.addEventListener('click', (e) => run(e.currentTarget, loadOps));
-
     $('quickAmts').addEventListener('click', (e) => {
       const b = e.target.closest('button[data-q]');
       if (!b || !selected) return;
@@ -751,13 +659,13 @@
     // ---------- Cashbox: other revenue + expense requests (accountant approves) ----------
     const userRoles = session.user?.roles || [];
     const canCashbox = userRoles.some((r) => ['super_admin', 'cashier', 'cashier_supervisor'].includes(r));
-    const canOperations = userRoles.some((r) => ['super_admin', 'cashier', 'cashier_supervisor', 'accountant', 'financial_director'].includes(r));
     const expenseStatus = { pending: 'بانتظار المحاسب', approved: 'معتمد ومصروف', rejected: 'مرفوض', cancelled: 'ملغي' };
     function cbTab(which) {
-      const income = which === 'income';
-      $('cbIncome').hidden = !income; $('cbExpense').hidden = income;
-      $('cbTabIncome').classList.toggle('btn-primary', income); $('cbTabExpense').classList.toggle('btn-primary', !income);
-      $('cbTabIncome').setAttribute('aria-selected', String(income)); $('cbTabExpense').setAttribute('aria-selected', String(!income));
+      for (const [name, pane, button] of [['income', 'cbIncome', 'cbTabIncome'], ['expense', 'cbExpense', 'cbTabExpense'], ['deposit', 'cbDeposit', 'cbTabDeposit']]) {
+        $(pane).hidden = name !== which;
+        $(button).classList.toggle('btn-primary', name === which);
+        $(button).setAttribute('aria-selected', String(name === which));
+      }
     }
     function cbRow(main, sub, badgeText, badgeClass) {
       const row = document.createElement('div');
@@ -827,6 +735,19 @@
     $('cbDoctor').addEventListener('change', syncDoctorPayout);
     $('cbTabIncome').addEventListener('click', () => cbTab('income'));
     $('cbTabExpense').addEventListener('click', () => cbTab('expense'));
+    $('cbTabDeposit').addEventListener('click', () => cbTab('deposit'));
+    $('dpBtn').addEventListener('click', (e) => run(e.currentTarget, async () => {
+      if (!shift) throw new Error('افتح وردية أولاً قبل التوريد');
+      if (!(Number($('dpAmount').value) > 0)) throw new Error('اكتب مبلغاً صحيحاً');
+      if (!$('dpSlip').value.trim()) throw new Error('اكتب رقم إيصال الإيداع');
+      const d = await api('/cashbox/deposits', {
+        amount: $('dpAmount').value, destination: $('dpDestination').value,
+        slipNumber: $('dpSlip').value.trim(), notes: $('dpNotes').value.trim() || undefined
+      }, { idempotencyKey: newKey() });
+      notify(`تم تسجيل التوريد ${d.depositNumber}`);
+      $('dpAmount').value = ''; $('dpSlip').value = ''; $('dpNotes').value = '';
+      await loadShift();
+    }));
     $('cbCollectBtn').addEventListener('click', (e) => run(e.currentTarget, async () => {
       if (!shift) throw new Error('افتح وردية أولاً قبل التحصيل');
       const itemId = Number($('cbItem').value);
@@ -852,19 +773,17 @@
         amount: String($('cbExpAmount').value),
         beneficiary: doctorId ? doctorName : $('cbBeneficiary').value.trim(),
         reason: $('cbReason').value.trim(),
+        attachment: await Treasury.readAttachment($('cbFile').files[0]),
         ...(doctorId ? { doctorEmployeeId: doctorId } : { expenseAccount: $('cbExpAccount').value || undefined })
       }, { idempotencyKey: newKey() });
       notify(`أُرسل الطلب ${r.requestNumber} للمحاسب`);
-      $('cbBeneficiary').value = ''; $('cbReason').value = ''; $('cbExpAmount').value = ''; $('cbDoctor').value = ''; syncDoctorPayout();
+      $('cbBeneficiary').value = ''; $('cbReason').value = ''; $('cbExpAmount').value = ''; $('cbDoctor').value = ''; $('cbFile').value = ''; syncDoctorPayout();
       await Promise.all([loadShift(), loadMyExpenses()]);
     }));
-    if (canOperations) {
-      $('operationsPanel').hidden = false;
-    }
     if (canCashbox) {
       $('cashboxPanel').hidden = false;
       // Decisions are made by the accountant on another screen: keep the cashier's view fresh
-      setInterval(() => { if (!document.hidden) { loadMyExpenses().catch(() => {}); loadOps().catch(() => {}); } }, 15000);
+      setInterval(() => { if (!document.hidden) { loadMyExpenses().catch(() => {}); } }, 15000);
     }
 
     i18n.ready.then(() => {
@@ -876,7 +795,7 @@
         loadCancelRequests().catch(() => {});
         if ($('statusFilter').value.startsWith('sent')) loadInvoices().catch(() => {});
       }, 10000);
-      return Promise.all([loadShift(), loadInvoices(), loadCancelRequests(), loadOps().catch(() => {})])
+      return Promise.all([loadShift(), loadInvoices(), loadCancelRequests()])
         .then(() => canCashbox ? loadCashbox().catch((err) => notify(err.message, true)) : null);
     }).catch((err) => notify(err.message, true));
   </script>

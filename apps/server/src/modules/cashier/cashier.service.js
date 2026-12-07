@@ -9,6 +9,8 @@ const { logger } = require('../../core/logger/logger');
 const { DomainEvents } = require('../../core/events/EventBus');
 const { isDatabaseMock, getPool, withTransaction } = require('../../core/db/pool');
 const audit = require('../../core/audit/audit');
+const ledger = require('../ledger/ledger.service');
+const { treasurySettings } = require('./treasury-settings');
 const outbox = require('../../jobs/outbox-relay');
 
 function requireDb() {
@@ -35,7 +37,8 @@ const DRAWER_SQL = (shiftRef) => `
                FROM payments p WHERE p.shift_id = ${shiftRef} AND p.method = 'cash'), 0)
   + COALESCE((SELECT SUM(r.amount) FROM other_receipts r WHERE r.shift_id = ${shiftRef} AND r.method = 'cash'), 0)
   - COALESCE((SELECT SUM(e.amount) FROM cash_expense_requests e
-               WHERE e.paid_shift_id = ${shiftRef} AND e.status = 'approved'), 0)`;
+               WHERE e.paid_shift_id = ${shiftRef} AND e.status = 'approved'), 0)
+  - COALESCE((SELECT SUM(d.amount) FROM cash_deposits d WHERE d.shift_id = ${shiftRef}), 0)`;
 const EXPECTED_SQL = `SELECT ${DRAWER_SQL('s.id')} AS expected FROM shifts s WHERE s.id = $1`;
 // Branch cash balance: first counted float plus every cash movement across all shifts.
 // Opening balances of later shifts are handovers, not new money, so they are not added again.
@@ -47,7 +50,9 @@ const BRANCH_CASH_SQL = `
   + COALESCE((SELECT SUM(r.amount) FROM other_receipts r
                WHERE r.branch_id = $1 AND r.method = 'cash'), 0)
   - COALESCE((SELECT SUM(e.amount) FROM cash_expense_requests e
-               WHERE e.branch_id = $1 AND e.status = 'approved'), 0)`;
+               WHERE e.branch_id = $1 AND e.status = 'approved'), 0)
+  - COALESCE((SELECT SUM(d.amount) FROM cash_deposits d WHERE d.branch_id = $1), 0)
+  + COALESCE((SELECT SUM(COALESCE(s.variance, 0) + s.opening_variance) FROM shifts s WHERE s.branch_id = $1), 0)`;
 
 async function getBranchCashBalance(user) {
   requireDb();
@@ -56,7 +61,42 @@ async function getBranchCashBalance(user) {
   return branchCash;
 }
 
-async function openShift(countedBalance, user) {
+const DENOMINATIONS = ['200', '100', '50', '20', '10', '5', '1', '0.5', '0.25'];
+
+function checkCounts(counts, total) {
+  if (!counts) return null;
+  let piasters = 0;
+  for (const [note, n] of Object.entries(counts)) {
+    if (!DENOMINATIONS.includes(note)) throw new AppError(ErrorCodes.VALIDATION_ERROR, `فئة غير معروفة: ${note}`, 400);
+    piasters += Math.round(Number(note) * 100) * n;
+  }
+  if (piasters !== Math.round(Number(total) * 100)) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'مجموع الفئات لا يساوي المبلغ المعدود', 400);
+  }
+  return counts;
+}
+
+async function postVariance(client, { shiftId, variance, label, branchId, userId }) {
+  if (!Math.round(variance * 100)) return;
+  const short = variance < 0;
+  await ledger.postEntry(client, {
+    referenceType: 'shift_variance', referenceId: shiftId,
+    debitAccount: short ? '5450' : ledger.Accounts.CASH,
+    creditAccount: short ? ledger.Accounts.CASH : '4390',
+    amount: Math.abs(variance).toFixed(2),
+    description: `${short ? 'عجز' : 'زيادة'} ${label} · وردية ${shiftId}`,
+    branchId, createdBy: userId
+  });
+}
+
+function requireReason(variance, reason) {
+  if (Math.round(variance * 100) && !reason) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR,
+      `يوجد ${variance < 0 ? 'عجز' : 'زيادة'} ${Math.abs(variance).toFixed(2)} ج.م، اكتب السبب`, 400);
+  }
+}
+
+async function openShift(countedBalance, user, { counts, varianceReason } = {}) {
   requireDb();
   try {
     const shift = await withTransaction(async (client) => {
@@ -68,14 +108,17 @@ async function openShift(countedBalance, user) {
           ORDER BY s.closed_at DESC NULLS LAST, s.id DESC LIMIT 1 FOR UPDATE`, [branchId]);
       const actual = Number(countedBalance);
       const expected = previous ? Number(previous.closing_balance) : actual;
-      const openingVariance = actual - expected;
+      const openingVariance = Math.round((actual - expected) * 100) / 100;
+      checkCounts(counts, actual);
+      requireReason(openingVariance, varianceReason);
       const { rows } = await client.query(
         `INSERT INTO shifts
            (user_id, branch_id, opening_balance, handover_expected_balance, opening_variance,
-            handover_from_shift_id, handover_from_user_id)
-         VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+            handover_from_shift_id, handover_from_user_id, opening_counts, opening_variance_reason)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
         [user.id, branchId, actual, expected, openingVariance,
-          previous?.id || null, previous?.user_id || null]);
+          previous?.id || null, previous?.user_id || null, counts || null, varianceReason || null]);
+      await postVariance(client, { shiftId: rows[0].id, variance: openingVariance, label: 'تسليم', branchId, userId: user.id });
       const opened = rowToShift({ ...rows[0], handover_from_user_name: previous?.user_name });
       await audit.record(client, { user, action: 'shift.open', entity: 'shift', entityId: rows[0].id,
         after: { countedBalance: actual, handoverExpectedBalance: expected, openingVariance,
@@ -139,6 +182,7 @@ async function getCurrentShift(user) {
   return {
     ...rowToShift({ ...rows[0], handover_from_user_name: handover?.user_name }),
     expectedBalance: expected,
+    drawerMax: (await treasurySettings()).drawerMax,
     branchCashBalance: branchCash,
     cashBalance: branchCash,
     otherIncome: {
@@ -170,7 +214,7 @@ async function listOpenShifts(user) {
   return rows.map((r) => ({ ...rowToShift(r), userName: r.user_name, expectedBalance: r.expected }));
 }
 
-async function closeShift(shiftId, closingBalance, user) {
+async function closeShift(shiftId, closingBalance, user, { counts, varianceReason } = {}) {
   requireDb();
   const shift = await withTransaction(async (client) => {
     const cur = await client.query('SELECT * FROM shifts WHERE id = $1 FOR UPDATE', [shiftId]);
@@ -181,10 +225,15 @@ async function closeShift(shiftId, closingBalance, user) {
       throw new AppError(ErrorCodes.FORBIDDEN, 'لا يمكنك قفل وردية استلمتها بنفسك، يقفلها المشرف', 403);
     }
     const { rows: [{ expected }] } = await client.query(EXPECTED_SQL, [shiftId]);
+    const variance = Math.round((Number(closingBalance) - Number(expected)) * 100) / 100;
+    checkCounts(counts, closingBalance);
+    requireReason(variance, varianceReason);
     const { rows } = await client.query(
       `UPDATE shifts SET status = 'closed', closing_balance = $2, expected_balance = $3,
-         variance = $2::numeric - $3::numeric, closed_at = NOW(), closed_by = $4
-       WHERE id = $1 RETURNING *`, [shiftId, closingBalance, expected, user.id]);
+         variance = $2::numeric - $3::numeric, closed_at = NOW(), closed_by = $4,
+         closing_counts = $5, closing_variance_reason = $6
+       WHERE id = $1 RETURNING *`, [shiftId, closingBalance, expected, user.id, counts || null, varianceReason || null]);
+    await postVariance(client, { shiftId, variance, label: 'إقفال', branchId: row.branch_id, userId: user.id });
     const closed = rowToShift(rows[0]);
     await audit.record(client, { user, action: 'shift.close', entity: 'shift', entityId: shiftId,
       after: { closingBalance, expectedBalance: closed.expectedBalance, variance: closed.variance } });
@@ -197,4 +246,4 @@ async function closeShift(shiftId, closingBalance, user) {
   return shift;
 }
 
-module.exports = { openShift, getCurrentShift, getBranchCashBalance, listOpenShifts, closeShift, EXPECTED_SQL };
+module.exports = { openShift, getCurrentShift, getBranchCashBalance, listOpenShifts, closeShift, EXPECTED_SQL, BRANCH_CASH_SQL };

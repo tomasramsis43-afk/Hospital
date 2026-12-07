@@ -10,6 +10,8 @@ const clinicSchedules = require('../modules/clinics/schedules.service');
 const waitingReceipt = require('../modules/billing/waiting-receipt.service');
 const cashier = require('../modules/cashier/cashier.service');
 const cashbox = require('../modules/cashier/cashbox.service');
+const treasury = require('../modules/cashier/statement.service');
+const treasurySettings = require('../modules/cashier/treasury-settings');
 const { intParam, ifMatch, wrap, isoDate } = require('./helpers');
 
 function registerBillingRoutes(r) {
@@ -70,7 +72,7 @@ function registerBillingRoutes(r) {
 
   // ---------- Shifts ----------
   r.post('/shifts/open', authenticate, requirePermission('shift:open'), idempotent, validate('shiftOpen'), wrap(async (req, res) => {
-    res.status(201).json(await cashier.openShift(req.body.countedBalance ?? req.body.openingBalance, req.user));
+    res.status(201).json(await cashier.openShift(req.body.countedBalance ?? req.body.openingBalance, req.user, req.body));
   }));
   r.get('/shifts/current', authenticate, requirePermission('shift:open'), wrap(async (req, res) => {
     const shift = await cashier.getCurrentShift(req.user);
@@ -79,6 +81,28 @@ function registerBillingRoutes(r) {
   r.get('/shifts', authenticate, requirePermission('shift:close'), wrap(async (req, res) => {
     res.json(await cashier.listOpenShifts(req.user));
   }));
+  r.get('/cashbox/statement', authenticate, requireAnyPermission('report:financial', 'accounting:manage'), wrap(async (req, res) => {
+    res.json(await treasury.statement({ from: req.query.from, to: req.query.to }, req.user));
+  }));
+  r.get('/cashbox/statement/entries/:id', authenticate, requireAnyPermission('report:financial', 'accounting:manage'), intParam, wrap(async (req, res) => {
+    res.json(await treasury.entryDetail(req.params.id, req.user));
+  }));
+  r.get('/shifts/:id/report', authenticate, requireAnyPermission('shift:open', 'shift:close'), intParam, wrap(async (req, res) => {
+    res.json(await treasury.shiftReport(req.params.id, req.user));
+  }));
+  r.post('/cashbox/deposits', authenticate, requirePermission('cashbox:collect'), idempotent, validate('cashDeposit'), wrap(async (req, res) => {
+    res.status(201).json(await cashbox.depositCash(req.body, req.user));
+  }));
+  r.get('/cashbox/expenses/:id/attachment', authenticate, requireAnyPermission('cashbox:expense_request', 'cashbox:expense_approve'), intParam, wrap(async (req, res) => {
+    res.json(await cashbox.getExpenseAttachment(req.params.id, req.user));
+  }));
+  r.get('/cashbox/settings', authenticate, requireAnyPermission('cashbox:collect', 'report:financial', 'accounting:manage'), wrap(async (req, res) => {
+    res.json(await treasurySettings.treasurySettings());
+  }));
+  r.put('/cashbox/settings', authenticate, requirePermission('accounting:manage'), validate('treasurySettings'), wrap(async (req, res) => {
+    res.json(await treasurySettings.saveTreasurySettings(req.body, req.user));
+  }));
+
   // ---------- Cashbox: other revenues and cash expenses (expenses need the accountant's approval) ----------
   r.get('/cashbox/income-items', authenticate, requireAnyPermission('cashbox:collect', 'accounting:manage'), wrap(async (req, res) => {
     res.json(await cashbox.listIncomeItems({ includeInactive: req.query.all === '1' }));
@@ -122,7 +146,7 @@ function registerBillingRoutes(r) {
     res.json(await cashbox.decideExpense(req.params.id, req.body, req.user));
   }));
   r.post('/shifts/:id/close', authenticate, requirePermission('shift:close'), intParam, idempotent, validate('shiftClose'), wrap(async (req, res) => {
-    res.json(await cashier.closeShift(req.params.id, req.body.closingBalance, req.user));
+    res.json(await cashier.closeShift(req.params.id, req.body.closingBalance, req.user, req.body));
   }));
 
   r.get('/clinic-schedules', authenticate, requirePermission('appointment:read'), wrap(async (req, res) => {

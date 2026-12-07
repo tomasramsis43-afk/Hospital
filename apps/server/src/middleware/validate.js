@@ -24,6 +24,8 @@ const invoiceItem = z.object({
 const clearable = (schema) => z.union([z.literal(''), schema]).optional();
 const roles = z.array(z.string().max(40)).max(10);
 
+const cashCounts = z.record(z.string().max(6), z.coerce.number().int().min(0).max(100000));
+
 const schemas = {
   onlineBooking: z.object({
     fullName: text(200),
@@ -198,10 +200,19 @@ const schemas = {
   refund: z.object({ amount: money, method, reason: text(500) }),
   // New flow: count the cash physically received from the previous shift.
   // openingBalance remains accepted as a legacy alias for older clients.
-  shiftOpen: z.object({ countedBalance: optional(moneyOrZero), openingBalance: optional(moneyOrZero) })
+  shiftOpen: z.object({
+    countedBalance: optional(moneyOrZero), openingBalance: optional(moneyOrZero),
+    counts: optional(cashCounts), varianceReason: optional(text(500))
+  })
     .refine((v) => v.countedBalance !== undefined || v.openingBalance !== undefined,
       { message: 'أدخل المبلغ الفعلي المستلم والمعدود' }),
-  shiftClose: z.object({ closingBalance: moneyOrZero }),
+  shiftClose: z.object({ closingBalance: moneyOrZero, counts: optional(cashCounts), varianceReason: optional(text(500)) }),
+  cashDeposit: z.object({
+    amount: money, destination: z.enum(['bank', 'main_safe']), slipNumber: text(60), notes: optional(text(500))
+  }),
+  treasurySettings: z.object({
+    drawerMax: z.coerce.number().min(0).max(1000000000), directorApprovalAbove: z.coerce.number().min(0).max(1000000000)
+  }),
   cashboxIncomeItem: z.object({
     nameAr: text(120),
     accountCode: optional(text(20)),
@@ -213,7 +224,8 @@ const schemas = {
   }),
   cashboxExpense: z.object({
     amount: money, beneficiary: text(200), reason: text(500), expenseAccount: optional(text(20)),
-    doctorEmployeeId: optional(id)
+    doctorEmployeeId: optional(id),
+    attachment: optional(z.object({ name: text(200), type: text(60), data: z.string().min(1).max(960000) }))
   }),
   doctorShares: z.object({
     defaultPercent: z.preprocess((v) => (v === '' || v === undefined ? null : v), z.coerce.number().min(0).max(100).nullable()),

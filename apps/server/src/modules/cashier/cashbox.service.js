@@ -12,6 +12,7 @@ const { isDatabaseMock, getPool, withTransaction } = require('../../core/db/pool
 const audit = require('../../core/audit/audit');
 const ledger = require('../ledger/ledger.service');
 const { EXPECTED_SQL } = require('./cashier.service');
+const { treasurySettings } = require('./treasury-settings');
 const doctorStatement = require('../doctor-statement/doctor-statement.service');
 
 function requireDb() {
@@ -31,7 +32,8 @@ const rowToExpense = (r) => ({
   requestedBy: r.requested_by, requestedByName: r.requested_by_name || null, requestedAt: r.requested_at,
   decidedBy: r.decided_by, decidedByName: r.decided_by_name || null, decidedAt: r.decided_at,
   decisionNote: r.decision_note || null, requestedShiftId: r.requested_shift_id, paidShiftId: r.paid_shift_id,
-  doctorEmployeeId: r.doctor_employee_id || null, doctorName: r.doctor_name || null
+  doctorEmployeeId: r.doctor_employee_id || null, doctorName: r.doctor_name || null,
+  attachmentName: r.attachment_name || null
 });
 
 // ---------- other-revenue catalog (kept by accounting) ----------
@@ -129,14 +131,9 @@ async function listReceipts({ shiftId } = {}, user) {
 async function listOperations({ from, to, type, method, q, limit = 200 } = {}, user) {
   requireDb();
   const validDate = (value) => value && /^\d{4}-\d{2}-\d{2}$/.test(String(value)) ? String(value) : null;
-  const end = new Date();
-  const start = new Date(end.getTime() - (30 * 24 * 60 * 60 * 1000));
-  const iso = (date) => date.toISOString().slice(0, 10);
-  const fromDate = validDate(from) || iso(start);
-  const toDate = validDate(to) || iso(end);
-  const params = [branchOf(user), fromDate, toDate];
-  const filters = ['operation_branch_id = $1', 'created_at >= $2::date', "created_at < ($3::date + INTERVAL '1 day')"];
-  if (['invoice_payment', 'other_income', 'cash_expense', 'shift'].includes(type)) { params.push(type); filters.push(`operation_type = $${params.length}`); }
+  const params = [branchOf(user), validDate(from), validDate(to)];
+  const filters = ['operation_branch_id = $1', 'created_at >= COALESCE($2::date, CURRENT_DATE - 30)', 'created_at < COALESCE($3::date, CURRENT_DATE) + 1'];
+  if (['invoice_payment', 'other_income', 'cash_expense', 'cash_deposit', 'shift'].includes(type)) { params.push(type); filters.push(`operation_type = $${params.length}`); }
   if (['cash', 'card', 'transfer'].includes(method)) { params.push(method); filters.push(`method = $${params.length}`); }
   if (q && String(q).trim()) {
     params.push(`%${String(q).trim()}%`);
@@ -156,10 +153,16 @@ async function listOperations({ from, to, type, method, q, limit = 200 } = {}, u
              r.payer_name, NULL, CONCAT_WS(' · ', i.name_ar, NULLIF(r.notes, '')), u.full_name, NULL::text, r.created_at, r.shift_id, r.branch_id
         FROM other_receipts r JOIN other_income_items i ON i.id = r.item_id LEFT JOIN users u ON u.id = r.received_by
       UNION ALL
-      SELECT e.id::text, 'cash_expense', 'expense', e.status, e.request_number, NULL, NULL, e.amount, NULL,
+      SELECT e.id::text, 'cash_expense', 'expense', e.status, e.request_number, NULL, NULL, e.amount, 'cash',
              e.beneficiary, NULL, CONCAT_WS(' · ', e.reason, NULLIF(e.decision_note, '')), u.full_name, ud.full_name,
-             e.requested_at, e.requested_shift_id, e.branch_id
+             CASE WHEN e.status = 'approved' THEN e.decided_at ELSE e.requested_at END,
+             COALESCE(e.paid_shift_id, e.requested_shift_id), e.branch_id
         FROM cash_expense_requests e LEFT JOIN users u ON u.id = e.requested_by LEFT JOIN users ud ON ud.id = e.decided_by
+      UNION ALL
+      SELECT d.id::text, 'cash_deposit', 'deposit', 'posted', d.deposit_number, d.slip_number, NULL, d.amount, 'cash',
+             CASE WHEN d.destination = 'bank' THEN 'البنك' ELSE 'الخزنة الرئيسية' END, NULL, COALESCE(d.notes, 'توريد نقدية'),
+             u.full_name, NULL::text, d.created_at, d.shift_id, d.branch_id
+        FROM cash_deposits d JOIN users u ON u.id = d.created_by
       UNION ALL
       SELECT s.id::text, 'shift', 'shift_open', s.status, ('SHIFT-' || s.id), NULL, NULL, s.opening_balance, 'cash',
              u.full_name, NULL::text, 'فتح وردية', u.full_name, NULL::text, s.opened_at, s.id, s.branch_id
@@ -177,15 +180,32 @@ async function listOperations({ from, to, type, method, q, limit = 200 } = {}, u
     reference: r.reference, receiptNumber: r.receipt_number, bookReceiptNumber: r.book_receipt_number,
     amount: r.amount, method: r.method, counterparty: r.counterparty,
     mrn: r.mrn, description: r.description, actorName: r.actor_name, approverName: r.approver_name,
-    flow: r.kind === 'payment' || r.kind === 'receipt' ? 'in' : r.kind === 'refund' || r.kind === 'expense' ? 'out' : 'neutral',
+    flow: r.kind === 'payment' || r.kind === 'receipt' ? 'in'
+      : r.kind === 'refund' || r.kind === 'deposit' || (r.kind === 'expense' && r.status === 'approved') ? 'out' : 'neutral',
     createdAt: r.created_at,
     shiftId: r.shift_id
   }));
 }
 
 // ---------- expenses (request -> accountant approval) ----------
-async function requestExpense({ amount, beneficiary, reason, expenseAccount = '5200', doctorEmployeeId = null }, user) {
+const ATTACHMENT_TYPES = {
+  'image/jpeg': [0xff, 0xd8, 0xff], 'image/png': [0x89, 0x50, 0x4e, 0x47], 'application/pdf': [0x25, 0x50, 0x44, 0x46]
+};
+
+function decodeAttachment(attachment) {
+  if (!attachment) return null;
+  const data = Buffer.from(attachment.data, 'base64');
+  const magic = ATTACHMENT_TYPES[attachment.type];
+  if (!magic || !magic.every((byte, i) => data[i] === byte)) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'المرفق يجب أن يكون صورة JPG أو PNG أو ملف PDF', 400);
+  }
+  if (data.length > 700 * 1024) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'حجم المرفق أكبر من 700 كيلوبايت', 400);
+  return { name: attachment.name, type: attachment.type, data };
+}
+
+async function requestExpense({ amount, beneficiary, reason, expenseAccount = '5200', doctorEmployeeId = null, attachment }, user) {
   requireDb();
+  const file = decodeAttachment(attachment);
   return withTransaction(async (client) => {
     const shift = await openShiftOf(client, user.id);
     if (!shift) throw new AppError(ErrorCodes.CONFLICT, 'افتح وردية أولاً قبل طلب الصرف', 409);
@@ -198,9 +218,11 @@ async function requestExpense({ amount, beneficiary, reason, expenseAccount = '5
       await assertAccount(client, expenseAccount, 'expense');
     }
     const { rows: [row] } = await client.query(
-      `INSERT INTO cash_expense_requests (request_number, amount, beneficiary, reason, expense_account, requested_by, requested_shift_id, branch_id, doctor_employee_id)
-       VALUES ('EX' || lpad(nextval('cash_expense_seq')::text, 6, '0'), $1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
-      [amount, beneficiary, reason, expenseAccount, user.id, shift.id, branchOf(user), doctorEmployeeId || null]);
+      `INSERT INTO cash_expense_requests (request_number, amount, beneficiary, reason, expense_account, requested_by, requested_shift_id, branch_id, doctor_employee_id,
+         attachment_name, attachment_type, attachment_data)
+       VALUES ('EX' || lpad(nextval('cash_expense_seq')::text, 6, '0'), $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+      [amount, beneficiary, reason, expenseAccount, user.id, shift.id, branchOf(user), doctorEmployeeId || null,
+        file?.name || null, file?.type || null, file?.data || null]);
     await audit.record(client, { user, action: 'cashbox.expense.request', entity: 'cash_expense_request', entityId: row.id,
       after: { amount, beneficiary, expenseAccount, doctorEmployeeId: doctorEmployeeId || null } });
     return rowToExpense(row);
@@ -214,7 +236,9 @@ async function listExpenses({ status, mine = false } = {}, user) {
   if (['pending', 'approved', 'rejected', 'cancelled'].includes(status)) { params.push(status); where.push(`e.status = $${params.length}`); }
   if (mine) { params.push(user.id); where.push(`e.requested_by = $${params.length}`); }
   const { rows } = await getPool().query(
-    `SELECT e.*, a.name_ar AS expense_account_name, ur.full_name AS requested_by_name, ud.full_name AS decided_by_name,
+    `SELECT e.id, e.request_number, e.amount, e.beneficiary, e.reason, e.expense_account, e.status, e.requested_by,
+            e.requested_at, e.decided_by, e.decided_at, e.decision_note, e.requested_shift_id, e.paid_shift_id,
+            e.doctor_employee_id, e.attachment_name, a.name_ar AS expense_account_name, ur.full_name AS requested_by_name, ud.full_name AS decided_by_name,
             dr.full_name AS doctor_name
        FROM cash_expense_requests e
        JOIN chart_of_accounts a ON a.code = e.expense_account
@@ -257,6 +281,11 @@ async function decideExpense(id, { decision, note, expenseAccount }, user) {
       await audit.record(client, { user, action: 'cashbox.expense.reject', entity: 'cash_expense_request', entityId: id, after: { note } });
       return rowToExpense(upd);
     }
+    const { directorApprovalAbove } = await treasurySettings(client);
+    if (directorApprovalAbove > 0 && Number(row.amount) > directorApprovalAbove
+        && !(user.roles || []).some((r) => ['super_admin', 'financial_director'].includes(r))) {
+      throw new AppError(ErrorCodes.FORBIDDEN, `المبالغ فوق ${directorApprovalAbove} ج.م يعتمدها المدير المالي`, 403);
+    }
     // approve: the money leaves the drawer of the requester's CURRENT open shift
     const shift = await openShiftOf(client, row.requested_by);
     if (!shift) throw new AppError(ErrorCodes.CONFLICT, 'لا توجد وردية مفتوحة لصاحب الطلب، لا يمكن الصرف الآن', 409);
@@ -288,6 +317,44 @@ async function decideExpense(id, { decision, note, expenseAccount }, user) {
   }, user);
 }
 
+async function getExpenseAttachment(id, user) {
+  requireDb();
+  const { rows: [row] } = await getPool().query(
+    `SELECT attachment_name, attachment_type, attachment_data, requested_by FROM cash_expense_requests
+      WHERE id = $1 AND branch_id = $2`, [id, branchOf(user)]);
+  const mayReview = (user.roles || []).some((r) => ['super_admin', 'accountant', 'financial_director'].includes(r));
+  if (!row?.attachment_data || (!mayReview && row.requested_by !== user.id)) {
+    throw new AppError(ErrorCodes.NOT_FOUND, 'لا يوجد مرفق', 404);
+  }
+  return { name: row.attachment_name, type: row.attachment_type, data: row.attachment_data.toString('base64') };
+}
+
+// ---------- handover of drawer cash to the bank or the main safe ----------
+async function depositCash({ amount, destination, slipNumber, notes }, user) {
+  requireDb();
+  return withTransaction(async (client) => {
+    const shift = await openShiftOf(client, user.id);
+    if (!shift) throw new AppError(ErrorCodes.CONFLICT, 'افتح وردية أولاً قبل التوريد', 409);
+    const { rows: [{ expected }] } = await client.query(EXPECTED_SQL, [shift.id]);
+    if (Number(expected) < Number(amount)) {
+      throw new AppError(ErrorCodes.CONFLICT, `رصيد الدرج (${Number(expected).toFixed(2)}) لا يكفي لهذا المبلغ`, 409);
+    }
+    const { rows: [row] } = await client.query(
+      `INSERT INTO cash_deposits (deposit_number, shift_id, amount, destination, slip_number, notes, created_by, branch_id)
+       VALUES ('DP' || lpad(nextval('cash_deposit_seq')::text, 6, '0'), $1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+      [shift.id, amount, destination, slipNumber, notes || null, user.id, branchOf(user)]);
+    await ledger.postEntry(client, {
+      referenceType: 'cash_deposit', referenceId: row.id,
+      debitAccount: destination === 'bank' ? ledger.Accounts.BANK : '1110', creditAccount: ledger.Accounts.CASH, amount,
+      description: `توريد ${destination === 'bank' ? 'للبنك' : 'للخزنة الرئيسية'} · إيصال ${slipNumber} · ${row.deposit_number}`,
+      branchId: branchOf(user), createdBy: user.id
+    });
+    await audit.record(client, { user, action: 'cashbox.deposit', entity: 'cash_deposit', entityId: row.id,
+      after: { amount, destination, slipNumber, shiftId: shift.id } });
+    return { id: row.id, depositNumber: row.deposit_number, amount: row.amount, destination, slipNumber, shiftId: shift.id };
+  }, user);
+}
+
 /** Doctors the treasury can pay out to: names only (balances are for the accountant; the server checks the balance on request). */
 async function listPayableDoctors(user) {
   requireDb();
@@ -302,5 +369,6 @@ module.exports = {
   listIncomeItems, saveIncomeItem, listExpenseAccounts,
   collectOtherIncome, listReceipts,
   listOperations,
-  requestExpense, listExpenses, cancelExpense, decideExpense
+  requestExpense, listExpenses, cancelExpense, decideExpense,
+  getExpenseAttachment, depositCash
 };

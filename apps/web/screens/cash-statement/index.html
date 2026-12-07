@@ -4,154 +4,361 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>كشف حساب الخزنة | Cash statement</title>
-  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="../../assets/css/tokens.css" />
   <link rel="stylesheet" href="../../assets/css/dashboard.css" />
   <link rel="stylesheet" href="../../assets/css/forms.css" />
   <link rel="stylesheet" href="../../assets/css/theme.css" />
   <link rel="stylesheet" href="../../assets/css/shell.css" />
+  <link rel="stylesheet" href="../../assets/css/components.css" />
   <style>
-    .filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;align-items:end;margin-bottom:12px}
-    .metrics{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin-bottom:14px}
-    .metric{background:var(--color-bg);border:1px solid var(--color-border);border-radius:10px;padding:12px;text-align:center}
-    .metric b{display:block;font-size:1.15rem;font-variant-numeric:tabular-nums;margin-top:4px}
-    .metric .label{font-size:.78rem;color:var(--color-text-muted)}
-    .metric.in b{color:var(--color-success,#1b7f3b)}.metric.out b{color:var(--color-danger,#b3261e)}.metric.bal b{color:var(--color-accent,#0A63D1)}
-    .tabs{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}
-    .tabs button[aria-selected="true"]{font-weight:700;border-color:var(--color-primary,#0A63D1)}
-    table{width:100%;border-collapse:collapse;font-size:.85rem}
-    th,td{padding:8px 6px;border-bottom:1px solid var(--color-border);text-align:right}
-    td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
-    .wrap{overflow:auto;max-height:min(62vh,560px);border:1px solid var(--color-border);border-radius:10px}
-    .wrap th{position:sticky;top:0;background:var(--color-surface,var(--color-bg));z-index:1}
-    .cr{color:var(--color-success)}.db{color:var(--color-danger)}
-    #msg{min-height:1.3em}#msg.error{color:var(--color-danger)}#msg.ok{color:var(--color-success)}
-    .toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:10px}
-    .muted{color:var(--color-text-secondary)}
-    .ops-summary{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px;margin:10px 0}
-    .ops-summary .card{border:1px solid var(--color-border);border-radius:10px;padding:10px}
-    .badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:.72rem;font-weight:600;background:rgba(10,99,209,.12);color:#0A63D1}
-    .badge.out{background:rgba(164,22,26,.1);color:var(--color-danger)}.badge.in{background:rgba(27,107,52,.12);color:var(--color-success)}
-    @media print{.noprint,aside{display:none!important}.wrap{max-height:none}}
+    .page-content { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); align-content: start; }
+    .head-row, .tool-row { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; justify-content: space-between; }
+    .head-row h1 { margin: 0; font-size: 1.625rem; }
+    .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+    .balance { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2) var(--space-5); }
+    .balance strong { font-size: 2.4rem; color: var(--color-text-primary); }
+    .balance .match { color: var(--color-success); }
+    .balance .mismatch { color: var(--color-danger); font-weight: 700; }
+    .equation { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-2) var(--space-4); margin-top: var(--space-4); padding-top: var(--space-4); border-top: 1px solid var(--color-border); }
+    .term span { display: block; font-size: .75rem; color: var(--color-text-muted); }
+    .term b { font-size: 1.05rem; }
+    .term.total b { color: var(--color-accent); font-size: 1.25rem; }
+    .sign { color: var(--color-text-muted); padding-bottom: 2px; }
+    .num, .balance strong, .term b { font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate; }
+    .tool-row input[type="date"], .tool-row input[type="search"], .tool-row select { width: auto; min-height: 34px; }
+    .scroll { overflow: auto; max-height: 64vh; margin-top: var(--space-4); }
+    table { width: 100%; border-collapse: collapse; font-size: .85rem; }
+    th, td { padding: 9px 8px; border-bottom: 1px solid var(--color-border); text-align: start; vertical-align: top; }
+    th { position: sticky; top: 0; z-index: 1; background: var(--color-surface); font-size: .75rem; color: var(--color-text-muted); }
+    td.num, th.num { white-space: nowrap; text-align: end; }
+    td small { display: block; color: var(--color-text-muted); }
+    tr.day td { background: var(--color-accent-soft); font-weight: 700; }
+    tr.line { cursor: pointer; }
+    tr.line:hover td { background: var(--glass-tint); }
+    tr.line:focus-visible { outline: 3px solid rgba(10, 99, 209, .45); outline-offset: -3px; }
+    .in { color: var(--color-success); }
+    .out { color: var(--color-danger); }
+    .breakdown { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--space-6); }
+    .breakdown h2 { font-size: 1rem; margin: 0 0 var(--space-2); }
+    .side { margin: 0; margin-inline-start: auto; width: min(440px, 100%); height: 100%; max-height: 100%; border: 0; padding: var(--space-5); background: var(--color-surface); color: var(--color-text-primary); box-shadow: var(--card-shadow-hover); overflow: auto; }
+    .side::backdrop { background: rgba(0, 0, 0, .3); }
+    .side dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px var(--space-4); margin: var(--space-4) 0; }
+    .side dt { color: var(--color-text-muted); }
+    .side dd { margin: 0; }
+    .side h3 { font-size: .9rem; margin: var(--space-5) 0 var(--space-2); }
+    #msg:empty { display: none; }
+    #msg { margin: 0; color: var(--color-danger); }
+    [hidden] { display: none !important; }
   </style>
 </head>
 <body>
 <div class="app-layout"><main class="main-content"><div class="page-content">
-  <p id="msg" role="status"></p>
-  <div class="toolbar noprint">
-    <div>
-      <h1 style="margin:0;font-size:1.25rem">كشف حساب الخزنة</h1>
-      <p class="muted" style="margin:4px 0 0">حساب الصندوق (1100) — وارد وصادر ورصيد جاري</p>
-    </div>
-    <div style="display:flex;gap:8px">
-      <button class="btn" type="button" id="btnRefresh">تحديث</button>
-      <button class="btn btn-primary" type="button" id="btnPrint">طباعة الكشف</button>
+  <div class="head-row">
+    <h1 data-i18n="cs.title"></h1>
+    <div class="actions">
+      <button class="btn" type="button" id="btnSettings" data-i18n="cs.limits" hidden></button>
+      <button class="btn" type="button" id="btnExport" data-i18n="cs.export"></button>
+      <button class="btn btn-primary" type="button" id="btnPrint" data-i18n="cs.print"></button>
     </div>
   </div>
-  <div class="tabs noprint" role="tablist">
-    <button class="btn" role="tab" id="tabLedger" aria-selected="true">كشف حساب الصندوق</button>
-    <button class="btn" role="tab" id="tabOps" aria-selected="false">سجل عمليات الخزنة</button>
-  </div>
-  <section class="panel" id="ledgerPanel">
-    <div class="filters noprint">
-      <div class="field"><label for="from">من تاريخ</label><input id="from" type="date" /></div>
-      <div class="field"><label for="to">إلى تاريخ</label><input id="to" type="date" /></div>
-      <div class="field"><label for="qLedger">بحث</label><input id="qLedger" type="search" placeholder="قيد أو وصف…" /></div>
-      <div class="field"><label for="flowFilter">الاتجاه</label>
-        <select id="flowFilter"><option value="">الكل</option><option value="in">وارد</option><option value="out">صادر</option></select>
+  <p id="msg" role="alert"></p>
+
+  <section class="panel" id="summary" aria-live="polite"></section>
+
+  <section class="panel">
+    <div class="tool-row">
+      <div class="segmented" role="tablist">
+        <button type="button" role="tab" data-tab="statement" aria-selected="true" data-i18n="cs.tab.statement"></button>
+        <button type="button" role="tab" data-tab="analysis" aria-selected="false" data-i18n="cs.tab.analysis"></button>
+        <button type="button" role="tab" data-tab="operations" aria-selected="false" data-i18n="cs.tab.operations"></button>
       </div>
-      <div class="field"><label>&nbsp;</label><button class="btn btn-primary" type="button" id="btnLoad">عرض</button></div>
-    </div>
-    <div class="metrics">
-      <div class="metric bal"><span class="label">رصيد أول المدة</span><b id="mOpen">—</b></div>
-      <div class="metric in"><span class="label">إجمالي وارد</span><b id="mIn">—</b></div>
-      <div class="metric out"><span class="label">إجمالي صادر</span><b id="mOut">—</b></div>
-      <div class="metric bal"><span class="label">رصيد آخر المدة</span><b id="mClose">—</b></div>
-      <div class="metric"><span class="label">عدد الحركات</span><b id="mCount">—</b></div>
-    </div>
-    <div class="wrap"><table>
-      <thead><tr><th>التاريخ</th><th>القيد</th><th>الوصف</th><th>النوع</th><th>مدين</th><th>دائن</th><th>الرصيد</th></tr></thead>
-      <tbody id="stmtRows"><tr><td colspan="7" class="muted">اختر الفترة ثم عرض</td></tr></tbody>
-    </table></div>
-  </section>
-  <section class="panel" id="opsPanel" hidden>
-    <div class="filters noprint">
-      <div class="field"><label for="opsFrom">من</label><input id="opsFrom" type="date" /></div>
-      <div class="field"><label for="opsTo">إلى</label><input id="opsTo" type="date" /></div>
-      <div class="field"><label for="opsKind">النوع</label>
-        <select id="opsKind"><option value="">الكل</option><option value="invoice_payment">فواتير</option><option value="other_income">إيرادات أخرى</option><option value="cash_expense">مصروفات</option><option value="shift">ورديات</option></select>
+      <div class="actions">
+        <button class="btn" type="button" data-range="today" data-i18n="cs.today"></button>
+        <button class="btn" type="button" data-range="yesterday" data-i18n="cs.yesterday"></button>
+        <button class="btn" type="button" data-range="month" data-i18n="cs.month"></button>
+        <label for="from" data-i18n="cs.from"></label><input id="from" type="date" />
+        <label for="to" data-i18n="cs.to"></label><input id="to" type="date" />
       </div>
-      <div class="field"><label for="opsMethod">الدفع</label>
-        <select id="opsMethod"><option value="">الكل</option><option value="cash">نقدي</option><option value="card">بطاقة</option><option value="transfer">تحويل</option></select>
-      </div>
-      <div class="field"><label for="opsQ">بحث</label><input id="opsQ" type="search" /></div>
-      <div class="field"><label>&nbsp;</label><button class="btn btn-primary" type="button" id="btnOpsLoad">عرض</button></div>
     </div>
-    <div id="opsSummary" class="ops-summary"></div>
-    <div class="wrap"><table>
-      <thead><tr><th>التاريخ</th><th>النوع</th><th>المرجع</th><th>الطرف</th><th>الوصف</th><th>الطريقة</th><th>المنفّذ</th><th>المبلغ</th><th>الاتجاه</th></tr></thead>
-      <tbody id="opsRows"><tr><td colspan="9" class="muted">—</td></tr></tbody>
-    </table></div>
+    <div class="actions" id="filters" style="margin-top: var(--space-3)">
+      <input id="q" type="search" data-i18n-placeholder="cs.search" />
+      <select id="kind"></select>
+      <select id="method"></select>
+    </div>
+    <div class="scroll" id="view"></div>
   </section>
 </div></main></div>
+<dialog class="side" id="side"></dialog>
+
 <script src="../../assets/js/i18n.js"></script>
 <script src="../../assets/js/api.js"></script>
+<script src="../../assets/js/edit-dialog.js"></script>
 <script src="../../assets/js/print.js"></script>
-<script src="../../assets/js/nav.js"></script>
+<script src="../../assets/js/treasury.js"></script>
 <script>
-const $=id=>document.getElementById(id);
-const money=v=>Number(v||0).toFixed(2);
-const day=d=>d?String(d).slice(0,10):'—';
-const dt=d=>{try{return new Date(d).toLocaleString('ar-EG-u-nu-latn',{dateStyle:'short',timeStyle:'short'})}catch{return String(d||'—')}};
-function msg(t,err){const el=$('msg');el.textContent=t||'';el.classList.toggle('error',!!err);el.classList.toggle('ok',!!t&&!err)}
-function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-const REF={payment:'تحصيل/استرداد',invoice_issue:'إصدار فاتورة',invoice_void:'إلغاء فاتورة',payroll_payment:'صرف مرتبات',other_income:'إيراد آخر',cash_expense:'مصروف خزنة',manual:'قيد يدوي',shift:'وردية',invoice_payment:'فاتورة',pharmacy_sale:'بيع صيدلية'};
-const METHOD={cash:'نقدي',card:'بطاقة',transfer:'تحويل'};
-const FLOW={in:'وارد',out:'صادر',neutral:'—'};
-let lastStatement=null,lastOps=[];
-(function(){const n=new Date(),to=n.toISOString().slice(0,10),from=new Date(n.getFullYear(),n.getMonth(),1).toISOString().slice(0,10);
-$('from').value=from;$('to').value=to;$('opsFrom').value=from;$('opsTo').value=to})();
-function showTab(w){const L=w==='ledger';$('tabLedger').setAttribute('aria-selected',String(L));$('tabOps').setAttribute('aria-selected',String(!L));$('ledgerPanel').hidden=!L;$('opsPanel').hidden=L;if(!L)loadOps().catch(e=>msg(e.message||'فشل',true))}
-$('tabLedger').onclick=()=>showTab('ledger');$('tabOps').onclick=()=>showTab('ops');
-async function loadStatement(){msg('');const from=$('from').value,to=$('to').value,q=($('qLedger').value||'').trim().toLowerCase(),flow=$('flowFilter').value;
-const p=new URLSearchParams();if(from)p.set('from',from);if(to)p.set('to',to);
-const data=await api('/accounting/accounts/1100/statement?'+p);lastStatement=data;
-let lines=data.lines||[];
-if(q)lines=lines.filter(l=>String(l.description||'').toLowerCase().includes(q)||String(l.entryNumber||'').toLowerCase().includes(q));
-if(flow==='in')lines=lines.filter(l=>Number(l.debit)>0);if(flow==='out')lines=lines.filter(l=>Number(l.credit)>0);
-$('mOpen').textContent=money(data.openingBalance)+' ج.م';$('mIn').textContent=money(data.totalDebit)+' ج.م';$('mOut').textContent=money(data.totalCredit)+' ج.م';$('mClose').textContent=money(data.closingBalance)+' ج.م';$('mCount').textContent=String(lines.length);
-const body=$('stmtRows');body.replaceChildren();
-if(!lines.length){body.innerHTML='<tr><td colspan="7" class="muted">لا توجد حركات</td></tr>';return}
-for(const l of lines){const tr=document.createElement('tr');const type=REF[l.referenceType]||l.referenceType||'—';
-tr.innerHTML=`<td>${day(l.entryDate)}</td><td>${esc(l.entryNumber||'—')}</td><td>${esc(l.description||'—')}</td><td><span class="badge">${esc(type)}</span></td><td class="num cr">${Number(l.debit)?money(l.debit):'—'}</td><td class="num db">${Number(l.credit)?money(l.credit):'—'}</td><td class="num"><strong>${money(l.balance)}</strong></td>`;body.append(tr)}
-msg(`تم تحميل ${lines.length} حركة — رصيد ختامي ${money(data.closingBalance)} ج.م`)}
-async function loadOps(){msg('');const p=new URLSearchParams();if($('opsFrom').value)p.set('from',$('opsFrom').value);if($('opsTo').value)p.set('to',$('opsTo').value);if($('opsKind').value)p.set('type',$('opsKind').value);if($('opsMethod').value)p.set('method',$('opsMethod').value);if($('opsQ').value.trim())p.set('q',$('opsQ').value.trim());p.set('limit','500');
-const list=await api('/cashbox/operations?'+p).catch(()=>[]);lastOps=Array.isArray(list)?list:[];
-let inS=0,outS=0,cIn=0,cOut=0;for(const o of lastOps){const a=Number(o.amount)||0;if(o.flow==='in'){inS+=a;if(o.method==='cash')cIn+=a}else if(o.flow==='out'){outS+=a;if(o.method==='cash')cOut+=a}}
-$('opsSummary').innerHTML=`<div class="card"><span>وارد</span><strong class="cr">${money(inS)}</strong></div><div class="card"><span>صادر</span><strong class="db">${money(outS)}</strong></div><div class="card"><span>صافي</span><strong>${money(inS-outS)}</strong></div><div class="card"><span>نقدي وارد</span><strong>${money(cIn)}</strong></div><div class="card"><span>نقدي صادر</span><strong>${money(cOut)}</strong></div><div class="card"><span>العدد</span><strong>${lastOps.length}</strong></div>`;
-const body=$('opsRows');body.replaceChildren();
-if(!lastOps.length){body.innerHTML='<tr><td colspan="9" class="muted">لا توجد عمليات</td></tr>';return}
-for(const o of lastOps){const tr=document.createElement('tr');const fc=o.flow==='in'?'in':o.flow==='out'?'out':'';
-tr.innerHTML=`<td>${dt(o.createdAt)}</td><td>${esc(REF[o.type]||o.type||'—')}</td><td>${esc(o.reference||o.receiptNumber||'—')}</td><td>${esc(o.counterparty||'—')}</td><td>${esc(o.description||'—')}</td><td>${METHOD[o.method]||o.method||'—'}</td><td>${esc(o.actorName||'—')}</td><td class="num"><strong>${money(o.amount)}</strong></td><td><span class="badge ${fc}">${FLOW[o.flow]||'—'}</span></td>`;body.append(tr)}
-msg(`تم تحميل ${lastOps.length} عملية`)}
-function printStatement(){if(!lastStatement){msg('اعرض الكشف أولاً',true);return}
-const d=lastStatement;const hospital=(session.user&&(session.user.branchName||session.user.hospitalName))||'المستشفى التخصصي';
-const userName=(session.user&&session.user.fullName)||'';const period=`${d.from||'البداية'} ← ${d.to||'اليوم'}`;
-let rows='';for(const l of(d.lines||[])){rows+=`<tr><td>${day(l.entryDate)}</td><td>${esc(l.entryNumber||'')}</td><td>${esc(l.description||'')}</td><td>${Number(l.debit)?money(l.debit):''}</td><td>${Number(l.credit)?money(l.credit):''}</td><td><strong>${money(l.balance)}</strong></td></tr>`}
-if(!rows)rows='<tr><td colspan="6">لا توجد حركات</td></tr>';
-const body=`<div class="head"><div><div class="brand">${esc(hospital)}</div><div class="sub">كشف حساب الخزنة — الصندوق (1100)</div></div><div class="meta"><div>الفترة: ${esc(period)}</div><div>طباعة: ${new Date().toLocaleString('ar-EG-u-nu-latn')}</div><div>بواسطة: ${esc(userName)}</div></div></div>
-<h2>ملخص</h2><table><tr><th>أول المدة</th><th>وارد</th><th>صادر</th><th>آخر المدة</th></tr>
-<tr><td>${money(d.openingBalance)}</td><td>${money(d.totalDebit)}</td><td>${money(d.totalCredit)}</td><td>${money(d.closingBalance)}</td></tr></table>
-<h2>التفاصيل</h2><table><thead><tr><th>التاريخ</th><th>القيد</th><th>الوصف</th><th>مدين</th><th>دائن</th><th>الرصيد</th></tr></thead><tbody>${rows}</tbody></table>
-<div class="foot" style="margin-top:32px;display:flex;gap:24px"><div style="flex:1;text-align:center">أمين الخزنة<br><br>________</div><div style="flex:1;text-align:center">المحاسب<br><br>________</div><div style="flex:1;text-align:center">المدير المالي<br><br>________</div></div>`;
-if(window.HospitalPrint&&HospitalPrint.openPrintWindow)HospitalPrint.openPrintWindow('كشف حساب الخزنة',body);
-else{const w=window.open('','_blank','width=900,height=1000');w.document.write('<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>كشف</title><style>body{font-family:Tahoma;padding:16px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #ccc;padding:6px;text-align:right}th{background:#E6F0FD}.head{display:flex;justify-content:space-between;border-bottom:2px solid #0A63D1;margin-bottom:16px}.brand{font-weight:700;color:#0A63D1}</style></head><body>'+body+'</body></html>');w.document.close();setTimeout(()=>w.print(),300)}}
-$('btnLoad').onclick=()=>loadStatement().catch(e=>msg(e.message||'فشل',true));
-$('btnRefresh').onclick=()=>{if($('opsPanel').hidden)loadStatement().catch(e=>msg(e.message||'فشل',true));else loadOps().catch(e=>msg(e.message||'فشل',true))};
-$('btnPrint').onclick=printStatement;$('btnOpsLoad').onclick=()=>loadOps().catch(e=>msg(e.message||'فشل',true));
-['from','to','flowFilter'].forEach(id=>$(id).onchange=()=>loadStatement().catch(()=>{}));
-$('qLedger').oninput=()=>{clearTimeout(window.__st);window.__st=setTimeout(()=>loadStatement().catch(()=>{}),280)};
-loadStatement().catch(e=>msg(e.message||'فشل تحميل الكشف',true));
+const $ = (id) => document.getElementById(id);
+const { money } = Treasury;
+const t = (key) => i18n.t(`cs.${key}`);
+const locale = i18n.lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB';
+const localDate = (d) => new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+const time = (d) => new Date(d).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
+const dateTime = (d) => new Date(d).toLocaleString(locale, { dateStyle: 'short', timeStyle: 'short' });
+const roles = session.user?.roles || [];
+const CATEGORIES = ['invoices', 'otherIncome', 'refunds', 'expenses', 'deposits', 'variances', 'other'];
+const join = (...parts) => parts.filter(Boolean).join(' · ');
+const amount = (v) => (v ? money(v) : '');
+
+let data = null;
+let operations = [];
+let tab = 'statement';
+let canStatement = true;
+
+const matches = (row) => {
+  const q = $('q').value.trim().toLowerCase();
+  return !q || Object.values(row).some((v) => String(v ?? '').toLowerCase().includes(q));
+};
+
+const visibleLines = () => data.lines.filter((l) => matches(l)
+  && (!$('kind').value || l.category === $('kind').value)
+  && (!$('method').value || l.method === $('method').value));
+
+function fillSelects() {
+  const keys = tab === 'operations' ? ['invoice_payment', 'other_income', 'cash_expense', 'cash_deposit', 'shift'] : CATEGORIES;
+  const prefix = tab === 'operations' ? 'op' : 'cat';
+  $('kind').replaceChildren(new Option(t('allKinds'), ''), ...keys.map((k) => new Option(t(`${prefix}.${k}`), k)));
+  $('method').replaceChildren(new Option(t('allMethods'), ''), ...['cash', 'card', 'transfer'].map((m) => new Option(t(`method.${m}`), m)));
+}
+
+function renderSummary() {
+  $('summary').hidden = !data;
+  if (!data) return;
+  const r = data.reconciliation;
+  const term = (label, value, cls = '') => html`<div class="term ${cls}"><span>${label}</span><b>${money(value)}</b></div>`;
+  const parts = [term(t('opening'), data.openingBalance)];
+  for (const key of CATEGORIES) {
+    const value = data.totals[key];
+    if (!value) continue;
+    parts.push(html`<span class="sign">${value > 0 ? '+' : '−'}</span>`, term(t(`cat.${key}`), Math.abs(value), value > 0 ? 'in' : 'out'));
+  }
+  parts.push('<span class="sign">=</span>', term(t('closing'), data.closingBalance, 'total'));
+  $('summary').innerHTML = html`<div class="balance"><span>${t('drawerNow')}</span><strong>${money(r.drawer)}</strong>
+    <span class="${r.difference ? 'mismatch' : 'match'}">${r.difference ? `${t('mismatch')} ${money(r.difference)}` : t('match')}</span></div>
+    <small class="muted">${t('ledger')} <bdi>${money(r.ledger)}</bdi> + ${t('firstFloat')} <bdi>${money(r.firstFloat)}</bdi></small>
+    <div class="equation">${raw(parts.join(''))}</div>`;
+}
+
+const table = (head, rows, empty) => (rows.length
+  ? `<table><thead><tr>${head.map(([key, cls]) => html`<th class="${cls || ''}">${t(key)}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table>`
+  : html`<p class="muted">${empty}</p>`);
+
+function statementView() {
+  const lines = visibleLines();
+  const dayEnd = new Map(data.lines.map((l) => [l.entryDate, l.balance]));
+  const rows = [];
+  let day = null;
+  for (const l of lines) {
+    if (l.entryDate !== day) {
+      day = l.entryDate;
+      rows.push(html`<tr class="day"><td colspan="7">${new Date(`${day}T00:00`).toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long' })}</td><td class="num">${money(dayEnd.get(day))}</td></tr>`);
+    }
+    rows.push(html`<tr class="line" tabindex="0" data-entry="${l.entryId}">
+      <td>${time(l.createdAt)}</td>
+      <td>${t(`cat.${l.category}`)}<small>${join(l.reference, l.shiftId && `${t('shift')} ${l.shiftId}`)}</small></td>
+      <td>${l.party || l.description}<small>${l.mrn || ''}</small></td>
+      <td>${l.item || ''}<small>${join(l.clinic, l.doctor)}</small></td>
+      <td><bdi>${l.receiptNumber || ''}</bdi><small>${l.bookReceiptNumber ? `${t('book')} ${l.bookReceiptNumber}` : ''}</small></td>
+      <td>${l.actor || ''}<small>${l.approver ? `${t('approvedBy')} ${l.approver}` : ''}</small></td>
+      <td class="num ${l.debit ? 'in' : 'out'}">${l.debit ? `+${money(l.debit)}` : `−${money(l.credit)}`}</td>
+      <td class="num">${money(l.balance)}</td></tr>`);
+  }
+  return table([['time'], ['type'], ['party'], ['details'], ['receipt'], ['by'], ['amount', 'num'], ['balance', 'num']], rows, t('empty'));
+}
+
+function analysisView() {
+  const group = (title, list, label) => `<section><h2>${escapeHtml(t(title))}</h2>${table([['name'], ['count', 'num'], ['amount', 'num']],
+    list.map((g) => html`<tr><td>${label(g.name)}</td><td class="num">${g.count}</td><td class="num">${money(g.total)}</td></tr>`), t('empty'))}</section>`;
+  const variances = `<section><h2>${escapeHtml(t('varianceByCashier'))}</h2>${table([['name'], ['shortages', 'num'], ['surpluses', 'num'], ['net', 'num']],
+    data.variances.map((v) => html`<tr><td>${v.name}</td><td class="num">${v.shortages}</td><td class="num">${v.surpluses}</td><td class="num ${v.net < 0 ? 'out' : 'in'}">${money(v.net)}</td></tr>`), t('noVariance'))}</section>`;
+  return `<div class="breakdown">${group('byMethod', data.byMethod, (n) => t(`method.${n}`))}${group('byClinic', data.byClinic, (n) => n || t('noClinic'))}${group('byCashier', data.byCashier, (n) => n || '—')}${variances}</div>`;
+}
+
+function operationsView() {
+  const rows = operations.map((o) => html`<tr class="${o.type === 'shift' ? 'line' : ''}" ${raw(o.type === 'shift' ? `tabindex="0" data-shift="${Number(o.shiftId)}"` : '')}>
+    <td>${dateTime(o.createdAt)}</td><td>${t(`op.${o.type}`)}<small>${o.reference || ''}</small></td>
+    <td>${o.counterparty || ''}<small>${o.mrn || ''}</small></td><td>${o.description || ''}</td>
+    <td>${o.method ? t(`method.${o.method}`) : ''}</td><td>${o.actorName || ''}<small>${o.approverName ? `${t('approvedBy')} ${o.approverName}` : ''}</small></td>
+    <td>${t(`status.${o.status}`)}</td>
+    <td class="num ${o.flow === 'in' ? 'in' : o.flow === 'out' ? 'out' : ''}">${o.flow === 'in' ? '+' : o.flow === 'out' ? '−' : ''}${amount(Number(o.amount))}</td></tr>`);
+  const note = operations.length === 500 ? html`<p class="muted">${t('truncated')}</p>` : '';
+  return table([['time'], ['type'], ['party'], ['details'], ['payMethod'], ['by'], ['statusHead'], ['amount', 'num']], rows, t('empty')) + note;
+}
+
+function render() {
+  $('filters').hidden = tab === 'analysis';
+  $('btnExport').hidden = $('btnPrint').hidden = !canStatement;
+  $('view').innerHTML = tab === 'operations' ? operationsView() : !data ? html`<p class="muted">…</p>` : tab === 'analysis' ? analysisView() : statementView();
+}
+
+async function loadOperations() {
+  const p = new URLSearchParams({ from: $('from').value, to: $('to').value, limit: '500' });
+  if ($('kind').value) p.set('type', $('kind').value);
+  if ($('method').value) p.set('method', $('method').value);
+  if ($('q').value.trim()) p.set('q', $('q').value.trim());
+  operations = await api(`/cashbox/operations?${p}`);
+}
+
+async function load() {
+  $('msg').textContent = '';
+  try {
+    if (canStatement) {
+      try {
+        data = await api(`/cashbox/statement?${new URLSearchParams({ from: $('from').value, to: $('to').value })}`);
+      } catch (err) {
+        if (err.status !== 403) throw err;
+        canStatement = false;
+        data = null;
+        document.querySelectorAll('[data-tab="statement"], [data-tab="analysis"]').forEach((b) => { b.hidden = true; });
+        selectTab('operations');
+        return;
+      }
+    }
+    if (tab === 'operations') await loadOperations();
+    renderSummary();
+    render();
+  } catch (err) {
+    $('msg').textContent = err.message;
+  }
+}
+
+function selectTab(name) {
+  tab = name;
+  document.querySelectorAll('[data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === name)));
+  fillSelects();
+  load();
+}
+
+function sidePanel(title, bodyHtml, buttons) {
+  const side = $('side');
+  side.innerHTML = html`<div class="head-row"><h2>${title}</h2><button class="btn" type="button" data-close>${t('close')}</button></div>${raw(bodyHtml)}<div class="actions" style="margin-top: var(--space-5)"></div>`;
+  side.querySelector('[data-close]').onclick = () => side.close();
+  for (const [label, action] of buttons) {
+    const button = Object.assign(document.createElement('button'), { type: 'button', className: 'btn', textContent: label });
+    button.onclick = () => Promise.resolve(action()).catch((err) => { side.close(); $('msg').textContent = err.message; });
+    side.lastElementChild.append(button);
+  }
+  side.showModal();
+}
+
+const details = (pairs) => `<dl>${pairs.filter(([, v]) => v).map(([k, v]) => html`<dt>${t(k)}</dt><dd><bdi>${v}</bdi></dd>`).join('')}</dl>`;
+
+async function openLine(entryId) {
+  const l = data.lines.find((x) => Number(x.entryId) === entryId);
+  const entry = await api(`/cashbox/statement/entries/${entryId}`);
+  const body = details([
+    ['amount', money(l.debit || l.credit)], ['time', dateTime(l.createdAt)], ['reference', l.reference], ['receipt', l.receiptNumber],
+    ['book', l.bookReceiptNumber], ['party', join(l.party, l.mrn)], ['details', l.item], ['clinic', join(l.clinic, l.doctor)],
+    ['payMethod', l.method && t(`method.${l.method}`)], ['by', l.actor], ['approvedBy', l.approver], ['shift', l.shiftId]
+  ])
+    + html`<h3>${t('journal')} <bdi>${entry.entryNumber}</bdi></h3>`
+    + table([['account'], ['debit', 'num'], ['credit', 'num']], entry.lines.map((x) => html`<tr><td>${x.code} ${x.name}</td><td class="num">${amount(x.debit)}</td><td class="num">${amount(x.credit)}</td></tr>`), '')
+    + html`<h3>${t('history')}</h3>`
+    + table([['time'], ['action'], ['by']], entry.history.map((h) => html`<tr><td>${dateTime(h.at)}</td><td><bdi>${h.action}</bdi></td><td>${h.actor || ''}</td></tr>`), t('empty'));
+  const buttons = [[t('printVoucher'), () => printVoucher(l)]];
+  if (l.shiftId) buttons.push([t('shiftReport'), () => Treasury.printShiftReport(l.shiftId)]);
+  if (l.attachmentName) buttons.push([t('attachment'), () => Treasury.openAttachment(Number(l.referenceId))]);
+  sidePanel(t(`cat.${l.category}`), body, buttons);
+}
+
+const branchName = () => session.user?.branchName || session.user?.hospitalName || 'المستشفى التخصصي';
+
+function printVoucher(l) {
+  const row = (k, v) => (v ? html`<tr><td>${k}</td><td><bdi>${v}</bdi></td></tr>` : '');
+  HospitalPrint.openPrintWindow(l.reference || l.entryNumber,
+    html`<div class="head"><div><div class="brand">${branchName()}</div><div class="sub">${l.debit ? 'سند قبض' : 'سند صرف'} (نسخة)</div></div><div class="meta">${dateTime(l.createdAt)}</div></div>`
+    + '<table>' + row('المبلغ (ج.م)', money(l.debit || l.credit)) + row('المرجع', l.reference) + row('رقم الإيصال', l.receiptNumber)
+    + row('السند الدفتري', l.bookReceiptNumber) + row('الطرف', join(l.party, l.mrn)) + row('البيان', l.item || l.description)
+    + row('العيادة / الطبيب', join(l.clinic, l.doctor)) + row('المنفذ', l.actor) + row('المعتمد', l.approver) + '</table>');
+}
+
+function printStatement() {
+  if (!data) return;
+  const rows = visibleLines().map((l) => html`<tr><td><bdi>${l.entryDate}</bdi><br>${time(l.createdAt)}</td><td><bdi>${l.reference || l.entryNumber}</bdi></td>
+    <td>${join(l.party, l.item) || l.description}</td><td>${l.actor || ''}</td><td>${amount(l.debit)}</td><td>${amount(l.credit)}</td><td>${money(l.balance)}</td></tr>`).join('');
+  const totals = CATEGORIES.filter((k) => data.totals[k]).map((k) => html`<tr><td>${t(`cat.${k}`)}</td><td><bdi>${money(data.totals[k])}</bdi></td></tr>`).join('');
+  HospitalPrint.openPrintWindow('كشف حساب الخزنة',
+    '<style>@page { @bottom-center { content: counter(page) " / " counter(pages); font-size: 9pt; } } tr { break-inside: avoid; }</style>'
+    + html`<div class="head"><div><div class="brand">${branchName()}</div><div class="sub">كشف حساب الخزنة (1100)</div></div>
+      <div class="meta"><div>الفترة: <bdi>${data.from || ''}</bdi> إلى <bdi>${data.to || ''}</bdi></div><div>طبعه: ${session.user?.fullName || ''}</div><div>${dateTime(new Date())}</div></div></div>`
+    + html`<table><tr><td>رصيد أول المدة</td><td><bdi>${money(data.openingBalance)}</bdi></td></tr>${raw(totals)}<tr><th>رصيد آخر المدة</th><th><bdi>${money(data.closingBalance)}</bdi></th></tr></table>`
+    + `<table><thead><tr><th>التاريخ</th><th>المرجع</th><th>الطرف والبيان</th><th>المنفذ</th><th>وارد</th><th>صادر</th><th>الرصيد</th></tr></thead><tbody>${rows}</tbody></table>`
+    + '<div class="foot" style="display:flex;gap:24px"><div style="flex:1;text-align:center">أمين الخزنة<br><br>________</div><div style="flex:1;text-align:center">المحاسب<br><br>________</div><div style="flex:1;text-align:center">المدير المالي<br><br>________</div></div>');
+}
+
+function exportCsv() {
+  if (!data) return;
+  const cell = (v) => {
+    const text = String(v ?? '');
+    const safe = typeof v === 'string' && /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+    return `"${safe.replace(/"/g, '""')}"`;
+  };
+  const head = ['date', 'time', 'type', 'reference', 'receipt', 'book', 'party', 'details', 'clinic', 'doctor', 'payMethod', 'by', 'approvedBy', 'shift', 'debit', 'credit', 'balance'].map(t);
+  const rows = visibleLines().map((l) => [l.entryDate, time(l.createdAt), t(`cat.${l.category}`), l.reference, l.receiptNumber, l.bookReceiptNumber,
+    l.party, l.item || l.description, l.clinic, l.doctor, l.method && t(`method.${l.method}`), l.actor, l.approver, l.shiftId, l.debit, l.credit, l.balance]);
+  const csv = '﻿' + [head, ...rows].map((r) => r.map(cell).join(',')).join('\r\n');
+  const link = Object.assign(document.createElement('a'), {
+    href: URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })),
+    download: `cash-statement-${data.from}-${data.to}.csv`
+  });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+}
+
+async function editLimits() {
+  const current = await api('/cashbox/settings');
+  const field = (name, label) => ({ name, label: t(label), type: 'number', min: 0, required: true, value: current[name] });
+  HospitalEdit.open({
+    title: t('limits'), saveLabel: t('save'), message: t('limitsHint'),
+    fields: [field('drawerMax', 'drawerMax'), field('directorApprovalAbove', 'directorAbove')],
+    onSave: (values) => api('/cashbox/settings', values, { method: 'PUT' })
+  });
+}
+
+function setRange(name) {
+  const today = new Date();
+  const day = new Date(today);
+  if (name === 'yesterday') day.setDate(day.getDate() - 1);
+  $('to').value = localDate(day);
+  $('from').value = localDate(name === 'month' ? new Date(today.getFullYear(), today.getMonth(), 1) : day);
+}
+
+document.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => selectTab(b.dataset.tab); });
+document.querySelectorAll('[data-range]').forEach((b) => { b.onclick = () => { setRange(b.dataset.range); load(); }; });
+$('from').onchange = $('to').onchange = load;
+$('kind').onchange = $('method').onchange = () => (tab === 'operations' ? load() : render());
+let typing;
+$('q').oninput = () => { clearTimeout(typing); typing = setTimeout(() => (tab === 'operations' ? load() : render()), 250); };
+const activate = (e) => {
+  const row = e.target.closest('tr.line');
+  if (!row || (e.type === 'keydown' && e.key !== 'Enter')) return;
+  const task = row.dataset.entry ? openLine(Number(row.dataset.entry)) : Treasury.printShiftReport(Number(row.dataset.shift));
+  task.catch((err) => { $('msg').textContent = err.message; });
+};
+$('view').addEventListener('click', activate);
+$('view').addEventListener('keydown', activate);
+$('btnPrint').onclick = printStatement;
+$('btnExport').onclick = exportCsv;
+$('btnSettings').onclick = () => editLimits().catch((err) => { $('msg').textContent = err.message; });
+$('btnSettings').hidden = !roles.some((r) => ['super_admin', 'accountant', 'financial_director'].includes(r));
+
+if (!session.token) session.logout();
+i18n.ready.then(() => {
+  initTheme(null);
+  document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
+  setRange('month');
+  fillSelects();
+  load();
+});
 </script>
 </body>
 </html>
