@@ -1331,9 +1331,12 @@
     $('cancelNew').addEventListener('click', () => { $('newPatient').reset(); $('newPatient').hidden = true; });
     $('newPatient').addEventListener('submit', (e) => {
       e.preventDefault();
+      ui.clearFormErrors(e.target);
       run(e.submitter, async () => {
         const data = Object.fromEntries(new FormData(e.target));
-        const p = await api('/patients', data);
+        let p;
+        try { p = await api('/patients', data); }
+        catch (err) { ui.applyApiErrors(e.target, err); throw err; } // marks the rejected inputs, run() still shows the toast
         e.target.reset(); $('newPatient').hidden = true;
         setPatient(p);
         notify(`تم تسجيل ${p.fullName} · ${p.mrn}`);
