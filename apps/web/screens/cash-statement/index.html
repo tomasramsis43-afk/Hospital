@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>كشف حساب الخزنة | Cash statement</title>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../assets/css/tokens.css" />
+  <link rel="stylesheet" href="../../assets/css/dashboard.css" />
+  <link rel="stylesheet" href="../../assets/css/forms.css" />
+  <link rel="stylesheet" href="../../assets/css/theme.css" />
+  <style>
+    .filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;align-items:end;margin-bottom:12px}
+    .metrics{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin-bottom:14px}
+    .metric{background:var(--color-bg);border:1px solid var(--color-border);border-radius:10px;padding:12px;text-align:center}
+    .metric b{display:block;font-size:1.15rem;font-variant-numeric:tabular-nums;margin-top:4px}
+    .metric .label{font-size:.78rem;color:var(--color-text-muted)}
+    .metric.in b{color:var(--color-success,#1b7f3b)}.metric.out b{color:var(--color-danger,#b3261e)}.metric.bal b{color:var(--color-accent,#0A63D1)}
+    .tabs{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}
+    .tabs button[aria-selected="true"]{font-weight:700;border-color:var(--color-primary,#0A63D1)}
+    table{width:100%;border-collapse:collapse;font-size:.85rem}
+    th,td{padding:8px 6px;border-bottom:1px solid var(--color-border);text-align:right}
+    td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+    .wrap{overflow:auto;max-height:min(62vh,560px);border:1px solid var(--color-border);border-radius:10px}
+    .wrap th{position:sticky;top:0;background:var(--color-surface,var(--color-bg));z-index:1}
+    .cr{color:var(--color-success)}.db{color:var(--color-danger)}
+    #msg{min-height:1.3em}#msg.error{color:var(--color-danger)}#msg.ok{color:var(--color-success)}
+    .toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:10px}
+    .muted{color:var(--color-text-secondary)}
+    .ops-summary{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px;margin:10px 0}
+    .ops-summary .card{border:1px solid var(--color-border);border-radius:10px;padding:10px}
+    .badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:.72rem;font-weight:600;background:rgba(10,99,209,.12);color:#0A63D1}
+    .badge.out{background:rgba(164,22,26,.1);color:var(--color-danger)}.badge.in{background:rgba(27,107,52,.12);color:var(--color-success)}
+    @media print{.noprint,aside{display:none!important}.wrap{max-height:none}}
+  </style>
+</head>
+<body>
+<div class="app-layout"><main class="main-content"><div class="page-content">
+  <p id="msg" role="status"></p>
+  <div class="toolbar noprint">
+    <div>
+      <h1 style="margin:0;font-size:1.25rem">كشف حساب الخزنة</h1>
+      <p class="muted" style="margin:4px 0 0">حساب الصندوق (1100) — وارد وصادر ورصيد جاري</p>
+    </div>
+    <div style="display:flex;gap:8px">
+      <button class="btn" type="button" id="btnRefresh">تحديث</button>
+      <button class="btn btn-primary" type="button" id="btnPrint">طباعة الكشف</button>
+    </div>
+  </div>
+  <div class="tabs noprint" role="tablist">
+    <button class="btn" role="tab" id="tabLedger" aria-selected="true">كشف حساب الصندوق</button>
+    <button class="btn" role="tab" id="tabOps" aria-selected="false">سجل عمليات الخزنة</button>
+  </div>
+  <section class="panel" id="ledgerPanel">
+    <div class="filters noprint">
+      <div class="field"><label for="from">من تاريخ</label><input id="from" type="date" /></div>
+      <div class="field"><label for="to">إلى تاريخ</label><input id="to" type="date" /></div>
+      <div class="field"><label for="qLedger">بحث</label><input id="qLedger" type="search" placeholder="قيد أو وصف…" /></div>
+      <div class="field"><label for="flowFilter">الاتجاه</label>
+        <select id="flowFilter"><option value="">الكل</option><option value="in">وارد</option><option value="out">صادر</option></select>
+      </div>
+      <div class="field"><label>&nbsp;</label><button class="btn btn-primary" type="button" id="btnLoad">عرض</button></div>
+    </div>
+    <div class="metrics">
+      <div class="metric bal"><span class="label">رصيد أول المدة</span><b id="mOpen">—</b></div>
+      <div class="metric in"><span class="label">إجمالي وارد</span><b id="mIn">—</b></div>
+      <div class="metric out"><span class="label">إجمالي صادر</span><b id="mOut">—</b></div>
+      <div class="metric bal"><span class="label">رصيد آخر المدة</span><b id="mClose">—</b></div>
+      <div class="metric"><span class="label">عدد الحركات</span><b id="mCount">—</b></div>
+    </div>
+    <div class="wrap"><table>
+      <thead><tr><th>التاريخ</th><th>القيد</th><th>الوصف</th><th>النوع</th><th>مدين</th><th>دائن</th><th>الرصيد</th></tr></thead>
+      <tbody id="stmtRows"><tr><td colspan="7" class="muted">اختر الفترة ثم عرض</td></tr></tbody>
+    </table></div>
+  </section>
+  <section class="panel" id="opsPanel" hidden>
+    <div class="filters noprint">
+      <div class="field"><label for="opsFrom">من</label><input id="opsFrom" type="date" /></div>
+      <div class="field"><label for="opsTo">إلى</label><input id="opsTo" type="date" /></div>
+      <div class="field"><label for="opsKind">النوع</label>
+        <select id="opsKind"><option value="">الكل</option><option value="invoice_payment">فواتير</option><option value="other_income">إيرادات أخرى</option><option value="cash_expense">مصروفات</option><option value="shift">ورديات</option></select>
+      </div>
+      <div class="field"><label for="opsMethod">الدفع</label>
+        <select id="opsMethod"><option value="">الكل</option><option value="cash">نقدي</option><option value="card">بطاقة</option><option value="transfer">تحويل</option></select>
+      </div>
+      <div class="field"><label for="opsQ">بحث</label><input id="opsQ" type="search" /></div>
+      <div class="field"><label>&nbsp;</label><button class="btn btn-primary" type="button" id="btnOpsLoad">عرض</button></div>
+    </div>
+    <div id="opsSummary" class="ops-summary"></div>
+    <div class="wrap"><table>
+      <thead><tr><th>التاريخ</th><th>النوع</th><th>المرجع</th><th>الطرف</th><th>الوصف</th><th>الطريقة</th><th>المنفّذ</th><th>المبلغ</th><th>الاتجاه</th></tr></thead>
+      <tbody id="opsRows"><tr><td colspan="9" class="muted">—</td></tr></tbody>
+    </table></div>
+  </section>
+</div></main></div>
+<script src="../../assets/js/i18n.js"></script>
+<script src="../../assets/js/api.js"></script>
+<script src="../../assets/js/print.js"></script>
+<script src="../../assets/js/nav.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const money=v=>Number(v||0).toFixed(2);
+const day=d=>d?String(d).slice(0,10):'—';
+const dt=d=>{try{return new Date(d).toLocaleString('ar-EG-u-nu-latn',{dateStyle:'short',timeStyle:'short'})}catch{return String(d||'—')}};
+function msg(t,err){const el=$('msg');el.textContent=t||'';el.classList.toggle('error',!!err);el.classList.toggle('ok',!!t&&!err)}
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+const REF={payment:'تحصيل/استرداد',invoice_issue:'إصدار فاتورة',invoice_void:'إلغاء فاتورة',payroll_payment:'صرف مرتبات',other_income:'إيراد آخر',cash_expense:'مصروف خزنة',manual:'قيد يدوي',shift:'وردية',invoice_payment:'فاتورة',pharmacy_sale:'بيع صيدلية'};
+const METHOD={cash:'نقدي',card:'بطاقة',transfer:'تحويل'};
+const FLOW={in:'وارد',out:'صادر',neutral:'—'};
+let lastStatement=null,lastOps=[];
+(function(){const n=new Date(),to=n.toISOString().slice(0,10),from=new Date(n.getFullYear(),n.getMonth(),1).toISOString().slice(0,10);
+$('from').value=from;$('to').value=to;$('opsFrom').value=from;$('opsTo').value=to})();
+function showTab(w){const L=w==='ledger';$('tabLedger').setAttribute('aria-selected',String(L));$('tabOps').setAttribute('aria-selected',String(!L));$('ledgerPanel').hidden=!L;$('opsPanel').hidden=L;if(!L)loadOps().catch(e=>msg(e.message||'فشل',true))}
+$('tabLedger').onclick=()=>showTab('ledger');$('tabOps').onclick=()=>showTab('ops');
+async function loadStatement(){msg('');const from=$('from').value,to=$('to').value,q=($('qLedger').value||'').trim().toLowerCase(),flow=$('flowFilter').value;
+const p=new URLSearchParams();if(from)p.set('from',from);if(to)p.set('to',to);
+const data=await api('/accounting/accounts/1100/statement?'+p);lastStatement=data;
+let lines=data.lines||[];
+if(q)lines=lines.filter(l=>String(l.description||'').toLowerCase().includes(q)||String(l.entryNumber||'').toLowerCase().includes(q));
+if(flow==='in')lines=lines.filter(l=>Number(l.debit)>0);if(flow==='out')lines=lines.filter(l=>Number(l.credit)>0);
+$('mOpen').textContent=money(data.openingBalance)+' ج.م';$('mIn').textContent=money(data.totalDebit)+' ج.م';$('mOut').textContent=money(data.totalCredit)+' ج.م';$('mClose').textContent=money(data.closingBalance)+' ج.م';$('mCount').textContent=String(lines.length);
+const body=$('stmtRows');body.replaceChildren();
+if(!lines.length){body.innerHTML='<tr><td colspan="7" class="muted">لا توجد حركات</td></tr>';return}
+for(const l of lines){const tr=document.createElement('tr');const type=REF[l.referenceType]||l.referenceType||'—';
+tr.innerHTML=`<td>${day(l.entryDate)}</td><td>${esc(l.entryNumber||'—')}</td><td>${esc(l.description||'—')}</td><td><span class="badge">${esc(type)}</span></td><td class="num cr">${Number(l.debit)?money(l.debit):'—'}</td><td class="num db">${Number(l.credit)?money(l.credit):'—'}</td><td class="num"><strong>${money(l.balance)}</strong></td>`;body.append(tr)}
+msg(`تم تحميل ${lines.length} حركة — رصيد ختامي ${money(data.closingBalance)} ج.م`)}
+async function loadOps(){msg('');const p=new URLSearchParams();if($('opsFrom').value)p.set('from',$('opsFrom').value);if($('opsTo').value)p.set('to',$('opsTo').value);if($('opsKind').value)p.set('type',$('opsKind').value);if($('opsMethod').value)p.set('method',$('opsMethod').value);if($('opsQ').value.trim())p.set('q',$('opsQ').value.trim());p.set('limit','500');
+const list=await api('/cashbox/operations?'+p).catch(()=>[]);lastOps=Array.isArray(list)?list:[];
+let inS=0,outS=0,cIn=0,cOut=0;for(const o of lastOps){const a=Number(o.amount)||0;if(o.flow==='in'){inS+=a;if(o.method==='cash')cIn+=a}else if(o.flow==='out'){outS+=a;if(o.method==='cash')cOut+=a}}
+$('opsSummary').innerHTML=`<div class="card"><span>وارد</span><strong class="cr">${money(inS)}</strong></div><div class="card"><span>صادر</span><strong class="db">${money(outS)}</strong></div><div class="card"><span>صافي</span><strong>${money(inS-outS)}</strong></div><div class="card"><span>نقدي وارد</span><strong>${money(cIn)}</strong></div><div class="card"><span>نقدي صادر</span><strong>${money(cOut)}</strong></div><div class="card"><span>العدد</span><strong>${lastOps.length}</strong></div>`;
+const body=$('opsRows');body.replaceChildren();
+if(!lastOps.length){body.innerHTML='<tr><td colspan="9" class="muted">لا توجد عمليات</td></tr>';return}
+for(const o of lastOps){const tr=document.createElement('tr');const fc=o.flow==='in'?'in':o.flow==='out'?'out':'';
+tr.innerHTML=`<td>${dt(o.createdAt)}</td><td>${esc(REF[o.type]||o.type||'—')}</td><td>${esc(o.reference||o.receiptNumber||'—')}</td><td>${esc(o.counterparty||'—')}</td><td>${esc(o.description||'—')}</td><td>${METHOD[o.method]||o.method||'—'}</td><td>${esc(o.actorName||'—')}</td><td class="num"><strong>${money(o.amount)}</strong></td><td><span class="badge ${fc}">${FLOW[o.flow]||'—'}</span></td>`;body.append(tr)}
+msg(`تم تحميل ${lastOps.length} عملية`)}
+function printStatement(){if(!lastStatement){msg('اعرض الكشف أولاً',true);return}
+const d=lastStatement;const hospital=(session.user&&(session.user.branchName||session.user.hospitalName))||'المستشفى التخصصي';
+const userName=(session.user&&session.user.fullName)||'';const period=`${d.from||'البداية'} ← ${d.to||'اليوم'}`;
+let rows='';for(const l of(d.lines||[])){rows+=`<tr><td>${day(l.entryDate)}</td><td>${esc(l.entryNumber||'')}</td><td>${esc(l.description||'')}</td><td>${Number(l.debit)?money(l.debit):''}</td><td>${Number(l.credit)?money(l.credit):''}</td><td><strong>${money(l.balance)}</strong></td></tr>`}
+if(!rows)rows='<tr><td colspan="6">لا توجد حركات</td></tr>';
+const body=`<div class="head"><div><div class="brand">${esc(hospital)}</div><div class="sub">كشف حساب الخزنة — الصندوق (1100)</div></div><div class="meta"><div>الفترة: ${esc(period)}</div><div>طباعة: ${new Date().toLocaleString('ar-EG-u-nu-latn')}</div><div>بواسطة: ${esc(userName)}</div></div></div>
+<h2>ملخص</h2><table><tr><th>أول المدة</th><th>وارد</th><th>صادر</th><th>آخر المدة</th></tr>
+<tr><td>${money(d.openingBalance)}</td><td>${money(d.totalDebit)}</td><td>${money(d.totalCredit)}</td><td>${money(d.closingBalance)}</td></tr></table>
+<h2>التفاصيل</h2><table><thead><tr><th>التاريخ</th><th>القيد</th><th>الوصف</th><th>مدين</th><th>دائن</th><th>الرصيد</th></tr></thead><tbody>${rows}</tbody></table>
+<div class="foot" style="margin-top:32px;display:flex;gap:24px"><div style="flex:1;text-align:center">أمين الخزنة<br><br>________</div><div style="flex:1;text-align:center">المحاسب<br><br>________</div><div style="flex:1;text-align:center">المدير المالي<br><br>________</div></div>`;
+if(window.HospitalPrint&&HospitalPrint.openPrintWindow)HospitalPrint.openPrintWindow('كشف حساب الخزنة',body);
+else{const w=window.open('','_blank','width=900,height=1000');w.document.write('<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>كشف</title><style>body{font-family:Tahoma;padding:16px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #ccc;padding:6px;text-align:right}th{background:#E6F0FD}.head{display:flex;justify-content:space-between;border-bottom:2px solid #0A63D1;margin-bottom:16px}.brand{font-weight:700;color:#0A63D1}</style></head><body>'+body+'</body></html>');w.document.close();setTimeout(()=>w.print(),300)}}
+$('btnLoad').onclick=()=>loadStatement().catch(e=>msg(e.message||'فشل',true));
+$('btnRefresh').onclick=()=>{if($('opsPanel').hidden)loadStatement().catch(e=>msg(e.message||'فشل',true));else loadOps().catch(e=>msg(e.message||'فشل',true))};
+$('btnPrint').onclick=printStatement;$('btnOpsLoad').onclick=()=>loadOps().catch(e=>msg(e.message||'فشل',true));
+['from','to','flowFilter'].forEach(id=>$(id).onchange=()=>loadStatement().catch(()=>{}));
+$('qLedger').oninput=()=>{clearTimeout(window.__st);window.__st=setTimeout(()=>loadStatement().catch(()=>{}),280)};
+loadStatement().catch(e=>msg(e.message||'فشل تحميل الكشف',true));
+</script>
+</body>
+</html>
