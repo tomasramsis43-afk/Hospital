@@ -80,9 +80,9 @@
   --font-en: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
   --font-family: var(--font-ar);
   --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "IBM Plex Sans Arabic", "Segoe UI", sans-serif;
-  --weight-regular: 400;
-  --weight-medium: 500;
-  --weight-semibold: 600;
+  --weight-regular: 600;
+  --weight-medium: 600;
+  --weight-semibold: 700;
   --weight-bold: 700;
 
   /* Radius */
