@@ -36,6 +36,14 @@
     .badge-final { background: var(--color-accent-soft); color: var(--color-accent); }
     .badge-verified { background: var(--color-success-soft); color: var(--color-success); }
     .mini { padding: 4px 10px; font-size: 0.78rem; border-radius: 8px; border: 1px solid var(--color-border); background: var(--color-surface); cursor: pointer; }
+    .crit-box { background: var(--color-danger-soft, #fdecec); border: 1px solid var(--color-danger); border-radius: var(--card-radius); padding: var(--space-3) var(--space-4); margin-bottom: var(--space-4); }
+    .crit-box .crit-title { color: var(--color-danger); font-weight: 800; margin-bottom: 6px; }
+    .crit-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 4px 0; font-size: 0.85rem; }
+    .hist-filters { display: grid; grid-template-columns: 1.4fr 1fr 1fr auto; gap: 6px; margin-bottom: 10px; }
+    .hist-filters input { padding: 7px 8px; border: 1px solid var(--color-border); border-radius: 8px; font: inherit; background: var(--color-bg); color: var(--color-text-primary); width: 100%; }
+    .hist-row { padding: 8px 0; border-bottom: 1px solid var(--color-border); font-size: 0.85rem; }
+    .badge-rejected { background: var(--color-danger-soft, #fdecec); color: var(--color-danger); }
+    @media (max-width: 900px) { .hist-filters { grid-template-columns: 1fr 1fr; } }
     @media (max-width: 900px) { .lab-grid { grid-template-columns: 1fr; } .test-row { grid-template-columns: 1fr 1fr; } }
   </style>
   <link rel="stylesheet" href="../../assets/css/theme.css" />
@@ -46,6 +54,7 @@
     <main class="main-content">
       <div class="page-content">
         <p class="message" id="message" role="status"></p>
+        <div class="crit-box" id="critBox" hidden></div>
         <div class="lab-grid">
           <div>
             <section class="panel">
@@ -74,6 +83,10 @@
                 <button class="btn" id="catalogNew" type="button">تعريف تحليل جديد</button>
               </div>
               <div class="actions">
+                <select id="panelPick" aria-label="باقة تحاليل"></select>
+                <button class="btn" id="panelNew" type="button">تعريف باقة جديدة</button>
+              </div>
+              <div class="actions">
                 <button class="btn" id="addTest" type="button">إضافة فحص</button>
                 <button class="btn btn-primary" id="saveResult" type="button">حفظ النتيجة</button>
               </div>
@@ -82,6 +95,17 @@
             <section class="panel" id="resultsPanel" hidden>
               <div class="panel-title"><span>نتائج المريض</span><button class="mini" id="printResultsBtn" type="button">طباعة آخر نتيجة</button></div>
               <div id="resultList"></div>
+            </section>
+
+            <section class="panel" id="historyPanel">
+              <div class="panel-title"><span>سجل النتائج</span></div>
+              <div class="hist-filters">
+                <input id="histPatient" placeholder="اسم المريض أو رقم الملف" aria-label="المريض" />
+                <input id="histBarcode" placeholder="الباركود" aria-label="الباركود" />
+                <input id="histFrom" type="date" aria-label="من تاريخ" />
+                <button class="mini" id="histSearch" type="button">بحث</button>
+              </div>
+              <div id="histList"><div class="muted">ابحث بالمريض أو الباركود أو التاريخ.</div></div>
             </section>
 
             <section class="panel" id="emptyPanel">
@@ -133,6 +157,40 @@
       ]);
       renderOrders();
       renderSamples();
+      await loadCritical();
+    }
+
+    // ---------- Critical results awaiting acknowledgement ----------
+    async function loadCritical() {
+      let list = [];
+      try { list = await api('/lab/critical/pending'); } catch (e) { return; }
+      const box = $('critBox');
+      box.hidden = !list.length;
+      if (!list.length) return;
+      box.replaceChildren(el('div', 'crit-title', `⚠ نتائج حرجة بانتظار تسجيل البلاغ (${list.length})`));
+      for (const c of list) {
+        const row = el('div', 'crit-row');
+        const items = c.items.map((i) => `${i.name} ${i.value}`).join('، ');
+        row.append(el('span', null, `${c.patientName} · ${c.mrn || ''} — ${items}`));
+        const ack = el('button', 'mini', 'تسجيل استلام البلاغ');
+        ack.type = 'button';
+        ack.disabled = !canWork;
+        ack.addEventListener('click', () => HospitalEdit.open({
+          title: 'تسجيل استلام بلاغ نتيجة حرجة', saveLabel: 'تسجيل',
+          message: `${c.patientName}: ${items}`,
+          fields: [
+            { name: 'notifiedName', label: 'اسم من استلم البلاغ (الطبيب/التمريض)', required: true, maxLength: 150 },
+            { name: 'note', label: 'ملاحظة', maxLength: 500 }
+          ],
+          onSave: async (v) => {
+            await api(`/lab/critical/${c.resultId}/ack`, { notifiedName: v.notifiedName, note: v.note || undefined });
+            notify('تم تسجيل استلام البلاغ');
+            await loadCritical();
+          }
+        }));
+        row.append(ack);
+        box.append(row);
+      }
     }
 
     function renderOrders() {
@@ -176,6 +234,21 @@
       sampleBox.replaceChildren();
       if (currentSample) {
         sampleBox.append(el('div', 'muted', `العينة: ${currentSample.barcode} · ${currentSample.sampleType} · ${new Date(currentSample.receivedAt).toLocaleString('ar-EG-u-nu-latn')}`));
+        const reject = el('button', 'mini', 'رفض العينة');
+        reject.type = 'button';
+        reject.disabled = !canWork;
+        reject.addEventListener('click', () => HospitalEdit.open({
+          title: 'رفض العينة', saveLabel: 'رفض العينة',
+          message: 'تبقى العينة المرفوضة في السجل، ويُعاد سحب عينة جديدة على نفس الطلب دون رسوم.',
+          fields: [{ name: 'reason', label: 'سبب الرفض (متجلطة، كمية غير كافية…)', required: true, maxLength: 300 }],
+          onSave: async (v) => {
+            await api(`/lab/samples/${currentSample.id}/reject`, { reason: v.reason });
+            notify('تم رفض العينة — اسحب عينة جديدة واستلمها على نفس الطلب');
+            await load();
+            await selectOrder({ ...order, status: 'in_progress' });
+          }
+        }));
+        sampleBox.append(reject);
       } else {
         const receive = el('button', 'btn', 'استلام العينة');
         receive.type = 'button';
@@ -261,6 +334,53 @@
         row.querySelectorAll('input')[3].placeholder = 'يُحدد عند الحفظ';
       }
       $('catalogPick').value = '';
+    }
+
+    let labPanels = [];
+    async function loadPanels() {
+      if (!canWork) return;
+      labPanels = await api('/lab/panels');
+      $('panelPick').replaceChildren(new Option('إضافة باقة…', ''),
+        ...labPanels.map((p) => new Option(`${p.name} (${p.tests.length})`, p.id)));
+    }
+
+    function addFromPanel() {
+      const panel = labPanels.find((p) => String(p.id) === $('panelPick').value);
+      if (!panel) return;
+      for (const row of Array.from($('testRows').children)) if (!row.querySelectorAll('input')[1].value) row.remove();
+      for (const test of panel.tests) {
+        for (const item of test.items) {
+          addTestRow(item.name);
+          const row = $('testRows').lastElementChild;
+          row.dataset.code = `T${test.id}`;
+          row.querySelectorAll('input')[2].value = item.unit || '';
+          row.querySelectorAll('input')[3].placeholder = 'يُحدد عند الحفظ';
+        }
+      }
+      $('panelPick').value = '';
+    }
+
+    // One test name per line; names must exist in the catalogue.
+    function definePanel() {
+      HospitalEdit.open({
+        title: 'تعريف باقة', saveLabel: 'حفظ الباقة',
+        message: 'اكتب اسم الباقة (مثل وظائف كبد) ثم اسم تحليل من الدليل في كل سطر.',
+        fields: [
+          { name: 'name', label: 'اسم الباقة', required: true },
+          { name: 'lines', label: 'التحاليل', type: 'textarea', required: true, maxLength: 4000 }
+        ],
+        onSave: async (v) => {
+          const testIds = [];
+          for (const name of v.lines.split('\n').map((l) => l.trim()).filter(Boolean)) {
+            const t = labCatalog.find((x) => x.name === name);
+            if (!t) throw new Error(`التحليل غير موجود في الدليل: ${name}`);
+            testIds.push(t.id);
+          }
+          await api('/lab/panels', { name: v.name, testIds });
+          await loadPanels();
+          notify('تم حفظ الباقة');
+        }
+      });
     }
 
     // One line per item: name | unit | low | high | critical low | critical high | sex (m/f)
@@ -377,8 +497,47 @@
     $('addTest').addEventListener('click', () => addTestRow());
     $('catalogPick').addEventListener('change', addFromCatalog);
     $('catalogNew').addEventListener('click', defineTest);
+    $('panelPick').addEventListener('change', addFromPanel);
+    $('panelNew').addEventListener('click', definePanel);
+    $('histSearch').addEventListener('click', (e) => run(e.currentTarget, searchHistory));
     $('saveResult').addEventListener('click', (e) => run(e.currentTarget, saveResult));
+    // ---------- Result history ----------
+    async function searchHistory() {
+      const q = new URLSearchParams();
+      if ($('histPatient').value.trim()) q.set('patient', $('histPatient').value.trim());
+      if ($('histBarcode').value.trim()) q.set('barcode', $('histBarcode').value.trim());
+      if ($('histFrom').value) q.set('from', $('histFrom').value);
+      const list = await api(`/lab/results?${q.toString()}`);
+      $('histList').replaceChildren(...(list.length ? list.map((r) => {
+        const row = el('div', 'hist-row');
+        const head = el('div');
+        head.append(el('strong', null, `${r.patientName} · ${r.mrn || ''}`),
+          el('span', `badge badge-${r.status}`, r.status === 'verified' ? 'معتمدة' : 'نهائية'));
+        head.lastChild.style.marginInlineStart = '8px';
+        if (r.critical) head.append(el('span', 'critical', ' ⚠ حرجة'));
+        const who = [`الباركود: ${r.barcode || '—'}`, r.receivedBy && `استلم: ${r.receivedBy}`, r.enteredBy && `أدخل: ${r.enteredBy}`, r.verifiedBy && `اعتمد: ${r.verifiedBy}`]
+          .filter(Boolean).join(' · ');
+        row.append(head, el('div', 'muted', `${new Date(r.enteredAt).toLocaleString('ar-EG-u-nu-latn')} · نسخة ${r.version}`), el('div', 'muted', who));
+        if (r.status === 'verified') {
+          const print = el('button', 'mini', 'طباعة التقرير');
+          print.type = 'button';
+          print.addEventListener('click', () => run(print, async () => {
+            const rep = await api(`/lab/results/${r.id}/report`);
+            const x = rep.reports[0];
+            HospitalPrint.printLabResult({ sample: { barcode: x.barcode || '', id: null },
+              result: { id: x.resultId, version: x.version, tests: x.tests, enteredAt: x.enteredAt, verifiedAt: x.verifiedAt, status: 'verified' } },
+              { id: x.orderId, patientName: rep.patient.name, mrn: rep.patient.mrn }, null);
+          }));
+          row.append(print);
+        } else {
+          row.append(el('div', 'muted', 'غير معتمدة — الطباعة معطلة حتى الاعتماد'));
+        }
+        return row;
+      }) : [el('div', 'muted', 'لا توجد نتائج مطابقة')]));
+    }
+
     function printResult(r) {
+      if (r.status !== 'verified') return notify('النتيجة غير معتمدة — اعتمدها أولاً قبل الطباعة', true);
       const order = selected && selected.id === r.orderId ? selected : { ...(selected || {}), id: r.orderId };
       try { HospitalPrint.printLabResult({ sample: { barcode: r.barcode || '', id: r.sampleId }, result: r }, order, null); }
       catch (e) { notify(e.message, true); }
@@ -393,13 +552,14 @@
       $('saveResult').disabled = true;
       $('addTest').disabled = true;
       $('catalogNew').disabled = true;
+      $('panelNew').disabled = true;
     }
     if (!session.token) session.logout();
 
     i18n.ready.then(() => {
       initTheme(null);
       document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
-      return Promise.all([load(), loadCatalog()]);
+      return Promise.all([load(), loadCatalog(), loadPanels()]);
     }).catch((err) => notify(err.message, true));
   </script>
 </body>
