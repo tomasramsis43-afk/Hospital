@@ -276,6 +276,45 @@
       }
     }
 
+    function shiftTiles(s) {
+      const wrap = Object.assign(document.createElement('div'), { id: 'shiftTiles' });
+      wrap.style.cssText = 'grid-column:1/-1;width:100%;flex-basis:100%;display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin:0 0 12px';
+      const tiles = [['المفروض في الدرج', s.expectedBalance], ['نقدي', s.collected?.cash], ['بطاقة', s.collected?.card],
+        ['تحويل', s.collected?.transfer], [`إجمالي المحصل (${s.collected?.paymentsCount || 0} عملية)`, s.collected?.total]];
+      wrap.append(...tiles.map(([label, value]) => {
+        const tile = document.createElement('div');
+        tile.style.cssText = 'border:1px solid var(--border, #ddd);border-radius:12px;padding:10px';
+        const number = Object.assign(document.createElement('strong'), { textContent: money(value) });
+        number.style.cssText = 'display:block;font-size:1.35rem';
+        tile.append(Object.assign(document.createElement('span'), { className: 'muted', textContent: label }), number);
+        return tile;
+      }));
+      return wrap;
+    }
+
+    // 5: income, expense and deposit open in their own window. Not a native modal, so toasts stay visible.
+    function setupCashboxWindow() {
+      const panel = $('cashboxPanel');
+      const back = Object.assign(document.createElement('div'), { id: 'cbWindow' });
+      back.style.cssText = 'display:none;position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.45);overflow:auto;padding:24px 12px';
+      const box = document.createElement('div');
+      box.style.cssText = 'max-width:520px;margin:auto;background:#fff;color:#111;border-radius:14px;padding:8px';
+      const close = Object.assign(document.createElement('button'), { type: 'button', className: 'btn', textContent: 'إغلاق ✕' });
+      const hide = () => { back.style.display = 'none'; };
+      close.addEventListener('click', hide);
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !document.querySelector('dialog[open]')) hide(); });
+      const launch = Object.assign(document.createElement('div'), { className: 'actions', id: 'cbLaunch' });
+      for (const [tab, label] of [['income', 'تحصيل إيراد آخر'], ['expense', 'طلب صرف'], ['deposit', 'توريد']]) {
+        const button = Object.assign(document.createElement('button'), { type: 'button', className: 'btn', textContent: label });
+        button.addEventListener('click', () => { cbTab(tab); back.style.display = 'block'; });
+        launch.append(button);
+      }
+      panel.before(launch);
+      box.append(close, panel);
+      back.append(box);
+      document.body.append(back);
+    }
+
     function renderShift() {
       const box = $('shiftBox');
       box.replaceChildren();
@@ -286,6 +325,7 @@
         ? `الرصيد الحالي في الخزنة: ${money(shift.cashBalance ?? shift.branchCashBalance ?? branchCashBalance ?? shift.expectedBalance)} ج.م`
         : `الرصيد الحالي في الخزنة: ${money(branchCashBalance)} ج.م`;
       if (shift) {
+        box.append(shiftTiles(shift));
         box.append(
           kv('الحالة', 'مفتوحة'),
           kv('رصيد التسليم المتوقع', `${money(shift.handoverExpectedBalance)} ج.م`),
@@ -296,8 +336,6 @@
             Number(shift.openingVariance) !== 0
           )] : []),
           kv('الرصيد الحالي في الخزنة — كل العمليات النقدية', `${money(shift.cashBalance ?? shift.branchCashBalance ?? branchCashBalance ?? shift.expectedBalance)} ج.م`, true),
-          kv('محصّل هذه الوردية', `${money(shift.collected?.total)} ج.م · ${shift.collected?.paymentsCount || 0} عملية`, true),
-          kv('نقدي / بطاقة / تحويل', `${money(shift.collected?.cash)} / ${money(shift.collected?.card)} / ${money(shift.collected?.transfer)}`),
           kv('استردادات', `${money(shift.collected?.refunds)} ج.م`),
           kv('إيرادات أخرى', `${money(shift.otherIncome?.total)} ج.م · ${shift.otherIncome?.count || 0} إيصال`),
           kv('مصروفات معتمدة', `${money(shift.expenses?.approved)} ج.م`),
@@ -387,6 +425,12 @@
         meta.className = 'muted';
         meta.textContent = `${inv.invoiceNumber} · ${inv.patientMrn || ''} · ${new Date(inv.sentAt || inv.createdAt).toLocaleString('ar-EG-u-nu-latn')}`;
         info.append(title, meta);
+        const minutes = Math.floor((Date.now() - new Date(inv.sentAt || inv.createdAt)) / 60000);
+        if (inv.status === 'sent' && minutes >= 0) {
+          const wait = Object.assign(document.createElement('div'), { textContent: `منتظر ${minutes < 60 ? `${minutes} دقيقة` : `${Math.floor(minutes / 60)} ساعة`}` });
+          wait.style.cssText = `font-size:.85em;color:${minutes >= 15 ? '#b42318' : '#667085'}`;
+          info.append(wait);
+        }
         const right = document.createElement('div');
         right.style.textAlign = 'end';
         const amount = document.createElement('div');
@@ -824,6 +868,7 @@
         if ($('statusFilter').value.startsWith('sent')) loadInvoices().catch(() => {});
       }, 10000);
       return Promise.all([loadShift(), loadInvoices(), loadCancelRequests()])
+        .then(() => { if (canCashbox) setupCashboxWindow(); })
         .then(() => canCashbox ? loadCashbox().catch((err) => notify(err.message, true)) : null);
     }).catch((err) => notify(err.message, true));
   </script>
