@@ -10,6 +10,7 @@ const ledger = require('../modules/ledger/ledger.service');
 const hr = require('../modules/hr/hr.service');
 const employeeFiles = require('../modules/hr/employee-files.service');
 const leaves = require('../modules/hr/leaves.service');
+const payrollAdjustments = require('../modules/hr/payroll-adjustments.service');
 const shifts = require('../modules/hr/shifts.service');
 const organization = require('../modules/organization/organization.service');
 const approvals = require('../modules/approvals/approval.service');
@@ -195,6 +196,18 @@ function registerAdminRoutes(r) {
   }));
   r.get('/hr/payroll', authenticate, requirePermission('hr:read'), wrap(async (req, res) => {
     res.json(await hr.listPayrollRuns(req.user));
+  }));
+  r.get('/hr/payroll-adjustments/kinds', authenticate, requirePermission('hr:read'), wrap(async (req, res) => {
+    res.json(Object.entries(payrollAdjustments.KINDS).map(([id, name]) => ({ id, name, isDeduction: id === 'penalty' })));
+  }));
+  r.get('/hr/payroll-adjustments', authenticate, requirePermission('hr:read'), wrap(async (req, res) => {
+    res.json(await payrollAdjustments.listAdjustments(req.user, { year: req.query.year, month: req.query.month }));
+  }));
+  r.post('/hr/payroll-adjustments', authenticate, requirePermission('hr:manage'), validate('payrollAdjustment'), wrap(async (req, res) => {
+    res.status(201).json(await payrollAdjustments.addAdjustment(req.body, req.user));
+  }));
+  r.delete('/hr/payroll-adjustments/:id', authenticate, requirePermission('hr:manage'), intParam, wrap(async (req, res) => {
+    res.json(await payrollAdjustments.voidAdjustment(req.params.id, req.user));
   }));
   r.get('/hr/payroll/:id', authenticate, requirePermission('hr:read'), intParam, wrap(async (req, res) => {
     res.json(await hr.getPayrollRun(req.params.id, req.user));

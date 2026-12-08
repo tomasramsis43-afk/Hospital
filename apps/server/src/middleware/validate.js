@@ -191,6 +191,14 @@ const schemas = {
     type: z.enum(['percent', 'fixed', 'none']), value: z.coerce.number().min(0).max(1000000).default(0), reason: text(300)
   }).refine((d) => d.type !== 'percent' || d.value <= 100, { message: 'النسبة لا تزيد عن 100%', path: ['value'] }),
   serviceOpenPricing: z.object({ priceMode: z.enum(['fixed', 'open']), minPrice: optional(money), maxPrice: optional(money), reason: text(300) }),
+  payrollAdjustment: z.object({
+    employeeId: id,
+    year: z.coerce.number().int().min(2020).max(2100),
+    month: z.coerce.number().int().min(1).max(12),
+    kind: z.enum(['allowance', 'bonus', 'overtime', 'penalty']),
+    amount: money,
+    note: optional(text(300))
+  }),
   serviceVat: z.object({ vatRate: z.number().min(0).max(100), reason: text(300) }),
   payment: z.object({ amount: money, method, bookReceiptNumber: text(60) }),
   voidInvoice: z.object({ reason: text(500) }),

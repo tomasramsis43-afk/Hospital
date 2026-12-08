@@ -558,7 +558,7 @@ async function markAbsent(employeeId, user, notes = null) {
 
 /**
  * Generate/rebuild draft payroll for year-month.
- * Gross = base salary. Deductions = absence + employee social insurance + income tax (Egyptian rules,
+ * Gross = base salary + variable pay (allowance, bonus, overtime). Deductions = absence + penalty + employee social insurance + income tax (Egyptian rules,
  * see core/egypt/payrollRules.js). Net = gross - deductions. Present = status present with check-in.
  */
 async function generatePayroll({ year, month, workingDays = 30 }, user) {
@@ -591,6 +591,15 @@ async function generatePayroll({ year, month, workingDays = 30 }, user) {
     }
     const emps = await client.query(
       `SELECT * FROM employees WHERE branch_id = $1 AND is_active = true`, [branchOf(user)]);
+    // Variable pay entered for this period: earnings add to the month's pay, penalties take from it.
+    const adjRows = await client.query(
+      `SELECT employee_id,
+              COALESCE(SUM(amount) FILTER (WHERE kind IN ('allowance','bonus','overtime')), 0) AS earnings,
+              COALESCE(SUM(amount) FILTER (WHERE kind = 'penalty'), 0) AS penalty
+         FROM payroll_adjustments
+        WHERE branch_id = $1 AND period_year = $2 AND period_month = $3 AND voided_at IS NULL
+        GROUP BY employee_id`, [branchOf(user), y, m]);
+    const adjByEmployee = new Map(adjRows.rows.map((r) => [r.employee_id, r]));
     let totalGross = 0;
     let totalDed = 0;
     let totalNet = 0;
@@ -612,21 +621,27 @@ async function generatePayroll({ year, month, workingDays = 30 }, user) {
       const base = Number(e.base_salary) || 0;
       // If no attendance recorded, assume full month (avoid zeroing everyone before attendance use)
       const ratio = (presentDays + absentDays + leaveDays) === 0 ? 1 : Math.min(1, (presentDays + leaveDays) / wd);
-      const earned = egyptPayroll.round2(base * ratio);
-      const absenceDeduction = egyptPayroll.round2(base - earned);
+      const attendanceEarned = egyptPayroll.round2(base * ratio);
+      const adj = adjByEmployee.get(e.id);
+      const variablePay = egyptPayroll.round2(Number(adj?.earnings) || 0);
+      // A penalty can never take more than the employee earned this month.
+      const penaltyDeduction = egyptPayroll.round2(Math.min(Number(adj?.penalty) || 0, attendanceEarned + variablePay));
+      const earned = egyptPayroll.round2(attendanceEarned + variablePay - penaltyDeduction);
+      const absenceDeduction = egyptPayroll.round2(base - attendanceEarned);
+      // Insurance is on the basic wage only; variable pay is taxable but not insurable.
       const { insuranceEmployee, insuranceEmployer, incomeTax } = egyptPayroll.calculate({ base, earned, insured: e.is_insured !== false });
-      const gross = egyptPayroll.round2(base);
-      const deductions = egyptPayroll.round2(absenceDeduction + insuranceEmployee + incomeTax);
+      const gross = egyptPayroll.round2(base + variablePay);
+      const deductions = egyptPayroll.round2(absenceDeduction + penaltyDeduction + insuranceEmployee + incomeTax);
       const net = egyptPayroll.round2(gross - deductions);
       totalGross += gross;
       totalDed += deductions;
       totalNet += net;
       await client.query(
         `INSERT INTO payroll_lines (run_id, employee_id, base_salary, present_days, absent_days, gross, deductions, net,
-           absence_deduction, insurance_employee, insurance_employer, income_tax)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+           absence_deduction, insurance_employee, insurance_employer, income_tax, variable_pay, penalty_deduction)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
         [runId, e.id, base, presentDays, absentDays, gross, deductions, net,
-          absenceDeduction, insuranceEmployee, insuranceEmployer, incomeTax]
+          absenceDeduction, insuranceEmployee, insuranceEmployer, incomeTax, variablePay, penaltyDeduction]
       );
     }
     const { rows } = await client.query(
@@ -670,7 +685,8 @@ async function getPayrollRun(id, user) {
         presentDays: l.present_days, absentDays: l.absent_days,
         gross: Number(l.gross), deductions: Number(l.deductions), net: Number(l.net),
         absenceDeduction: Number(l.absence_deduction), insuranceEmployee: Number(l.insurance_employee),
-        insuranceEmployer: Number(l.insurance_employer), incomeTax: Number(l.income_tax)
+        insuranceEmployer: Number(l.insurance_employer), incomeTax: Number(l.income_tax),
+        variablePay: Number(l.variable_pay), penaltyDeduction: Number(l.penalty_deduction)
       }))
     };
   });
@@ -694,14 +710,16 @@ async function approvePayroll(id, user) {
       throw new AppError(ErrorCodes.CONFLICT, 'مسير غير متوازن: الإجمالي لا يساوي الصافي والاستقطاعات', 409);
     }
     const parts = (await client.query(
-      `SELECT COALESCE(SUM(absence_deduction),0) AS absence, COALESCE(SUM(insurance_employee + income_tax),0) AS withheld,
+      `SELECT COALESCE(SUM(absence_deduction),0) AS absence, COALESCE(SUM(penalty_deduction),0) AS penalty,
+              COALESCE(SUM(insurance_employee + income_tax),0) AS withheld,
               COALESCE(SUM(insurance_employer),0) AS employer
          FROM payroll_lines WHERE run_id = $1`, [id])).rows[0];
     const absence = money(parts.absence);
+    const penalty = money(parts.penalty);
     const withheld = money(parts.withheld);
     const employer = money(parts.employer);
-    // Salary expense is what was earned; absence is never an expense or a liability.
-    const expense = money(gross - absence);
+    // Salary expense is what was earned; absence and penalties are never an expense or a liability.
+    const expense = money(gross - absence - penalty);
     let journal = null;
     if (gross > 0) {
       const lines = [{ accountCode: '5300', debit: expense, memo: 'مصروف رواتب وأجور' }];
