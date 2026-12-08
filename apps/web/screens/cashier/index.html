@@ -98,6 +98,17 @@
                 <label for="payAmount">المبلغ المدفوع</label>
                 <input id="payAmount" inputmode="decimal" />
               </div>
+              <div class="field">
+                <label for="received">المستلم من المريض (نقدي)</label>
+                <input id="received" inputmode="decimal" autocomplete="off" />
+                <div class="actions" id="notes">
+                  <button class="btn" type="button" data-n="50">50</button>
+                  <button class="btn" type="button" data-n="100">100</button>
+                  <button class="btn" type="button" data-n="200">200</button>
+                  <button class="btn" type="button" data-n="0">مسح</button>
+                </div>
+                <strong id="change" aria-live="polite"></strong>
+              </div>
               <div class="actions" id="quickAmts" style="margin-top:6px">
                 <button class="btn" type="button" data-q="full">الكل</button>
                 <button class="btn" type="button" data-q="half">النصف</button>
@@ -470,6 +481,7 @@
       $('invoicePanel').hidden = false;
       $('invoiceNumber').textContent = inv.invoiceNumber;
       $('payAmount').value = money(inv.remaining ?? inv.total);
+      $('received').value = ''; $('change').textContent = '';
       $('bookReceipt').value = '';
       const details = $('invoiceDetails');
       details.replaceChildren();
@@ -613,12 +625,28 @@
     $('refreshInvoices').addEventListener('click', (e) => run(e.currentTarget, loadInvoices));
     $('statusFilter').addEventListener('change', () => run(null, loadInvoices));
     $('invoiceSearch')?.addEventListener('input', () => renderInvoiceRows());
+    // Change due: a helper only, the amount recorded is still the paid amount
+    function showChange() {
+      const got = Number($('received').value);
+      const diff = Math.round((got - Number($('payAmount').value)) * 100) / 100;
+      $('change').textContent = !got || Number.isNaN(diff) ? '' : diff >= 0 ? `الباقي للمريض: ${money(diff)}` : `ناقص: ${money(-diff)}`;
+    }
+    $('received').addEventListener('input', showChange);
+    $('payAmount').addEventListener('input', showChange);
+    $('notes').addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-n]');
+      if (!b) return;
+      const n = Number(b.dataset.n); // each tap adds one note
+      $('received').value = n ? String((Number($('received').value) || 0) + n) : '';
+      showChange();
+    });
     $('quickAmts').addEventListener('click', (e) => {
       const b = e.target.closest('button[data-q]');
       if (!b || !selected) return;
       const rem = Number(selected.remaining ?? selected.total) || 0;
       const v = b.dataset.q === 'full' ? rem : b.dataset.q === 'half' ? rem / 2 : Math.min(Number(b.dataset.q), rem);
       $('payAmount').value = money(v);
+      showChange();
     });
     document.addEventListener('keydown', (e) => {
       const tg = (e.target.tagName || '').toLowerCase();
