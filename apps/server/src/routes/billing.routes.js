@@ -78,6 +78,15 @@ function registerBillingRoutes(r) {
     const shift = await cashier.getCurrentShift(req.user);
     res.json({ shift, cashBalance: shift?.cashBalance ?? await cashier.getBranchCashBalance(req.user) });
   }));
+  r.get('/shifts/handovers', authenticate, requirePermission('shift:open'), wrap(async (req, res) => {
+    res.json(await cashier.listPendingHandovers(req.user));
+  }));
+  r.post('/shifts/handover', authenticate, requirePermission('shift:open'), idempotent, validate('shiftHandover'), wrap(async (req, res) => {
+    res.json(await cashier.submitHandover(req.body.countedBalance, req.user, req.body));
+  }));
+  r.post('/shifts/:id/receive', authenticate, requirePermission('shift:open'), intParam, idempotent, validate('shiftReceive'), wrap(async (req, res) => {
+    res.status(201).json(await cashier.receiveHandover(req.params.id, req.body.countedBalance, req.user, req.body));
+  }));
   r.get('/shifts', authenticate, requirePermission('shift:close'), wrap(async (req, res) => {
     res.json(await cashier.listOpenShifts(req.user));
   }));
