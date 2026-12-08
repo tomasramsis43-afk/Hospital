@@ -60,6 +60,14 @@
         <tbody id="pendRows"></tbody></table></div>
 
       <div class="noprint" style="margin-top:16px">
+        <h3>الرصيد الافتتاحي</h3>
+        <div class="row3">
+          <label>الاتجاه <select id="openSide"><option value="due_to_doctor">له (مستحق للطبيب)</option><option value="due_from_doctor">عليه (مدين للمستشفى)</option></select></label>
+          <label>المبلغ <input type="number" id="openAmount" min="0" step="0.01" /></label>
+          <label>بتاريخ <input type="date" id="openDate" /></label>
+          <label>البيان <input type="text" id="openNote" /></label>
+          <div class="actions"><button class="btn" id="openBtn">حفظ الرصيد</button></div>
+        </div>
         <h3>مكافأة / خصم يدوي</h3>
         <div class="row3">
           <label>النوع <select id="adjKind"><option value="bonus">مكافأة</option><option value="deduction">خصم / جزاء</option></select></label>
@@ -97,7 +105,7 @@
     const day = (d) => (d ? String(d).slice(0, 10) : '');
     let current = null;
     function msg(t, err) { const el = $('msg'); el.textContent = t || ''; el.classList.toggle('error', !!err); el.classList.toggle('ok', !!t && !err); }
-    const kindText = { share_release: 'حصة خدمة', share_reversal: 'عكس حصة (استرداد)', payout: 'صرف للطبيب', bonus: 'مكافأة', deduction: 'خصم' };
+    const kindText = { share_release: 'حصة خدمة', share_reversal: 'عكس حصة (استرداد)', payout: 'صرف للطبيب', bonus: 'مكافأة', deduction: 'خصم', opening: 'رصيد افتتاحي' };
     const shareText = (t, v) => (t === 'percent' ? `${Number(v)}%` : t === 'fixed' ? `${money(v)} ج` : '');
 
     function show(tab) {
@@ -196,6 +204,16 @@
       const blob = new Blob(['\ufeff' + lines.map((l) => l.map(cell).join(',')).join('\n')], { type: 'text/csv;charset=utf-8' });
       const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `doctor-statement-${current.doctor.id}.csv` });
       a.click(); URL.revokeObjectURL(a.href);
+    });
+
+    $('openBtn').addEventListener('click', async () => {
+      if (!current) return;
+      try {
+        await api(`/doctor-statement/doctors/${current.doctor.id}/opening-balance`,
+          { side: $('openSide').value, amount: $('openAmount').value, date: $('openDate').value || undefined,
+            note: $('openNote').value }, { idempotencyKey: crypto.randomUUID() });
+        $('openAmount').value = ''; $('openNote').value = ''; await loadStatement(); msg('تم حفظ الرصيد الافتتاحي');
+      } catch (e) { msg(errorMessage(e), true); }
     });
 
     $('adjBtn').addEventListener('click', async () => {

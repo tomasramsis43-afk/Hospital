@@ -26,6 +26,9 @@ function registerDoctorStatementRoutes(r) {
   r.post('/doctor-statement/doctors/:employeeId/adjustments', authenticate, requirePermission('doctor_statement:manage'), employeeParam, idempotent, validate('doctorAdjustment'), wrap(async (req, res) => {
     res.status(201).json(await doctorStatement.addAdjustment(req.params.employeeId, req.body, req.user));
   }));
+  r.post('/doctor-statement/doctors/:employeeId/opening-balance', authenticate, requirePermission('doctor_statement:manage'), employeeParam, idempotent, validate('doctorOpening'), wrap(async (req, res) => {
+    res.status(201).json(await doctorStatement.setOpeningBalance(req.params.employeeId, req.body, req.user));
+  }));
 }
 
 module.exports = { registerDoctorStatementRoutes };

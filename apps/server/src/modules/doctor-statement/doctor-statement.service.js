@@ -200,7 +200,9 @@ async function getStatement({ employeeId, from, to }, user) {
       ORDER BY l.created_at, l.id`, [employeeId, f, t]);
 
   const { rows: [tot] } = await pool.query(
-    `SELECT COALESCE(SUM(credit), 0) AS credit, COALESCE(SUM(debit), 0) AS debit,
+    `SELECT COALESCE(SUM(credit) FILTER (WHERE kind <> 'opening'), 0) AS credit,
+            COALESCE(SUM(debit) FILTER (WHERE kind <> 'opening'), 0) AS debit,
+            COALESCE(SUM(credit - debit) FILTER (WHERE kind = 'opening'), 0) AS opening,
             COALESCE(SUM(debit) FILTER (WHERE kind = 'payout'), 0) AS paid
        FROM doctor_account_entries
       WHERE employee_id = $1
@@ -213,7 +215,7 @@ async function getStatement({ employeeId, from, to }, user) {
       defaultSharePercent: doc.doctor_default_share_percent },
     from: f, to: t,
     summary: {
-      opening: Number(open.opening).toFixed(2),
+      opening: (Number(open.opening) + Number(tot.opening)).toFixed(2),
       due: Number(tot.credit).toFixed(2),          // total owed to the doctor in the period (net of reversals shown in debit)
       paid: Number(tot.paid).toFixed(2),           // payouts only
       otherDebits: (Number(tot.debit) - Number(tot.paid)).toFixed(2), // reversals and deductions
@@ -335,7 +337,40 @@ async function addAdjustment(employeeId, { kind, amount, note }, user) {
   }, user);
 }
 
+// ---------- opening balance ----------
+/** Set the opening balance to `amount`; only the difference from what is recorded gets posted. */
+async function setOpeningBalance(employeeId, { amount, side, date = null, note }, user) {
+  requireDb();
+  return withTransaction(async (client) => {
+    await lockDoctor(client, employeeId, user);
+    const target = side === 'due_from_doctor' ? `-${amount}` : String(amount);
+    const { rows: [d] } = await client.query(
+      `SELECT $2::numeric - COALESCE(SUM(credit - debit), 0) AS delta,
+              $3::date > (NOW() AT TIME ZONE 'Africa/Cairo')::date AS future
+         FROM doctor_account_entries WHERE employee_id = $1 AND kind = 'opening'`, [employeeId, target, date]);
+    if (d.future) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'تاريخ الرصيد لا يكون في المستقبل', 400, { fields: ['date'] });
+    const delta = Number(d.delta);
+    if (!delta) throw new AppError(ErrorCodes.CONFLICT, 'الرصيد الافتتاحي مسجل بنفس القيمة', 409);
+    const up = delta > 0;
+    const value = Math.abs(delta).toFixed(2);
+    const description = `رصيد افتتاحي · ${note}`;
+    const { rows: [entry] } = await client.query(
+      `INSERT INTO doctor_account_entries (employee_id, kind, credit, debit, description, created_by, branch_id, created_at)
+       VALUES ($1,'opening',$2,$3,$4,$5,$6, COALESCE(($7::date + TIME '00:00') AT TIME ZONE 'Africa/Cairo', NOW())) RETURNING id`,
+      [employeeId, up ? value : 0, up ? 0 : value, description, user.id, branchOf(user), date]);
+    await ledger.postEntry(client, {
+      referenceType: 'doctor_opening', referenceId: entry.id,
+      debitAccount: up ? '3300' : PAYABLE, creditAccount: up ? PAYABLE : '3300',
+      amount: value, description, branchId: branchOf(user), createdBy: user.id
+    });
+    await audit.record(client, { user, action: 'doctor_statement.opening', entity: 'employee', entityId: employeeId,
+      after: { amount, side, date, note } });
+    return { id: entry.id, opening: Number(target).toFixed(2) };
+  }, user);
+}
+
 module.exports = {
+  setOpeningBalance,
   PAYABLE, syncInvoiceLines, releaseForInvoice, balanceOf,
   assertCanRequestPayout, recordPayout,
   getStatement, listDoctors, getShares, saveShares, addAdjustment

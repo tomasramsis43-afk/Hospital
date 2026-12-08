@@ -236,6 +236,8 @@ const schemas = {
       value: z.coerce.number().min(0).max(1000000000)
     }).refine((o) => o.type !== 'percent' || o.value <= 100, { message: 'النسبة لا تتجاوز 100' })).max(500)
   }),
+  doctorOpening: z.object({ amount: moneyOrZero, side: z.enum(['due_to_doctor', 'due_from_doctor']),
+    date: optional(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)), note: text(300) }),
   doctorAdjustment: z.object({ kind: z.enum(['bonus', 'deduction']), amount: money, note: text(300) }),
   cashboxDecision: z.object({
     decision: z.enum(['approve', 'reject']),
