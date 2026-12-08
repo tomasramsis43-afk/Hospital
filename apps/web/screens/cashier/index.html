@@ -289,6 +289,36 @@
       renderShift();
     }
 
+    // Another user's handover / receive / close must appear here without a manual refresh
+    let shiftSignature = null;
+    let shiftChecking = false;
+    async function watchShift() {
+      if (document.hidden || shiftChecking) return;
+      shiftChecking = true;
+      try {
+        const [current, handovers, openList] = await Promise.all([
+          api('/shifts/current').catch(() => null),
+          api('/shifts/handovers').catch(() => []),
+          canCloseShift ? api('/shifts').catch(() => []) : []
+        ]);
+        if (!current) return;
+        const signature = JSON.stringify([current, handovers, openList]);
+        const changed = shiftSignature !== null && signature !== shiftSignature;
+        shiftSignature = signature;
+        if (!changed) return;
+        const previousId = shift?.id;
+        const expanded = $('shiftBox').querySelector('details')?.open;
+        shift = current.shift || null;
+        branchCashBalance = current.cashBalance;
+        renderShift();
+        const details = $('shiftBox').querySelector('details');
+        if (details && expanded) details.open = true;
+        if (previousId !== shift?.id && canCashbox) await loadCashbox().catch(() => {});
+      } finally {
+        shiftChecking = false;
+      }
+    }
+
     async function renderOpenShifts(box) {
       if (!canCloseShift) return;
       const list = await api('/shifts').catch(() => []);
@@ -998,6 +1028,9 @@
     i18n.ready.then(() => {
       initTheme(null);
       document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
+      watchShift().catch(() => {});
+      setInterval(() => watchShift().catch(() => {}), 5000);
+      document.addEventListener('visibilitychange', () => watchShift().catch(() => {}));
       // The inbox refreshes itself while the treasury is looking at it
       setInterval(() => {
         if (document.hidden) return;
