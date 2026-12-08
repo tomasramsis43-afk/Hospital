@@ -30,6 +30,8 @@
     .side .svc-item, .side .inv-item { flex-wrap: wrap; }
     .confirm-bar { position: sticky; bottom: 80px; z-index: 5; padding: 10px; margin-top: var(--space-4); border-radius: 12px; background: var(--color-surface); border: 1px solid var(--color-border); }
     .confirm-bar .btn-primary { flex: 1; }
+    .confirm-bar .sumbox { flex-basis: 100%; margin: 0; }
+    .last-visit { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
     .dup { border: 1px solid var(--color-warning); border-radius: 12px; padding: 10px 12px; margin-top: 8px; }
     .dup .svc-item { margin-top: 6px; }
     @media (max-width: 1000px) {
@@ -46,6 +48,7 @@
       background: var(--color-surface-soft); border: 1px solid var(--color-border);
     }
     .patient-bar strong { font-size: 1.05rem; }
+    .patient-bar > div:first-child { flex-basis: 100%; }
     .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 12px; }
     .chip {
       border: 1px solid var(--color-border); background: var(--color-surface);
@@ -148,6 +151,7 @@
                   <strong id="pName"></strong>
                   <div class="muted" id="pMeta"></div>
                   <div class="tags" id="pTags"></div>
+                  <div class="last-visit" id="pLast" hidden><span id="pLastText"></span><button class="btn" type="button" id="repeatVisit">كرر آخر زيارة</button></div>
                 </div>
                 <button class="btn" type="button" id="editPatient">تعديل البيانات</button>
                 <button class="btn" type="button" id="printPatientCard">طباعة البطاقة</button>
@@ -211,8 +215,7 @@
                 <div class="muted" id="slotHint">اختر الطبيب والتاريخ لعرض الأوقات المتاحة</div>
                 <div class="slots" id="slotGrid" role="group" aria-label="الأوقات المتاحة"></div>
               </div>
-              <div class="sumbox" id="visitSummary" hidden></div>
-              <div class="actions confirm-bar"><button class="btn btn-primary" type="submit" id="visitSubmit">إرسال للخزنة (Enter)</button></div>
+              <div class="actions confirm-bar"><div class="sumbox" id="visitSummary" hidden></div><button class="btn btn-primary" type="submit" id="visitSubmit">إرسال للخزنة (Enter)</button></div>
             </form>
 
             <form class="box-section" id="erForm" hidden>
@@ -360,12 +363,19 @@
       patient = p;
       $('patientBar').hidden = !p;
       $('pTags').replaceChildren();
+      $('pLast').hidden = true;
+      lastInvoice = null;
       coverPct = 0;
       contractInfo = null;
       contractPrices = {};
       if (!p) { renderDraft(); return; }
       $('pName').textContent = p.fullName;
-      $('pMeta').textContent = `${p.mrn || ''} · ${p.phone || ''}`;
+      // Search results carry no birth date
+      if (p.dateOfBirth === undefined) p = { ...p, ...await api(`/patients/${p.id}`).catch(() => null) };
+      if (patient?.id !== p.id) return;
+      patient = p;
+      const age = p.dateOfBirth ? Math.floor((Date.now() - new Date(p.dateOfBirth)) / 31557600000) : null;
+      $('pMeta').textContent = [age != null && `${age} سنة`, { male: 'ذكر', female: 'أنثى' }[p.gender], p.mrn, p.phone].filter(Boolean).join(' · ');
       $('openFile').href = `../patient-file/?id=${p.id}`;
       const tag = (cls, text) => { const t = document.createElement('span'); t.className = 'tag ' + cls; t.textContent = text; $('pTags').append(t); };
       if (Array.isArray(p.allergies) && p.allergies.length) tag('er', 'حساسية: ' + p.allergies.join('، '));
@@ -386,6 +396,62 @@
       } catch (_) { /* no contract */ }
       renderDraft();
       renderVisitSummary();
+      await loadHistory(p);
+    }
+
+    let lastInvoice = null;
+    const UNPAID = ['sent', 'approved', 'partial', 'returned'];
+    const localDay = (value) => new Date(value).toLocaleDateString('en-CA');
+    function daysAgo(value) {
+      const days = Math.round((new Date(localDay(Date.now())) - new Date(localDay(value))) / 86400000);
+      return days === 0 ? 'اليوم' : days === 1 ? 'أمس' : `منذ ${days} يوم`;
+    }
+    async function loadHistory(p) {
+      const list = await api(`/invoices?patientId=${p.id}&limit=50`).catch(() => []);
+      const last = list.find((i) => i.status !== 'voided');
+      const detail = last ? await api(`/invoices/${last.id}`).catch(() => null) : null;
+      if (patient?.id !== p.id) return;
+      const due = list.filter((i) => UNPAID.includes(i.status)).reduce((sum, i) => sum + Number(i.remaining || 0), 0);
+      $('pTags').querySelector('[data-due]')?.remove();
+      if (due > 0) {
+        const t = Object.assign(document.createElement('span'), { className: 'tag wr', textContent: `غير مسدد: ${money(due)} ج.م` });
+        t.dataset.due = '';
+        $('pTags').append(t);
+      }
+      lastInvoice = detail;
+      $('pLast').hidden = !detail;
+      if (detail) {
+        $('pLastText').textContent = ['آخر زيارة: ' + (detail.specialty || '—'), detail.doctorName, daysAgo(detail.createdAt)].filter(Boolean).join(' · ');
+      }
+    }
+
+    function repeatLastVisit() {
+      const lines = (lastInvoice.items || [])
+        .map((item) => ({ item, svc: services.find((x) => x.id === item.serviceId && x.isActive !== false) }))
+        .filter((l) => l.svc);
+      const clinic = lines.find((l) => l.svc.category === 'clinic');
+      if (clinic) {
+        setTab('clinic');
+        setMode('now');
+        const specialty = [...$('visitSpecFilter').options].find((o) => o.value === lastInvoice.specialty);
+        if (!specialty) throw new Error('تخصص آخر زيارة لم يعد متاحاً');
+        $('visitSpecFilter').value = specialty.value;
+        renderDoctorOptions();
+        const doctor = visitDoctors.find((d) => d.fullName === lastInvoice.doctorName);
+        if (doctor && [...$('visitDoctor').options].some((o) => o.value === doctor.key)) $('visitDoctor').value = doctor.key;
+        else notify('طبيب آخر زيارة غير متاح، اختر طبيباً', true);
+        if (clinic.svc.visitKind) $('visitKind').value = clinic.svc.visitKind;
+        showDoctorDetails();
+        $('visitDoctor').focus();
+        return;
+      }
+      const fixed = lines.filter((l) => l.svc.priceMode !== 'open');
+      if (!fixed.length) throw new Error('خدمات آخر زيارة تحتاج إضافة يدوية');
+      draft = fixed.map(({ item, svc }) => ({ serviceId: svc.id, nameAr: svc.nameAr, price: unitPrice(svc), quantity: Number(item.quantity), specialty: svc.specialty || null }));
+      const kind = fixed[0].svc.category;
+      setTab(OTHER_TITLES[kind] ? kind : 'procedure');
+      renderDraft();
+      if (fixed.length < (lastInvoice.items || []).length) notify('بعض الخدمات لم تُنسخ، راجع البنود', true);
     }
 
     async function openContractForm() {
@@ -809,6 +875,8 @@
         box.append(col);
       }
       renderKpis();
+      markWorkingToday();
+      if (!$('clinicDays').contains(document.activeElement)) renderClinicDays();
     }
 
     function statusBadge(st) {
@@ -957,6 +1025,7 @@
           const name = document.createElement('span'); name.textContent = doc ? doc.name : c.doctorName;
           const meta = document.createElement('small');
           meta.textContent = !doc ? `غائب · ${hours}` : doc.cover ? `بديل عن ${c.doctorName} · ${hours}` : (c.ended ? `انتهت · ${hours}` : hours);
+          if (doc && i === 0) meta.textContent += waitingText(doc.id);
           b.append(name, meta);
           if (!doc || c.ended) b.disabled = true;
           else {
@@ -979,21 +1048,30 @@
       markWorkingToday();
     }
     // In the doctor list, put the doctors working today first and say so
+    function waitingFor(key) {
+      const [type, id] = String(key).split(':');
+      const today = localDay(Date.now());
+      return openVisits.filter((v) => v.queueStatus === 'waiting' && localDay(v.openedAt) === today
+        && (type === 'user' ? v.doctorId : v.doctorEmployeeId) === Number(id)).length;
+    }
+    const waitingText = (key) => (waitingFor(key) ? ` · ${waitingFor(key)} ينتظر` : '');
     function markWorkingToday() {
-      const today = clinicDays[0];
-      if (!today) return;
       const working = new Map();
-      for (const c of today.clinics) { const d = clinicDoctor(c); if (d && !c.ended) working.set(String(d.id), c); }
+      for (const c of clinicDays[0]?.clinics || []) { const d = clinicDoctor(c); if (d && !c.ended) working.set(String(d.id), c); }
       const sel = $('visitDoctor');
       const keep = sel.value;
       const opts = [...sel.options].filter((o) => o.value);
       opts.sort((x, y) => (working.has(y.value) - working.has(x.value)) || x.dataset.name.localeCompare(y.dataset.name, 'ar'));
       for (const o of opts) {
         const c = working.get(o.value);
-        o.textContent = c ? `${o.dataset.name} — اليوم ${c.startTime}–${c.endTime}` : o.dataset.name;
+        const text = (c ? `${o.dataset.name} — اليوم ${c.startTime}–${c.endTime}` : o.dataset.name) + waitingText(o.value);
+        if (o.textContent !== text) o.textContent = text;
       }
-      sel.replaceChildren(sel.options[0], ...opts);
-      sel.value = keep;
+      // Re-inserting options closes an open dropdown, so only do it when the order changes
+      if (opts.some((o, i) => sel.options[i + 1] !== o)) {
+        sel.replaceChildren(sel.options[0], ...opts);
+        sel.value = keep;
+      }
     }
     function pickClinic(doc, date, specialty) {
       const sel = $('visitDoctor');
@@ -1090,8 +1168,6 @@
       if (!patient || !doctor) { box.hidden = true; return; }
       box.replaceChildren();
       const line = (label, val, cls) => { const r = document.createElement('div'); if (cls) r.className = cls; const x = document.createElement('span'); x.textContent = label; const y = document.createElement('span'); y.textContent = val; r.append(x, y); box.append(r); };
-      line('المريض', patient.fullName);
-      line('الطبيب', doctor.fullName);
       if (visitMode === 'book') {
         line('الموعد', selectedSlot ? `${$('visitDate').value} · ${new Date(selectedSlot.startsAt).toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit' })}` : 'لم يُحدد بعد');
       }
@@ -1441,6 +1517,7 @@
       clearTimeout(searchTimer);
       searchTimer = setTimeout(() => run(null, searchPatients), 280);
     });
+    $('repeatVisit').addEventListener('click', (e) => run(e.currentTarget, async () => repeatLastVisit()));
     $('clearPatient').addEventListener('click', () => setPatient(null));
     $('editPatient').addEventListener('click', (e) => run(e.currentTarget, editPatient));
     $('linkContract').addEventListener('click', (e) => run(e.currentTarget, openContractForm));
@@ -1629,7 +1706,7 @@
       $('discount').value = '0';
       $('discountReason').value = '';
       notify(`تم إرسال ${inv.invoiceNumber} للخزنة · الحالة: ${inv.status || 'sent'} · ${money(inv.total)}`);
-      await loadInvoices();
+      await Promise.all([loadInvoices(), loadHistory(patient)]);
     }));
     $('refreshInv').addEventListener('click', (e) => run(e.currentTarget, loadInvoices));
     $('refreshAppt').addEventListener('click', (e) => run(e.currentTarget, loadAppts));
