@@ -45,11 +45,13 @@ function annualTax(annualTaxable, rules = RULES) {
 }
 
 /**
- * @param {{base:number, earned:number}} input base = monthly basic salary,
- *   earned = salary after absence deduction (the taxable monthly pay).
+ * @param {{base:number, earned:number, insured?:boolean}} input base = monthly basic salary,
+ *   earned = salary after absence deduction (the taxable monthly pay),
+ *   insured = false for an employee not covered by social insurance (default true).
  */
-function calculate({ base, earned }, rules = RULES) {
-  const wage = insurableWage(base, rules);
+function calculate({ base, earned, insured = true }, rules = RULES) {
+  // A non-insured employee has no insurable wage, so no insurance on either side.
+  const wage = insured ? insurableWage(base, rules) : 0;
   // Never deduct more insurance than the employee actually earned this month.
   const insuranceEmployee = Math.min(round2(wage * rules.insurance.employeeRate), Math.max(0, round2(earned)));
   const insuranceEmployer = round2(wage * rules.insurance.employerRate);

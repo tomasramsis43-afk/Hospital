@@ -56,3 +56,24 @@ test('a fully absent month never produces negative pay', () => {
   assert.strictEqual(r.insuranceEmployee, 0);
   assert.strictEqual(r.incomeTax, 0);
 });
+
+test('a non-insured employee pays no social insurance on either side', () => {
+  const r = calculate({ base: 3000, earned: 3000, insured: false });
+  assert.strictEqual(r.insurableWage, 0);
+  assert.strictEqual(r.insuranceEmployee, 0);
+  assert.strictEqual(r.insuranceEmployer, 0);
+  assert.strictEqual(r.incomeTax, 0);
+});
+
+test('a non-insured employee is taxed on the full salary without an insurance deduction', () => {
+  const r = calculate({ base: 45000, earned: 45000, insured: false });
+  assert.strictEqual(r.insuranceEmployee, 0);
+  const expected = annualTax(45000 * 12 - 20000) / 12;
+  assert.strictEqual(r.incomeTax, Math.round(expected * 100) / 100);
+  const insured = calculate({ base: 45000, earned: 45000 });
+  assert.ok(r.incomeTax > insured.incomeTax, 'no insurance deduction means more taxable pay');
+});
+
+test('insured is the default when the flag is omitted', () => {
+  assert.deepStrictEqual(calculate({ base: 3000, earned: 3000 }), calculate({ base: 3000, earned: 3000, insured: true }));
+});
