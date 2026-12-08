@@ -76,6 +76,21 @@ function groupBy(rows, key, value) {
   return [...totals.values()].sort((a, b) => b.total - a.total);
 }
 
+/** Today's drawer: the statement of the cash account plus the first float, so it matches the money on hand. */
+async function today(user) {
+  if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'الخزينة تحتاج قاعدة بيانات', 503);
+  const { rows: [r] } = await getPool().query(
+    `SELECT CURRENT_DATE::text AS day,
+            COALESCE((SELECT opening_balance FROM shifts WHERE branch_id = $1 ORDER BY opened_at, id LIMIT 1), 0) AS first_float`,
+    [branchOf(user)]);
+  const s = await ledger.accountStatement(ledger.Accounts.CASH, { from: r.day, to: r.day }, user);
+  const float = Number(r.first_float);
+  return {
+    date: r.day, openingBalance: round(s.openingBalance + float), totalIn: s.totalDebit,
+    totalOut: s.totalCredit, closingBalance: round(s.closingBalance + float)
+  };
+}
+
 async function statement({ from, to } = {}, user) {
   if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'الخزينة تحتاج قاعدة بيانات', 503);
   const period = { from: isoDate(from), to: isoDate(to) };
@@ -195,4 +210,4 @@ async function shiftReport(shiftId, user) {
   };
 }
 
-module.exports = { statement, entryDetail, shiftReport };
+module.exports = { statement, entryDetail, shiftReport, today };

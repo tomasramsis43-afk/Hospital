@@ -119,6 +119,7 @@ const Permissions = {
   // Contracts & Insurance (Phase 9)
   'contracts:read': 'عرض العقود والتعاقدات',
   'contracts:manage': 'إدارة العقود وربط المرضى',
+  'contracts:link': 'ربط المريض بتعاقد من الاستقبال',
 
   // Quality & Accreditation (Phase 10)
   'quality:read': 'عرض مؤشرات الجودة',
@@ -185,12 +186,14 @@ const RolePermissions = {
     'shift:open', 'shift:close', 'discount:request', 'discount:approve', 'cashbox:collect', 'cashbox:expense_request'
   ],
   [Roles.RECEPTION]: [
+    'contracts:link',
     'patient:create', 'patient:read', 'patient:update', 'visit:create',
     'visit:read', 'queue:manage', 'appointment:create', 'appointment:read', 'appointment:manage',
     'invoice:create', 'invoice:read', 'invoice:cancel_request', 'discount:request',
     'er:create', 'er:read', 'schedule:cover_today'
   ],
   [Roles.RECEPTION_SUPERVISOR]: [
+    'contracts:link',
     'patient:create', 'patient:read', 'patient:update', 'patient:merge',
     'visit:create', 'visit:read', 'queue:manage',
     'appointment:create', 'appointment:read', 'appointment:manage',

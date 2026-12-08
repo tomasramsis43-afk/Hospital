@@ -90,6 +90,9 @@ function registerBillingRoutes(r) {
   r.get('/shifts', authenticate, requirePermission('shift:close'), wrap(async (req, res) => {
     res.json(await cashier.listOpenShifts(req.user));
   }));
+  r.get('/cashbox/today', authenticate, requireAnyPermission('cashbox:collect', 'report:financial', 'accounting:manage'), wrap(async (req, res) => {
+    res.json(await treasury.today(req.user));
+  }));
   r.get('/cashbox/statement', authenticate, requireAnyPermission('report:financial', 'accounting:manage'), wrap(async (req, res) => {
     res.json(await treasury.statement({ from: req.query.from, to: req.query.to }, req.user));
   }));

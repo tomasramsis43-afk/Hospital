@@ -10,19 +10,19 @@ const { intParam, wrap } = require('./helpers');
 
 function registerContractsRoutes(r) {
   // ---------- Contracts & Insurance (Phase 9) ----------
-  r.get('/contracts', authenticate, requirePermission('contracts:read'), wrap(async (req, res) => {
+  r.get('/contracts', authenticate, requireAnyPermission('contracts:read', 'contracts:link'), wrap(async (req, res) => {
     res.json(await contracts.listContracts(req.user));
   }));
   r.post('/contracts', authenticate, requirePermission('contracts:manage'), validate('contractCreate'), wrap(async (req, res) => {
     res.status(201).json(await contracts.createContract(req.body, req.user));
   }));
-  r.post('/contracts/link-patient', authenticate, requirePermission('contracts:manage'), validate('contractLinkPatient'), wrap(async (req, res) => {
+  r.post('/contracts/link-patient', authenticate, requireAnyPermission('contracts:manage', 'contracts:link'), validate('contractLinkPatient'), wrap(async (req, res) => {
     res.json(await contracts.linkPatientToContract(req.body.patientId, req.body.contractId, req.body.membershipNumber, req.user));
   }));
   r.post('/contracts/:id/prices', authenticate, requirePermission('contracts:manage'), intParam, wrap(async (req, res) => {
     res.status(201).json(await contracts.setServicePrice(Number(req.params.id), Number(req.body.serviceId), req.body.price, req.user));
   }));
-  r.get('/contracts/:id/prices', authenticate, requirePermission('contracts:read'), intParam, wrap(async (req, res) => {
+  r.get('/contracts/:id/prices', authenticate, requireAnyPermission('contracts:read', 'contracts:link'), intParam, wrap(async (req, res) => {
     res.json(await contracts.listServicePrices(Number(req.params.id), req.user));
   }));
   r.post('/contracts/:id/claims', authenticate, requirePermission('contracts:manage'), intParam, wrap(async (req, res) => {
