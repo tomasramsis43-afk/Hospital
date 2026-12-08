@@ -17,7 +17,25 @@
       --rc-s-sel:var(--color-accent); --rc-s-er:var(--color-danger); --rc-s-o:var(--color-warning); --rc-s-g:var(--color-warning); --rc-s-ok:var(--color-success); --rc-s-b:var(--color-accent);
     }
     [hidden] { display: none !important; }
-    .desk { display: flex; flex-direction: column; gap: var(--space-5); min-width: 0; }
+    .desk { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(320px, 1fr); gap: var(--space-5); align-items: start; width: 100%; }
+    .desk > .panel { min-width: 0; margin: 0; }
+    .findbar { display: flex; gap: 8px; align-items: flex-end; margin-bottom: 8px; }
+    .findbar .field { flex: 1; margin: 0; }
+    .side { position: sticky; top: var(--space-4); max-height: calc(100dvh - 120px); overflow: auto; }
+    .side .segmented { display: flex; margin-bottom: var(--space-4); }
+    .side .segmented button { flex: 1; padding-inline: 6px; }
+    .count { margin-inline-start: 4px; font-variant-numeric: tabular-nums; color: var(--color-accent); }
+    .count:empty { display: none; }
+    .pane-tools { display: flex; justify-content: flex-end; gap: 8px; margin-bottom: 8px; }
+    .side .svc-item, .side .inv-item { flex-wrap: wrap; }
+    .confirm-bar { position: sticky; bottom: 80px; z-index: 5; padding: 10px; margin-top: var(--space-4); border-radius: 12px; background: var(--color-surface); border: 1px solid var(--color-border); }
+    .confirm-bar .btn-primary { flex: 1; }
+    .dup { border: 1px solid var(--color-warning); border-radius: 12px; padding: 10px 12px; margin-top: 8px; }
+    .dup .svc-item { margin-top: 6px; }
+    @media (max-width: 1000px) {
+      .desk { grid-template-columns: minmax(0, 1fr); }
+      .side { position: static; max-height: none; }
+    }
     .box-section + .box-section {
       margin-top: var(--space-5); padding-top: var(--space-5);
       border-top: 1px solid var(--color-border);
@@ -63,9 +81,6 @@
       display: flex; justify-content: space-between; align-items: center;
       padding: 12px 0 4px; font-weight: 800; font-size: 1.05rem;
     }
-    .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin-bottom:var(--space-4)}
-    .kpi{background:var(--color-surface);border:1px solid var(--color-border);border-radius:14px;padding:10px 12px}
-    .kpi b{display:block;font-size:1.3rem}
     .tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
     .tag{font-size:.72rem;padding:2px 10px;border-radius:999px;font-weight:700;border:1px solid}
     .tag.er{color:var(--rc-er);border-color:var(--rc-er)}.tag.ok{color:var(--rc-ok);border-color:var(--rc-ok)}.tag.wr{color:var(--rc-wr);border-color:var(--rc-wr)}
@@ -74,12 +89,9 @@
     .sumbox{background:var(--color-surface-soft);border-radius:12px;padding:10px;margin-top:8px}
     .sumbox div{display:flex;justify-content:space-between;padding:3px 0}
     .sumbox .tot{font-weight:800;border-top:1px dashed var(--color-border);margin-top:4px;padding-top:6px}
-    .hint{display:flex;flex-wrap:wrap;gap:10px;font-size:.78rem;color:var(--color-text-muted);margin-top:6px}
-    kbd{border:1px solid var(--color-border);border-radius:6px;padding:0 6px;font-size:.72rem}
-    .qboard{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
-    .qboard h4{margin:0 0 6px;font-size:.78rem;color:var(--color-text-muted)}
-    .qcard{border:1px solid var(--color-border);border-radius:10px;padding:6px 8px;margin-bottom:6px;font-size:.8rem;background:var(--color-surface)}
-    .retbar{background:rgba(168,74,67,.12);border:1px solid var(--rc-er);color:var(--rc-er);border-radius:12px;padding:8px 12px;display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:var(--space-4);cursor:pointer}
+    kbd { border: 1px solid currentColor; border-radius: 5px; padding: 0 6px; font-size: .72rem; opacity: .7; }
+    .qboard { display: grid; grid-template-columns: minmax(0, 1fr); }
+    .retbar{background:var(--color-danger-soft);border:1px solid var(--rc-er);color:var(--rc-er);border-radius:12px;padding:8px 12px;display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:var(--space-4);cursor:pointer}
     .svc-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
     .svc-tab { border: 1px solid var(--color-border); background: var(--color-surface); border-radius: 12px;
       padding: 10px 18px; font: inherit; font-weight: 800; cursor: pointer; color: var(--color-text-secondary); }
@@ -112,30 +124,24 @@
     .triage .t3 { border-color: var(--rc-gold); color: var(--rc-gold); } .triage .t3[aria-pressed="true"] { background: var(--rc-s-g); }
     .triage .t4 { border-color: var(--rc-ok); color: var(--rc-ok); } .triage .t4[aria-pressed="true"] { background: var(--rc-s-ok); }
     .triage .t5 { border-color: var(--rc-blue); color: var(--rc-blue); } .triage .t5[aria-pressed="true"] { background: var(--rc-s-b); }
-    /* compact empty states inside the side panels */
-    .empty-state { padding: 0.9rem 0.5rem; }
-    .empty-icon { font-size: 1.4rem; margin-bottom: 0.25rem; }
-    .empty-title { font-size: 0.95rem; }
   </style>
 </head>
 <body class="reception-page">
   <div class="app-layout">
     <main class="main-content">
       <div class="page-content">
-        <div class="kpis" id="kpis"></div>
-        <div class="retbar" id="retBar" hidden></div>
+        <div class="retbar" id="retBar" role="button" tabindex="0" hidden></div>
 
         <div class="desk">
-          <section class="panel" id="mainBox">
+          <section class="panel">
             <div class="box-section">
-              <div class="panel-title"><span>1) المريض</span>
-                <button class="btn" type="button" id="toggleNew">＋ مريض جديد</button>
+              <div class="findbar">
+                <div class="field">
+                  <label for="searchQ">المريض <kbd>F2</kbd></label>
+                  <input id="searchQ" type="search" autocomplete="off" placeholder="الاسم أو الهاتف أو الرقم الطبي" />
+                </div>
+                <button class="btn" type="button" id="toggleNew">مريض جديد <kbd>F4</kbd></button>
               </div>
-              <div class="field">
-                <label for="searchQ">بحث بالاسم / الهاتف / الرقم الطبي</label>
-                <input id="searchQ" type="search" autocomplete="off" placeholder="اكتب للبحث…" />
-              </div>
-              <div class="hint"><span><kbd>F2</kbd> بحث</span><span><kbd>F4</kbd> مريض جديد</span><span><kbd>Enter</kbd> اختيار أول نتيجة</span><span><kbd>Ctrl</kbd>+<kbd>Enter</kbd> إرسال للخزنة</span><span><kbd>Esc</kbd> تفريغ</span></div>
               <div id="searchResults"></div>
               <div class="patient-bar" id="patientBar" hidden>
                 <div>
@@ -163,7 +169,7 @@
                   <div class="field"><label>الهاتف *</label><input name="phone" required maxlength="20" /></div>
                 </div>
                 <div class="field-row">
-                  <div class="field"><label>رقم الهوية</label><input name="nationalId" maxlength="20" /></div>
+                  <div class="field"><label>الرقم القومي</label><input name="nationalId" maxlength="20" inputmode="numeric" /><div class="muted" id="nidInfo" aria-live="polite"></div></div>
                   <div class="field"><label>العنوان</label><input name="address" maxlength="500" /></div>
                 </div>
                 <div class="actions">
@@ -171,16 +177,16 @@
                   <button class="btn" type="button" id="cancelNew">إلغاء</button>
                 </div>
               </form>
+              <div class="dup" id="dupPane" role="alert" hidden></div>
             </div>
 
             <div class="box-section">
-              <div class="panel-title"><span>2) الخدمة</span></div>
               <div class="svc-tabs" id="svcTabs" role="tablist" aria-label="نوع الخدمة">
                 <button class="svc-tab" type="button" role="tab" data-tab="clinic" aria-selected="true">عيادات خارجية <kbd>F3</kbd></button>
-                <button class="svc-tab er" type="button" role="tab" data-tab="emergency" aria-selected="false">طوارئ <kbd>F1</kbd></button>
                 <button class="svc-tab" type="button" role="tab" data-tab="lab" aria-selected="false">معمل</button>
                 <button class="svc-tab" type="button" role="tab" data-tab="radiology" aria-selected="false">أشعة</button>
                 <button class="svc-tab" type="button" role="tab" data-tab="procedure" aria-selected="false">إجراءات</button>
+                <button class="svc-tab er" type="button" role="tab" data-tab="emergency" aria-selected="false">طوارئ <kbd>F1</kbd></button>
               </div>
             </div>
 
@@ -193,7 +199,6 @@
                 <div class="field"><label for="visitSpecFilter">التخصص</label><select id="visitSpecFilter"></select></div>
                 <div class="field"><label for="visitDoctor">الطبيب</label><select id="visitDoctor"></select></div>
               </div>
-              <div class="cdays" id="clinicDays" hidden aria-label="أطباء العيادة اليوم والأيام القادمة"></div>
               <div class="field-row">
                 <div class="field"><label for="visitDate">التاريخ</label><input id="visitDate" type="date" readonly /></div>
                 <div class="field"><label for="visitKind">نوع الكشف</label>
@@ -201,16 +206,16 @@
                 </div>
                 <div class="field"><label for="visitPrice">القيمة</label><input id="visitPrice" readonly /></div>
               </div>
+              <div class="cdays" id="clinicDays" hidden aria-label="أطباء العيادة اليوم والأيام القادمة"></div>
               <div id="slotBox" hidden>
                 <div class="muted" id="slotHint">اختر الطبيب والتاريخ لعرض الأوقات المتاحة</div>
                 <div class="slots" id="slotGrid" role="group" aria-label="الأوقات المتاحة"></div>
               </div>
               <div class="sumbox" id="visitSummary" hidden></div>
-              <div class="actions"><button class="btn btn-primary" type="submit" id="visitSubmit">إرسال للخزنة (Enter)</button></div>
+              <div class="actions confirm-bar"><button class="btn btn-primary" type="submit" id="visitSubmit">إرسال للخزنة (Enter)</button></div>
             </form>
 
             <form class="box-section" id="erForm" hidden>
-              <div class="muted" style="margin-bottom:8px">الطوارئ لا تحتاج موعداً ولا طبيباً، والدفع لا يمنع التسجيل.</div>
               <label class="muted">درجة الفرز (1 الأخطر ← 5 الأخف)</label>
               <div class="triage" id="triageBtns" role="group" aria-label="درجة الفرز">
                 <button type="button" class="t1" data-level="1" aria-pressed="false">1</button>
@@ -225,7 +230,7 @@
                 <div class="field"><label for="erUnknown">مريض مجهول (بدون اختيار مريض)</label>
                   <select id="erUnknown"><option value="">لا، المريض مختار فوق</option><option value="1">نعم، سجّله كمجهول</option></select></div>
               </div>
-              <div class="actions"><button class="btn btn-primary" type="submit" id="erSubmit">تسجيل حالة طوارئ</button></div>
+              <div class="actions confirm-bar"><button class="btn btn-primary" type="submit" id="erSubmit">تسجيل حالة طوارئ</button></div>
             </form>
 
 
@@ -262,51 +267,38 @@
                   <div class="field"><label>كلمة المرور</label><input id="approverPass" type="password" autocomplete="off" /></div>
                 </div>
               </details>
-              <div class="actions">
+              <div class="actions confirm-bar">
                 <button class="btn btn-primary" type="button" id="sendBill">إرسال الفاتورة للخزنة</button>
                 <button class="btn" type="button" id="clearDraft">تفريغ البنود</button>
                 <button class="btn" type="button" id="cancelEditInv" hidden>إلغاء تعديل الفاتورة</button>
               </div>
             </div>
-
-            <div class="box-section">
-              <div class="panel-title"><span>مواعيد اليوم</span>
-                <div class="actions" style="margin:0">
-                  <input id="apptDate" type="date" />
-                  <button class="btn" type="button" id="refreshAppt">تحديث</button>
-                </div>
-              </div>
-              <div id="apptList" class="muted">—</div>
-            </div>
           </section>
 
-          <section class="panel" id="qPanel">
-            <div class="box-section">
-              <div class="panel-title"><span>لوحة الانتظار المباشرة</span>
-                <button class="btn" type="button" id="refreshQueue">تحديث</button>
-              </div>
+          <aside class="panel side" aria-label="متابعة اليوم">
+            <div class="segmented" id="sideTabs" role="tablist">
+              <button type="button" role="tab" data-pane="queue" aria-selected="true">الانتظار<span class="count" id="cntQueue"></span></button>
+              <button type="button" role="tab" data-pane="appts" aria-selected="false">المواعيد<span class="count" id="cntAppts"></span></button>
+              <button type="button" role="tab" data-pane="inv" aria-selected="false">الخزنة<span class="count" id="cntInv"></span></button>
+              <button type="button" role="tab" data-pane="online" aria-selected="false">أونلاين<span class="count" id="cntOnline"></span></button>
+            </div>
+            <div data-view="queue">
+              <div class="pane-tools"><button class="btn" type="button" id="refreshQueue">تحديث</button></div>
               <div class="qboard" id="qBoard"><div class="muted">—</div></div>
             </div>
-          </section>
-
-          <section class="panel" id="queueBox">
-            <div class="box-section">
-              <div class="panel-title"><span>صندوق الصادر للخزنة</span>
-                <button class="btn" type="button" id="refreshInv">تحديث</button>
-              </div>
-              <p class="muted">الفواتير «المرسلة» تظهر هنا وفي الخزنة (بانتظار الاعتماد).</p>
+            <div data-view="appts" hidden>
+              <div class="pane-tools"><input id="apptDate" type="date" aria-label="تاريخ المواعيد" /><button class="btn" type="button" id="refreshAppt">تحديث</button></div>
+              <div id="apptList" class="muted">—</div>
+            </div>
+            <div data-view="inv" hidden>
+              <div class="pane-tools"><button class="btn" type="button" id="refreshInv">تحديث</button></div>
               <div class="inv-list" id="invList"><div class="muted">—</div></div>
             </div>
-          </section>
-
-          <section class="panel" id="onlineBox">
-            <div class="box-section">
-              <div class="panel-title"><span>طلبات حجز أونلاين</span>
-                <button class="btn" type="button" id="refreshOnline">تحديث</button>
-              </div>
+            <div data-view="online" hidden>
+              <div class="pane-tools"><button class="btn" type="button" id="refreshOnline">تحديث</button></div>
               <div id="onlineList" class="muted">—</div>
             </div>
-          </section>
+          </aside>
         </div>
       </div>
     </main>
@@ -376,7 +368,7 @@
       $('pMeta').textContent = `${p.mrn || ''} · ${p.phone || ''}`;
       $('openFile').href = `../patient-file/?id=${p.id}`;
       const tag = (cls, text) => { const t = document.createElement('span'); t.className = 'tag ' + cls; t.textContent = text; $('pTags').append(t); };
-      if (Array.isArray(p.allergies) && p.allergies.length) tag('er', '⚠ حساسية: ' + p.allergies.join('، '));
+      if (Array.isArray(p.allergies) && p.allergies.length) tag('er', 'حساسية: ' + p.allergies.join('، '));
       if (openVisits.some((v) => v.patientId === p.id)) tag('ok', 'زيارة مفتوحة اليوم');
       if ((window.__appts || []).some((a) => a.patientId === p.id && a.status === 'booked')) tag('wr', 'عنده موعد محجوز اليوم');
       try {
@@ -459,6 +451,8 @@
       editingInvoice = full;
       $('discount').value = full.discountPercent || 0;
       $('discountReason').value = full.discountReason || '';
+      const kind = services.find((s) => s.id === draft[0]?.serviceId)?.category;
+      setTab(OTHER_TITLES[kind] ? kind : 'procedure');
       setEditMode();
       renderDraft();
       $('draftList').scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -774,27 +768,19 @@
 
     function renderKpis() {
       const inv = window.__invs || [];
-      const waiting = openVisits.filter((v) => v.queueStatus === 'waiting').length;
-      const items = [
-        [openVisits.length, 'زيارات مفتوحة'],
-        [waiting, 'في الانتظار'],
-        [inv.filter((i) => i.status === 'sent').length, 'بانتظار الخزنة'],
-        [inv.filter((i) => i.status === 'returned').length, 'فواتير مرتجعة'],
-        [window.__apptCount || 0, 'مواعيد اليوم']
-      ];
-      const box = $('kpis');
-      box.replaceChildren();
-      for (const [n, label] of items) {
-        const d = document.createElement('div'); d.className = 'kpi';
-        const b = document.createElement('b'); b.textContent = n;
-        const sp = document.createElement('span'); sp.className = 'muted'; sp.textContent = label;
-        d.append(b, sp); box.append(d);
-      }
-      const ret = inv.filter((i) => i.status === 'returned');
-      const bar = $('retBar');
-      bar.hidden = !ret.length;
-      if (ret.length) bar.textContent = `⚠ ${ret.length} فاتورة مرتجعة من الخزنة تحتاج تعديلاً وإعادة إرسال`;
+      const returned = inv.filter((i) => i.status === 'returned').length;
+      const count = (id, n) => { $(id).textContent = n ? String(n) : ''; };
+      count('cntQueue', openVisits.filter((v) => v.queueStatus === 'waiting').length);
+      count('cntAppts', window.__apptCount);
+      count('cntInv', inv.filter((i) => i.status === 'sent' || i.status === 'returned').length);
+      $('retBar').hidden = !returned;
+      $('retBar').textContent = returned ? `${returned} فاتورة مرتجعة من الخزنة تحتاج تعديلاً وإعادة إرسال` : '';
     }
+    function showPane(name) {
+      document.querySelectorAll('#sideTabs button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.pane === name)));
+      document.querySelectorAll('[data-view]').forEach((v) => { v.hidden = v.dataset.view !== name; });
+    }
+    const emptyNote = (box, text) => box.replaceChildren(Object.assign(document.createElement('div'), { className: 'muted', textContent: text }));
 
     async function loadQueue() {
       openVisits = await api('/visits/open?limit=100').catch(() => []);
@@ -955,15 +941,13 @@
       const curDoc = $('visitDoctor').value;
       const curDate = $('visitDate').value;
       clinicDays.forEach((day, i) => {
+        if (!day.clinics.length) return;
         const row = document.createElement('div'); row.className = 'cday';
         const t = dayTitle(day.date, i);
         const label = document.createElement('div'); label.className = 'cday-label';
         label.textContent = t.name;
         const sub = document.createElement('small'); sub.textContent = t.sub; label.append(sub);
         const docs = document.createElement('div'); docs.className = 'cday-docs';
-        if (!day.clinics.length) {
-          const m = document.createElement('span'); m.className = 'muted'; m.textContent = 'لا توجد عيادة في هذا اليوم'; docs.append(m);
-        }
         for (const c of day.clinics) {
           const doc = clinicDoctor(c);
           const b = document.createElement('button');
@@ -984,7 +968,7 @@
         row.append(label, docs);
         box.append(row);
       });
-      box.hidden = false;
+      box.hidden = !box.childElementCount;
     }
     async function loadClinicDays() {
       const spec = $('visitSpecFilter').value;
@@ -1254,7 +1238,7 @@
       const box = $('invList');
       box.replaceChildren();
       if (!list.length) {
-        ui.emptyState(box, { title: 'لا فواتير بعد', icon: '🧾' });
+        emptyNote(box, 'لا فواتير بعد');
         return;
       }
       for (const inv of list.slice(0, 25)) {
@@ -1336,7 +1320,7 @@
       const list = await api(`/appointments?date=${encodeURIComponent(date)}`).catch(() => []);
       window.__apptCount = list.length; window.__appts = list; renderKpis();
       const box = $('apptList');
-      if (!list.length) { box.className = ''; ui.emptyState(box, { title: 'لا مواعيد لهذا اليوم', icon: '📅' }); return; }
+      if (!list.length) { box.className = ''; emptyNote(box, 'لا مواعيد لهذا اليوم'); return; }
       box.className = '';
       box.replaceChildren();
       for (const a of list.slice(0, 30)) {
@@ -1407,7 +1391,8 @@
       const list = await api('/appointments/online?status=pending').catch(() => []);
       const box = $('onlineList');
       box.replaceChildren();
-      if (!list.length) { box.className = ''; ui.emptyState(box, { title: 'لا طلبات', icon: '📥' }); return; }
+      $('cntOnline').textContent = list.length ? String(list.length) : '';
+      if (!list.length) { box.className = ''; emptyNote(box, 'لا طلبات'); return; }
       box.className = '';
       for (const r of list) {
         const row = document.createElement('div');
@@ -1444,13 +1429,17 @@
     }
 
     let searchTimer;
+    let searchedFor = '';
+    async function searchPatients() {
+      const q = $('searchQ').value.trim();
+      const rows = q ? await api(`/patients?q=${encodeURIComponent(q)}`) : null;
+      if (q !== $('searchQ').value.trim()) return;
+      searchedFor = q;
+      if (rows) renderSearch(rows); else $('searchResults').replaceChildren();
+    }
     $('searchQ').addEventListener('input', () => {
       clearTimeout(searchTimer);
-      searchTimer = setTimeout(() => run(null, async () => {
-        const q = $('searchQ').value.trim();
-        if (!q) { $('searchResults').replaceChildren(); return; }
-        renderSearch(await api(`/patients?q=${encodeURIComponent(q)}`));
-      }), 280);
+      searchTimer = setTimeout(() => run(null, searchPatients), 280);
     });
     $('clearPatient').addEventListener('click', () => setPatient(null));
     $('editPatient').addEventListener('click', (e) => run(e.currentTarget, editPatient));
@@ -1459,20 +1448,77 @@
     $('contractForm').addEventListener('submit', (e) => run(null, () => saveContract(e)));
     $('printPatientCard').addEventListener('click', (e) => run(e.currentTarget, printPatientCard));
     $('cancelEditInv').addEventListener('click', () => { endInvoiceEdit(); notify('أُلغي تعديل الفاتورة'); });
+    const latinDigits = (v) => String(v).replace(/[٠-٩]/g, (d) => d.charCodeAt(0) - 0x0660).replace(/[۰-۹]/g, (d) => d.charCodeAt(0) - 0x06F0);
+    function describeNationalId(id) {
+      if (id.length !== 14) return '';
+      const invalid = 'الرقم القومي غير صحيح';
+      if (!/^[23]\d{13}$/.test(id)) return invalid;
+      const date = `${id[0] === '2' ? 19 : 20}${id.slice(1, 3)}-${id.slice(3, 5)}-${id.slice(5, 7)}`;
+      const born = new Date(`${date}T00:00:00Z`);
+      const now = new Date();
+      if (Number.isNaN(born.getTime()) || born.toISOString().slice(0, 10) !== date || born > now) return invalid;
+      let age = now.getUTCFullYear() - born.getUTCFullYear();
+      if (now.toISOString().slice(5, 10) < date.slice(5)) age -= 1;
+      return `${Number(id[12]) % 2 ? 'ذكر' : 'أنثى'} · ${age} سنة · مواليد ${date}`;
+    }
+    function clearDuplicates() { $('dupPane').hidden = true; $('dupPane').replaceChildren(); }
+    function closeNewPatient() {
+      $('newPatient').reset();
+      $('newPatient').hidden = true;
+      $('nidInfo').textContent = '';
+      clearDuplicates();
+    }
+    function showDuplicates(message, matches, allowNew) {
+      const box = $('dupPane');
+      box.replaceChildren(Object.assign(document.createElement('strong'), { textContent: message }));
+      for (const m of matches) {
+        const row = document.createElement('div');
+        row.className = 'svc-item';
+        const label = document.createElement('span');
+        label.textContent = [m.fullName, m.mrn].filter(Boolean).join(' · ');
+        const pick = Object.assign(document.createElement('button'), { type: 'button', className: 'btn', textContent: 'اختيار هذا الملف' });
+        pick.addEventListener('click', () => run(pick, async () => {
+          await setPatient(await api(`/patients/${m.id}`));
+          closeNewPatient();
+        }));
+        row.append(label, pick);
+        box.append(row);
+      }
+      if (allowNew) {
+        const force = Object.assign(document.createElement('button'), { type: 'button', className: 'btn', textContent: 'مريض مختلف، سجّله' });
+        force.addEventListener('click', () => run(force, () => registerPatient(true)));
+        box.append(force);
+      }
+      box.hidden = false;
+    }
+    async function registerPatient(confirmNotDuplicate) {
+      const form = $('newPatient');
+      ui.clearFormErrors(form);
+      clearDuplicates();
+      const data = { ...Object.fromEntries(new FormData(form)), confirmNotDuplicate };
+      data.nationalId = latinDigits(data.nationalId).trim();
+      let p;
+      try { p = await api('/patients', data); }
+      catch (err) {
+        const similar = err.details?.possibleDuplicates;
+        if (similar) { showDuplicates(err.message, similar, true); return; }
+        if (err.details?.existingId) { showDuplicates(err.message, [{ id: err.details.existingId, mrn: err.details.existingMRN }], false); return; }
+        ui.applyApiErrors(form, err);
+        throw err;
+      }
+      closeNewPatient();
+      await setPatient(p);
+      notify(`تم تسجيل ${p.fullName} · ${p.mrn}`);
+    }
     $('toggleNew').addEventListener('click', () => { $('newPatient').hidden = !$('newPatient').hidden; });
-    $('cancelNew').addEventListener('click', () => { $('newPatient').reset(); $('newPatient').hidden = true; });
+    $('cancelNew').addEventListener('click', closeNewPatient);
+    $('newPatient').addEventListener('input', (e) => {
+      clearDuplicates();
+      if (e.target.name === 'nationalId') $('nidInfo').textContent = describeNationalId(latinDigits(e.target.value).trim());
+    });
     $('newPatient').addEventListener('submit', (e) => {
       e.preventDefault();
-      ui.clearFormErrors(e.target);
-      run(e.submitter, async () => {
-        const data = Object.fromEntries(new FormData(e.target));
-        let p;
-        try { p = await api('/patients', data); }
-        catch (err) { ui.applyApiErrors(e.target, err); throw err; } // marks the rejected inputs, run() still shows the toast
-        e.target.reset(); $('newPatient').hidden = true;
-        setPatient(p);
-        notify(`تم تسجيل ${p.fullName} · ${p.mrn}`);
-      });
+      run(e.submitter, () => registerPatient(false));
     });
     const setSvcOpen = (open) => {
       $('svcCombo').classList.toggle('open', open);
@@ -1487,9 +1533,12 @@
     $('discount').addEventListener('input', renderDraft);
     $('erRecent').addEventListener('change', () => run(null, loadErCases));
     $('refreshQueue').addEventListener('click', (e) => run(e.currentTarget, loadQueue));
-    $('retBar').addEventListener('click', () => $('invList').scrollIntoView({ behavior: 'smooth' }));
+    $('retBar').addEventListener('click', () => { showPane('inv'); $('invList').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); });
+    $('retBar').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.currentTarget.click(); });
+    document.querySelectorAll('#sideTabs button').forEach((b) => b.addEventListener('click', () => showPane(b.dataset.pane)));
     $('searchQ').addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') { e.preventDefault(); const first = $('searchResults').querySelector('button'); if (first) first.click(); }
+      if (e.key === 'Enter') { e.preventDefault(); if ($('searchQ').value.trim() !== searchedFor) { clearTimeout(searchTimer); run(null, searchPatients); return; }
+        $('searchResults').querySelector('[role="button"]')?.click(); }
     });
     document.addEventListener('keydown', (e) => {
       const tg = (e.target.tagName || '').toLowerCase();
@@ -1497,7 +1546,12 @@
       else if (e.key === 'F3') { e.preventDefault(); setTab('clinic'); $('visitDoctor').focus(); }
       else if (e.key === 'F2') { e.preventDefault(); $('searchQ').focus(); }
       else if (e.key === 'F4') { e.preventDefault(); $('newPatient').hidden = false; const f = $('newPatient').querySelector('input'); if (f) f.focus(); }
-      else if (e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); $('sendBill').click(); }
+      else if (e.key === 'Enter' && e.ctrlKey) {
+        e.preventDefault();
+        if (activeTab === 'clinic') $('consultForm').requestSubmit();
+        else if (activeTab === 'emergency') $('erForm').requestSubmit();
+        else $('sendBill').click();
+      }
       else if (e.key === 'Escape' && tg !== 'input' && tg !== 'select' && tg !== 'textarea' && !document.querySelector('dialog[open]')) {
         if (editingInvoice) endInvoiceEdit(); else { draft = []; renderDraft(); }
       }
@@ -1525,7 +1579,7 @@
     });
     // Selects do not submit on Enter by themselves
     $('consultForm').addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') { e.preventDefault(); e.currentTarget.requestSubmit(); }
+      if (e.key === 'Enter' && !e.ctrlKey && e.target.tagName !== 'BUTTON') { e.preventDefault(); e.currentTarget.requestSubmit(); }
     });
     $('clearDraft').addEventListener('click', () => { if (editingInvoice) endInvoiceEdit(); else { draft = []; renderDraft(); } });
     $('sendBill').addEventListener('click', (e) => run(e.currentTarget, async () => {
