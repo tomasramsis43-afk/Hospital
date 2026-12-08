@@ -49,6 +49,7 @@ const Permissions = {
   'appointment:manage': 'إلغاء وتسجيل وصول المواعيد',
   'schedule:manage': 'إدارة جداول العيادات الخارجية',
   'schedule:override': 'تسجيل غياب دكتور وتحديد البديل ليوم محدد',
+  'schedule:cover_today': 'تغطية عيادة اليوم الحالي ببديل (الاستقبال)',
 
   // Billing & Cashier
   'invoice:create': 'إنشاء فاتورة',
@@ -187,7 +188,7 @@ const RolePermissions = {
     'patient:create', 'patient:read', 'patient:update', 'visit:create',
     'visit:read', 'queue:manage', 'appointment:create', 'appointment:read', 'appointment:manage',
     'invoice:create', 'invoice:read', 'invoice:cancel_request', 'discount:request',
-    'er:create', 'er:read'
+    'er:create', 'er:read', 'schedule:cover_today'
   ],
   [Roles.RECEPTION_SUPERVISOR]: [
     'patient:create', 'patient:read', 'patient:update', 'patient:merge',
@@ -196,7 +197,7 @@ const RolePermissions = {
     'invoice:create', 'invoice:read', 'invoice:cancel_request', 'discount:request', 'discount:approve', 'price:approve',
     'bed:read', 'admission:read',
     'er:create', 'er:read', 'employee:read', 'employee:manage', 'department:manage', 'approval:request',
-    'schedule:override'
+    'schedule:override', 'schedule:cover_today'
   ],
   [Roles.DOCTOR]: [
     'surgery:read', 'surgery:schedule', 'surgery:checklist', 'surgery:manage', 'cssd:read',

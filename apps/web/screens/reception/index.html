@@ -201,7 +201,9 @@
               </div>
               <div class="field-row">
                 <div class="field"><label for="visitSpecFilter">التخصص</label><select id="visitSpecFilter"></select></div>
-                <div class="field"><label for="visitDoctor">الطبيب</label><select id="visitDoctor"></select></div>
+                <div class="field"><label for="visitDoctor">الطبيب</label><select id="visitDoctor"></select>
+                  <div class="muted" id="doctorAutoHint" hidden></div>
+                  <button class="chip" type="button" id="btnDeptDoctors" hidden>أطباء القسم</button></div>
               </div>
               <div class="field-row">
                 <div class="field"><label for="visitDate">التاريخ</label><input id="visitDate" type="date" readonly /></div>
@@ -1027,7 +1029,10 @@
           meta.textContent = !doc ? `غائب · ${hours}` : doc.cover ? `بديل عن ${c.doctorName} · ${hours}` : (c.ended ? `انتهت · ${hours}` : hours);
           if (doc && i === 0) meta.textContent += waitingText(doc.id);
           b.append(name, meta);
-          if (!doc || c.ended) b.disabled = true;
+          if (!doc && i === 0 && !c.ended) {
+            b.title = 'الدكتور غائب — اختر بديلاً';
+            b.addEventListener('click', () => run(null, () => openSubstituteDialog(c)));
+          } else if (!doc || c.ended) b.disabled = true;
           else {
             b.setAttribute('aria-pressed', String(String(doc.id) === curDoc && day.date === curDate));
             b.addEventListener('click', () => pickClinic(doc, day.date, c.specialty));
@@ -1046,6 +1051,86 @@
       if ($('visitSpecFilter').value !== spec) return; // the filter changed while loading
       renderClinicDays();
       markWorkingToday();
+      $('btnDeptDoctors').hidden = !spec;
+      autoPickDoctor();
+    }
+    // ---- automatic doctor: whoever is on duty now in the chosen specialty ----
+    const cairoNow = () => new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Cairo' });
+    // Rule: the doctor whose hours contain the current time, else the next one to start;
+    // when several overlap, the one with fewer patients waiting comes first.
+    function autoPickDoctor() {
+      const hint = $('doctorAutoHint');
+      hint.hidden = true;
+      if ($('visitDoctor').value || visitMode !== 'now' || activeTab !== 'clinic') return;
+      const today = clinicDays[0];
+      if (!today || !today.clinics.length) return;
+      const live = today.clinics.filter((c) => !c.ended && clinicDoctor(c));
+      if (!live.length) {
+        hint.textContent = today.clinics.some((c) => c.status === 'absent')
+          ? 'الدكتور غائب اليوم — اختر بديلاً من "أطباء القسم"' : 'لا توجد عيادة تعمل الآن في هذا التخصص';
+        hint.hidden = false;
+        return;
+      }
+      const now = cairoNow();
+      let pool = live.filter((c) => c.startTime <= now && now < c.endTime);
+      if (!pool.length) {
+        const next = live.filter((c) => c.startTime > now).map((c) => c.startTime).sort()[0];
+        pool = live.filter((c) => c.startTime === next);
+      }
+      if (!pool.length) pool = live;
+      pool.sort((x, y) => waitingFor(clinicDoctor(x).id) - waitingFor(clinicDoctor(y).id));
+      const c = pool[0];
+      const doc = clinicDoctor(c);
+      pickClinic(doc, today.date, c.specialty);
+      hint.textContent = (doc.cover ? `بديل عن ${c.doctorName} · ` : '') + `اختير تلقائياً حسب الموعد (${c.startTime}–${c.endTime})`;
+      hint.hidden = false;
+    }
+
+    // ---- department doctors: choose a substitute for one patient, then offer to apply it to the rest of today ----
+    const CAN_COVER_TODAY = (session.user?.roles || []).some((r) => ['super_admin', 'general_manager', 'medical_director', 'reception', 'reception_supervisor'].includes(r));
+    async function openSubstituteDialog(clinic) {
+      const spec = $('visitSpecFilter').value;
+      if (!spec) return;
+      const today = clinicDays[0];
+      const clinics = (today?.clinics || []).filter((c) => !c.ended && c.status !== 'covered' && c.doctorType === 'user');
+      const selected = ($('visitDoctor').value || '').split(':')[1];
+      const target = clinic || clinics.find((c) => String(c.doctorId) === selected) || (clinics.length === 1 ? clinics[0] : null);
+      const list = await api(`/clinic-schedules/substitutes?specialty=${encodeURIComponent(spec)}${target ? `&absentDoctorId=${target.doctorId}` : ''}`);
+      const ok = list.doctors.filter((d) => d.eligible);
+      const no = list.doctors.filter((d) => !d.eligible && d.reasonCode !== 'other_specialty' && d.reasonCode !== 'absent_doctor');
+      if (!ok.length) { notify('لا يوجد طبيب متاح كبديل لهذا التخصص اليوم', true); return; }
+      const fields = [];
+      if (!target) fields.push({ name: 'clinic', label: 'بديل عن', type: 'select', required: true,
+        options: [['', 'اختر الدكتور'], ...clinics.map((c) => [String(c.scheduleId), `${c.doctorName} (${c.startTime}–${c.endTime})`])] });
+      fields.push({ name: 'doctor', label: 'الطبيب البديل', type: 'select', required: true,
+        options: [['', 'اختر الطبيب'], ...ok.map((d) => [String(d.id), d.fullName])] });
+      const vals = await HospitalEdit.ask({
+        title: 'أطباء القسم', saveLabel: 'اختيار',
+        message: (target ? `بديل عن ${target.doctorName}. ` : '') + 'الأطباء المتاحون اليوم فقط (نفس التخصص وليس لهم عيادة اليوم).'
+          + (no.length ? ` غير متاح: ${no.map((d) => `${d.fullName} (${d.reason})`).join('، ')}.` : ''),
+        fields
+      });
+      if (!vals) return;
+      if (!vals.doctor) throw new Error('اختر الطبيب البديل');
+      const sched = target ? target.scheduleId : Number(vals.clinic);
+      const absent = target || clinics.find((c) => c.scheduleId === sched);
+      if (!sched || !absent) throw new Error('اختر الدكتور الذي يُستبدل');
+      const picked = ok.find((d) => String(d.id) === vals.doctor);
+      // 1) this patient only: the visit goes to the substitute, nothing else changes
+      pickClinic({ id: `user:${picked.id}`, name: picked.fullName, cover: true }, today.date, spec);
+      $('doctorAutoHint').textContent = `بديل عن ${absent.doctorName} لهذا المريض فقط`;
+      $('doctorAutoHint').hidden = false;
+      if (!CAN_COVER_TODAY) return;
+      // 2) offer to treat the doctor as absent for the rest of today
+      const apply = await HospitalEdit.ask({
+        title: 'تطبيق على باقي المرضى؟', saveLabel: 'نعم، غائب اليوم — طبّق على الباقي',
+        message: `تعتبر ${absent.doctorName} غائباً اليوم، وتطبّق ${picked.fullName} على كل المرضى القادمين والمحجوزين اليوم؟ الإلغاء = لهذا المريض فقط.`,
+        fields: [{ name: 'reason', label: 'سبب الغياب', type: 'text', required: true, maxLength: 300 }]
+      });
+      if (!apply) return;
+      const res = await api('/clinic-absences/cover-today', { scheduleId: sched, coveringDoctorId: picked.id, reason: apply.reason });
+      notify(`تم تطبيق ${picked.fullName} اليوم` + (res.movedAppointments ? ` ونقل ${res.movedAppointments} موعد محجوز إليه` : ''));
+      await loadClinicDays();
     }
     // In the doctor list, put the doctors working today first and say so
     function waitingFor(key) {
@@ -1643,7 +1728,8 @@
     document.querySelectorAll('#svcTabs .svc-tab').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab)));
     $('modeNow').addEventListener('click', () => setMode('now'));
     $('modeBook').addEventListener('click', () => setMode('book'));
-    $('visitSpecFilter').addEventListener('change', renderDoctorOptions);
+    $('visitSpecFilter').addEventListener('change', () => { $('doctorAutoHint').hidden = true; renderDoctorOptions(); });
+    $('btnDeptDoctors').addEventListener('click', (e) => run(e.currentTarget, () => openSubstituteDialog(null)));
     $('visitDate').addEventListener('change', () => { renderClinicDays(); loadSlots().catch((e) => notify(e.message, true)); });
     document.querySelectorAll('#triageBtns button').forEach((b) => b.addEventListener('click', () => {
       triageLevel = triageLevel === Number(b.dataset.level) ? null : Number(b.dataset.level);

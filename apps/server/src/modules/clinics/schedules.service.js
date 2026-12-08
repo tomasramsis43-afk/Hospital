@@ -438,7 +438,89 @@ async function sessionForEmployee(client, employeeId, date) {
   return null;
 }
 
+const todayCairo = async (client) =>
+  (await client.query("SELECT to_char((NOW() AT TIME ZONE 'Africa/Cairo')::date, 'YYYY-MM-DD') AS d")).rows[0].d;
+
+const SUBSTITUTE_REASONS = {
+  absent_doctor: 'هو الدكتور الغائب',
+  other_specialty: 'ليس من نفس التخصص',
+  own_clinic: 'عنده عيادة في نفس اليوم',
+  covering_other: 'مكلّف بتغطية عيادة أخرى في نفس اليوم'
+};
+
+/**
+ * Doctors the reception may offer as a substitute for a specialty on a Cairo day.
+ * Same rules as applyCover (active doctor, no clinic of his own that day, not already covering
+ * another clinic) plus the specialty. Doctors who cannot be chosen come back with the reason.
+ */
+async function substitutes({ specialty, date = null, absentDoctorId = null }, user) {
+  requireDb();
+  return withUserContext(user, async (client) => {
+    const day = date || await todayCairo(client);
+    const { rows } = await client.query(
+      `SELECT u.id, u.full_name, COALESCE(u.specialties, ARRAY[]::text[]) AS specialties,
+              ($3::int IS NOT NULL AND u.id = $3::int) AS is_absent,
+              EXISTS (SELECT 1 FROM clinic_schedules s
+                       WHERE s.doctor_id = u.id AND s.branch_id = $1 AND s.is_active = true
+                         AND s.weekday = EXTRACT(ISODOW FROM $2::date)::int
+                         AND NOT EXISTS (SELECT 1 FROM clinic_absences a WHERE a.schedule_id = s.id
+                                          AND a.absence_date = $2::date AND a.status = 'active')) AS has_clinic,
+              EXISTS (SELECT 1 FROM clinic_absences a WHERE a.covering_doctor_id = u.id AND a.branch_id = $1
+                       AND a.absence_date = $2::date AND a.status = 'active') AS covers_other
+         FROM users u
+        WHERE u.is_active = true AND 'doctor' = ANY(u.roles)
+        ORDER BY u.full_name`, [branchOf(user), day, absentDoctorId]);
+    return {
+      date: day,
+      doctors: rows.map((r) => {
+        const code = r.is_absent ? 'absent_doctor'
+          : specialty && !r.specialties.includes(specialty) ? 'other_specialty'
+            : r.has_clinic ? 'own_clinic'
+              : r.covers_other ? 'covering_other' : null;
+        return { id: r.id, fullName: r.full_name, eligible: !code, reasonCode: code, reason: code ? SUBSTITUTE_REASONS[code] : null };
+      })
+    };
+  });
+}
+
+/**
+ * Reception: cover a clinic with a substitute for TODAY only. Records the absence of the clinic's
+ * doctor for today (or changes the cover of an absence already recorded), which hands every
+ * booked appointment of today to the substitute; patients who register afterwards see him too.
+ * A reason is mandatory. Other days and long absences stay with schedule:override.
+ */
+async function coverToday({ scheduleId, coveringDoctorId, reason }, user) {
+  requireDb();
+  const why = String(reason || '').trim();
+  if (why.length < 3) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'سبب الغياب مطلوب', 400, { fields: ['reason'] });
+  const { date, existing } = await withUserContext(user, async (client) => {
+    const day = await todayCairo(client);
+    const sch = await client.query(
+      `SELECT s.specialty, s.doctor_id, (EXTRACT(ISODOW FROM $2::date)::int = s.weekday) AS today_ok
+         FROM clinic_schedules s WHERE s.id = $1 AND s.branch_id = $3 AND s.is_active = true`, [scheduleId, day, branchOf(user)]);
+    const s = sch.rows[0];
+    if (!s) throw new AppError(ErrorCodes.NOT_FOUND, 'الجدول غير موجود', 404);
+    if (!s.today_ok) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'هذه العيادة لا تعمل اليوم', 400);
+    const list = await substitutes({ specialty: s.specialty, date: day, absentDoctorId: s.doctor_id }, user);
+    const pick = list.doctors.find((d) => d.id === coveringDoctorId);
+    if (!pick) throw new AppError(ErrorCodes.NOT_FOUND, 'الدكتور البديل غير موجود', 404);
+    if (!pick.eligible) throw new AppError(ErrorCodes.CONFLICT, `لا يصلح كبديل: ${pick.reason}`, 409, { reasonCode: pick.reasonCode });
+    const ab = await client.query(
+      "SELECT id, covering_doctor_id FROM clinic_absences WHERE schedule_id = $1 AND absence_date = $2::date AND status = 'active'", [scheduleId, day]);
+    return { date: day, existing: ab.rows[0] ? { id: Number(ab.rows[0].id), coveringDoctorId: ab.rows[0].covering_doctor_id } : null };
+  });
+  const result = existing
+    ? await assignCover(existing.id, coveringDoctorId, user)
+    : await recordAbsence({ scheduleId, date, reason: why, coveringDoctorId }, user);
+  await withTransaction(async (client) => {
+    await audit.record(client, { user, action: 'clinic_absence.cover_today', entity: 'clinic_absence', entityId: result.id,
+      before: existing ? { coveringDoctorId: existing.coveringDoctorId } : null,
+      after: { scheduleId, date, reason: why, coveringDoctorId, movedAppointments: result.movedAppointments } });
+  }, user);
+  return { absenceId: result.id, date, coveringDoctorId, coveringDoctorName: result.coveringDoctorName, movedAppointments: result.movedAppointments };
+}
+
 module.exports = {
   listSchedules, createSchedule, updateSchedule, dayView, upcoming,
-  recordAbsence, assignCover, restore, absenceForDoctor, absenceForEmployee, sessionFor, sessionForEmployee
+  recordAbsence, assignCover, restore, substitutes, coverToday, absenceForDoctor, absenceForEmployee, sessionFor, sessionForEmployee
 };
