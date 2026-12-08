@@ -204,12 +204,47 @@ function statementView() {
   return table([['time'], ['type'], ['party'], ['details'], ['receipt'], ['by'], ['amount', 'num'], ['balance', 'num']], rows, t('empty'));
 }
 
+// Group the period's drawer lines by one field
+function groupLines(category, field, side) {
+  const groups = new Map();
+  for (const l of data.lines.filter((x) => x.category === category)) {
+    const g = groups.get(l[field] || '') || { name: l[field] || '', count: 0, total: 0 };
+    g.count += 1;
+    g.total = Math.round((g.total + Number(l[side] || 0)) * 100) / 100;
+    groups.set(g.name, g);
+  }
+  return [...groups.values()].sort((a, b) => b.total - a.total);
+}
+
+// Control alerts: things worth a second look, not proof of a mistake
+const ALERT_REPEATS = 3;
+function controlAlerts() {
+  const ar = i18n.lang === 'ar';
+  const alerts = [];
+  const r = data.reconciliation;
+  if (r.difference) alerts.push(ar ? `نقدية الأدراج لا تطابق الدفاتر بفرق ${money(r.difference)}` : `Drawers differ from the books by ${money(r.difference)}`);
+  for (const v of data.variances) {
+    if (v.shortages >= 2) alerts.push(ar ? `عجز متكرر: ${v.name} (${v.shortages} مرات، الصافي ${money(v.net)})` : `Repeated shortage: ${v.name} (${v.shortages}, net ${money(v.net)})`);
+  }
+  for (const g of groupLines('refunds', 'actor', 'credit')) {
+    if (g.count >= ALERT_REPEATS) alerts.push(ar ? `مرتجعات متكررة: ${g.name || '—'} (${g.count} بمبلغ ${money(g.total)})` : `Frequent refunds: ${g.name || '—'} (${g.count}, ${money(g.total)})`);
+  }
+  return `<section><h2>${ar ? 'تنبيهات رقابية' : 'Control alerts'}</h2>${alerts.length
+    ? `<ul>${alerts.map((a) => html`<li class="out">${a}</li>`).join('')}</ul>`
+    : `<p class="muted">${ar ? 'لا توجد تنبيهات في هذه الفترة.' : 'No alerts in this period.'}</p>`}</section>`;
+}
+
 function analysisView() {
   const group = (title, list, label) => `<section><h2>${escapeHtml(t(title))}</h2>${table([['name'], ['count', 'num'], ['amount', 'num']],
     list.map((g) => html`<tr><td>${label(g.name)}<div style="height:6px;border-radius:3px;background:#0b63ce;width:${Math.round(Math.abs(g.total) / Math.max(1, ...list.map((x) => Math.abs(x.total))) * 100)}%"></div></td><td class="num">${g.count}</td><td class="num">${money(g.total)}</td></tr>`), t('empty'))}</section>`;
   const variances = `<section><h2>${escapeHtml(t('varianceByCashier'))}</h2>${table([['name'], ['shortages', 'num'], ['surpluses', 'num'], ['net', 'num']],
     data.variances.map((v) => html`<tr><td>${v.name}</td><td class="num">${v.shortages}</td><td class="num">${v.surpluses}</td><td class="num ${v.net < 0 ? 'out' : 'in'}">${money(v.net)}</td></tr>`), t('noVariance'))}</section>`;
-  return `<div class="breakdown">${group('byMethod', data.byMethod, (n) => t(`method.${n}`))}${group('byClinic', data.byClinic, (n) => n || t('noClinic'))}${group('byCashier', data.byCashier, (n) => n || '—')}${variances}</div>`;
+  const ar = i18n.lang === 'ar';
+  const extra = (title, list) => `<section><h2>${escapeHtml(title)}</h2>${table([['name'], ['count', 'num'], ['amount', 'num']],
+    list.map((g) => html`<tr><td>${g.name || '—'}<div style="height:6px;border-radius:3px;background:#0b63ce;width:${Math.round(g.total / Math.max(1, ...list.map((x) => x.total)) * 100)}%"></div></td><td class="num">${g.count}</td><td class="num">${money(g.total)}</td></tr>`), t('empty'))}</section>`;
+  const more = extra(ar ? 'تحصيل الفواتير حسب الطبيب' : 'Invoice collections by doctor', groupLines('invoices', 'doctor', 'debit'))
+    + extra(ar ? 'المصروفات حسب البند' : 'Expenses by item', groupLines('expenses', 'item', 'credit'));
+  return `${controlAlerts()}<div class="breakdown">${more}${group('byMethod', data.byMethod, (n) => t(`method.${n}`))}${group('byClinic', data.byClinic, (n) => n || t('noClinic'))}${group('byCashier', data.byCashier, (n) => n || '—')}${variances}</div>`;
 }
 
 function operationsView() {
