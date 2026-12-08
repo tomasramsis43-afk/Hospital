@@ -26,6 +26,15 @@ const roles = z.array(z.string().max(40)).max(10);
 
 const cashCounts = z.record(z.string().max(6), z.coerce.number().int().min(0).max(100000));
 
+const labTests = z.array(z.object({
+  code: optional(text(40)),
+  name: text(200),
+  value: text(200),
+  unit: optional(text(40)),
+  referenceRange: optional(text(80)),
+  flag: z.enum(['normal', 'low', 'high', 'critical']).default('normal')
+})).min(1).max(100);
+
 const schemas = {
   onlineBooking: z.object({
     fullName: text(200),
@@ -287,6 +296,7 @@ const schemas = {
   labTest: z.object({
     name: text(200), sampleType: optional(text(50)), active: z.boolean().optional(),
     tatMinutes: z.number().int().min(1).max(43200).nullish(),
+    serviceId: id.nullish(),
     items: z.array(z.object({
       name: text(200), unit: optional(text(40)),
       ranges: z.array(z.object({
@@ -297,17 +307,8 @@ const schemas = {
       }).refine((r) => r.low == null || r.high == null || r.low <= r.high, { message: 'الحد الأدنى أكبر من الأعلى' })).max(20)
     })).min(1).max(60)
   }),
-  labResult: z.object({
-    orderId: id,
-    tests: z.array(z.object({
-      code: optional(text(40)),
-      name: text(200),
-      value: text(200),
-      unit: optional(text(40)),
-      referenceRange: optional(text(80)),
-      flag: z.enum(['normal', 'low', 'high', 'critical']).default('normal')
-    })).min(1).max(100)
-  }),
+  labResult: z.object({ orderId: id, tests: labTests }),
+  labCorrection: z.object({ reason: text(300), tests: labTests }),
   radiologyReport: z.object({
     orderId: id,
     modality: z.enum(['XRAY', 'CT', 'MRI', 'US', 'MAMMO']),

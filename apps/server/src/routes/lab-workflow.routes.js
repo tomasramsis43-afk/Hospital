@@ -62,7 +62,7 @@ function registerLabWorkflowRoutes(r) {
     res.json(await svc.rejectSample(req.params.id, req.body.reason, req.user));
   }));
 
-  r.get('/lab/critical/pending', authenticate, requirePermission('lab:result'), wrap(async (req, res) => {
+  r.get('/lab/critical/pending', authenticate, requireAnyPermission('lab:result', 'emr:read'), wrap(async (req, res) => {
     res.json(await svc.listCriticalPending(req.user));
   }));
   r.post('/lab/critical/:id/ack', authenticate, requirePermission('lab:result'), intParam, parse('ack', 'body'), wrap(async (req, res) => {
@@ -77,8 +77,11 @@ function registerLabWorkflowRoutes(r) {
   }));
 
   // A test added after payment is a new invoice for the treasury; the paid invoice is never edited.
-  r.post('/lab/orders/:id/add-tests', authenticate, requirePermission('invoice:create'), intParam, parse('addTests', 'body'), wrap(async (req, res) => {
+  r.post('/lab/orders/:id/add-tests', authenticate, requireAnyPermission('invoice:create', 'lab:result'), intParam, parse('addTests', 'body'), wrap(async (req, res) => {
     res.status(201).json(await addons.addTests(req.params.id, req.body.items, req.user));
+  }));
+  r.post('/lab/orders/:id/cancel-request', authenticate, requirePermission('lab:result'), intParam, parse('reject', 'body'), wrap(async (req, res) => {
+    res.status(201).json(await addons.requestOrderCancellation(req.params.id, req.body.reason, req.user));
   }));
   r.get('/lab/awaiting-payment', authenticate, requireAnyPermission('lab:result', 'emr:read'), wrap(async (req, res) => {
     res.json(await addons.listAwaitingPayment(req.user));
@@ -104,6 +107,12 @@ function registerLabWorkflowRoutes(r) {
     res.json(await ops.verifyByToken(req.params.token));
   }));
 
+  r.get('/lab/consumable-alerts', authenticate, requirePermission('lab:result'), wrap(async (req, res) => {
+    res.json(await ops.consumableAlerts(req.user));
+  }));
+  r.get('/lab/results/:id/timeline', authenticate, requireAnyPermission('lab:result', 'emr:read'), intParam, wrap(async (req, res) => {
+    res.json(await svc.timeline(req.params.id, req.user));
+  }));
   r.get('/lab/consumable-items', authenticate, requirePermission('lab:result'), wrap(async (req, res) => {
     res.json(await ops.listConsumableItems(req.user));
   }));

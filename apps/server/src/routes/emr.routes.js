@@ -51,6 +51,12 @@ function registerEmrRoutes(r) {
   r.post('/lab/results', authenticate, requirePermission('lab:result'), validate('labResult'), wrap(async (req, res) => {
     res.status(201).json(await lab.enterResult(req.body, req.user));
   }));
+  r.post('/lab/results/preview', authenticate, requirePermission('lab:result'), validate('labResult'), wrap(async (req, res) => {
+    res.json(await lab.previewFlags(req.body, req.user));
+  }));
+  r.post('/lab/results/:id/correct', authenticate, requirePermission('lab:result'), intParam, validate('labCorrection'), wrap(async (req, res) => {
+    res.status(201).json(await lab.correctResult(req.params.id, req.body, req.user));
+  }));
   r.get('/lab/results/:id', authenticate, requireAnyPermission('lab:result', 'emr:read'), intParam, wrap(async (req, res) => {
     res.json(await lab.getResult(req.params.id, req.user));
   }));

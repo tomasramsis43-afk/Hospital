@@ -167,6 +167,24 @@ async function setConsumables(testId, items, user) {
   }, user);
 }
 
+// Reagents used by catalogue tests that are at their minimum or have a lot expiring soon.
+async function consumableAlerts(user, withinDays = 60) {
+  requireDb();
+  const { rows } = await getPool().query(
+    `SELECT i.name, i.sku, i.unit, i.quantity, i.min_stock, to_char(MIN(l.expiry_date::date), 'YYYY-MM-DD') AS expiry
+       FROM inventory_items i
+       LEFT JOIN inventory_lots l ON l.item_id = i.id AND l.quantity > 0
+            AND l.expiry_date IS NOT NULL AND l.expiry_date::date <= CURRENT_DATE + $2::int
+      WHERE i.branch_id = $1 AND i.is_active AND i.id IN (SELECT inventory_item_id FROM lab_test_consumables)
+      GROUP BY i.id
+     HAVING i.quantity <= i.min_stock OR MIN(l.expiry_date::date) IS NOT NULL
+      ORDER BY i.name`, [branchOf(user), withinDays]);
+  return rows.map((r) => ({
+    name: r.name, sku: r.sku, unit: r.unit, quantity: Number(r.quantity),
+    low: Number(r.quantity) <= Number(r.min_stock), expiry: r.expiry
+  }));
+}
+
 /**
  * Called inside the result transaction. Draws each entered test's reagents once (first version only).
  * Never blocks the result: a shortage is recorded in the audit log and the lab is told which item ran short.
@@ -210,5 +228,5 @@ function publishLow(low) {
 
 module.exports = {
   listOverdue, overdueOf, dueMinutes, sampleLabel, createReportLink, revokeOrderLinks, verifyByToken,
-  listConsumableItems, getConsumables, setConsumables, consumeForResult, publishLow
+  listConsumableItems, consumableAlerts, getConsumables, setConsumables, consumeForResult, publishLow
 };

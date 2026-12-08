@@ -47,6 +47,22 @@ async function addTests(orderId, items, user) {
   return { orderId: order.id, invoice, parentInvoiceId: parent ? Number(parent) : null };
 }
 
+// Removing a paid lab order is a request: the treasury approves it and refunds; nothing is deleted.
+async function requestOrderCancellation(orderId, reason, user) {
+  requireDb();
+  const { rows: [order] } = await getPool().query(
+    "SELECT notes, status, branch_id FROM clinical_orders WHERE id = $1 AND order_type = 'lab'", [orderId]);
+  if (!order || order.branch_id !== branchOf(user)) throw new AppError(ErrorCodes.NOT_FOUND, 'طلب المعمل غير موجود', 404);
+  if (order.status !== 'paid') throw new AppError(ErrorCodes.CONFLICT, 'لا يُلغى الطلب بعد استلام العينة', 409);
+  const invoiceId = Number(/invoice:(\d+)/.exec(order.notes || '')?.[1]);
+  if (!invoiceId) throw new AppError(ErrorCodes.CONFLICT, 'هذا الطلب ليس له فاتورة مستقلة، يُلغى من حساب المريض', 409);
+  const { rows: [other] } = await getPool().query(
+    `SELECT 1 FROM invoice_items ii LEFT JOIN services s ON s.id = ii.service_id
+      WHERE ii.invoice_id = $1 AND s.category IS DISTINCT FROM 'lab' LIMIT 1`, [invoiceId]);
+  if (other) throw new AppError(ErrorCodes.CONFLICT, 'الفاتورة بها خدمات غير المعمل، يُطلب إلغاؤها من الاستقبال', 409);
+  return billing.requestCancellation(invoiceId, reason, user);
+}
+
 // Invoices with lab items that the treasury has not collected in full yet.
 async function listAwaitingPayment(user) {
   requireDb();
@@ -69,4 +85,4 @@ async function listAwaitingPayment(user) {
   }));
 }
 
-module.exports = { addTests, listAwaitingPayment };
+module.exports = { addTests, requestOrderCancellation, listAwaitingPayment };
