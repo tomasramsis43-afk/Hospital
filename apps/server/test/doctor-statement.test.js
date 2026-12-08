@@ -136,3 +136,20 @@ test('doctor statement: pending -> released by payment -> payout needs approval 
   const tb = await pool.query(`SELECT COALESCE(SUM(debit),0) = COALESCE(SUM(credit),0) AS ok FROM journal_lines`);
   assert.equal(tb.rows[0].ok, true);
 });
+
+test('opening balance: set, corrected by the difference, shown as opening and posted', async (t) => {
+  if (isDatabaseMock() || !base) return t.skip('requires real DATABASE_URL');
+  const url = `/api/doctor-statement/doctors/${doctorId}/opening-balance`;
+  const set = (body, token = tokens.accountant) => call(url, { token, body: { side: 'due_to_doctor', note: 'ترحيل', ...body } });
+  const before = Number((await statement()).summary.closing);
+  assert.equal((await set({ amount: '500' }, tokens.cashier)).status, 403);
+  assert.equal((await set({ amount: '500' })).status, 201);
+  assert.equal((await set({ amount: '500' })).status, 409);
+  assert.equal((await set({ amount: '200', side: 'due_from_doctor' })).status, 201);
+  const s = await statement();
+  assert.equal(s.summary.opening, '-200.00');
+  assert.equal(Number(s.summary.closing), before - 200);
+  const { rows: [gl] } = await pool.query(
+    `SELECT count(*)::int AS n FROM doctor_account_entries WHERE employee_id = $1 AND kind = 'opening'`, [doctorId]);
+  assert.equal(gl.n, 2);
+});
