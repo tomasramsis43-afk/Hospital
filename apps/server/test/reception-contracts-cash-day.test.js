@@ -1,0 +1,61 @@
+/** Reception links a patient to a contract (and nothing more), and the cashier sees today's drawer figures. */
+const test = require('node:test');
+const assert = require('node:assert');
+const crypto = require('crypto');
+
+process.env.JWT_SECRET = process.env.JWT_SECRET || crypto.randomBytes(32).toString('hex');
+
+const { initDb, isDatabaseMock } = require('../src/core/db/pool');
+const { createApp } = require('../src/app');
+const auth = require('../src/modules/auth/auth.service');
+
+const password = 'Contracts-1234';
+const sfx = String(Date.now()).slice(-7);
+let server, base, reception, cashier, admin;
+
+async function call(path, token, body) {
+  const res = await fetch(base + path, {
+    method: body ? 'POST' : 'GET',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, 'Idempotency-Key': crypto.randomUUID() },
+    body: body && JSON.stringify(body)
+  });
+  return { status: res.status, body: await res.json().catch(() => ({})) };
+}
+
+test.before(async () => {
+  await initDb({});
+  assert.ok(!isDatabaseMock(), 'tests need a real database');
+  server = createApp().listen(0);
+  base = `http://127.0.0.1:${server.address().port}`;
+  const login = async (name, role) => {
+    await auth.createUser({ username: `${name}_${sfx}`, password, fullName: name, roles: [role] });
+    const res = await fetch(`${base}/api/auth/login`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: `${name}_${sfx}`, password })
+    });
+    return (await res.json()).token;
+  };
+  reception = await login('cc_rec', 'reception');
+  cashier = await login('cc_cash', 'cashier');
+  admin = await login('cc_admin', 'super_admin');
+});
+test.after(() => server.close());
+
+test('reception lists contracts and links a patient but cannot create contracts', async () => {
+  const contract = { companyName: 'مركز اختبار', contractNumber: `CC-${sfx}`, startDate: '2020-01-01', endDate: '2099-01-01', coveragePercent: 50 };
+  assert.equal((await call('/api/contracts', reception, contract)).status, 403);
+  const made = await call('/api/contracts', admin, contract);
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  const patient = await call('/api/patients', reception, { fullName: `مريض تعاقد ${sfx}`, phone: `010${sfx}1` });
+  assert.equal((await call('/api/contracts', reception)).status, 200);
+  const linked = await call('/api/contracts/link-patient', reception, { patientId: patient.body.id, contractId: made.body.id });
+  assert.equal(linked.status, 200, JSON.stringify(linked.body));
+});
+
+test('cashier reads the four figures of today', async () => {
+  const day = await call('/api/cashbox/today', cashier);
+  assert.equal(day.status, 200, JSON.stringify(day.body));
+  const { openingBalance, totalIn, totalOut, closingBalance } = day.body;
+  assert.equal(Math.round((openingBalance + totalIn - totalOut) * 100), Math.round(closingBalance * 100));
+  assert.equal((await call('/api/cashbox/today', reception)).status, 403);
+});

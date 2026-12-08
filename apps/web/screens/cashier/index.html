@@ -79,6 +79,9 @@
           <h1>الخزنة</h1>
           <div class="actions" id="cbLaunch"><a class="btn" href="../cash-statement/">كشف الخزنة وسجل العمليات</a></div>
         </header>
+        <section class="panel" id="dayPanel" hidden>
+          <div class="shift-stats" id="dayBox"></div>
+        </section>
         <section class="panel">
           <div id="shiftBox"></div>
           <p id="drawerWarning" class="drawer-warning" role="status" hidden></p>
@@ -287,6 +290,14 @@
       shift = data.shift || null;
       branchCashBalance = data.cashBalance;
       renderShift();
+      loadDay().catch(() => {});
+    }
+
+    async function loadDay() {
+      const d = await api('/cashbox/today');
+      $('dayBox').replaceChildren(stat('رصيد أول اليوم (ج.م)', d.openingBalance), stat('إجمالي الوارد (ج.م)', d.totalIn),
+        stat('إجمالي الصادر (ج.م)', d.totalOut), stat('رصيد نهاية المدة (ج.م)', d.closingBalance, 'main'));
+      $('dayPanel').hidden = false;
     }
 
     // Another user's handover / receive / close must appear here without a manual refresh
@@ -311,6 +322,7 @@
         shift = current.shift || null;
         branchCashBalance = current.cashBalance;
         renderShift();
+        loadDay().catch(() => {});
         const details = $('shiftBox').querySelector('details');
         if (details && expanded) details.open = true;
         if (previousId !== shift?.id && canCashbox) await loadCashbox().catch(() => {});
