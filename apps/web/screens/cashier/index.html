@@ -135,6 +135,7 @@
                 <button class="btn btn-primary" id="payBtn" type="button">تأكيد السداد</button>
                 <button class="btn" id="refundBtn" type="button">استرداد</button>
                 <button class="btn" id="voidBtn" type="button">إلغاء الفاتورة</button>
+                <button class="btn btn-primary" id="waitingReceiptBtn" type="button" hidden>طباعة إيصال الانتظار</button>
                 <button class="btn" id="printInvoiceBtn" type="button">طباعة الفاتورة</button>
                 <button class="btn" id="printReceiptBtn" type="button" hidden>طباعة آخر إيصال</button>
               </div>
@@ -567,6 +568,7 @@
       }
       lastPayment = (inv.payments && inv.payments.length) ? inv.payments[inv.payments.length - 1] : null;
       $('printReceiptBtn').hidden = !lastPayment;
+      $('waitingReceiptBtn').hidden = inv.status !== 'paid';
       const items = document.createElement('div');
       items.className = 'muted';
       items.style.marginTop = '8px';
@@ -604,6 +606,17 @@
       catch (e) { notify(`تعذرت طباعة الإيصال: ${e.message}`, true); }
     }
 
+    async function printWaitingReceipt(invoiceId) {
+      try { HospitalPrint.printWaitingReceipt(await api(`/invoices/${invoiceId}/waiting-receipt`)); }
+      catch (e) { notify(`تعذرت طباعة إيصال الانتظار: ${e.message}`, true); }
+    }
+
+    // Fully collected: one waiting receipt, which lists every payment. Otherwise a receipt per payment.
+    async function printCollection(invoice, results) {
+      if (results.at(-1).invoice.status === 'paid') return printWaitingReceipt(invoice.id);
+      for (const r of results) printReceipt({ ...invoice, ...r.invoice }, r.payment);
+    }
+
     async function pay() {
       if (!shift) throw new Error('افتح وردية أولاً قبل استلام أي مبلغ');
       const amount = validAmount();
@@ -619,8 +632,8 @@
       if (result.payment?.bookReceiptNumber) extra += ' · دفتري ' + result.payment.bookReceiptNumber;
       notify(`تم السداد — إيصال ${result.payment.receiptNumber}${extra}`);
       lastPayment = result.payment;
-      printReceipt({ ...selected, ...result.invoice }, result.payment);
-      await paySecond(selected.id, part, book);
+      const second = await paySecond(selected.id, part, book);
+      await printCollection(selected, [result, second].filter(Boolean));
       await openInvoice(selected.id);
       await loadShift();
     }
@@ -648,7 +661,7 @@
         const result = await api(`/invoices/${id}/pay`, { ...part, bookReceiptNumber }, { idempotencyKey: newKey() });
         notify(`تم تحصيل الجزء الثاني — إيصال ${result.payment.receiptNumber}`);
         lastPayment = result.payment;
-        printReceipt({ ...selected, ...result.invoice }, result.payment);
+        return result;
       } catch (e) {
         notify(`الجزء الأول اتسجل، والثاني لم يتسجل: ${e.message}. راجع المتبقي قبل التحصيل.`, true);
       }
@@ -661,6 +674,7 @@
       const id = selected.id;
       const part = secondPart(amount);
       await api(`/invoices/${id}/approve`, {}, { idempotencyKey: newKey(), ifMatch: selected.version });
+      const results = [];
       try {
         const result = await api(`/invoices/${id}/pay`, {
           amount, method: $('payMethod').value, bookReceiptNumber: book
@@ -672,11 +686,13 @@
         if (result.payment?.bookReceiptNumber) extra += ' · دفتري ' + result.payment.bookReceiptNumber;
         notify(`تم الاعتماد والتحصيل — إيصال ${result.payment.receiptNumber}${extra}`);
         lastPayment = result.payment;
-        printReceipt({ ...selected, ...result.invoice }, result.payment);
-        await paySecond(id, part, book);
+        results.push(result);
+        const second = await paySecond(id, part, book);
+        if (second) results.push(second);
       } catch (err) {
         notify(`تم الاعتماد لكن التحصيل لم يتم: ${err.message}`, true);
       }
+      if (results.length) await printCollection(selected, results);
       await openInvoice(id);
       await loadShift();
     }
@@ -777,6 +793,7 @@
       if (!selected) return notify('اختر فاتورة أولاً', true);
       try { HospitalPrint.printInvoice(selected); } catch (e) { notify(e.message, true); }
     });
+    $('waitingReceiptBtn').addEventListener('click', (e) => run(e.currentTarget, () => printWaitingReceipt(selected.id)));
     $('printReceiptBtn')?.addEventListener('click', () => {
       if (!selected || !lastPayment) return notify('لا يوجد إيصال للطباعة', true);
       try { HospitalPrint.printPaymentReceipt(selected, lastPayment); } catch (e) { notify(e.message, true); }

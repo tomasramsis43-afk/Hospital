@@ -19,19 +19,6 @@
     .message.error { color: var(--color-danger); }
     .btn { padding: 8px 16px; border-radius: 10px; border: 1px solid var(--color-border); background: transparent; color: var(--color-text-secondary); font: inherit; font-weight: 700; cursor: pointer; }
     .btn:disabled { opacity: 0.5; cursor: wait; }
-
-    /* Only the receipt is printed, sized for an 80mm roll */
-    #receipt { display: none; }
-    @media print {
-      body > *:not(#receipt) { display: none !important; }
-      #receipt { display: block; width: 72mm; margin: 0 auto; font-size: 12px; color: #000; background: #fff; }
-      #receipt h1 { font-size: 16px; text-align: center; margin: 0 0 6px; }
-      #receipt .queue-label { text-align: center; }
-      #receipt .queue { font-size: 34px; font-weight: 800; text-align: center; margin: 4px 0 8px; }
-      #receipt .line { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; }
-      #receipt .sep { border-top: 1px dashed #000; margin: 6px 0; }
-      #receipt .foot { text-align: center; margin-top: 8px; }
-    }
   </style>
   <link rel="stylesheet" href="../../assets/css/theme.css" />
   <link rel="stylesheet" href="../../assets/css/shell.css" />
@@ -49,14 +36,12 @@
     </main>
   </div>
 
-  <section id="receipt" aria-hidden="true"></section>
-
   <script src="../../assets/js/i18n.js"></script>
   <script src="../../assets/js/api.js"></script>
   <script src="../../assets/js/theme.js"></script>
+  <script src="../../assets/js/print.js"></script>
   <script>
     const $ = (id) => document.getElementById(id);
-    const METHODS = { cash: 'نقدي', card: 'بطاقة', transfer: 'تحويل' };
 
     function el(tag, className, text) {
       const node = document.createElement(tag);
@@ -71,43 +56,8 @@
     // Display only: amounts arrive as decimal strings from the server
     const fmt = (v) => `${Number(v).toLocaleString('ar-EG-u-nu-latn', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ج.م`;
     const when = (v) => new Date(v).toLocaleString('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo', dateStyle: 'short', timeStyle: 'short' });
-    const line = (label, value) => {
-      const row = el('div', 'line');
-      row.append(el('span', '', label), el('span', '', value));
-      return row;
-    };
-
     async function printReceipt(invoiceId) {
-      const r = await api(`/invoices/${invoiceId}/waiting-receipt`);
-      const parts = [
-        el('h1', '', 'إيصال الانتظار'),
-        el('div', 'queue-label', 'رقم الدور'),
-        el('div', 'queue', r.visit.queueNumber != null ? String(r.visit.queueNumber) : '—'),
-        el('div', 'sep'),
-        line('المريض', r.patient.fullName),
-        line('رقم الملف', r.patient.mrn),
-        line('الطبيب', r.visit.doctorName || ''),
-        line('العيادة / التخصص', r.visit.specialty || ''),
-        line('رقم الزيارة', r.visit.visitNumber || ''),
-        r.visit.openedAt ? line('تاريخ الزيارة', when(r.visit.openedAt)) : null,
-        el('div', 'sep'),
-        line('رقم الفاتورة', r.invoiceNumber)
-      ];
-      for (const it of r.items || []) parts.push(line(`${it.description}${Number(it.quantity) > 1 ? ` ×${it.quantity}` : ''}`, fmt(it.lineTotal)));
-      parts.push(line('قبل الخصم', fmt(r.subtotal)));
-      if (Number(r.discount) > 0) parts.push(line(`خصم ${Number(r.discountPercent)}%`, `-${fmt(r.discount)}`));
-      parts.push(line('الإجمالي', fmt(r.total)), line('المدفوع', fmt(r.paidAmount)),
-        line('المتبقي', fmt(Number(r.total) - Number(r.paidAmount))), el('div', 'sep'));
-      for (const p of r.receipts) {
-        parts.push(line(`إيصال السداد ${p.receiptNumber}`, `${fmt(p.amount)} · ${METHODS[p.method] || p.method}`));
-        if (p.bookReceiptNumber) parts.push(line('رقم السند الدفتري', p.bookReceiptNumber));
-      }
-      parts.push(el('div', 'sep'),
-        line('المحصّل', r.receipts[0]?.collectedBy || ''),
-        line('وقت الطباعة', when(r.printedAt)),
-        el('div', 'foot', `نسخة رقم ${r.copy} · يرجى الانتظار حتى يُنادى عليك`));
-      $('receipt').replaceChildren(...parts.filter(Boolean));
-      window.print();
+      HospitalPrint.printWaitingReceipt(await api(`/invoices/${invoiceId}/waiting-receipt`));
     }
 
     async function load() {
