@@ -70,6 +70,10 @@
               </div>
               <div id="testRows"></div>
               <div class="actions">
+                <select id="catalogPick" aria-label="تحليل من الدليل"></select>
+                <button class="btn" id="catalogNew" type="button">تعريف تحليل جديد</button>
+              </div>
+              <div class="actions">
                 <button class="btn" id="addTest" type="button">إضافة فحص</button>
                 <button class="btn btn-primary" id="saveResult" type="button">حفظ النتيجة</button>
               </div>
@@ -92,6 +96,7 @@
   <script src="../../assets/js/i18n.js"></script>
   <script src="../../assets/js/api.js"></script>
   <script src="../../assets/js/print.js"></script>
+  <script src="../../assets/js/edit-dialog.js"></script>
   <script>
     const $ = (id) => document.getElementById(id);
     const roles = session.user?.roles || [];
@@ -235,11 +240,65 @@
       $('testRows').append(row);
     }
 
+    let labCatalog = [];
+    async function loadCatalog() {
+      if (!canWork) return;
+      labCatalog = await api('/lab/catalog');
+      $('catalogPick').replaceChildren(new Option('إضافة من دليل التحاليل…', ''),
+        ...labCatalog.map((t) => new Option(t.name, t.id)));
+    }
+
+    function addFromCatalog() {
+      const test = labCatalog.find((t) => String(t.id) === $('catalogPick').value);
+      if (!test) return;
+      // Drop untouched placeholder rows, then add one row per item
+      for (const row of Array.from($('testRows').children)) if (!row.querySelectorAll('input')[1].value) row.remove();
+      for (const item of test.items) {
+        addTestRow(item.name);
+        const row = $('testRows').lastElementChild;
+        row.dataset.code = `T${test.id}`;
+        row.querySelectorAll('input')[2].value = item.unit || '';
+        row.querySelectorAll('input')[3].placeholder = 'يُحدد عند الحفظ';
+      }
+      $('catalogPick').value = '';
+    }
+
+    // One line per item: name | unit | low | high | critical low | critical high | sex (m/f)
+    function defineTest() {
+      HospitalEdit.open({
+        title: 'تعريف تحليل', saveLabel: 'حفظ التحليل',
+        message: 'سطر لكل بند: الاسم | الوحدة | أدنى | أعلى | حرج أدنى | حرج أعلى | m أو f. اترك الخانة فارغة إن لم توجد. كرر الاسم لمعدل كل نوع. الاسم الموجود يتم تحديثه.',
+        fields: [
+          { name: 'name', label: 'اسم التحليل', required: true },
+          { name: 'lines', label: 'البنود', type: 'textarea', required: true, maxLength: 4000 }
+        ],
+        onSave: async (values) => {
+          const items = [];
+          for (const line of values.lines.split('\n').filter((l) => l.trim())) {
+            const [name, unit, low, high, cLow, cHigh, sex] = line.split('|').map((x) => x.trim());
+            const num = (x) => {
+              if (!x) return null;
+              if (!Number.isFinite(Number(x))) throw new Error(`رقم غير صحيح: ${x}`);
+              return Number(x);
+            };
+            if (sex && !['m', 'f'].includes(sex)) throw new Error('النوع يكون m أو f');
+            let item = items.find((i) => i.name === name);
+            if (!item) items.push(item = { name, unit: unit || null, ranges: [] });
+            item.ranges.push({ sex: sex === 'm' ? 'male' : sex === 'f' ? 'female' : null,
+              low: num(low), high: num(high), criticalLow: num(cLow), criticalHigh: num(cHigh) });
+          }
+          await api('/lab/catalog', { name: values.name, items });
+          await loadCatalog();
+          notify('تم حفظ التحليل');
+        }
+      });
+    }
+
     function collectTests() {
       return Array.from($('testRows').children).map((row) => {
         const [name, value, unit, range, flag] = Array.from(row.querySelectorAll('input, select'));
         return {
-          name: name.value.trim(), value: value.value.trim(), unit: unit.value.trim() || null,
+          code: row.dataset.code || null, name: name.value.trim(), value: value.value.trim(), unit: unit.value.trim() || null,
           referenceRange: range.value.trim() || null, flag: flag.value
         };
       }).filter((t) => t.name && t.value);
@@ -316,6 +375,8 @@
 
     $('refresh').addEventListener('click', (e) => run(e.currentTarget, load));
     $('addTest').addEventListener('click', () => addTestRow());
+    $('catalogPick').addEventListener('change', addFromCatalog);
+    $('catalogNew').addEventListener('click', defineTest);
     $('saveResult').addEventListener('click', (e) => run(e.currentTarget, saveResult));
     function printResult(r) {
       const order = selected && selected.id === r.orderId ? selected : { ...(selected || {}), id: r.orderId };
@@ -331,13 +392,14 @@
     if (!canWork) {
       $('saveResult').disabled = true;
       $('addTest').disabled = true;
+      $('catalogNew').disabled = true;
     }
     if (!session.token) session.logout();
 
     i18n.ready.then(() => {
       initTheme(null);
       document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
-      return load();
+      return Promise.all([load(), loadCatalog()]);
     }).catch((err) => notify(err.message, true));
   </script>
 </body>

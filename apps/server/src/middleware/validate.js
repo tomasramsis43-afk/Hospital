@@ -284,6 +284,18 @@ const schemas = {
     sampleType: z.enum(['blood', 'urine', 'stool', 'sputum', 'swab', 'other']).default('blood'),
     barcode: optional(text(40))
   }),
+  labTest: z.object({
+    name: text(200), sampleType: optional(text(50)), active: z.boolean().optional(),
+    items: z.array(z.object({
+      name: text(200), unit: optional(text(40)),
+      ranges: z.array(z.object({
+        sex: z.enum(['male', 'female']).nullish(),
+        ageMin: z.number().min(0).nullish(), ageMax: z.number().min(0).nullish(),
+        low: z.number().nullish(), high: z.number().nullish(),
+        criticalLow: z.number().nullish(), criticalHigh: z.number().nullish()
+      }).refine((r) => r.low == null || r.high == null || r.low <= r.high, { message: 'الحد الأدنى أكبر من الأعلى' })).max(20)
+    })).min(1).max(60)
+  }),
   labResult: z.object({
     orderId: id,
     tests: z.array(z.object({
