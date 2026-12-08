@@ -37,6 +37,21 @@ function registerPharmacyRoutes(r) {
   r.get('/pharmacy/drugs/:id/lots', authenticate, requirePermission('inventory:read'), intParam, wrap(async (req, res) => {
     res.json(await pharmacy.listLots(req.params.id, req.user));
   }));
+  r.get('/pharmacy/expiry-overview', authenticate, requirePermission('inventory:read'), wrap(async (req, res) => {
+    res.json(await pharmacy.expiryOverview(req.user));
+  }));
+  r.post('/pharmacy/write-offs', authenticate, requirePermission('inventory:manage'), wrap(async (req, res) => {
+    res.status(201).json(await pharmacy.writeOffLots(req.body, req.user));
+  }));
+  r.get('/pharmacy/write-offs', authenticate, requirePermission('inventory:read'), wrap(async (req, res) => {
+    res.json(await pharmacy.listWriteOffs({ limit: req.query.limit }, req.user));
+  }));
+  r.get('/pharmacy/low-stock', authenticate, requirePermission('inventory:read'), wrap(async (req, res) => {
+    res.json(await pharmacy.lowStock(req.user));
+  }));
+  r.get('/pharmacy/drugs/:id/movements', authenticate, requirePermission('inventory:read'), intParam, wrap(async (req, res) => {
+    res.json(await pharmacy.itemMovements(req.params.id, { limit: req.query.limit }, req.user));
+  }));
   r.get('/pharmacy/scheduled', authenticate, requirePermission('inventory:read'), wrap(async (req, res) => {
     res.json(await pharmacy.listScheduledDrugs(req.user));
   }));
