@@ -7,6 +7,7 @@ const { AppError, ErrorCodes } = require('../core/errors/AppError');
 const { authenticate } = require('../middleware/authenticate');
 const { requirePermission, requireAnyPermission } = require('../middleware/rbac');
 const svc = require('../modules/lab/workflow.service');
+const addons = require('../modules/lab/addons.service');
 const { intParam, wrap } = require('./helpers');
 
 const text = (max) => z.string().trim().min(1).max(max);
@@ -24,6 +25,9 @@ const schemas = {
     patient: z.string().trim().max(100).optional(), from: day.optional(), to: day.optional(),
     barcode: z.string().trim().max(40).optional(), status: z.enum(['final', 'verified', 'corrected']).optional(),
     limit: z.coerce.number().int().min(1).max(200).optional()
+  }),
+  addTests: z.object({
+    items: z.array(z.object({ serviceId: z.coerce.number().int().positive(), quantity: z.coerce.number().int().min(1).max(20).default(1) })).min(1).max(30)
   }),
   trend: z.object({ patientId: z.coerce.number().int().positive(), test: text(200) })
 };
@@ -64,6 +68,14 @@ function registerLabWorkflowRoutes(r) {
   }));
   r.get('/lab/trend', authenticate, requireAnyPermission('lab:result', 'emr:read'), parse('trend', 'query'), wrap(async (req, res) => {
     res.json(await svc.trend(req.query.patientId, req.query.test, req.user));
+  }));
+
+  // A test added after payment is a new invoice for the treasury; the paid invoice is never edited.
+  r.post('/lab/orders/:id/add-tests', authenticate, requirePermission('invoice:create'), intParam, parse('addTests', 'body'), wrap(async (req, res) => {
+    res.status(201).json(await addons.addTests(req.params.id, req.body.items, req.user));
+  }));
+  r.get('/lab/awaiting-payment', authenticate, requireAnyPermission('lab:result', 'emr:read'), wrap(async (req, res) => {
+    res.json(await addons.listAwaitingPayment(req.user));
   }));
 
   r.get('/lab/results/:id/report', authenticate, requireAnyPermission('lab:result', 'emr:read'), intParam, wrap(async (req, res) => {

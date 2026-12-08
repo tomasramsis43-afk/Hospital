@@ -62,6 +62,10 @@
               <div id="orderList"><div class="muted">جارٍ التحميل…</div></div>
             </section>
             <section class="panel">
+              <div class="panel-title"><span>بانتظار السداد من الخزنة</span><span class="badge badge-in_progress" id="awaitCount">0</span></div>
+              <div id="awaitList"><div class="muted">—</div></div>
+            </section>
+            <section class="panel">
               <div class="panel-title"><span>عينات بانتظار النتيجة</span></div>
               <div id="sampleList"><div class="muted">—</div></div>
             </section>
@@ -72,6 +76,7 @@
               <div class="panel-title"><span id="activeTitle"></span><span class="badge" id="activeBadge"></span></div>
               <div id="patientMeta" class="muted" style="margin-bottom:10px"></div>
               <div id="sampleBox"></div>
+              <div class="actions"><button class="mini" id="addOnBtn" type="button">إضافة تحليل بعد الدفع (مطالبة جديدة للخزنة)</button></div>
 
               <div class="panel-title" style="margin-top:10px">إدخال النتيجة</div>
               <div class="test-row" style="font-size:0.72rem;color:var(--color-text-muted)">
@@ -158,6 +163,45 @@
       renderOrders();
       renderSamples();
       await loadCritical();
+      await loadAwaiting();
+    }
+
+    // ---------- Invoices with lab tests not yet collected ----------
+    const INV_STATUS = { sent: 'أُرسلت للخزنة', approved: 'معتمدة بانتظار التحصيل', partial: 'سداد جزئي' };
+    async function loadAwaiting() {
+      let list = [];
+      try { list = await api('/lab/awaiting-payment'); } catch (e) { return; }
+      $('awaitCount').textContent = list.length;
+      $('awaitList').replaceChildren(...(list.length ? list.map((i) => {
+        const row = el('div', 'order-row');
+        row.style.cursor = 'default';
+        row.append(el('div', 'name', `${i.patientName} · ${i.mrn || ''}`));
+        row.append(el('div', 'meta', `${i.tests || ''} · ${i.invoiceNumber}${i.parentInvoiceId ? ' (إضافة)' : ''}`));
+        row.append(el('span', 'badge badge-in_progress', `غير مدفوع — ${INV_STATUS[i.status] || i.status}`));
+        return row;
+      }) : [el('div', 'muted', 'لا توجد فواتير معلقة')]));
+    }
+
+    // ---------- Add a test after payment: a new invoice for the treasury ----------
+    async function addOnTests() {
+      if (!selected) throw new Error('اختر طلباً أولاً');
+      const services = await api('/services?category=lab');
+      if (!services.length) throw new Error('لا توجد خدمات معمل في قائمة الأسعار');
+      HospitalEdit.open({
+        title: 'إضافة تحليل للطلب', saveLabel: 'إرسال للخزنة',
+        message: 'تُرسل الإضافة كفاتورة جديدة للخزنة، ولا تُعدّل الفاتورة المدفوعة.',
+        fields: [
+          { name: 'serviceId', label: 'التحليل', type: 'select', required: true,
+            options: services.map((x) => [x.id, `${x.nameAr || x.name_ar} — ${x.price}`]) },
+          { name: 'quantity', label: 'العدد', type: 'number', value: 1 }
+        ],
+        onSave: async (v) => {
+          const res = await api(`/lab/orders/${selected.id}/add-tests`, {
+            items: [{ serviceId: Number(v.serviceId), quantity: Number(v.quantity) || 1 }] });
+          notify(`أُرسلت الفاتورة ${res.invoice.invoiceNumber} للخزنة — يظهر الطلب بعد السداد`);
+          await loadAwaiting();
+        }
+      });
     }
 
     // ---------- Critical results awaiting acknowledgement ----------
@@ -497,6 +541,7 @@
     $('addTest').addEventListener('click', () => addTestRow());
     $('catalogPick').addEventListener('change', addFromCatalog);
     $('catalogNew').addEventListener('click', defineTest);
+    $('addOnBtn').addEventListener('click', (e) => run(e.currentTarget, addOnTests));
     $('panelPick').addEventListener('change', addFromPanel);
     $('panelNew').addEventListener('click', definePanel);
     $('histSearch').addEventListener('click', (e) => run(e.currentTarget, searchHistory));
@@ -559,6 +604,7 @@
     i18n.ready.then(() => {
       initTheme(null);
       document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
+      setInterval(() => { if (!document.hidden) { loadAwaiting(); loadCritical(); } }, 15000);
       return Promise.all([load(), loadCatalog(), loadPanels()]);
     }).catch((err) => notify(err.message, true));
   </script>
