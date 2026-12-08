@@ -21,6 +21,11 @@
     #msg{min-height:1.3em;margin-bottom:8px}
     #msg.error{color:var(--color-danger)}#msg.ok{color:var(--color-success)}
     .warn{color:var(--color-warning);font-size:.8rem}
+    .layout.one{grid-template-columns:minmax(0,1fr)}
+    .tab-panel[hidden]{display:none}
+    .tab-badge{display:inline-block;min-width:18px;padding:0 6px;margin-inline-start:6px;border-radius:9px;background:var(--color-danger);color:#fff;font-size:.72rem;line-height:18px;text-align:center}
+    tr.is-expired td{background:var(--color-danger-soft)}
+    tr.is-d30 td{background:var(--color-warning-soft)}
     @media(max-width:1000px){.layout{grid-template-columns:1fr}}
   </style>
   <link rel="stylesheet" href="../../assets/css/theme.css" />
@@ -31,9 +36,16 @@
     <div class="page-content">
       <p id="msg" role="status"></p>
       <div class="metrics" id="metrics"></div>
-      <div class="layout">
-        <div class="stack">
-          <section class="panel">
+      <div class="segmented" role="tablist" style="margin-bottom:12px;flex-wrap:wrap">
+        <button type="button" role="tab" data-tab="sales" aria-selected="true">المبيعات</button>
+        <button type="button" role="tab" data-tab="store" aria-selected="false">المخزن</button>
+        <button type="button" role="tab" data-tab="expired" aria-selected="false">المنتهية <span id="expBadge" class="tab-badge" hidden></span></button>
+        <button type="button" role="tab" data-tab="low" aria-selected="false">النواقص <span id="lowBadge" class="tab-badge" hidden></span></button>
+        <button type="button" role="tab" data-tab="purchases" aria-selected="false">المشتريات والموردين</button>
+        <button type="button" role="tab" data-tab="counts" aria-selected="false">الجرد</button>
+        <button type="button" role="tab" data-tab="reports" aria-selected="false">التقارير والجداول</button>
+      </div>
+      <div class="tab-panel" data-panel="sales" hidden><div class="layout"><div class="stack"><section class="panel">
             <div class="panel-title"><span>نقطة البيع</span><span class="list-meta">صرف FEFO حسب أقرب صلاحية</span></div>
             <div class="field-row">
               <div class="field" style="flex:2"><label>بحث دواء (اسم / باركود / كود)</label><input id="searchQ" placeholder="اكتب أو امسح الباركود..." autofocus /></div>
@@ -57,8 +69,23 @@
               <button class="btn btn-primary" type="button" id="checkoutBtn">إتمام البيع وطباعة</button>
               <button class="btn" type="button" id="clearCart">تفريغ</button>
             </div>
+          </section></div><div class="stack"><section class="panel">
+            <div class="panel-title"><span>فواتير اليوم</span><button class="btn" type="button" id="refreshSales">تحديث</button></div>
+            <div style="max-height:280px;overflow:auto"><table><thead><tr><th>رقم</th><th>الإجمالي</th><th>حالة</th><th></th></tr></thead><tbody id="salesRows"></tbody></table></div>
+          </section></div></div></div>
+      <div class="tab-panel" data-panel="store" hidden><div class="layout"><div class="stack"><section class="panel">
+            <div class="panel-title"><span>رصيد المخزن</span><span class="list-meta">ابحث بالاسم أو الباركود أو الكود</span></div>
+            <div class="field-row">
+              <div class="field" style="flex:2"><input id="stockQ" placeholder="اسم / باركود / كود (اتركه فارغًا لعرض الكل)" /></div>
+              <div class="field"><button class="btn" type="button" id="stockBtn">بحث</button></div>
+            </div>
+            <div style="max-height:320px;overflow:auto"><table><thead><tr><th>الصنف</th><th>الرصيد</th><th>أقرب صلاحية</th><th>سعر البيع</th><th></th></tr></thead><tbody id="stockRows"></tbody></table></div>
           </section>
-          <section class="panel">
+          <section class="panel" id="moveBox" hidden>
+            <div class="panel-title"><span id="moveTitle">حركة الصنف</span><button class="btn" type="button" id="moveClose">إغلاق</button></div>
+            <div style="max-height:300px;overflow:auto"><table><thead><tr><th>التاريخ</th><th>النوع</th><th>تشغيلة</th><th>كمية</th><th>الرصيد بعدها</th><th>البيان</th></tr></thead><tbody id="moveRows"></tbody></table></div>
+          </section>
+<section class="panel">
             <h2>تسجيل / تعديل دواء</h2>
             <form id="drugForm">
               <div class="field-row">
@@ -95,8 +122,7 @@
               </div>
               <button class="btn btn-primary" type="submit">حفظ الدواء</button>
             </form>
-          </section>
-          <section class="panel">
+          </section></div><div class="stack"><section class="panel">
             <h2>توريد تشغيلة (صلاحية)</h2>
             <form id="receiveForm">
               <div class="field-row">
@@ -114,9 +140,28 @@
               <button class="btn btn-primary" type="submit">توريد للمخزون</button>
             </form>
           </section>
-        </div>
-
+<section class="panel">
+            <div class="panel-title"><span>أصناف الجداول</span><button class="btn" type="button" id="schedBtn">تحديث</button></div>
+            <div id="schedBox" class="list-meta"></div>
+          </section></div></div></div>
+      <div class="tab-panel" data-panel="expired" hidden><div class="layout one"><div class="stack"><section class="panel">
+            <div class="panel-title"><span>الأدوية المنتهية وقريبة الانتهاء (90 يومًا)</span><button class="btn" type="button" id="refreshExp">تحديث</button></div>
+            <div class="metrics" id="expMetrics"></div>
+            <div style="max-height:380px;overflow:auto"><table><thead><tr><th></th><th>الصنف</th><th>تشغيلة</th><th>الصلاحية</th><th>متبقي</th><th>كمية</th><th>تكلفة</th></tr></thead><tbody id="expRows"></tbody></table></div>
+            <div class="actions" style="margin-top:10px">
+              <button class="btn btn-primary" type="button" id="writeOffBtn">إعدام المنتهي المحدد</button>
+              <span class="list-meta">الإعدام يخصم الرصيد ويسجل قيد خسارة ومحضرًا بالرقم</span>
+            </div>
+          </section>
           <section class="panel">
+            <div class="panel-title"><span>محاضر الإعدام</span><button class="btn" type="button" id="refreshWo">تحديث</button></div>
+            <div style="max-height:260px;overflow:auto"><table><thead><tr><th>رقم</th><th>السبب</th><th>تشغيلات</th><th>التكلفة</th><th>التاريخ</th></tr></thead><tbody id="woRows"></tbody></table></div>
+          </section></div></div></div>
+      <div class="tab-panel" data-panel="low" hidden><div class="layout one"><div class="stack"><section class="panel">
+            <div class="panel-title"><span>النواقص (تحت حد إعادة الطلب)</span><button class="btn" type="button" id="refreshLow">تحديث</button></div>
+            <div style="max-height:420px;overflow:auto"><table><thead><tr><th>الصنف</th><th>الكود</th><th>الرصيد</th><th>الحد</th><th>العجز</th></tr></thead><tbody id="lowRows"></tbody></table></div>
+          </section></div></div></div>
+      <div class="tab-panel" data-panel="purchases" hidden><div class="layout"><div class="stack"><section class="panel">
             <h2>الموردين</h2>
             <form id="supplierForm">
               <div class="field-row">
@@ -130,8 +175,7 @@
               <button class="btn btn-primary" type="submit">حفظ المورد</button>
             </form>
             <div id="suppliersList" class="list-meta" style="margin-top:8px"></div>
-          </section>
-          <section class="panel">
+          </section></div><div class="stack"><section class="panel">
             <h2>فاتورة شراء كاملة (متعددة البنود)</h2>
             <div class="field-row">
               <div class="field"><label>معرّف المورد</label><input id="pSupplierId" inputmode="numeric" /></div>
@@ -156,8 +200,8 @@
             <div id="purchaseCart" class="list-meta" style="margin-top:8px"></div>
             <form id="purchaseForm" hidden></form>
             <div style="margin-top:10px;max-height:160px;overflow:auto"><table><thead><tr><th>رقم</th><th>مورد</th><th>ضريبة</th><th>الإجمالي</th></tr></thead><tbody id="purchaseRows"></tbody></table></div>
-          </section>
-          <section class="panel">
+          </section></div></div></div>
+      <div class="tab-panel" data-panel="counts" hidden><div class="layout one"><div class="stack"><section class="panel">
             <h2>جرد دوري (متعدد)</h2>
             <div class="field-row">
               <div class="field"><label>معرّف الصنف</label><input id="cItemId" inputmode="numeric" /></div>
@@ -170,8 +214,8 @@
             </div>
             <div id="countCart" class="list-meta" style="margin-top:8px"></div>
             <form id="countForm" hidden></form>
-          </section>
-          <section class="panel">
+          </section></div></div></div>
+      <div class="tab-panel" data-panel="reports" hidden><div class="layout one"><div class="stack"><section class="panel">
             <h2>تقرير ضريبي</h2>
             <div class="field-row">
               <div class="field"><label>من</label><input id="taxFrom" type="date" /></div>
@@ -179,23 +223,8 @@
             </div>
             <button class="btn" type="button" id="taxBtn">عرض التقرير</button>
             <pre id="taxBox" style="margin-top:10px;font-size:.85rem;white-space:pre-wrap"></pre>
-          </section>
-          <section class="panel">
-            <div class="panel-title"><span>أصناف الجداول</span><button class="btn" type="button" id="schedBtn">تحديث</button></div>
-            <div id="schedBox" class="list-meta"></div>
-          </section>
-
-        <div class="stack">
-          <section class="panel">
-            <div class="panel-title"><span>فواتير اليوم</span><button class="btn" type="button" id="refreshSales">تحديث</button></div>
-            <div style="max-height:280px;overflow:auto"><table><thead><tr><th>رقم</th><th>الإجمالي</th><th>حالة</th><th></th></tr></thead><tbody id="salesRows"></tbody></table></div>
-          </section>
-          <section class="panel">
-            <div class="panel-title"><span>قرب انتهاء الصلاحية (90 يوم)</span><button class="btn" type="button" id="refreshExp">تحديث</button></div>
-            <div style="max-height:280px;overflow:auto"><table><thead><tr><th>الصنف</th><th>تشغيلة</th><th>الصلاحية</th><th>كمية</th></tr></thead><tbody id="expRows"></tbody></table></div>
-          </section>
-        </div>
-      </div>
+          </section></div></div></div>
+      
     </div>
   </main></div>
   <script src="../../assets/js/i18n.js"></script>
@@ -316,7 +345,7 @@
           const reason = vals.reason;
           await api('/pharmacy/sales/' + s.id + '/void', { reason });
           msg('تم الإلغاء');
-          await Promise.all([loadDash(), loadSales(), loadExp()]);
+          await Promise.all([loadDash(), loadSales(), loadExp(), loadLow(), runStock()]);
         };
         td.append(print, voidBtn);
         tr.append(td);
@@ -325,17 +354,118 @@
       if (!list.length) tb.innerHTML = '<tr><td colspan="4">لا فواتير</td></tr>';
     }
 
+    const DAY_LABEL = { expired: 'منتهية', d30: 'خلال 30 يومًا', d60: 'خلال 60 يومًا', d90: 'خلال 90 يومًا' };
+    let expLots = [];
+
+    function setBadge(id, n) {
+      const el = $(id); if (!el) return;
+      el.textContent = n; el.hidden = !(n > 0);
+    }
+
     async function loadExp() {
-      const list = await api('/pharmacy/expiring?days=90');
+      const { lots, totals } = await api('/pharmacy/expiry-overview');
+      expLots = lots;
+      $('expMetrics').innerHTML = ['expired', 'd30', 'd60', 'd90'].map((k) =>
+        html`<div class="metric"><b>${totals[k].lots}</b>${DAY_LABEL[k]}<div class="list-meta">${money(totals[k].cost)} ج.م</div></div>`).join('');
       const tb = $('expRows');
+      tb.replaceChildren();
+      for (const l of lots) {
+        const tr = document.createElement('tr');
+        tr.className = 'is-' + l.bucket;
+        const left = l.daysLeft < 0 ? 'منتهية منذ ' + Math.abs(l.daysLeft) + ' يوم' : l.daysLeft + ' يوم';
+        tr.innerHTML = html`<td>${raw(l.bucket === 'expired' ? `<input type="checkbox" class="woPick" data-lot="${Number(l.lotId)}" />` : '')}</td><td>${l.name}</td><td>${l.lotNumber}</td><td>${String(l.expiryDate).slice(0,10)}</td><td>${left}</td><td>${l.quantity}</td><td>${money(l.costValue)}</td>`;
+        tb.append(tr);
+      }
+      if (!lots.length) tb.innerHTML = '<tr><td colspan="7">لا أصناف منتهية أو قريبة الانتهاء</td></tr>';
+      setBadge('expBadge', totals.expired.lots);
+    }
+
+    async function writeOffSelected() {
+      const picked = [...document.querySelectorAll('.woPick:checked')].map((c) => Number(c.dataset.lot));
+      if (!picked.length) return msg('حدد تشغيلة منتهية واحدة على الأقل', true);
+      const cost = expLots.filter((l) => picked.includes(l.lotId)).reduce((t, l) => t + l.costValue, 0);
+      const vals = await HospitalEdit.ask({
+        title: 'إعدام أدوية منتهية',
+        message: `سيتم إعدام ${picked.length} تشغيلة بتكلفة ${money(cost)} ج.م وخصمها من المخزن. لا يمكن التراجع.`,
+        saveLabel: 'تأكيد الإعدام',
+        fields: [HospitalEdit.reasonField('ملاحظات المحضر')]
+      });
+      if (!vals) return;
+      const wo = await api('/pharmacy/write-offs', {
+        reasonType: 'expired', reason: vals.reason, items: picked.map((lotId) => ({ lotId }))
+      });
+      msg('تم الإعدام: ' + wo.writeoffNumber);
+      await Promise.all([loadDash(), loadExp(), loadWriteOffs(), loadLow(), runStock()]);
+    }
+
+    async function loadWriteOffs() {
+      const list = await api('/pharmacy/write-offs?limit=30');
+      const tb = $('woRows');
+      tb.replaceChildren();
+      const types = { expired: 'منتهي الصلاحية', damaged: 'تالف', other: 'أخرى' };
+      for (const w of list) {
+        const tr = document.createElement('tr');
+        tr.innerHTML = html`<td>${w.writeoffNumber}</td><td>${types[w.reasonType] || w.reasonType}</td><td>${w.lots}</td><td>${money(w.totalCost)}</td><td>${String(w.createdAt).slice(0,10)}</td>`;
+        tb.append(tr);
+      }
+      if (!list.length) tb.innerHTML = '<tr><td colspan="5">لا محاضر إعدام</td></tr>';
+    }
+
+    async function loadLow() {
+      const list = await api('/pharmacy/low-stock');
+      const tb = $('lowRows');
       tb.replaceChildren();
       for (const r of list) {
         const tr = document.createElement('tr');
-        tr.innerHTML = html`<td>${r.name}</td><td>${r.lotNumber}</td><td>${String(r.expiryDate).slice(0,10)}</td><td>${r.quantity}</td>`;
+        tr.innerHTML = html`<td>${r.name}</td><td>${r.sku}</td><td>${r.quantity}</td><td>${r.threshold}</td><td>${r.shortage}</td>`;
         tb.append(tr);
       }
-      if (!list.length) tb.innerHTML = '<tr><td colspan="4">لا أصناف قريبة الانتهاء</td></tr>';
+      if (!list.length) tb.innerHTML = '<tr><td colspan="5">لا نواقص</td></tr>';
+      setBadge('lowBadge', list.length);
     }
+
+    async function runStock() {
+      const q = $('stockQ').value.trim();
+      const list = await api('/pharmacy/drugs?includeZero=1' + (q ? '&q=' + encodeURIComponent(q) : ''));
+      const tb = $('stockRows');
+      tb.replaceChildren();
+      for (const d of list) {
+        const tr = document.createElement('tr');
+        tr.innerHTML = html`<td><strong>${d.name}</strong><div class="list-meta">${d.sku}${d.isControlled ? ' · مراقب' : ''}</div></td><td>${d.quantity}</td><td>${d.nearestExpiry ? String(d.nearestExpiry).slice(0,10) : '—'}</td><td>${money(d.sellPrice)}</td>`;
+        const td = document.createElement('td');
+        const b = document.createElement('button');
+        b.className = 'btn'; b.type = 'button'; b.textContent = 'حركة';
+        b.onclick = () => showMoves(d).catch((e) => msg(e.message, true));
+        td.append(b); tr.append(td); tb.append(tr);
+      }
+      if (!list.length) tb.innerHTML = '<tr><td colspan="5">لا نتائج</td></tr>';
+    }
+
+    async function showMoves(drug) {
+      const list = await api('/pharmacy/drugs/' + drug.id + '/movements?limit=100');
+      $('moveTitle').textContent = 'حركة الصنف: ' + drug.name;
+      const types = { in: 'دخول', out: 'خروج', adjustment: 'تسوية' };
+      const tb = $('moveRows');
+      tb.replaceChildren();
+      for (const m of list) {
+        const tr = document.createElement('tr');
+        tr.innerHTML = html`<td>${String(m.createdAt).slice(0,16).replace('T',' ')}</td><td>${types[m.type] || m.type}</td><td>${m.lotNumber || '—'}</td><td>${m.quantity}</td><td>${m.balanceAfter}</td><td>${m.reason}</td>`;
+        tb.append(tr);
+      }
+      if (!list.length) tb.innerHTML = '<tr><td colspan="6">لا حركات</td></tr>';
+      $('moveBox').hidden = false;
+      $('moveBox').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    const TABS = ['sales', 'store', 'expired', 'low', 'purchases', 'counts', 'reports'];
+    function selectTab(name) {
+      if (!TABS.includes(name)) name = 'sales';
+      document.querySelectorAll('[data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === name)));
+      document.querySelectorAll('.tab-panel').forEach((p) => { p.hidden = p.dataset.panel !== name; });
+      if (location.hash !== '#' + name) history.replaceState(null, '', '#' + name);
+    }
+    document.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => selectTab(b.dataset.tab); });
+    window.addEventListener('hashchange', () => selectTab(location.hash.slice(1)));
 
     $('searchBtn').onclick = () => search().catch((e) => msg(e.message, true));
     $('searchQ').addEventListener('keydown', (e) => {
@@ -429,7 +559,7 @@
         msg('تم ترحيل فاتورة الشراء');
         purchaseCart = []; renderPurchaseCart();
         $('pDisc').value = '0';
-        await Promise.all([loadDash(), loadPurchases(), loadExp()]);
+        await Promise.all([loadDash(), loadPurchases(), loadExp(), loadLow(), runStock()]);
       } catch (err) { msg(err.message, true); }
     });
     $('cAddLine')?.addEventListener('click', () => {
@@ -475,17 +605,24 @@
         });
         msg('تم التوريد');
         e.target.reset();
-        await Promise.all([loadDash(), loadExp()]);
+        await Promise.all([loadDash(), loadExp(), loadLow(), runStock()]);
       } catch (err) { msg(err.message, true); }
     };
     $('refreshSales').onclick = () => loadSales().catch((e) => msg(e.message, true));
     $('refreshExp').onclick = () => loadExp().catch((e) => msg(e.message, true));
+    $('refreshWo').onclick = () => loadWriteOffs().catch((e) => msg(e.message, true));
+    $('refreshLow').onclick = () => loadLow().catch((e) => msg(e.message, true));
+    $('writeOffBtn').onclick = () => writeOffSelected().catch((e) => msg(e.message, true));
+    $('stockBtn').onclick = () => runStock().catch((e) => msg(e.message, true));
+    $('stockQ').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); runStock().catch((err) => msg(err.message, true)); } });
+    $('moveClose').onclick = () => { $('moveBox').hidden = true; };
 
     i18n.ready.then(() => {
       initTheme(null);
       document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
       renderCart();
-      return Promise.all([loadDash(), loadSales(), loadExp(), loadSuppliers(), loadPurchases(), loadScheduled()]);
+      selectTab(location.hash.slice(1));
+      return Promise.all([loadDash(), loadSales(), loadExp(), loadLow(), loadWriteOffs(), runStock(), loadSuppliers(), loadPurchases(), loadScheduled()]);
     }).catch((e) => msg(e.message, true));
   </script>
 </body>

@@ -686,10 +686,180 @@ async function listScheduledDrugs(user) {
   return rows.map(mapItem);
 }
 
+// ---------- Expiry overview, write-off, low stock, item card ----------
+async function expiryOverview(user) {
+  requireDb();
+  const { rows } = await getPool().query(
+    `SELECT l.id AS lot_id, i.id AS item_id, i.sku, i.name, l.lot_number, l.expiry_date, l.quantity, l.unit_cost,
+            (l.expiry_date - CURRENT_DATE) AS days_left,
+            CASE WHEN l.expiry_date < CURRENT_DATE THEN 'expired'
+                 WHEN l.expiry_date <= CURRENT_DATE + 30 THEN 'd30'
+                 WHEN l.expiry_date <= CURRENT_DATE + 60 THEN 'd60'
+                 ELSE 'd90' END AS bucket
+       FROM inventory_lots l JOIN inventory_items i ON i.id = l.item_id
+      WHERE i.branch_id = $1 AND i.category = 'drug' AND l.quantity > 0 AND l.expiry_date IS NOT NULL
+        AND l.expiry_date <= CURRENT_DATE + 90
+      ORDER BY l.expiry_date ASC, i.name ASC LIMIT 500`, [branchOf(user)]);
+  const lots = rows.map((r) => ({
+    lotId: Number(r.lot_id), itemId: Number(r.item_id), sku: r.sku, name: r.name, lotNumber: r.lot_number,
+    expiryDate: r.expiry_date, quantity: Number(r.quantity), unitCost: Number(r.unit_cost),
+    costValue: Number(Money.normalize(Number(r.quantity) * Number(r.unit_cost))),
+    daysLeft: Number(r.days_left), bucket: r.bucket
+  }));
+  const totals = { expired: { lots: 0, cost: 0 }, d30: { lots: 0, cost: 0 }, d60: { lots: 0, cost: 0 }, d90: { lots: 0, cost: 0 } };
+  for (const l of lots) {
+    totals[l.bucket].lots += 1;
+    totals[l.bucket].cost = Number(Money.normalize(totals[l.bucket].cost + l.costValue));
+  }
+  return { lots, totals };
+}
+
+async function writeOffLots(data, user) {
+  requireDb();
+  const { items = [], reasonType = 'expired', reason = null } = data || {};
+  if (!['expired', 'damaged', 'other'].includes(reasonType)) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'سبب الإعدام غير صالح', 400);
+  }
+  if (!Array.isArray(items) || !items.length) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'اختر تشغيلة واحدة على الأقل', 400);
+  }
+  if (reasonType !== 'expired' && !String(reason || '').trim()) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'اكتب سبب الإعدام', 400);
+  }
+  const seen = new Set();
+  for (const ln of items) {
+    const id = Number(ln.lotId);
+    if (!Number.isInteger(id) || id <= 0) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'تشغيلة غير صالحة', 400);
+    if (seen.has(id)) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'تشغيلة مكررة في نفس المحضر', 400);
+    seen.add(id);
+  }
+
+  return withTransaction(async (client) => {
+    const lines = [];
+    let total = 0;
+    // lock in a stable order so two concurrent write-offs cannot deadlock
+    const ordered = [...items].sort((a, b) => Number(a.lotId) - Number(b.lotId));
+    for (const ln of ordered) {
+      const { rows } = await client.query(
+        `SELECT l.*, i.name AS item_name, i.id AS item_id_ref
+           FROM inventory_lots l JOIN inventory_items i ON i.id = l.item_id
+          WHERE l.id = $1 AND i.branch_id = $2 AND i.category = 'drug' FOR UPDATE OF l`,
+        [Number(ln.lotId), branchOf(user)]);
+      const lot = rows[0];
+      if (!lot) throw new AppError(ErrorCodes.NOT_FOUND, 'التشغيلة غير موجودة', 404);
+      const available = Number(lot.quantity);
+      if (!(available > 0)) throw new AppError(ErrorCodes.CONFLICT, `التشغيلة ${lot.lot_number} لا رصيد فيها`, 409);
+      const qty = ln.quantity != null && ln.quantity !== '' ? Number(ln.quantity) : available;
+      if (!(qty > 0) || qty > available) {
+        throw new AppError(ErrorCodes.VALIDATION_ERROR, `كمية غير صالحة للتشغيلة ${lot.lot_number}`, 400);
+      }
+      if (reasonType === 'expired') {
+        const { rows: chk } = await client.query('SELECT ($1::date < CURRENT_DATE) AS expired', [lot.expiry_date]);
+        if (!lot.expiry_date || !chk[0].expired) {
+          throw new AppError(ErrorCodes.CONFLICT, `التشغيلة ${lot.lot_number} لم تنتهِ صلاحيتها بعد`, 409);
+        }
+      }
+      await client.query('UPDATE inventory_lots SET quantity = quantity - $1 WHERE id = $2', [qty, lot.id]);
+      await client.query('SELECT id FROM inventory_items WHERE id = $1 FOR UPDATE', [lot.item_id]);
+      const { rows: after } = await client.query(
+        'UPDATE inventory_items SET quantity = quantity - $1, updated_at = NOW() WHERE id = $2 RETURNING quantity',
+        [qty, lot.item_id]);
+      const unitCost = Number(lot.unit_cost);
+      const lineCost = Number(Money.normalize(qty * unitCost));
+      total = Number(Money.normalize(total + lineCost));
+      lines.push({
+        itemId: Number(lot.item_id), lotId: Number(lot.id), lotNumber: lot.lot_number, expiryDate: lot.expiry_date,
+        quantity: qty, unitCost, lineCost, balanceAfter: after[0].quantity, name: lot.item_name
+      });
+    }
+
+    const { rows: wo } = await client.query(
+      `INSERT INTO pharmacy_write_offs (writeoff_number, reason_type, reason, total_cost, branch_id, created_by)
+       VALUES ('WO' || lpad(nextval('pharmacy_writeoff_seq')::text, 8, '0'), $1,$2,$3,$4,$5) RETURNING *`,
+      [reasonType, reason ? String(reason).trim() : null, total, branchOf(user), user?.id ?? null]);
+    const header = wo[0];
+    for (const ln of lines) {
+      await client.query(
+        `INSERT INTO pharmacy_write_off_items (writeoff_id, item_id, lot_id, lot_number, expiry_date, quantity, unit_cost, line_cost)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+        [header.id, ln.itemId, ln.lotId, ln.lotNumber, ln.expiryDate, ln.quantity, ln.unitCost, ln.lineCost]);
+      await client.query(
+        `INSERT INTO inventory_movements (item_id, lot_id, movement_type, quantity, balance_after, reason, reference_type, reference_id, branch_id, created_by)
+         VALUES ($1,$2,'out',$3,$4,$5,'pharmacy_writeoff',$6,$7,$8)`,
+        [ln.itemId, ln.lotId, ln.quantity, ln.balanceAfter,
+         `إعدام ${ln.name} (${reasonType === 'expired' ? 'منتهي الصلاحية' : reasonType === 'damaged' ? 'تالف' : 'أخرى'})`,
+         String(header.id), branchOf(user), user?.id ?? null]);
+    }
+    if (total > 0) {
+      await ledger.postBalancedJournal(client, {
+        description: `إعدام أدوية ${header.writeoff_number}`,
+        lines: [
+          { accountCode: '5400', debit: total, memo: 'خسارة إعدام أدوية' },
+          { accountCode: ledger.Accounts.INV, credit: total, memo: 'تخفيض المخزون' }
+        ],
+        branchId: branchOf(user), createdBy: user?.id, referenceType: 'pharmacy_writeoff', referenceId: header.id
+      });
+    }
+    await audit.record(client, { user, action: 'pharmacy.writeoff', entity: 'pharmacy_write_off', entityId: header.id,
+      after: { writeoffNumber: header.writeoff_number, reasonType, totalCost: total, lots: lines.length } });
+    logger.info('Pharmacy write-off', { number: header.writeoff_number, total });
+    return {
+      id: Number(header.id), writeoffNumber: header.writeoff_number, reasonType, reason: header.reason,
+      totalCost: total, createdAt: header.created_at,
+      items: lines.map(({ balanceAfter, ...rest }) => rest)
+    };
+  }, user);
+}
+
+async function listWriteOffs({ limit = 50 } = {}, user) {
+  requireDb();
+  const { rows } = await getPool().query(
+    `SELECT w.id, w.writeoff_number, w.reason_type, w.reason, w.total_cost, w.created_at,
+            (SELECT COUNT(*)::int FROM pharmacy_write_off_items x WHERE x.writeoff_id = w.id) AS lots
+       FROM pharmacy_write_offs w WHERE w.branch_id = $1
+      ORDER BY w.created_at DESC LIMIT $2`, [branchOf(user), Math.min(Number(limit) || 50, 200)]);
+  return rows.map((r) => ({
+    id: Number(r.id), writeoffNumber: r.writeoff_number, reasonType: r.reason_type, reason: r.reason,
+    totalCost: Number(r.total_cost), lots: r.lots, createdAt: r.created_at
+  }));
+}
+
+async function lowStock(user) {
+  requireDb();
+  const { rows } = await getPool().query(
+    `SELECT i.id, i.sku, i.name, i.quantity, COALESCE(i.reorder_level, i.min_stock) AS threshold
+       FROM inventory_items i
+      WHERE i.branch_id = $1 AND i.is_active AND i.category = 'drug'
+        AND i.quantity <= COALESCE(i.reorder_level, i.min_stock)
+      ORDER BY (i.quantity - COALESCE(i.reorder_level, i.min_stock)) ASC, i.name ASC LIMIT 300`, [branchOf(user)]);
+  return rows.map((r) => ({
+    id: Number(r.id), sku: r.sku, name: r.name, quantity: Number(r.quantity), threshold: Number(r.threshold),
+    shortage: Math.max(0, Number(r.threshold) - Number(r.quantity))
+  }));
+}
+
+async function itemMovements(itemId, { limit = 100 } = {}, user) {
+  requireDb();
+  const { rows } = await getPool().query(
+    `SELECT m.id, m.movement_type, m.quantity, m.balance_after, m.reason, m.reference_type, m.reference_id,
+            m.created_at, l.lot_number
+       FROM inventory_movements m
+       JOIN inventory_items i ON i.id = m.item_id
+       LEFT JOIN inventory_lots l ON l.id = m.lot_id
+      WHERE m.item_id = $1 AND i.branch_id = $2 AND i.category = 'drug'
+      ORDER BY m.created_at DESC, m.id DESC LIMIT $3`, [itemId, branchOf(user), Math.min(Number(limit) || 100, 500)]);
+  return rows.map((r) => ({
+    id: Number(r.id), type: r.movement_type, quantity: Number(r.quantity), balanceAfter: Number(r.balance_after),
+    reason: r.reason, referenceType: r.reference_type, referenceId: r.reference_id,
+    lotNumber: r.lot_number, createdAt: r.created_at
+  }));
+}
+
 module.exports = {
   searchDrugs, upsertDrug, receiveStock, createSale, getSale, listSales, voidSale,
   dashboard, listLots, expiringReport,
   upsertSupplier, listSuppliers, createPurchase, listPurchases,
-  createStockCount, listStockCounts, taxReport, listScheduledDrugs
+  createStockCount, listStockCounts, taxReport, listScheduledDrugs,
+  expiryOverview, writeOffLots, listWriteOffs, lowStock, itemMovements
 };
 
