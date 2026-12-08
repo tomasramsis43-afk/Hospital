@@ -229,6 +229,16 @@
             <div class="field"><label>أيام العمل</label><input id="pwd" type="number" min="1" max="31" value="30" /></div>
             <button class="btn btn-primary" type="button" id="genPay">توليد مسير</button>
           </div>
+          <h3>بنود الأجر المتغير للفترة</h3>
+          <p class="muted">بدل وحافز وساعات إضافية تُضاف للراتب، والجزاء يُخصم منه. التأمينات تُحسب على الأساسي فقط، والضريبة على الصافي المستحق. تُغلق البنود عند اعتماد المسير.</p>
+          <form id="adjForm" class="row" style="margin-bottom:12px">
+            <div class="field"><label for="adjEmp">الموظف</label><select id="adjEmp" required></select></div>
+            <div class="field"><label for="adjKind">النوع</label><select id="adjKind"></select></div>
+            <div class="field"><label for="adjAmount">المبلغ (ج.م)</label><input id="adjAmount" type="number" min="0.01" step="0.01" required /></div>
+            <div class="field"><label for="adjNote">ملاحظة</label><input id="adjNote" maxlength="300" /></div>
+            <button class="btn" type="submit" id="adjAdd">إضافة بند</button>
+          </form>
+          <div id="adjList" class="muted" style="margin-bottom:16px">—</div>
           <div id="payList" class="muted">—</div>
           <div id="payDetail" style="margin-top:12px"></div>
         </section>
@@ -824,11 +834,11 @@
           const d = $('payDetail');
           d.innerHTML = '<h3>تفاصيل ' + full.year + '-' + full.month + '</h3>';
           const t = document.createElement('table');
-          t.innerHTML = '<thead><tr><th>الموظف</th><th>أساسي</th><th>حضور</th><th>غياب</th><th>خصم غياب</th><th>تأمينات</th><th>ضريبة</th><th>صافي</th></tr></thead>';
+          t.innerHTML = '<thead><tr><th>الموظف</th><th>أساسي</th><th>حضور</th><th>غياب</th><th>أجر متغير</th><th>خصم غياب</th><th>جزاءات</th><th>تأمينات</th><th>ضريبة</th><th>صافي</th></tr></thead>';
           const body = document.createElement('tbody');
           for (const l of full.lines) {
             const row = document.createElement('tr');
-            row.innerHTML = html`<td>${l.fullName}</td><td>${l.baseSalary}</td><td>${l.presentDays}</td><td>${l.absentDays}</td><td>${l.absenceDeduction}</td><td>${l.insuranceEmployee}</td><td>${l.incomeTax}</td><td>${l.net}</td>`;
+            row.innerHTML = html`<td>${l.fullName}</td><td>${l.baseSalary}</td><td>${l.presentDays}</td><td>${l.absentDays}</td><td>${l.variablePay}</td><td>${l.absenceDeduction}</td><td>${l.penaltyDeduction}</td><td>${l.insuranceEmployee}</td><td>${l.incomeTax}</td><td>${l.net}</td>`;
             body.append(row);
           }
           t.append(body); d.append(t);
@@ -864,6 +874,64 @@
       } catch (e) { msg(e.message, true); }
     }
 
+
+    // ---- Variable pay (allowance / bonus / overtime / penalty) ----
+    async function loadAdjustments() {
+      const year = Number($('py').value);
+      const month = Number($('pm').value);
+      const box = $('adjList');
+      if (!year || !month) { box.textContent = 'اختر السنة والشهر لعرض البنود'; return; }
+      const data = await api('/hr/payroll-adjustments?year=' + year + '&month=' + month);
+      $('adjAdd').disabled = data.locked;
+      if (!data.items.length) { box.textContent = data.locked ? 'مسير هذه الفترة معتمد، لا بنود.' : 'لا بنود لهذه الفترة'; return; }
+      const table = document.createElement('table');
+      table.innerHTML = '<thead><tr><th>الموظف</th><th>النوع</th><th>المبلغ</th><th>ملاحظة</th><th></th></tr></thead>';
+      const tb = document.createElement('tbody');
+      for (const a of data.items) {
+        const tr = document.createElement('tr');
+        tr.innerHTML = html`<td>${a.fullName}</td><td>${a.kindLabel}</td><td>${a.isDeduction ? '−' : '+'}${Number(a.amount).toFixed(2)}</td><td>${a.note || ''}</td>`;
+        const td = document.createElement('td');
+        if (!data.locked) {
+          const del = document.createElement('button');
+          del.className = 'btn'; del.type = 'button'; del.textContent = 'حذف';
+          del.onclick = async () => {
+            try { await api('/hr/payroll-adjustments/' + a.id, undefined, { method: 'DELETE' }); msg('تم حذف البند'); await loadAdjustments(); }
+            catch (e) { msg(e.message, true); }
+          };
+          td.append(del);
+        }
+        tr.append(td); tb.append(tr);
+      }
+      table.append(tb);
+      box.replaceChildren(table);
+    }
+    async function loadAdjustmentForm() {
+      try {
+        const [kinds, emps] = await Promise.all([api('/hr/payroll-adjustments/kinds'), api('/hr/employees')]);
+        $('adjKind').replaceChildren(...kinds.map((k) => new Option(k.name + (k.isDeduction ? ' (خصم)' : ''), k.id)));
+        $('adjEmp').replaceChildren(...emps.map((e) => new Option(e.fullName + ' · ' + e.employeeCode, e.id)));
+      } catch (e) { msg(e.message, true); }
+    }
+    $('adjForm').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const year = Number($('py').value);
+      const month = Number($('pm').value);
+      if (!year || year < 2020 || year > 2100) return msg('اكتب السنة أولًا', true);
+      if (!month || month < 1 || month > 12) return msg('اكتب الشهر أولًا', true);
+      try {
+        await api('/hr/payroll-adjustments', {
+          employeeId: Number($('adjEmp').value), year, month, kind: $('adjKind').value,
+          amount: $('adjAmount').value, note: $('adjNote').value.trim() || undefined
+        });
+        msg('تم إضافة البند');
+        $('adjAmount').value = ''; $('adjNote').value = '';
+        await loadAdjustments();
+      } catch (e) { msg(e.message, true); }
+    });
+    $('py').addEventListener('change', () => loadAdjustments().catch(() => {}));
+    $('pm').addEventListener('change', () => loadAdjustments().catch(() => {}));
+    loadAdjustmentForm();
+
     $('genPay').addEventListener('click', async () => {
       const year = Number($('py').value);
       const month = Number($('pm').value);
@@ -875,6 +943,7 @@
 
       try {
         const r = await api('/hr/payroll/generate', { year, month, workingDays });
+        loadAdjustments().catch(() => {});
         msg('تم توليد مسير ' + r.year + '-' + r.month + ' · صافي ' + Number(r.totalNet).toFixed(2));
         await loadPayroll();
       } catch (e) { msg(e.message, true); }
