@@ -182,10 +182,10 @@ async function postBalancedJournal(client, {
     totalCredit += c;
     cleaned.push({ accountCode: ln.accountCode, debit: d, credit: c, memo: ln.memo || null });
   }
-  totalDebit = Number(Money.normalize(totalDebit));
-  totalCredit = Number(Money.normalize(totalCredit));
+  totalDebit = Money.normalize(totalDebit);
+  totalCredit = Money.normalize(totalCredit);
   if (cleaned.length < 2) return null;
-  if (Math.abs(totalDebit - totalCredit) > 0.02) {
+  if (!Money.equals(totalDebit, totalCredit)) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR,
       `قيد غير متوازن: مدين ${totalDebit} ≠ دائن ${totalCredit}`, 400);
   }
@@ -228,9 +228,9 @@ async function postJournal(data, user) {
     totalDebit += d;
     totalCredit += c;
   }
-  totalDebit = Number(Money.normalize(totalDebit));
-  totalCredit = Number(Money.normalize(totalCredit));
-  if (Math.abs(totalDebit - totalCredit) > 0.009) {
+  totalDebit = Money.normalize(totalDebit);
+  totalCredit = Money.normalize(totalCredit);
+  if (!Money.equals(totalDebit, totalCredit)) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, `القيد غير متوازن: مدين ${totalDebit} ≠ دائن ${totalCredit}`, 400);
   }
 
@@ -365,13 +365,13 @@ async function accountStatement(accountCode, { from, to } = {}, user) {
   requireDb();
   const base = [branchOf(user), accountCode];
   const scope = "e.branch_id = $1 AND e.status = 'posted' AND jl.account_code = $2";
-  let opening = 0;
+  let opening = '0.00';
   if (from) {
     const { rows: [r] } = await getPool().query(
       `SELECT COALESCE(SUM(jl.debit - jl.credit), 0) AS balance
          FROM journal_lines jl JOIN journal_entries e ON e.id = jl.entry_id
         WHERE ${scope} AND e.entry_date < $3::date`, [...base, from]);
-    opening = Number(r.balance);
+    opening = Money.normalize(r.balance ?? '0');
   }
   const params = [...base];
   let dateFilter = '';
@@ -384,25 +384,26 @@ async function accountStatement(accountCode, { from, to } = {}, user) {
        JOIN journal_entries e ON e.id = jl.entry_id
       WHERE ${scope} ${dateFilter}
       ORDER BY e.entry_date, e.id, jl.id`, params);
-  const round = (n) => Number(Money.normalize(n));
   let running = opening;
-  let totalDebit = 0;
-  let totalCredit = 0;
+  let totalDebit = '0.00';
+  let totalCredit = '0.00';
   const lines = rows.map((r) => {
-    running += Number(r.debit) - Number(r.credit);
-    totalDebit += Number(r.debit);
-    totalCredit += Number(r.credit);
+    const debit = Money.normalize(r.debit || 0);
+    const credit = Money.normalize(r.credit || 0);
+    running = Money.add(running, Money.subtract(debit, credit));
+    totalDebit = Money.add(totalDebit, debit);
+    totalCredit = Money.add(totalCredit, credit);
     return {
       entryId: r.entry_id, entryNumber: r.entry_number, entryDate: r.entry_date, createdAt: r.created_at,
       referenceType: r.reference_type || 'manual', referenceId: r.reference_id,
       description: r.description || r.line_memo,
-      debit: Number(r.debit), credit: Number(r.credit), balance: round(running)
+      debit: Number(debit), credit: Number(credit), balance: Number(running)
     };
   });
   return {
     accountCode, from: from || null, to: to || null, lines,
-    openingBalance: round(opening), totalDebit: round(totalDebit), totalCredit: round(totalCredit),
-    closingBalance: round(running)
+    openingBalance: Number(opening), totalDebit: Number(totalDebit), totalCredit: Number(totalCredit),
+    closingBalance: Number(running)
   };
 }
 
