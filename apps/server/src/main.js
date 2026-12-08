@@ -30,6 +30,9 @@ async function bootstrap() {
     logger.error('DATABASE_URL is required in production');
     process.exit(1);
   }
+  if (config.env === 'production' && !config.security.require2fa) {
+    logger.warn('REQUIRE_2FA is off: privileged roles are not forced to enrol two-factor authentication');
+  }
   await initDb(config.db);
   await initCache();
 

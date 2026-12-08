@@ -4,3 +4,12 @@ node_modules/
 .DS_Store
 data/import/*
 !data/import/.gitkeep
+
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+.claude/settings.local.json

@@ -2,3 +2,11 @@ node_modules
 .git
 .env
 searched_images
+
+.env.*
+!.env.example
+*.pem
+*.key
+.claude
+.github
+docs

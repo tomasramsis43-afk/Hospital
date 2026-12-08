@@ -26,11 +26,22 @@ function createApp() {
         scriptSrcAttr: ["'unsafe-inline'"],
         styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
         fontSrc: ["'self'", 'https://fonts.gstatic.com'],
+        objectSrc: ["'none'"],
+        baseUri: ["'self'"],
+        formAction: ["'self'"],
+        frameAncestors: ["'none'"],
         upgradeInsecureRequests: process.env.NODE_ENV === 'production' ? [] : null
       }
     },
-    frameguard: { action: 'deny' }
+    frameguard: { action: 'deny' },
+    referrerPolicy: { policy: 'no-referrer' },
+    hsts: { maxAge: 31536000, includeSubDomains: true }
   }));
+  // Browser features the system never uses stay off, even if a script is injected
+  app.use((req, res, next) => {
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
+    next();
+  });
   app.use(['/api', '/api/v1'], (req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');
     next();
@@ -59,7 +70,13 @@ function createApp() {
   app.use('/api/v1', api);
 
   // API contract
-  app.get('/openapi.yaml', (req, res) => res.type('text/yaml').sendFile(path.join(__dirname, '../../../docs/api/openapi.yaml')));
+  // The API contract is not public in production (set OPENAPI_PUBLIC=true to expose it)
+  app.get('/openapi.yaml', (req, res, next) => {
+    if (process.env.NODE_ENV === 'production' && process.env.OPENAPI_PUBLIC !== 'true') {
+      return next(new AppError(ErrorCodes.NOT_FOUND, 'Route not found', 404));
+    }
+    return res.type('text/yaml').sendFile(path.join(__dirname, '../../../docs/api/openapi.yaml'));
+  });
 
   // Web screens
   app.use(express.static(path.join(__dirname, '../../web')));
