@@ -99,6 +99,13 @@
                 <input id="payAmount" inputmode="decimal" />
               </div>
               <div class="field">
+                <label for="amount2">جزء بطريقة ثانية (اختياري)</label>
+                <input id="amount2" inputmode="decimal" autocomplete="off" placeholder="0" />
+                <select id="method2" aria-label="الطريقة الثانية">
+                  <option value="card">بطاقة</option><option value="transfer">تحويل</option><option value="cash">نقدي</option>
+                </select>
+              </div>
+              <div class="field">
                 <label for="received">المستلم من المريض (نقدي)</label>
                 <input id="received" inputmode="decimal" autocomplete="off" />
                 <div class="actions" id="notes">
@@ -264,6 +271,7 @@
         btn.addEventListener('click', () => Treasury.countCash({
           title: `إقفال وردية ${s.userName}`, saveLabel: 'إقفال',
           onSave: async ({ total, counts, varianceReason }) => {
+            await reviewClose(s.id, total);
             const closed = await api(`/shifts/${s.id}/close`, { closingBalance: total, counts, varianceReason },
               { idempotencyKey: newKey() });
             notify(`تم إقفال وردية ${s.userName}. الفرق: ${money(closed.variance)} ج.م`);
@@ -274,6 +282,15 @@
         row.append(name, btn);
         box.append(row);
       }
+    }
+
+    async function reviewClose(shiftId, counted) {
+      const r = await api(`/shifts/${shiftId}/report`);
+      const expected = Number(r.expected ?? r.expectedBalance);
+      const diff = Math.round((Number(counted) - expected) * 100) / 100;
+      const ok = await HospitalEdit.confirm({ title: 'مراجعة قبل الإقفال', confirmLabel: 'إقفال الوردية',
+        message: `المفروض: ${money(expected)} · المعدود: ${money(counted)} · ${diff < 0 ? `عجز ${money(-diff)}` : diff > 0 ? `زيادة ${money(diff)}` : 'مطابق'}` });
+      if (!ok) throw new Error('لم يتم الإقفال. راجع العد.');
     }
 
     function shiftTiles(s) {
@@ -350,18 +367,19 @@
         close.textContent = 'إقفال الوردية';
         close.disabled = !canCloseShift;
         close.title = canCloseShift ? '' : 'يقفل الوردية مشرف الخزينة (فصل مهام)';
-        close.addEventListener('click', async () => {
-          const vals = await HospitalEdit.ask({ title: 'إقفال الوردية', saveLabel: 'إقفال',
-            fields: [HospitalEdit.amountField('رصيد الإقفال الفعلي (ج.م)', money(shift.expectedBalance))] });
-          if (!vals) return;
-          const value = vals.amount;
-          run(close, async () => {
-            const closed = await api(`/shifts/${shift.id}/close`, { closingBalance: String(value) },
+        // Count first (nothing prefilled), then review the difference, then close
+        close.addEventListener('click', () => Treasury.countCash({
+          title: 'إقفال الوردية', saveLabel: 'مراجعة الإقفال',
+          onSave: async ({ total, counts, varianceReason }) => {
+            const id = shift.id;
+            await reviewClose(id, total);
+            const closed = await api(`/shifts/${id}/close`, { closingBalance: total, counts, varianceReason },
               { idempotencyKey: newKey() });
             notify(`تم إقفال الوردية. الفرق: ${money(closed.variance)} ج.م`);
+            Treasury.printShiftReport(id).catch((err) => notify(err.message, true));
             await loadShift();
-          });
-        });
+          }
+        }));
         actions.append(close);
         box.append(actions);
         renderOpenShifts(box).catch(() => {});
@@ -525,7 +543,7 @@
       $('invoicePanel').hidden = false;
       $('invoiceNumber').textContent = inv.invoiceNumber;
       $('payAmount').value = money(inv.remaining ?? inv.total);
-      $('received').value = ''; $('change').textContent = '';
+      $('received').value = ''; $('change').textContent = ''; $('amount2').value = '';
       $('bookReceipt').value = '';
       const details = $('invoiceDetails');
       details.replaceChildren();
@@ -590,6 +608,7 @@
       if (!shift) throw new Error('افتح وردية أولاً قبل استلام أي مبلغ');
       const amount = validAmount();
       const book = requireBookReceipt();
+      const part = secondPart(amount);
       const result = await api(`/invoices/${selected.id}/pay`, {
         amount, method: $('payMethod').value, bookReceiptNumber: book
       }, { idempotencyKey: newKey() });
@@ -601,6 +620,7 @@
       notify(`تم السداد — إيصال ${result.payment.receiptNumber}${extra}`);
       lastPayment = result.payment;
       printReceipt({ ...selected, ...result.invoice }, result.payment);
+      await paySecond(selected.id, part, book);
       await openInvoice(selected.id);
       await loadShift();
     }
@@ -611,12 +631,35 @@
       return amount;
     }
 
+    // Split payment: the second part is its own collection with its own receipt
+    function secondPart(first) {
+      const amount = $('amount2').value.trim();
+      if (!amount || Number(amount) === 0) return null;
+      if (!/^\d+(\.\d{1,2})?$/.test(amount)) throw new Error('مبلغ الطريقة الثانية غير صحيح');
+      const method = $('method2').value;
+      if (method === $('payMethod').value) throw new Error('اختر طريقة دفع مختلفة للجزء الثاني');
+      const due = Number(selected.remaining ?? selected.total);
+      if (Math.round((Number(first) + Number(amount)) * 100) > Math.round(due * 100)) throw new Error('مجموع الجزأين أكبر من المتبقي');
+      return { amount, method };
+    }
+    async function paySecond(id, part, bookReceiptNumber) {
+      if (!part) return;
+      try {
+        const result = await api(`/invoices/${id}/pay`, { ...part, bookReceiptNumber }, { idempotencyKey: newKey() });
+        notify(`تم تحصيل الجزء الثاني — إيصال ${result.payment.receiptNumber}`);
+        lastPayment = result.payment;
+        printReceipt({ ...selected, ...result.invoice }, result.payment);
+      } catch (e) {
+        notify(`الجزء الأول اتسجل، والثاني لم يتسجل: ${e.message}. راجع المتبقي قبل التحصيل.`, true);
+      }
+    }
     // One click for the treasury: approve the invoice, then collect
     async function approveAndPay() {
       if (!shift) throw new Error('افتح وردية أولاً قبل اعتماد وتحصيل أي فاتورة');
       const amount = validAmount();
       const book = requireBookReceipt();
       const id = selected.id;
+      const part = secondPart(amount);
       await api(`/invoices/${id}/approve`, {}, { idempotencyKey: newKey(), ifMatch: selected.version });
       try {
         const result = await api(`/invoices/${id}/pay`, {
@@ -630,6 +673,7 @@
         notify(`تم الاعتماد والتحصيل — إيصال ${result.payment.receiptNumber}${extra}`);
         lastPayment = result.payment;
         printReceipt({ ...selected, ...result.invoice }, result.payment);
+        await paySecond(id, part, book);
       } catch (err) {
         notify(`تم الاعتماد لكن التحصيل لم يتم: ${err.message}`, true);
       }
@@ -669,6 +713,16 @@
     $('refreshInvoices').addEventListener('click', (e) => run(e.currentTarget, loadInvoices));
     $('statusFilter').addEventListener('change', () => run(null, loadInvoices));
     $('invoiceSearch')?.addEventListener('input', () => renderInvoiceRows());
+    $('invoiceSearch')?.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || e.ctrlKey) return;
+      e.preventDefault();
+      const q = e.target.value.trim().toLowerCase();
+      if (!q) return;
+      const hits = invoiceCache.filter((inv) => String(inv.invoiceNumber || '').toLowerCase() === q
+        || String(inv.patientMrn || '').toLowerCase() === q);
+      if (hits.length !== 1) { notify(hits.length ? 'أكثر من فاتورة لهذا المريض، اختر من القائمة' : 'لا توجد فاتورة بهذا الرقم في القائمة', true); return; }
+      run(null, async () => { await openInvoice(hits[0].id); e.target.value = ''; renderInvoiceRows(); $('bookReceipt').focus(); });
+    });
     // Change due: a helper only, the amount recorded is still the paid amount
     function showChange() {
       const got = Number($('received').value);
