@@ -101,6 +101,9 @@ async function openShift(countedBalance, user, { counts, varianceReason } = {}) 
   try {
     const shift = await withTransaction(async (client) => {
       const branchId = user.branchId || 1;
+      const { rows: waiting } = await client.query(
+        "SELECT 1 FROM shifts WHERE branch_id = $1 AND status = 'pending_handover' LIMIT 1", [branchId]);
+      if (waiting[0]) throw new AppError(ErrorCodes.CONFLICT, 'توجد وردية في انتظار الاستلام، استلمها أو يقفلها المشرف', 409);
       const { rows: [previous] } = await client.query(
         `SELECT s.id, s.user_id, s.closing_balance, u.full_name AS user_name
            FROM shifts s JOIN users u ON u.id = s.user_id
@@ -209,9 +212,74 @@ async function listOpenShifts(user) {
        (${DRAWER_SQL('s.id')}) AS expected
      FROM shifts s JOIN users u ON u.id = s.user_id
      LEFT JOIN users hu ON hu.id = s.handover_from_user_id
-     WHERE s.status = 'open' AND s.branch_id = $1
+     WHERE s.status IN ('open', 'pending_handover') AND s.branch_id = $1
      ORDER BY s.opened_at`, [user.branchId || 1]);
   return rows.map((r) => ({ ...rowToShift(r), userName: r.user_name, expectedBalance: r.expected }));
+}
+
+// Step 1: the cashier counts his own drawer and stops collecting.
+async function submitHandover(countedBalance, user, { counts } = {}) {
+  requireDb();
+  checkCounts(counts, countedBalance);
+  return withTransaction(async (client) => {
+    const { rows } = await client.query(
+      `UPDATE shifts SET status = 'pending_handover', declared_balance = $2, declared_counts = $3, handover_at = NOW()
+        WHERE user_id = $1 AND status = 'open' RETURNING *`, [user.id, countedBalance, counts || null]);
+    if (!rows[0]) throw new AppError(ErrorCodes.CONFLICT, 'لا توجد وردية مفتوحة لتسليمها', 409);
+    await audit.record(client, { user, action: 'shift.handover_submit', entity: 'shift', entityId: rows[0].id,
+      after: { declaredBalance: countedBalance } });
+    return { id: rows[0].id, status: rows[0].status };
+  }, user);
+}
+
+// No amounts here: the receiver counts blind.
+async function listPendingHandovers(user) {
+  requireDb();
+  const { rows } = await getPool().query(
+    `SELECT s.id, s.user_id, s.handover_at, u.full_name AS user_name
+       FROM shifts s JOIN users u ON u.id = s.user_id
+      WHERE s.status = 'pending_handover' AND s.branch_id = $1 ORDER BY s.handover_at`, [user.branchId || 1]);
+  return rows.map((r) => ({ id: r.id, userName: r.user_name, submittedAt: r.handover_at, mine: r.user_id === user.id }));
+}
+
+// Step 2: the receiver's count closes the old shift (any variance is on it) and opens his own.
+async function receiveHandover(shiftId, countedBalance, user, { counts, varianceReason } = {}) {
+  requireDb();
+  checkCounts(counts, countedBalance);
+  try {
+    const result = await withTransaction(async (client) => {
+      const branchId = user.branchId || 1;
+      const { rows: [row] } = await client.query('SELECT * FROM shifts WHERE id = $1 FOR UPDATE', [shiftId]);
+      if (!row || row.branch_id !== branchId) throw new AppError(ErrorCodes.NOT_FOUND, 'الوردية غير موجودة', 404);
+      if (row.status !== 'pending_handover') throw new AppError(ErrorCodes.CONFLICT, 'الوردية ليست في انتظار الاستلام', 409);
+      if (row.user_id === user.id) throw new AppError(ErrorCodes.FORBIDDEN, 'لا يمكنك استلام ورديتك', 403);
+      const { rows: [{ expected }] } = await client.query(EXPECTED_SQL, [shiftId]);
+      const variance = Math.round((Number(countedBalance) - Number(expected)) * 100) / 100;
+      requireReason(variance, varianceReason);
+      await client.query(
+        `UPDATE shifts SET status = 'closed', closing_balance = $2, expected_balance = $3,
+           variance = $2::numeric - $3::numeric, closed_at = NOW(), closed_by = $4,
+           closing_counts = $5, closing_variance_reason = $6 WHERE id = $1`,
+        [shiftId, countedBalance, expected, user.id, counts || null, varianceReason || null]);
+      await postVariance(client, { shiftId, variance, label: 'تسليم', branchId, userId: user.id });
+      const { rows: [opened] } = await client.query(
+        `INSERT INTO shifts (user_id, branch_id, opening_balance, handover_expected_balance, opening_variance,
+           handover_from_shift_id, handover_from_user_id, opening_counts)
+         VALUES ($1,$2,$3,$3,0,$4,$5,$6) RETURNING *`,
+        [user.id, branchId, countedBalance, shiftId, row.user_id, counts || null]);
+      await audit.record(client, { user, action: 'shift.handover_receive', entity: 'shift', entityId: shiftId,
+        after: { countedBalance, expectedBalance: expected, declaredBalance: row.declared_balance, variance, newShiftId: opened.id } });
+      await outbox.enqueue(client, DomainEvents.SHIFT_CLOSED, { shiftId, userId: row.user_id, closedBy: user.id, variance });
+      await outbox.enqueue(client, DomainEvents.SHIFT_OPENED, {
+        shiftId: opened.id, userId: user.id, openingVariance: 0, handoverFromUserId: row.user_id });
+      return { shift: rowToShift(opened), previousShiftId: row.id, variance };
+    }, user);
+    outbox.notify();
+    return result;
+  } catch (err) {
+    if (err.code === '23505') throw new AppError(ErrorCodes.CONFLICT, 'لديك وردية مفتوحة أو في انتظار الاستلام', 409);
+    throw err;
+  }
 }
 
 async function closeShift(shiftId, closingBalance, user, { counts, varianceReason } = {}) {
@@ -246,4 +314,4 @@ async function closeShift(shiftId, closingBalance, user, { counts, varianceReaso
   return shift;
 }
 
-module.exports = { openShift, getCurrentShift, getBranchCashBalance, listOpenShifts, closeShift, EXPECTED_SQL, BRANCH_CASH_SQL };
+module.exports = { submitHandover, listPendingHandovers, receiveHandover, openShift, getCurrentShift, getBranchCashBalance, listOpenShifts, closeShift, EXPECTED_SQL, BRANCH_CASH_SQL };

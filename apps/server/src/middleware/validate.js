@@ -218,6 +218,8 @@ const schemas = {
     .refine((v) => v.countedBalance !== undefined || v.openingBalance !== undefined,
       { message: 'أدخل المبلغ الفعلي المستلم والمعدود' }),
   shiftClose: z.object({ closingBalance: moneyOrZero, counts: optional(cashCounts), varianceReason: optional(text(500)) }),
+  shiftHandover: z.object({ countedBalance: moneyOrZero, counts: optional(cashCounts) }),
+  shiftReceive: z.object({ countedBalance: moneyOrZero, counts: optional(cashCounts), varianceReason: optional(text(500)) }),
   cashDeposit: z.object({
     amount: money, destination: z.enum(['bank', 'main_safe']), slipNumber: text(60), notes: optional(text(500))
   }),

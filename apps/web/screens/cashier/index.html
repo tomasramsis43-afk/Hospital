@@ -411,6 +411,16 @@
           }
         }));
         actions.append(close);
+        const hand = Object.assign(document.createElement('button'), { className: 'btn btn-primary', type: 'button', textContent: 'تسليم الوردية' });
+        hand.addEventListener('click', () => Treasury.countCash({
+          title: 'تسليم الوردية (يتوقف التحصيل بعدها)', saveLabel: 'تأكيد التسليم',
+          onSave: async ({ total, counts }) => {
+            await api('/shifts/handover', { countedBalance: total, counts }, { idempotencyKey: newKey() });
+            notify('تم التسليم. في انتظار استلام الكاشير التالي');
+            await loadShift();
+          }
+        }));
+        actions.append(hand);
         renderOpenShifts(grid).catch(() => {});
         if (!canCloseShift) grid.append(Object.assign(document.createElement('div'), {
           className: 'muted', textContent: 'الإقفال يتم بواسطة مشرف الخزينة حسب فصل المهام.'
@@ -435,6 +445,23 @@
           }
         }));
         actions.append(open);
+        api('/shifts/handovers').then((list) => {
+          if (!list.length) return;
+          open.disabled = true;
+          for (const h of list) {
+            if (h.mine) { actions.append(Object.assign(document.createElement('div'), { className: 'muted', textContent: 'ورديتك في انتظار الاستلام' })); continue; }
+            const take = Object.assign(document.createElement('button'), { className: 'btn btn-primary', type: 'button', textContent: `استلام وردية ${h.userName}` });
+            take.addEventListener('click', () => Treasury.countCash({
+              title: 'عد النقدية المستلمة', saveLabel: 'تأكيد الاستلام وفتح ورديتي',
+              onSave: async ({ total, counts, varianceReason }) => {
+                const r = await api(`/shifts/${h.id}/receive`, { countedBalance: total, counts, varianceReason }, { idempotencyKey: newKey() });
+                notify(`تم الاستلام وفتح ورديتك. الفرق على الوردية السابقة: ${money(r.variance)} ج.م`);
+                await loadShift();
+              }
+            }));
+            actions.append(take);
+          }
+        }).catch((err) => notify(err.message, true));
         renderOpenShifts(box).catch(() => {});
       }
     }
