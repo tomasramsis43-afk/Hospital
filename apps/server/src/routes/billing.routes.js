@@ -163,6 +163,12 @@ function registerBillingRoutes(r) {
   r.get('/clinic-schedules/day', authenticate, requirePermission('appointment:read'), wrap(async (req, res) => {
     res.json(await clinicSchedules.dayView(isoDate(req.query.date), req.user));
   }));
+  r.get('/clinic-schedules/substitutes', authenticate, requirePermission('appointment:read'), wrap(async (req, res) => {
+    res.json(await clinicSchedules.substitutes({
+      specialty: req.query.specialty || null,
+      date: req.query.date ? isoDate(req.query.date) : null,
+      absentDoctorId: parseInt(req.query.absentDoctorId, 10) || null }, req.user));
+  }));
   r.post('/clinic-schedules', authenticate, requirePermission('schedule:manage'), validate('clinicSchedule'), wrap(async (req, res) => {
     res.status(201).json(await clinicSchedules.createSchedule(req.body, req.user));
   }));
@@ -172,6 +178,10 @@ function registerBillingRoutes(r) {
   r.post('/clinic-absences', authenticate, requirePermission('schedule:override'), validate('clinicAbsence'), wrap(async (req, res) => {
     isoDate(req.body.date);
     res.status(201).json(await clinicSchedules.recordAbsence(req.body, req.user));
+  }));
+  // Reception: today only (no date in the body, so no other day can be touched)
+  r.post('/clinic-absences/cover-today', authenticate, requireAnyPermission('schedule:cover_today', 'schedule:override'), validate('clinicCoverToday'), wrap(async (req, res) => {
+    res.status(201).json(await clinicSchedules.coverToday(req.body, req.user));
   }));
   r.post('/clinic-absences/:id/cover', authenticate, requirePermission('schedule:override'), intParam, validate('clinicCover'), wrap(async (req, res) => {
     res.json(await clinicSchedules.assignCover(Number(req.params.id), req.body.coveringDoctorId, req.user));

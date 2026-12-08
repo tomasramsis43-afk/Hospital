@@ -152,6 +152,7 @@ const schemas = {
     coveringDoctorId: optional(id)
   }),
   clinicCover: z.object({ coveringDoctorId: id }),
+  clinicCoverToday: z.object({ scheduleId: id, coveringDoctorId: id, reason: text(300) }),
   patientMerge: z.object({ sourceId: id, targetId: id, reason: text(500) }),
   invoice: z.object({
     visitId: optional(id),
