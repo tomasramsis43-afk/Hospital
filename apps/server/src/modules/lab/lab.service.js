@@ -36,6 +36,8 @@ const rowToResult = (r) => ({
   patientName: r.patient_name, mrn: r.mrn
 });
 
+const catalog = require('./catalog.service');
+
 async function loadOrder(client, orderId, user, forUpdate = false) {
   const { rows } = await client.query(
     `SELECT * FROM clinical_orders WHERE id = $1${forUpdate ? ' FOR UPDATE' : ''}`, [orderId]);
@@ -104,7 +106,7 @@ async function enterResult(data, user) {
       fields: ['orderId', 'tests']
     });
   }
-  const clean = tests.map((t) => ({
+  let clean = tests.map((t) => ({
     code: t.code || null,
     name: t.name,
     value: t.value,
@@ -112,7 +114,6 @@ async function enterResult(data, user) {
     referenceRange: t.referenceRange || null,
     flag: ['normal', 'low', 'high', 'critical'].includes(t.flag) ? t.flag : 'normal'
   }));
-  const critical = clean.some((t) => t.flag === 'critical');
 
   const result = await withTransaction(async (client) => {
     const order = await loadOrder(client, orderId, user, true);
@@ -127,6 +128,8 @@ async function enterResult(data, user) {
     if (!sample.rows[0]) {
       throw new AppError(ErrorCodes.CONFLICT, 'استلم العينة أولاً قبل إدخال النتيجة', 409);
     }
+    clean = await catalog.applyCatalog(client, clean, order.patient_id);
+    const critical = clean.some((t) => t.flag === 'critical');
     const version = await client.query(
       'SELECT COALESCE(MAX(version), 0) + 1 AS next FROM lab_results WHERE order_id = $1', [orderId]);
     const { rows } = await client.query(
@@ -147,7 +150,7 @@ async function enterResult(data, user) {
     return rowToResult({ ...rows[0], entered_by_name: user?.fullName || user?.username });
   }, user);
   outbox.notify();
-  logger.info('Lab result entered', { resultId: result.id, orderId, critical });
+  logger.info('Lab result entered', { resultId: result.id, orderId, critical: result.critical });
   return result;
 }
 
