@@ -3,12 +3,14 @@
  * history search, trend and verified-only printable reports.
  */
 const { z } = require('zod');
+const { rateLimit } = require('express-rate-limit');
 const { AppError, ErrorCodes } = require('../core/errors/AppError');
 const { authenticate } = require('../middleware/authenticate');
 const { requirePermission, requireAnyPermission } = require('../middleware/rbac');
 const svc = require('../modules/lab/workflow.service');
 const addons = require('../modules/lab/addons.service');
-const { intParam, wrap } = require('./helpers');
+const ops = require('../modules/lab/ops.service');
+const { intParam, wrap, limited } = require('./helpers');
 
 const text = (max) => z.string().trim().min(1).max(max);
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -28,6 +30,10 @@ const schemas = {
   }),
   addTests: z.object({
     items: z.array(z.object({ serviceId: z.coerce.number().int().positive(), quantity: z.coerce.number().int().min(1).max(20).default(1) })).min(1).max(30)
+  }),
+  link: z.object({ days: z.coerce.number().int().min(1).max(90).default(30) }),
+  consumables: z.object({
+    items: z.array(z.object({ itemId: z.coerce.number().int().positive(), quantity: z.coerce.number().positive().max(100000) })).max(30)
   }),
   trend: z.object({ patientId: z.coerce.number().int().positive(), test: text(200) })
 };
@@ -76,6 +82,36 @@ function registerLabWorkflowRoutes(r) {
   }));
   r.get('/lab/awaiting-payment', authenticate, requireAnyPermission('lab:result', 'emr:read'), wrap(async (req, res) => {
     res.json(await addons.listAwaitingPayment(req.user));
+  }));
+
+  r.get('/lab/overdue', authenticate, requirePermission('lab:result'), wrap(async (req, res) => {
+    res.json(await ops.listOverdue(req.user));
+  }));
+  r.get('/lab/samples/:id/label', authenticate, requirePermission('lab:result'), intParam, wrap(async (req, res) => {
+    res.json(await ops.sampleLabel(req.params.id, req.user));
+  }));
+
+  // Secure delivery link for a verified result (token shown once; only its hash is stored).
+  r.post('/lab/results/:id/link', authenticate, requireAnyPermission('lab:result', 'emr:read'), intParam, parse('link', 'body'), wrap(async (req, res) => {
+    res.status(201).json(await ops.createReportLink(req.params.id, req.body.days, req.user));
+  }));
+  r.post('/lab/orders/:id/links/revoke', authenticate, requirePermission('lab:result'), intParam, wrap(async (req, res) => {
+    res.json(await ops.revokeOrderLinks(req.params.id, req.user));
+  }));
+  const verifyLimit = rateLimit({ windowMs: 15 * 60000, limit: Number(process.env.LAB_VERIFY_RATE_LIMIT) || 60, handler: limited, standardHeaders: true, legacyHeaders: false });
+  r.get('/lab/verify/:token', verifyLimit, wrap(async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.json(await ops.verifyByToken(req.params.token));
+  }));
+
+  r.get('/lab/consumable-items', authenticate, requirePermission('lab:result'), wrap(async (req, res) => {
+    res.json(await ops.listConsumableItems(req.user));
+  }));
+  r.get('/lab/tests/:id/consumables', authenticate, requirePermission('lab:result'), intParam, wrap(async (req, res) => {
+    res.json(await ops.getConsumables(req.params.id, req.user));
+  }));
+  r.put('/lab/tests/:id/consumables', authenticate, requirePermission('lab:result'), intParam, parse('consumables', 'body'), wrap(async (req, res) => {
+    res.json(await ops.setConsumables(req.params.id, req.body.items, req.user));
   }));
 
   r.get('/lab/results/:id/report', authenticate, requireAnyPermission('lab:result', 'emr:read'), intParam, wrap(async (req, res) => {

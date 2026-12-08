@@ -286,6 +286,7 @@ const schemas = {
   }),
   labTest: z.object({
     name: text(200), sampleType: optional(text(50)), active: z.boolean().optional(),
+    tatMinutes: z.number().int().min(1).max(43200).nullish(),
     items: z.array(z.object({
       name: text(200), unit: optional(text(40)),
       ranges: z.array(z.object({

@@ -37,6 +37,7 @@ const rowToResult = (r) => ({
 });
 
 const catalog = require('./catalog.service');
+const ops = require('./ops.service');
 
 async function loadOrder(client, orderId, user, forUpdate = false) {
   const { rows } = await client.query(
@@ -147,8 +148,13 @@ async function enterResult(data, user) {
     await outbox.enqueue(client, DomainEvents.LAB_RESULT_READY, {
       resultId: rows[0].id, orderId, patientId: order.patient_id, visitId: order.visit_id, hasCritical: critical
     });
-    return rowToResult({ ...rows[0], entered_by_name: user?.fullName || user?.username });
+    const used = await ops.consumeForResult(client, {
+      resultId: rows[0].id, version: version.rows[0].next, tests: clean, branchId: order.branch_id, user
+    });
+    return { ...rowToResult({ ...rows[0], entered_by_name: user?.fullName || user?.username }), consumableShortages: used.shortages, _low: used.low };
   }, user);
+  ops.publishLow(result._low);
+  delete result._low;
   outbox.notify();
   logger.info('Lab result entered', { resultId: result.id, orderId, critical: result.critical });
   return result;

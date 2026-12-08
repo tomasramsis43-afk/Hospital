@@ -1,7 +1,7 @@
 const { getPool, withTransaction } = require('../../core/db/pool');
 const audit = require('../../core/audit/audit');
 
-const row = (r) => ({ id: r.id, name: r.name, sampleType: r.sample_type, items: r.items, active: r.active });
+const row = (r) => ({ id: r.id, name: r.name, sampleType: r.sample_type, items: r.items, active: r.active, tatMinutes: r.tat_minutes });
 
 async function listTests() {
   const { rows } = await getPool().query('SELECT * FROM lab_tests WHERE active ORDER BY name');
@@ -12,10 +12,10 @@ async function listTests() {
 async function saveTest(data, user) {
   return withTransaction(async (client) => {
     const { rows: [r] } = await client.query(
-      `INSERT INTO lab_tests (name, sample_type, items, active, updated_by) VALUES ($1,$2,$3,$4,$5)
-       ON CONFLICT (name) DO UPDATE SET sample_type = $2, items = $3, active = $4, updated_by = $5, updated_at = NOW()
+      `INSERT INTO lab_tests (name, sample_type, items, active, updated_by, tat_minutes) VALUES ($1,$2,$3,$4,$5,$6)
+       ON CONFLICT (name) DO UPDATE SET sample_type = $2, items = $3, active = $4, updated_by = $5, tat_minutes = $6, updated_at = NOW()
        RETURNING *`,
-      [data.name, data.sampleType || 'blood', JSON.stringify(data.items), data.active !== false, user.id]);
+      [data.name, data.sampleType || 'blood', JSON.stringify(data.items), data.active !== false, user.id, data.tatMinutes ?? null]);
     await audit.record(client, { user, action: 'lab.catalog_save', entity: 'lab_test', entityId: r.id, after: row(r) });
     return row(r);
   }, user);

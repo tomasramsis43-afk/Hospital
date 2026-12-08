@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="referrer" content="no-referrer" />
+  <title>التحقق من نتيجة المعمل</title>
+  <style>
+    body { font-family: 'Cairo', Tahoma, sans-serif; background: #f4f7fb; color: #1a1a1a; margin: 0; padding: 16px; }
+    .card { max-width: 720px; margin: 0 auto; background: #fff; border: 1px solid #dde3ec; border-radius: 14px; padding: 20px; }
+    h1 { font-size: 1.2rem; margin: 0 0 4px; color: #0A63D1; }
+    .muted { color: #666; font-size: 0.85rem; }
+    .ok { display: inline-block; background: #e6f6ec; color: #17803d; border-radius: 999px; padding: 2px 12px; font-weight: 700; font-size: 0.85rem; }
+    .err { color: #b42318; font-weight: 700; }
+    table { width: 100%; border-collapse: collapse; margin-top: 14px; font-size: 0.9rem; }
+    th, td { text-align: right; padding: 8px 6px; border-bottom: 1px solid #e5e9f0; }
+    th { background: #E6F0FD; color: #0A63D1; }
+    .critical { color: #b42318; font-weight: 800; }
+    .wide { overflow-x: auto; }
+  </style>
+</head>
+<body>
+  <div class="card" id="card"><div class="muted">جارٍ التحقق…</div></div>
+  <script>
+    (function () {
+      var card = document.getElementById('card');
+      function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
+      function fail(msg) { card.replaceChildren(el('div', 'err', msg)); }
+      var token = new URLSearchParams(location.search).get('t');
+      if (!token) return fail('رابط غير صالح');
+      fetch('/api/lab/verify/' + encodeURIComponent(token), { headers: { Accept: 'application/json' }, referrerPolicy: 'no-referrer' })
+        .then(function (res) { return res.json().then(function (d) { return { ok: res.ok, d: d }; }); })
+        .then(function (r) {
+          if (!r.ok) return fail('الرابط غير صالح أو منتهي. اطلب رابطاً جديداً من المعمل.');
+          var d = r.d;
+          if (d.status !== 'verified') return fail(d.message || 'النتيجة غير متاحة الآن');
+          var wrap = [el('h1', null, 'نتيجة معمل معتمدة'), el('span', 'ok', 'معتمدة')];
+          wrap.push(el('p', null, 'المريض: ' + d.patient.name + (d.patient.mrn ? ' · ' + d.patient.mrn : '')));
+          var when = new Date(d.verifiedAt).toLocaleString('ar-EG-u-nu-latn');
+          wrap.push(el('p', 'muted', 'اعتمدها: ' + (d.verifiedBy || '—') + ' · ' + when + (d.version > 1 ? ' · نسخة معدّلة ' + d.version : '')));
+          var table = el('table'), thead = el('thead'), hr = el('tr');
+          ['الفحص', 'النتيجة', 'الوحدة', 'المعدل'].forEach(function (h) { hr.append(el('th', null, h)); });
+          thead.append(hr);
+          var tbody = el('tbody');
+          d.tests.forEach(function (t) {
+            var tr = el('tr');
+            tr.append(el('td', null, t.name));
+            tr.append(el('td', t.flag === 'critical' ? 'critical' : '', t.value + (t.flag === 'high' ? ' ↑' : t.flag === 'low' ? ' ↓' : '')));
+            tr.append(el('td', null, t.unit || '—'));
+            tr.append(el('td', null, t.referenceRange || '—'));
+            tbody.append(tr);
+          });
+          table.append(thead, tbody);
+          var box = el('div', 'wide'); box.append(table);
+          wrap.push(box);
+          wrap.push(el('p', 'muted', 'الرابط صالح حتى ' + new Date(d.expiresAt).toLocaleDateString('ar-EG-u-nu-latn') + '. هذه النتيجة لا تغني عن استشارة الطبيب.'));
+          card.replaceChildren.apply(card, wrap);
+        })
+        .catch(function () { fail('تعذر الاتصال بالخادم'); });
+    })();
+  </script>
+</body>
+</html>
