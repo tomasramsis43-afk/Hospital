@@ -121,7 +121,7 @@ async function searchResults(q, user) {
   if (q.barcode) add('s.barcode = ?', q.barcode);
   if (q.status) add('r.status = ?', q.status);
   const { rows } = await getPool().query(
-    `SELECT r.id, r.order_id, r.version, r.status, r.critical, r.entered_at, r.verified_at,
+    `SELECT r.id, r.order_id, r.patient_id, r.version, r.status, r.critical, r.entered_at, r.verified_at,
             p.full_name AS patient_name, p.mrn, s.barcode, s.received_at,
             ur.full_name AS received_by_name, ue.full_name AS entered_by_name, uv.full_name AS verified_by_name
        FROM lab_results r

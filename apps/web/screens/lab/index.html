@@ -65,6 +65,10 @@
               <div class="panel-title"><span>بانتظار السداد من الخزنة</span><span class="badge badge-in_progress" id="awaitCount">0</span></div>
               <div id="awaitList"><div class="muted">—</div></div>
             </section>
+            <section class="panel" id="overduePanel" hidden>
+              <div class="panel-title"><span>متأخرة عن زمن التسليم</span><span class="badge badge-rejected" id="overdueCount">0</span></div>
+              <div id="overdueList"></div>
+            </section>
             <section class="panel">
               <div class="panel-title"><span>عينات بانتظار النتيجة</span></div>
               <div id="sampleList"><div class="muted">—</div></div>
@@ -126,6 +130,8 @@
   <script src="../../assets/js/api.js"></script>
   <script src="../../assets/js/print.js"></script>
   <script src="../../assets/js/edit-dialog.js"></script>
+  <script src="../../assets/js/code128.js"></script>
+  <script src="../../assets/js/vendor/qrcode.js"></script>
   <script>
     const $ = (id) => document.getElementById(id);
     const roles = session.user?.roles || [];
@@ -164,6 +170,47 @@
       renderSamples();
       await loadCritical();
       await loadAwaiting();
+      await loadOverdue();
+    }
+
+    // ---------- Turnaround: samples past their catalogue delivery time ----------
+    const fmtMins = (m) => (m >= 60 ? `${Math.floor(m / 60)}س ${m % 60}د` : `${m}د`);
+    async function loadOverdue() {
+      const list = await api('/lab/overdue');
+      $('overduePanel').hidden = !list.length;
+      $('overdueCount').textContent = list.length;
+      $('overdueList').replaceChildren(...list.map((o) => {
+        const row = el('div', 'order-row');
+        row.append(el('div', 'name', o.patientName));
+        row.append(el('div', 'meta critical', `${o.barcode} · متأخر ${fmtMins(o.lateMinutes)} (المدة ${fmtMins(o.tatMinutes)})`));
+        const order = orders.find((x) => x.id === o.orderId);
+        if (order) row.addEventListener('click', () => selectOrder(order));
+        return row;
+      }));
+    }
+
+    // ---------- Tube label (Code 128, 50x30 mm) ----------
+    async function printLabel(sampleId) {
+      const l = await api(`/lab/samples/${sampleId}/label`);
+      const esc = HospitalPrint.esc;
+      const body = `<style>@page{size:50mm 30mm;margin:1mm} body{padding:0} .sheet{max-width:48mm} .lbl{font-size:8pt;line-height:1.25;text-align:center} .lbl svg{width:100%;height:11mm}</style>
+        <div class="lbl"><strong>${esc(l.patientName)}</strong><br>${esc(l.mrn || '')} · ${esc(l.sampleType)}<br>
+        ${Code128.svg(l.barcode, { module: 2, height: 40 })}<br>${esc(l.barcode)}<br>${esc(l.tests.join('، '))}</div>`;
+      HospitalPrint.openPrintWindow('ملصق عينة', body, { slip: true });
+    }
+
+    // ---------- Secure delivery link + QR for a verified result ----------
+    async function shareResult(r) {
+      const link = await api(`/lab/results/${r.id}/link`, { days: 30 });
+      const url = `${location.origin}${link.path}`;
+      const qr = qrcode(0, 'M'); qr.addData(url); qr.make();
+      const esc = HospitalPrint.esc;
+      try { await navigator.clipboard.writeText(url); notify('تم نسخ رابط النتيجة — صالح 30 يوماً'); } catch { notify('تم إنشاء الرابط'); }
+      const body = `<div class="center"><h2>نتيجتك جاهزة</h2><p>امسح الرمز لعرض النتيجة المعتمدة</p>
+        <div style="width:52mm;margin:8px auto">${qr.createSvgTag({ cellSize: 4, margin: 1, scalable: true })}</div>
+        <p style="word-break:break-all;font-size:0.7rem;direction:ltr">${esc(url)}</p>
+        <p class="muted">صالح حتى ${esc(new Date(link.expiresAt).toLocaleDateString('ar-EG-u-nu-latn'))}</p></div>`;
+      HospitalPrint.openPrintWindow('رابط النتيجة', body, { slip: true });
     }
 
     // ---------- Invoices with lab tests not yet collected ----------
@@ -292,7 +339,10 @@
             await selectOrder({ ...order, status: 'in_progress' });
           }
         }));
-        sampleBox.append(reject);
+        const label = el('button', 'mini', 'طباعة ملصق الأنبوبة');
+        label.type = 'button';
+        label.addEventListener('click', () => run(label, () => printLabel(currentSample.id)));
+        sampleBox.append(label, reject);
       } else {
         const receive = el('button', 'btn', 'استلام العينة');
         receive.type = 'button';
@@ -434,7 +484,9 @@
         message: 'سطر لكل بند: الاسم | الوحدة | أدنى | أعلى | حرج أدنى | حرج أعلى | m أو f. اترك الخانة فارغة إن لم توجد. كرر الاسم لمعدل كل نوع. الاسم الموجود يتم تحديثه.',
         fields: [
           { name: 'name', label: 'اسم التحليل', required: true },
-          { name: 'lines', label: 'البنود', type: 'textarea', required: true, maxLength: 4000 }
+          { name: 'lines', label: 'البنود', type: 'textarea', required: true, maxLength: 4000 },
+          { name: 'tat', label: 'زمن التسليم بالدقائق (اختياري)', maxLength: 6 },
+          { name: 'consumables', label: 'الكواشف المستهلكة: سطر لكل صنف (كود الصنف | الكمية). يُنقص من المخزن عند إدخال النتيجة', type: 'textarea', maxLength: 1000 }
         ],
         onSave: async (values) => {
           const items = [];
@@ -451,7 +503,22 @@
             item.ranges.push({ sex: sex === 'm' ? 'male' : sex === 'f' ? 'female' : null,
               low: num(low), high: num(high), criticalLow: num(cLow), criticalHigh: num(cHigh) });
           }
-          await api('/lab/catalog', { name: values.name, items });
+          const tat = values.tat ? Number(values.tat) : null;
+          if (tat != null && (!Number.isInteger(tat) || tat < 1)) throw new Error('زمن التسليم يكون عدداً صحيحاً بالدقائق');
+          const wanted = (values.consumables || '').split('\n').filter((l) => l.trim()).map((line) => {
+            const [sku, qty] = line.split('|').map((x) => x.trim());
+            if (!sku || !(Number(qty) > 0)) throw new Error(`سطر كواشف غير صحيح: ${line}`);
+            return { sku, quantity: Number(qty) };
+          });
+          let stock = [];
+          if (wanted.length) stock = await api('/lab/consumable-items');
+          const consumables = wanted.map((w) => {
+            const it = stock.find((x) => x.sku === w.sku);
+            if (!it) throw new Error(`الصنف غير موجود في المخزن: ${w.sku}`);
+            return { itemId: it.id, quantity: w.quantity };
+          });
+          const saved = await api('/lab/catalog', { name: values.name, items, tatMinutes: tat });
+          if (consumables.length) await api(`/lab/tests/${saved.id}/consumables`, { items: consumables }, { method: 'PUT' });
           await loadCatalog();
           notify('تم حفظ التحليل');
         }
@@ -503,6 +570,13 @@
         print.type = 'button';
         print.addEventListener('click', () => printResult(r));
         right.append(print);
+        if (r.status === 'verified') {
+          const share = el('button', 'mini', 'رابط / QR');
+          share.type = 'button';
+          share.style.marginRight = '6px';
+          share.addEventListener('click', () => run(share, () => shareResult(r)));
+          right.append(share);
+        }
         if (r.status === 'final' && canWork) {
           const verify = el('button', 'mini', 'اعتماد');
           verify.type = 'button';
