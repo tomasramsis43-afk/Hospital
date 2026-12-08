@@ -653,10 +653,10 @@
     }
 
     function filteredServices() {
-      const q = ($('svcFilter').value || '').trim();
+      const q = ($('svcFilter').value || '').trim().toLowerCase();
       return services.filter((s) => {
         if (category !== 'all' && s.category !== category) return false;
-        if (q && !(s.nameAr || '').includes(q) && !(s.code || '').includes(q)) return false;
+        if (q && !`${s.nameAr || ''} ${s.code || ''}`.toLowerCase().includes(q)) return false;
         return true;
       });
     }
