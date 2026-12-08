@@ -203,8 +203,14 @@ async function writeItemsAndTotals(client, { invoiceId, patientId, branchId, ite
       resolved.push(await priceOpenItem(client, { service, item, branchId, user, approval: priceApproval, state: approvalState }));
       continue;
     }
-    if (item.unitPrice || item.priceDoctor || item.priceNote) {
+    const variable = service.price_mode === 'variable';
+    if (item.priceDoctor || item.priceNote || (item.unitPrice && !variable)) {
       throw new AppError(ErrorCodes.VALIDATION_ERROR, `الخدمة "${service.name_ar}" بسعر ثابت ولا يمكن تحديد سعر لها`, 400, { fields: ['items'] });
+    }
+    if (item.unitPrice) {
+      resolved.push({ serviceId: service.id, description: service.name_ar, amount: item.unitPrice, quantity: item.quantity,
+        vatRate: service.vat_rate, priceSource: 'reception', priceEnteredBy: userId(user) });
+      continue;
     }
     // Price from the services catalog (إدارة الخدمات والأسعار); a price agreed in the patient's contract overrides it.
     // The contract also splits the total between company, hospital and patient.
@@ -227,6 +233,11 @@ async function writeItemsAndTotals(client, { invoiceId, patientId, branchId, ite
     await audit.record(client, { user, action: 'invoice.open_price', entity: 'invoice', entityId: invoiceId,
       after: { items: openPriced.map((i) => ({ serviceId: i.serviceId, amount: i.amount, quantity: i.quantity,
         doctor: i.priceDoctorName, note: i.priceNote, approvedBy: i.priceApprovedBy })) } });
+  }
+  const typed = resolved.filter((i) => i.priceSource === 'reception');
+  if (typed.length) {
+    await audit.record(client, { user, action: 'invoice.variable_price', entity: 'invoice', entityId: invoiceId,
+      after: { items: typed.map((i) => ({ serviceId: i.serviceId, amount: i.amount, quantity: i.quantity })) } });
   }
   const upd = await client.query(
     `WITH s AS (

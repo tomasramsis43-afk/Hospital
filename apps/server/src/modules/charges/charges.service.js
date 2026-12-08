@@ -29,6 +29,8 @@ const rowToCharge = (r) => ({
   chargeDate: r.charge_date, note: r.note, invoiceId: r.invoice_id, createdAt: r.created_at
 });
 
+const toItem = (serviceId, quantity, unitPrice) => ({ serviceId, quantity, ...(unitPrice ? { unitPrice: String(unitPrice) } : {}) });
+
 // scope = { erTicketId } | { admissionId }
 const scopeColumn = (scope) => (scope.erTicketId ? 'er_ticket_id' : 'admission_id');
 const scopeId = (scope) => scope.erTicketId || scope.admissionId;
@@ -49,7 +51,7 @@ async function loadScope(client, scope, user, forUpdate = false) {
   return { ...rows[0], kind: 'adm', invoiceId: rows[0].final_invoice_id };
 }
 
-async function addCharge(scope, { serviceId, quantity = 1, chargeType = 'service', note = null }, user) {
+async function addCharge(scope, { serviceId, quantity = 1, chargeType = 'service', note = null, unitPrice = null }, user) {
   requireDb();
   if (!TYPES.includes(chargeType)) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'نوع الرسم غير معروف', 400, { fields: ['chargeType'] });
@@ -65,14 +67,17 @@ async function addCharge(scope, { serviceId, quantity = 1, chargeType = 'service
       throw new AppError(ErrorCodes.CONFLICT, 'تم إرسال طلب السداد، لا يمكن إضافة رسوم', 409);
     }
     const svc = await client.query(
-      'SELECT id, code, name_ar, category FROM services WHERE id = $1 AND branch_id = $2 AND is_active = true', [serviceId, branchOf(user)]);
+      'SELECT id, code, name_ar, category, price_mode FROM services WHERE id = $1 AND branch_id = $2 AND is_active = true', [serviceId, branchOf(user)]);
     if (!svc.rows[0]) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'الخدمة غير متاحة لهذا الفرع', 400, { fields: ['serviceId'] });
+    if (unitPrice && svc.rows[0].price_mode !== 'variable') {
+      throw new AppError(ErrorCodes.VALIDATION_ERROR, `الخدمة "${svc.rows[0].name_ar}" بسعر ثابت`, 400, { fields: ['unitPrice'] });
+    }
     const { rows } = await client.query(
       `INSERT INTO encounter_charges (branch_id, patient_id, er_ticket_id, admission_id, service_id, quantity,
-         charge_type, note, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+         charge_type, note, created_by, unit_price)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
       [branchOf(user), target.patient_id, scope.erTicketId || null, scope.admissionId || null,
-        serviceId, qty, chargeType, note, userId(user)]);
+        serviceId, qty, chargeType, note, userId(user), unitPrice || null]);
     const { category, code, name_ar: name } = svc.rows[0];
     if (scope.admissionId && ['lab', 'radiology'].includes(category)) {
       await client.query(
@@ -95,7 +100,7 @@ async function listCharges(scope, user) {
   const pool = getPool();
   await loadScope(pool, scope, user);
   const { rows } = await pool.query(
-    `SELECT c.*, s.name_ar, s.category, s.price, (s.price * c.quantity) AS line_total
+    `SELECT c.*, s.name_ar, s.category, COALESCE(c.unit_price, s.price) AS price, (COALESCE(c.unit_price, s.price) * c.quantity) AS line_total
        FROM encounter_charges c JOIN services s ON s.id = c.service_id
       WHERE c.${scopeColumn(scope)} = $1 AND c.branch_id = $2
       ORDER BY c.charge_date, c.id`, [scopeId(scope), branchOf(user)]);
@@ -146,8 +151,8 @@ async function requestPayment(scope, user) {
   }
   try {
     const lines = await pool.query(
-      `SELECT service_id, SUM(quantity)::int AS qty FROM encounter_charges
-        WHERE ${scopeColumn(scope)} = $1 AND invoice_id IS NULL AND branch_id = $2 GROUP BY service_id`,
+      `SELECT service_id, unit_price, SUM(quantity)::int AS qty FROM encounter_charges
+        WHERE ${scopeColumn(scope)} = $1 AND invoice_id IS NULL AND branch_id = $2 GROUP BY service_id, unit_price`,
       [scopeId(scope), branchOf(user)]);
     if (!lines.rows.length) {
       throw new AppError(ErrorCodes.VALIDATION_ERROR, 'لا توجد رسوم لإرسالها للخزنة', 400, { fields: ['charges'] });
@@ -155,7 +160,7 @@ async function requestPayment(scope, user) {
     const invoice = await billing.createInvoice({
       visitId: claim.rows[0].visit_id || null,
       patientId: claim.rows[0].visit_id ? null : claim.rows[0].patient_id,
-      items: lines.rows.map((l) => ({ serviceId: l.service_id, quantity: l.qty }))
+      items: lines.rows.map((l) => toItem(l.service_id, l.qty, l.unit_price))
     }, user);
     await withTransaction(async (client) => {
       await client.query(`UPDATE ${col} SET ${link} = $2 WHERE id = $1`, [scopeId(scope), invoice.id]);
@@ -187,18 +192,23 @@ async function requestErBatch(erTicketId, user) {
   try {
     // snapshot the exact charge ids in this batch so a charge added meanwhile is never marked invoiced unbilled
     const pending = await pool.query(
-      `SELECT id, service_id, quantity FROM encounter_charges
+      `SELECT id, service_id, quantity, unit_price FROM encounter_charges
         WHERE er_ticket_id = $1 AND invoice_id IS NULL AND branch_id = $2 ORDER BY id`,
       [erTicketId, branchOf(user)]);
     if (!pending.rows.length) {
       throw new AppError(ErrorCodes.VALIDATION_ERROR, 'لا توجد رسوم جديدة لإرسالها للخزنة', 400, { fields: ['charges'] });
     }
-    const byService = new Map();
-    for (const c of pending.rows) byService.set(c.service_id, (byService.get(c.service_id) || 0) + c.quantity);
+    const byLine = new Map();
+    for (const c of pending.rows) {
+      const key = `${c.service_id}:${c.unit_price ?? ''}`;
+      const line = byLine.get(key) || toItem(c.service_id, 0, c.unit_price);
+      line.quantity += c.quantity;
+      byLine.set(key, line);
+    }
     const invoice = await billing.createInvoice({
       visitId: claim.rows[0].visit_id || null,
       patientId: claim.rows[0].visit_id ? null : claim.rows[0].patient_id,
-      items: [...byService].map(([serviceId, quantity]) => ({ serviceId, quantity }))
+      items: [...byLine.values()]
     }, user);
     await withTransaction(async (client) => {
       await client.query(

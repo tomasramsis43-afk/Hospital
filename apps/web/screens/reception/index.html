@@ -65,6 +65,7 @@
       background: var(--color-surface);
     }
     .svc-combo { position: relative; margin-bottom: 4px; }
+    .draft-price { width: 120px; border: 1px solid var(--color-border-strong, var(--color-border)) !important; text-align: center; }
     .svc-combo #svcList {
       display: none; position: absolute; inset-inline: 0; top: 100%; margin-top: 4px; z-index: 20;
       padding: 6px; background: var(--color-surface); border: 1px solid var(--color-border);
@@ -235,15 +236,8 @@
                 <div class="field"><label for="erUnknown">مريض مجهول (بدون اختيار مريض)</label>
                   <select id="erUnknown"><option value="">لا، المريض مختار فوق</option><option value="1">نعم، سجّله كمجهول</option></select></div>
               </div>
-              <div class="actions confirm-bar"><button class="btn btn-primary" type="submit" id="erSubmit">تسجيل حالة طوارئ</button></div>
             </form>
 
-
-            <div class="box-section" id="erOpenPane" hidden>
-              <div class="panel-title"><span>حالات الطوارئ المفتوحة</span>
-                <label class="muted" style="font-weight: 700"><input type="checkbox" id="erRecent" /> أظهر المغلقة خلال 3 أيام</label></div>
-              <div id="erCases"><div class="muted">لا توجد حالات</div></div>
-            </div>
 
             <div class="box-section" id="otherPane" hidden>
               <div class="panel-title"><span id="otherTitle">خدمات</span>
@@ -261,6 +255,7 @@
               <div class="draft-list" id="draftList"><div class="muted">أضف خدمة من القائمة أعلاه</div></div>
               <div class="totals"><span>الإجمالي قبل الخصم</span><span id="draftTotal">0.00</span></div>
               <div class="sumbox" id="sumBox" hidden></div>
+              <div id="billOnly">
               <div class="field-row">
                 <div class="field"><label>خصم %</label><input id="discount" type="number" min="0" max="100" step="0.01" value="0" /></div>
                 <div class="field"><label>سبب الخصم</label><input id="discountReason" maxlength="200" /></div>
@@ -277,7 +272,16 @@
                 <button class="btn" type="button" id="clearDraft">تفريغ البنود</button>
                 <button class="btn" type="button" id="cancelEditInv" hidden>إلغاء تعديل الفاتورة</button>
               </div>
+              </div>
             </div>
+            <div class="actions confirm-bar" id="erConfirm" hidden><button class="btn btn-primary" type="submit" form="erForm" id="erSubmit">تسجيل حالة طوارئ</button></div>
+
+            <div class="box-section" id="erOpenPane" hidden>
+              <div class="panel-title"><span>حالات الطوارئ المفتوحة</span>
+                <label class="muted" style="font-weight: 700"><input type="checkbox" id="erRecent" /> أظهر المغلقة خلال 3 أيام</label></div>
+              <div id="erCases"><div class="muted">لا توجد حالات</div></div>
+            </div>
+
           </section>
 
           <aside class="panel side" aria-label="متابعة اليوم">
@@ -449,7 +453,7 @@
       }
       const fixed = lines.filter((l) => l.svc.priceMode !== 'open');
       if (!fixed.length) throw new Error('خدمات آخر زيارة تحتاج إضافة يدوية');
-      draft = fixed.map(({ item, svc }) => ({ serviceId: svc.id, nameAr: svc.nameAr, price: unitPrice(svc), quantity: Number(item.quantity), specialty: svc.specialty || null }));
+      draft = fixed.map(({ item, svc }) => ({ serviceId: svc.id, variable: svc.priceMode === 'variable', nameAr: svc.nameAr, price: unitPrice(svc), quantity: Number(item.quantity), specialty: svc.specialty || null }));
       const kind = fixed[0].svc.category;
       setTab(OTHER_TITLES[kind] ? kind : 'procedure');
       renderDraft();
@@ -513,7 +517,7 @@
           return { serviceId: it.serviceId, nameAr: it.description, quantity: Number(it.quantity), specialty: svc?.specialty || null, open: true,
             minPrice: svc?.minPrice, maxPrice: svc?.maxPrice, price: Number(it.amount), priceDoctor: it.priceDoctorKey, priceDoctorName: it.priceDoctorName, priceNote: it.priceNote };
         }
-        return { serviceId: it.serviceId, nameAr: it.description, price: Number(it.amount), quantity: Number(it.quantity), specialty: svc?.specialty || null };
+        return { serviceId: it.serviceId, variable: svc?.priceMode === 'variable', nameAr: it.description, price: Number(it.amount), quantity: Number(it.quantity), specialty: svc?.specialty || null };
       });
       if (draft.some((d) => !d.serviceId)) throw new Error('هذه الفاتورة قديمة ولا تحتوي على رموز الخدمات، اطلب إلغاءها وأنشئ فاتورة جديدة');
       editingInvoice = full;
@@ -691,6 +695,7 @@
         price.className = 'price';
         price.textContent = s.priceMode === 'open' ? `${money(s.minPrice)} – ${money(s.maxPrice)}` : money(s.price);
         if (s.priceMode === 'open') meta.textContent += ' · سعر يحدده الطبيب';
+        if (s.priceMode === 'variable') meta.textContent += ' · قيمة متغيرة';
         row.append(left, price);
         row.addEventListener('click', () => addDraft(s).catch((err) => notify(err.message || 'تعذر إضافة الخدمة', true)));
         box.append(row);
@@ -744,7 +749,7 @@
       }
       const existing = draft.find((d) => d.serviceId === s.id && !d.open);
       if (existing) existing.quantity += 1;
-      else draft.push({ serviceId: s.id, nameAr: s.nameAr, price: unitPrice(s), quantity: 1, specialty: s.specialty || null });
+      else draft.push({ serviceId: s.id, variable: s.priceMode === 'variable', nameAr: s.nameAr, price: unitPrice(s), quantity: 1, specialty: s.specialty || null });
       renderDraft();
     }
 
@@ -773,7 +778,7 @@
       let vatRaw = 0;
       draft.forEach((d, i) => {
         const svc = services.find((x) => x.id === d.serviceId);
-        if (!d.open && svc) d.price = unitPrice(svc);
+        if (!d.open && !d.variable && svc) d.price = unitPrice(svc);
         const line = d.price * d.quantity;
         total += line;
         vatRaw += line * Number(svc?.vatRate || 0) / 100;
@@ -796,8 +801,12 @@
         minus.addEventListener('click', () => { d.quantity -= 1; if (d.quantity < 1) draft.splice(i, 1); renderDraft(); });
         plus.addEventListener('click', () => { d.quantity += 1; renderDraft(); });
         step.append(minus, qty, plus);
-        const amount = document.createElement('div');
-        amount.textContent = money(line);
+        let amount = Object.assign(document.createElement('div'), { textContent: money(line) });
+        if (d.variable) {
+          amount = Object.assign(document.createElement('input'), { type: 'number', min: '0.01', step: '0.01', value: d.price, className: 'draft-price' });
+          amount.setAttribute('aria-label', `قيمة ${d.nameAr}`);
+          amount.addEventListener('change', () => { if (Number(amount.value) > 0) d.price = Number(amount.value); renderDraft(); });
+        }
         const rm = document.createElement('button');
         rm.className = 'btn';
         rm.type = 'button';
@@ -1193,10 +1202,13 @@
       $('erForm').hidden = tab !== 'emergency';
       $('erOpenPane').hidden = tab !== 'emergency';
       if (tab === 'emergency') run(null, loadErCases);
-      $('otherPane').hidden = !OTHER_TITLES[tab];
-      if (OTHER_TITLES[tab]) {
-        category = tab;
-        $('otherTitle').textContent = OTHER_TITLES[tab];
+      const er = tab === 'emergency';
+      $('otherPane').hidden = !OTHER_TITLES[tab] && !er;
+      $('erConfirm').hidden = !er;
+      $('billOnly').hidden = er;
+      if (OTHER_TITLES[tab] || er) {
+        category = er ? 'all' : tab;
+        $('otherTitle').textContent = er ? 'خدمات الطوارئ' : OTHER_TITLES[tab];
         renderServices();
       }
     }
@@ -1307,6 +1319,11 @@
         if (!body.hidden) renderErCase(t, body).catch((e) => notify(e.message, true));
       }
     }
+    function addErCharge(ticketId, serviceId, quantity, price) {
+      const category = services.find((x) => x.id === serviceId)?.category;
+      return api(`/er/tickets/${ticketId}/charges`, { serviceId, quantity,
+        chargeType: ['lab', 'radiology'].includes(category) ? category : 'service', ...(price ? { unitPrice: String(price) } : {}) });
+    }
     async function renderErCase(t, body) {
       const data = await api(`/er/tickets/${t.id}/charges`);
       body.replaceChildren();
@@ -1326,7 +1343,14 @@
         if (!serviceId) throw new Error('اختر الخدمة');
         if (!Number.isInteger(quantity) || quantity < 1) throw new Error('الكمية غير صحيحة');
         const svc = services.find((x) => x.id === serviceId);
-        await api(`/er/tickets/${t.id}/charges`, { serviceId, quantity, chargeType: svc && ['lab', 'radiology'].includes(svc.category) ? svc.category : 'service' });
+        let price = null;
+        if (svc?.priceMode === 'variable') {
+          const vals = await HospitalEdit.ask({ title: `قيمة ${svc.nameAr}`, saveLabel: 'إضافة',
+            fields: [HospitalEdit.amountField('القيمة (ج.م)', Number(svc.price).toFixed(2))] });
+          if (!vals) return;
+          price = vals.amount;
+        }
+        await addErCharge(t.id, serviceId, quantity, price);
         await renderErCase(t, body);
       }));
       const send = document.createElement('button'); send.type = 'button'; send.className = 'btn btn-primary';
@@ -1351,8 +1375,23 @@
       const body = { patientId: target.id, complaint };
       if (triageLevel) body.triageLevel = triageLevel;
       if ($('erCompanion').value.trim()) body.companionName = $('erCompanion').value.trim();
+      if (draft.some((d) => d.open)) throw new Error('خدمة «سعر الطبيب» لا تضاف على حالة طوارئ، فعّل لها «قيمة متغيرة» من قائمة الأسعار');
+      const lines = draft.slice();
       const t = await api('/er/tickets', body);
-      notify(`تم فتح حالة طوارئ ${t.ticketNumber || ''} · ${target.fullName}`);
+      let sent = '';
+      if (lines.length) {
+        try {
+          for (const d of lines) await addErCharge(t.id, d.serviceId, d.quantity, d.variable ? d.price : null);
+          const inv = await api(`/er/tickets/${t.id}/payment-request`, {});
+          sent = ` · أُرسلت للخزنة ${inv.invoiceNumber} · ${money(inv.total)}`;
+        } catch (e) {
+          openErCaseIds.add(t.id);
+          notify(`فُتحت الحالة ${t.ticketNumber} لكن الخدمات لم تُرسل: ${e.message}`, true);
+        }
+        draft = [];
+        renderDraft();
+      }
+      notify(`تم فتح حالة طوارئ ${t.ticketNumber || ''} · ${target.fullName}${sent}`);
       $('erForm').reset();
       triageLevel = null;
       document.querySelectorAll('#triageBtns button').forEach((x) => x.setAttribute('aria-pressed', 'false'));
@@ -1737,7 +1776,7 @@
     }));
     $('erForm').addEventListener('submit', (e) => {
       e.preventDefault();
-      const button = e.target.querySelector('[type=submit]');
+      const button = $('erSubmit');
       if (!button.disabled) run(button, sendEr);
     });
     // Selects do not submit on Enter by themselves
@@ -1755,7 +1794,7 @@
         specialty: (draft.find((d) => d.specialty) || {}).specialty || 'عام',
         items: draft.map((d) => d.open
           ? { serviceId: d.serviceId, quantity: d.quantity, unitPrice: String(d.price), priceDoctor: d.priceDoctor, priceNote: d.priceNote }
-          : { serviceId: d.serviceId, quantity: d.quantity })
+          : { serviceId: d.serviceId, quantity: d.quantity, ...(d.variable ? { unitPrice: String(d.price) } : {}) })
       };
       // A supervisor can approve a discount above the limit and/or a doctor price outside the allowed range
       if ($('approver').value.trim()) {

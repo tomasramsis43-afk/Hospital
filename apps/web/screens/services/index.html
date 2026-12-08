@@ -122,6 +122,7 @@
                   <div class="field">
                     <label for="price">السعر (ج.م) *</label>
                     <input id="price" required inputmode="decimal" placeholder="0.00" />
+                    <label class="muted" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="priceVariable" style="width:auto" /> قيمة متغيرة</label>
                   </div>
                   <div class="field">
                     <label for="vatRate">ضريبة القيمة المضافة (%)</label>
@@ -286,9 +287,18 @@
         tdCode.textContent = x.code || '';
         const tdPrice = document.createElement('td');
         tdPrice.className = 'price-cell';
-        tdPrice.textContent = x.priceMode === 'open'
-          ? 'يحدده الطبيب: ' + money(x.minPrice) + ' – ' + money(x.maxPrice) + ' ج.م'
-          : money(x.price) + ' ج.م';
+        const variable = Object.assign(document.createElement('label'), { className: 'muted' });
+        const tick = Object.assign(document.createElement('input'), { type: 'checkbox', checked: x.priceMode !== 'fixed' });
+        tick.addEventListener('change', async () => {
+          try {
+            await api('/services/' + x.id + '/open-pricing', { priceMode: tick.checked ? 'variable' : 'fixed',
+              reason: tick.checked ? 'تفعيل القيمة المتغيرة' : 'إلغاء القيمة المتغيرة' }, { method: 'PUT' });
+            msg(tick.checked ? 'الاستقبال يقدر يعدل قيمة هذه الخدمة' : 'قيمة الخدمة ثابتة');
+            await load();
+          } catch (e) { tick.checked = !tick.checked; msg(e.message || 'فشل التحديث', true); }
+        });
+        variable.append(tick, ' قيمة متغيرة');
+        tdPrice.append(Object.assign(document.createElement('div'), { textContent: money(x.price) + ' ج.م' }), variable);
         const tdVat = document.createElement('td');
         tdVat.textContent = Number(x.vatRate) > 0 ? Number(x.vatRate) + '%' : 'معفاة';
         const tdShare = document.createElement('td');
@@ -345,32 +355,6 @@
             await load();
           } catch (e) { msg(e.message || 'فشل التحديث', true); }
         });
-        const btnOpen = document.createElement('button');
-        btnOpen.type = 'button';
-        btnOpen.className = 'btn';
-        btnOpen.textContent = 'سعر الطبيب';
-        btnOpen.title = 'خدمة يحدد الطبيب سعرها ويدخله الاستقبال داخل حدود تضعها الإدارة';
-        btnOpen.addEventListener('click', async () => {
-          const vals = await HospitalEdit.ask({ title: 'سعر يحدده الطبيب · ' + (x.nameAr || ''), saveLabel: 'حفظ',
-            message: 'الاستقبال يدخل السعر الذي قرره الطبيب داخل هذه الحدود. أي سعر خارجها يحتاج اعتماد مشرف.',
-            fields: [
-              { name: 'mode', label: 'طريقة التسعير', type: 'select', value: x.priceMode === 'open' ? 'open' : 'fixed',
-                options: [['fixed', 'سعر ثابت'], ['open', 'يحدده الطبيب']] },
-              { name: 'min', label: 'الحد الأدنى (ج.م) — للسعر المفتوح فقط', type: 'number', step: '0.01', min: 0, value: x.minPrice ?? '' },
-              { name: 'max', label: 'الحد الأقصى (ج.م) — للسعر المفتوح فقط', type: 'number', step: '0.01', min: 0, value: x.maxPrice ?? '' },
-              HospitalEdit.reasonField('سبب التغيير')] });
-          if (!vals) return;
-          if (vals.mode === 'open' && !(Number(vals.min) > 0 && Number(vals.max) >= Number(vals.min))) {
-            msg('حدد حدًا أدنى أكبر من صفر وحدًا أقصى لا يقل عنه', true); return;
-          }
-          try {
-            await api('/services/' + x.id + '/open-pricing', vals.mode === 'open'
-              ? { priceMode: 'open', minPrice: String(vals.min), maxPrice: String(vals.max), reason: vals.reason }
-              : { priceMode: 'fixed', reason: vals.reason }, { method: 'PUT' });
-            msg('تم حفظ طريقة التسعير');
-            await load();
-          } catch (e) { msg(e.message || 'فشل التحديث', true); }
-        });
         const btnHist = document.createElement('button');
         btnHist.type = 'button';
         btnHist.className = 'btn';
@@ -403,7 +387,7 @@
             if (r) { msg('تم تعديل الخدمة'); await load(); }
           } catch (e) { msg(e.message || 'فشل التعديل', true); }
         });
-        actions.append(btnPrice, btnVat, btnShare, btnOpen, btnHist, btnEdit);
+        actions.append(btnPrice, btnVat, btnShare, btnHist, btnEdit);
         tdAct.append(actions);
         tr.append(tdName, tdSpec, tdCode, tdPrice, tdVat, tdShare, tdAct);
         tbody.append(tr);
@@ -478,6 +462,7 @@
           category: $('category').value,
           visitKind: $('category').value === 'clinic' ? $('visitKind').value : undefined,
           price: $('price').value,
+          priceVariable: $('priceVariable').checked,
           vatRate: Number($('vatRate').value) || 0,
           specialty: $('specialty').value || undefined
         });
