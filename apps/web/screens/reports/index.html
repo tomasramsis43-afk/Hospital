@@ -33,6 +33,12 @@
       <div class="page-content">
         <p class="message" id="message" role="status"></p>
 
+      <section class="panel" id="dmPanel">
+        <h2>حركة النقدية والآجل خلال يوم</h2>
+        <div class="row"><div class="field"><label for="dmDate">التاريخ</label><input id="dmDate" type="date" /></div><button class="btn" type="button" id="dmPrint">طباعة</button></div>
+        <div id="dmBox" style="overflow:auto"></div>
+      </section>
+
         <section class="panel">
           <h2>الإيرادات اليومية</h2>
           <div class="row">
@@ -146,10 +152,39 @@
     $('toDate').value = today();
     $('fromDate').value = today();
 
+    // ---------- daily cash & credit movement ----------
+    async function loadMovement() {
+      const d = await api('/reports/daily-movement?date=' + $('dmDate').value);
+      $('dmDate').value = d.date;
+      const nums = (t) => html`<td>${t.cases}</td><td>${money(t.cash)}</td><td>${money(t.bank)}</td><td>${money(t.credit)}</td>`;
+      const sum = (list) => list.reduce((t, r) => { for (const k of ['cases','cash','bank','credit']) t[k] += r[k]; return t; }, { cases: 0, cash: 0, bank: 0, credit: 0 });
+      const groups = new Map();
+      for (const r of d.rows) { const k = r.voucher + ' — ' + r.center; groups.set(k, [...(groups.get(k) || []), r]); }
+      let body = '';
+      for (const [name, list] of groups) {
+        body += list.map((r) => html`<tr><td>${r.voucher}</td><td>${r.center}</td><td>${r.department}</td><td>${r.service}</td>` + nums(r) + '</tr>').join('');
+        body += html`<tr style="font-weight:700;background:var(--color-bg)"><td colspan="4">إجمالي ${name}</td>` + nums(sum(list)) + '</tr>';
+      }
+      $('dmBox').innerHTML = d.rows.length
+        ? '<table><thead><tr><th>نوع السند</th><th>مركز التكلفة</th><th>القسم</th><th>الإجراء</th><th>عدد الحالات</th><th>إيراد نقدي</th><th>بطاقة/تحويل</th><th>آجل</th></tr></thead><tbody>'
+          + body + '<tr style="font-weight:800"><td colspan="4">الإجمالي العام</td>' + nums(d.totals) + '</tr></tbody></table>'
+        : '<div class="list-meta">لا توجد حركة في هذا اليوم</div>';
+    }
+    $('dmDate').onchange = () => loadMovement().catch((e) => notify(e.message, true));
+    $('dmPrint').onclick = () => {
+      const w = window.open('', '_blank');
+      if (!w) return notify('اسمح بالنوافذ المنبثقة للطباعة', true);
+      w.document.write('<html dir="rtl"><head><meta charset="utf-8"><style>body{font-family:Tahoma}table{width:100%;border-collapse:collapse}td,th{border:1px solid #999;padding:4px;font-size:12px}</style></head><body></body></html>');
+      w.document.body.innerHTML = html`<h2>حركة النقدية والآجل — ${$('dmDate').value}</h2>` + $('dmBox').innerHTML;
+      w.print();
+    };
+
+    $('dmDate').value = today();
+
     i18n.ready.then(() => {
       initTheme(null);
       document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
-      return Promise.all([loadRevenue(), loadFlow(), loadOccupancy()]);
+      return Promise.all([loadMovement(), loadRevenue(), loadFlow(), loadOccupancy()]);
     }).catch((err) => notify(err.message, true));
   </script>
 </body>

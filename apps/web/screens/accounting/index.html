@@ -73,11 +73,6 @@
     <div class="page-content">
       <p id="msg" role="status"></p>
       <div class="metrics" id="metrics"></div>
-      <section class="panel tx-panel" id="dmPanel">
-        <div class="panel-title"><span>حركة النقدية والآجل خلال يوم</span><button class="btn" type="button" id="dmPrint">طباعة</button></div>
-        <div class="field"><label for="dmDate">التاريخ</label><input id="dmDate" type="date" /></div>
-        <div id="dmBox" style="overflow:auto"></div>
-      </section>
       <section class="panel tx-panel" aria-labelledby="txTitle">
         <div class="panel-title"><span id="txTitle">صندوق العمليات المالية</span><button class="btn" type="button" id="txRefresh">تحديث</button></div>
         <div class="tx-filters">
@@ -568,37 +563,9 @@
     }
     $('expRefresh').onclick = () => loadExpenseApprovals().catch((e) => msg(e.message, true));
 
-    // ---------- daily cash & credit movement ----------
-    async function loadMovement() {
-      const d = await api('/reports/daily-movement?date=' + $('dmDate').value);
-      $('dmDate').value = d.date;
-      const nums = (t) => html`<td>${t.cases}</td><td>${money(t.cash)}</td><td>${money(t.bank)}</td><td>${money(t.credit)}</td>`;
-      const sum = (list) => list.reduce((t, r) => { for (const k of ['cases','cash','bank','credit']) t[k] += r[k]; return t; }, { cases: 0, cash: 0, bank: 0, credit: 0 });
-      const groups = new Map();
-      for (const r of d.rows) { const k = r.voucher + ' — ' + r.center; groups.set(k, [...(groups.get(k) || []), r]); }
-      let body = '';
-      for (const [name, list] of groups) {
-        body += list.map((r) => html`<tr><td>${r.voucher}</td><td>${r.center}</td><td>${r.department}</td><td>${r.service}</td>` + nums(r) + '</tr>').join('');
-        body += html`<tr style="font-weight:700;background:var(--color-bg)"><td colspan="4">إجمالي ${name}</td>` + nums(sum(list)) + '</tr>';
-      }
-      $('dmBox').innerHTML = d.rows.length
-        ? '<table><thead><tr><th>نوع السند</th><th>مركز التكلفة</th><th>القسم</th><th>الإجراء</th><th>عدد الحالات</th><th>إيراد نقدي</th><th>بطاقة/تحويل</th><th>آجل</th></tr></thead><tbody>'
-          + body + '<tr style="font-weight:800"><td colspan="4">الإجمالي العام</td>' + nums(d.totals) + '</tr></tbody></table>'
-        : '<div class="tx-empty">لا توجد حركة في هذا اليوم</div>';
-    }
-    $('dmDate').onchange = () => loadMovement().catch((e) => msg(e.message, true));
-    $('dmPrint').onclick = () => {
-      const w = window.open('', '_blank');
-      if (!w) return msg('اسمح بالنوافذ المنبثقة للطباعة', true);
-      w.document.write('<html dir="rtl"><head><meta charset="utf-8"><style>body{font-family:Tahoma}table{width:100%;border-collapse:collapse}td,th{border:1px solid #999;padding:4px;font-size:12px}</style></head><body></body></html>');
-      w.document.body.innerHTML = html`<h2>حركة النقدية والآجل — ${$('dmDate').value}</h2>` + $('dmBox').innerHTML;
-      w.print();
-    };
-
     i18n.ready.then(async () => {
       initTheme(null);
       document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
-      loadMovement().catch((e) => msg(e.message, true));
       await loadAccounts();
       addLine(); addLine();
       await Promise.all([loadDash(), loadJournals(), loadTransactions()]);
