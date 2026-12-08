@@ -25,3 +25,10 @@
 - Set `REQUIRE_2FA=true` in Render once admins have enrolled TOTP.
 - Move inline scripts to files, then drop `'unsafe-inline'` from `script-src`.
 - Rotate `JWT_SECRET` / Neon password if they were ever shared outside Render.
+
+## Audit hash chain (migration 0063)
+- `audit_log` and `access_log` were already append-only through triggers. A database admin can switch a trigger off, so every row is now also sealed into a hash chain (`audit_seal`, also append-only): each seal hashes the previous seal plus the row contents.
+- A background job seals new rows every minute (`core/audit/seal.js`). It runs outside the business transactions, so it adds no lock waits to writers.
+- `GET /api/audit/verify` (permission `audit:read`) seals what is pending and checks the whole chain. It reports the first row that was modified or deleted, a broken link, or rows that were never sealed. `?full=true` runs a full sealing pass first.
+- Keep `headHash` from that response somewhere the database admin cannot edit (print it monthly, email it to the director). Comparing it later proves the chain was not rewritten from the start.
+- `REVOKE UPDATE, DELETE, TRUNCATE ... FROM PUBLIC` is applied, but if the app connects as the table owner it does not stop the owner. For real separation use two DB roles: one that runs migrations and one limited role for the app.

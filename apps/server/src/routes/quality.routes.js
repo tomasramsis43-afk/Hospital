@@ -81,6 +81,11 @@ function registerQualityRoutes(r) {
     res.json(rows);
   }));
 
+  // Seals pending rows, then checks the whole hash chain. headHash is the value to keep off-system.
+  r.get('/audit/verify', authenticate, requirePermission('audit:read'), wrap(async (req, res) => {
+    res.json(await require('../core/audit/seal').verifyChain({ full: req.query.full === 'true' }));
+  }));
+
   // ---------- Reports ----------
   r.get('/reports/daily-revenue', authenticate, requirePermission('report:financial'), wrap(async (req, res) => {
     res.json(await reports.dailyRevenueReport(req.query.date, req.user));

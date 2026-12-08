@@ -53,6 +53,7 @@ async function bootstrap() {
   });
 
   if (!isDatabaseMock() && process.env.RUN_WORKER === 'true') outbox.startInProcess();
+  require('./core/audit/seal').startSealer();
   if (!isDatabaseMock()) {
     const expire = () => require('./modules/organization/organization.service').expireDueAssignments()
       .catch((e) => console.error('assignment expiry failed', e.message));
