@@ -8,6 +8,7 @@ const { AppError, ErrorCodes } = require('../core/errors/AppError');
 const { registerAuthRoutes } = require('./auth.routes');
 const { registerPatientsRoutes } = require('./patients.routes');
 const { registerEmrRoutes } = require('./emr.routes');
+const { registerLabWorkflowRoutes } = require('./lab-workflow.routes');
 const { registerClinicalRoutes } = require('./clinical.routes');
 const { registerAppointmentsRoutes } = require('./appointments.routes');
 const { registerBillingRoutes } = require('./billing.routes');
@@ -25,6 +26,7 @@ function buildApiRouter() {
   registerAuthRoutes(r);
   registerPatientsRoutes(r);
   registerEmrRoutes(r);
+  registerLabWorkflowRoutes(r);
   registerClinicalRoutes(r);
   registerAppointmentsRoutes(r);
   registerBillingRoutes(r);
