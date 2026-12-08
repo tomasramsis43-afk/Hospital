@@ -145,7 +145,35 @@ function renderSummary() {
   $('summary').innerHTML = html`<div class="balance"><span>${t('drawerNow')}</span><strong>${money(r.drawer)}</strong>
     <span class="${r.difference ? 'mismatch' : 'match'}">${r.difference ? `${t('mismatch')} ${money(r.difference)}` : t('match')}</span></div>
     <small class="muted">${t('ledger')} <bdi>${money(r.ledger)}</bdi> + ${t('firstFloat')} <bdi>${money(r.firstFloat)}</bdi></small>
+    <div id="flowCards" style="display:flex;flex-wrap:wrap;gap:12px;margin:12px 0"></div>
     <div class="equation">${raw(parts.join(''))}</div>`;
+  renderFlowCards(data);
+}
+
+const flows = (d) => Object.values(d.totals).reduce((f, v) => {
+  const n = Number(v) || 0;
+  if (n > 0) f.in += n; else f.out -= n;
+  f.net += n;
+  return f;
+}, { in: 0, out: 0, net: 0 });
+
+async function renderFlowCards(shown) {
+  const day = 86400000;
+  const from = Date.parse($('from').value);
+  const to = Date.parse($('to').value);
+  let before = null;
+  if (from && to) {
+    const iso = (ms) => new Date(ms).toISOString().slice(0, 10);
+    const q = new URLSearchParams({ from: iso(from - (to - from) - day), to: iso(from - day) });
+    before = await api(`/cashbox/statement?${q}`).then(flows).catch(() => null);
+  }
+  if (shown !== data || !$('flowCards')) return;
+  const now = flows(shown);
+  $('flowCards').innerHTML = [['in', 'الداخل', 'Money in'], ['out', 'الخارج', 'Money out'], ['net', 'الصافي', 'Net']].map(([k, ar, en]) => html`
+    <div style="flex:1;min-width:150px;border:1px solid var(--border, #ddd);border-radius:12px;padding:12px">
+      <div class="muted">${i18n.lang === 'ar' ? ar : en}</div><strong style="font-size:1.5rem"><bdi>${money(now[k])}</bdi></strong>
+      <small class="muted" style="display:block">${before ? `${i18n.lang === 'ar' ? 'الفترة السابقة' : 'Previous period'}: ${money(before[k])}` : ''}</small>
+    </div>`).join('');
 }
 
 const table = (head, rows, empty) => (rows.length
@@ -156,11 +184,12 @@ function statementView() {
   const lines = visibleLines();
   const dayEnd = new Map(data.lines.map((l) => [l.entryDate, l.balance]));
   const rows = [];
+  const daySum = (d, side) => data.lines.reduce((s, l) => (l.entryDate === d ? s + (Number(l[side]) || 0) : s), 0);
   let day = null;
   for (const l of lines) {
     if (l.entryDate !== day) {
       day = l.entryDate;
-      rows.push(html`<tr class="day"><td colspan="7">${new Date(`${day}T00:00`).toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long' })}</td><td class="num">${money(dayEnd.get(day))}</td></tr>`);
+      rows.push(html`<tr class="day"><td colspan="6">${new Date(`${day}T00:00`).toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long' })}</td><td class="num"><span class="in">+${money(daySum(day, 'debit'))}</span> <span class="out">−${money(daySum(day, 'credit'))}</span></td><td class="num">${money(dayEnd.get(day))}</td></tr>`);
     }
     rows.push(html`<tr class="line" tabindex="0" data-entry="${l.entryId}">
       <td>${time(l.createdAt)}</td>
@@ -177,7 +206,7 @@ function statementView() {
 
 function analysisView() {
   const group = (title, list, label) => `<section><h2>${escapeHtml(t(title))}</h2>${table([['name'], ['count', 'num'], ['amount', 'num']],
-    list.map((g) => html`<tr><td>${label(g.name)}</td><td class="num">${g.count}</td><td class="num">${money(g.total)}</td></tr>`), t('empty'))}</section>`;
+    list.map((g) => html`<tr><td>${label(g.name)}<div style="height:6px;border-radius:3px;background:#0b63ce;width:${Math.round(Math.abs(g.total) / Math.max(1, ...list.map((x) => Math.abs(x.total))) * 100)}%"></div></td><td class="num">${g.count}</td><td class="num">${money(g.total)}</td></tr>`), t('empty'))}</section>`;
   const variances = `<section><h2>${escapeHtml(t('varianceByCashier'))}</h2>${table([['name'], ['shortages', 'num'], ['surpluses', 'num'], ['net', 'num']],
     data.variances.map((v) => html`<tr><td>${v.name}</td><td class="num">${v.shortages}</td><td class="num">${v.surpluses}</td><td class="num ${v.net < 0 ? 'out' : 'in'}">${money(v.net)}</td></tr>`), t('noVariance'))}</section>`;
   return `<div class="breakdown">${group('byMethod', data.byMethod, (n) => t(`method.${n}`))}${group('byClinic', data.byClinic, (n) => n || t('noClinic'))}${group('byCashier', data.byCashier, (n) => n || '—')}${variances}</div>`;
