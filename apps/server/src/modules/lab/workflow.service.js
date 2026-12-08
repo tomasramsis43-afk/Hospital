@@ -20,11 +20,11 @@ const rowToPanel = (r) => ({ id: r.id, name: r.name, testIds: r.test_ids, active
 async function listPanels() {
   requireDb();
   const { rows } = await getPool().query('SELECT * FROM lab_panels WHERE active ORDER BY name');
-  const { rows: tests } = await getPool().query('SELECT id, name, sample_type, items FROM lab_tests WHERE active');
+  const { rows: tests } = await getPool().query('SELECT id, name, sample_type, items, service_id FROM lab_tests WHERE active');
   return rows.map((p) => ({
     ...rowToPanel(p),
     tests: p.test_ids.map((id) => tests.find((t) => t.id === id)).filter(Boolean)
-      .map((t) => ({ id: t.id, code: `T${t.id}`, name: t.name, sampleType: t.sample_type, items: t.items }))
+      .map((t) => ({ id: t.id, code: `T${t.id}`, name: t.name, sampleType: t.sample_type, items: t.items, serviceId: t.service_id }))
   }));
 }
 
@@ -81,7 +81,7 @@ async function listCriticalPending(user) {
        FROM lab_results r
        JOIN patients p ON p.id = r.patient_id
        LEFT JOIN lab_critical_acks a ON a.result_id = r.id
-      WHERE r.critical AND r.branch_id = $1 AND a.id IS NULL
+      WHERE r.critical AND r.status <> 'corrected' AND r.branch_id = $1 AND a.id IS NULL
       ORDER BY r.entered_at`, [branchOf(user)]);
   return rows.map((r) => ({
     resultId: r.id, orderId: r.order_id, patientId: r.patient_id, visitId: r.visit_id, version: r.version,
@@ -121,7 +121,7 @@ async function searchResults(q, user) {
   if (q.barcode) add('s.barcode = ?', q.barcode);
   if (q.status) add('r.status = ?', q.status);
   const { rows } = await getPool().query(
-    `SELECT r.id, r.order_id, r.patient_id, r.version, r.status, r.critical, r.entered_at, r.verified_at,
+    `SELECT r.id, r.order_id, r.patient_id, r.version, r.status, r.critical, r.entered_at, r.verified_at, r.visit_id, r.tests, r.correction_reason,
             p.full_name AS patient_name, p.mrn, s.barcode, s.received_at,
             ur.full_name AS received_by_name, ue.full_name AS entered_by_name, uv.full_name AS verified_by_name
        FROM lab_results r
@@ -134,7 +134,8 @@ async function searchResults(q, user) {
       ORDER BY r.entered_at DESC LIMIT ${Math.min(Number(q.limit) || 50, 200)}`, args);
   await audit.recordAccess(user, [...new Set(rows.map((r) => r.patient_id).filter(Boolean))], 'lab.result.search');
   return rows.map((r) => ({
-    id: r.id, orderId: r.order_id, version: r.version, status: r.status, critical: r.critical,
+    id: r.id, orderId: r.order_id, patientId: r.patient_id, visitId: r.visit_id, version: r.version,
+    status: r.status, critical: r.critical, tests: r.tests, correctionReason: r.correction_reason,
     patientName: r.patient_name, mrn: r.mrn, barcode: r.barcode,
     receivedBy: r.received_by_name, receivedAt: r.received_at,
     enteredBy: r.entered_by_name, enteredAt: r.entered_at,
@@ -149,7 +150,7 @@ async function trend(patientId, testName, user) {
     `SELECT r.id AS result_id, r.entered_at, t->>'value' AS value, t->>'unit' AS unit,
             t->>'referenceRange' AS reference_range, t->>'flag' AS flag
        FROM lab_results r, jsonb_array_elements(r.tests) t
-      WHERE r.patient_id = $1 AND r.branch_id = $2 AND t->>'name' = $3
+      WHERE r.patient_id = $1 AND r.branch_id = $2 AND t->>'name' = $3 AND r.status <> 'corrected'
       ORDER BY r.entered_at`, [patientId, branchOf(user), testName]);
   await audit.recordAccess(user, [patientId], 'lab.result.trend');
   return rows.map((r) => ({
@@ -173,6 +174,14 @@ async function loadReports(where, args, user) {
   return rows;
 }
 
+// Printing is part of the result's history, so it goes to the audit trail as well as the access log.
+async function recordPrint(rows, user) {
+  for (const r of rows) {
+    await audit.record(getPool(), { user, action: 'lab.result.print', entity: 'lab_result', entityId: r.id, after: { version: r.version } });
+  }
+  await audit.recordAccess(user, [rows[0].patient_id], 'lab.result.print');
+}
+
 const toReport = (r) => ({
   resultId: r.id, orderId: r.order_id, version: r.version, barcode: r.barcode, tests: r.tests,
   verifiedBy: r.verified_by_name, verifiedAt: r.verified_at, enteredAt: r.entered_at
@@ -187,7 +196,7 @@ async function printableResult(resultId, user) {
   if (latest.status !== 'verified') {
     throw new AppError(ErrorCodes.CONFLICT, 'النتيجة غير معتمدة ولا يمكن طباعتها كنتيجة نهائية', 409, { status: latest.status });
   }
-  await audit.recordAccess(user, [latest.patient_id], 'lab.result.print');
+  await recordPrint([latest], user);
   return {
     patient: { name: latest.patient_name, mrn: latest.mrn, gender: latest.gender, dateOfBirth: latest.date_of_birth },
     reports: [toReport(latest)]
@@ -203,7 +212,7 @@ async function printableVisit(visitId, user) {
   if (!verified.length) {
     throw new AppError(ErrorCodes.CONFLICT, 'لا توجد نتائج معتمدة لهذه الزيارة بعد', 409);
   }
-  await audit.recordAccess(user, [rows[0].patient_id], 'lab.result.print');
+  await recordPrint(verified, user);
   return {
     patient: { name: rows[0].patient_name, mrn: rows[0].mrn, gender: rows[0].gender, dateOfBirth: rows[0].date_of_birth },
     reports: verified.map(toReport),
@@ -211,7 +220,23 @@ async function printableVisit(visitId, user) {
   };
 }
 
+// ---------- Who did what on one order ----------
+async function timeline(resultId, user) {
+  requireDb();
+  const { rows: [seed] } = await getPool().query(
+    'SELECT order_id, patient_id FROM lab_results WHERE id = $1 AND branch_id = $2', [resultId, branchOf(user)]);
+  if (!seed) throw new AppError(ErrorCodes.NOT_FOUND, 'النتيجة غير موجودة', 404);
+  const { rows } = await getPool().query(
+    `SELECT a.action, a.created_at, a.after_data->>'reason' AS reason, u.full_name
+       FROM audit_log a LEFT JOIN users u ON u.id = a.actor_id
+      WHERE (a.entity = 'lab_result' AND a.entity_id IN (SELECT id::text FROM lab_results WHERE order_id = $1))
+         OR (a.entity = 'lab_sample' AND a.entity_id IN (SELECT id::text FROM lab_samples WHERE order_id = $1))
+      ORDER BY a.id`, [seed.order_id]);
+  await audit.recordAccess(user, [seed.patient_id], 'lab.result.timeline');
+  return rows.map((r) => ({ action: r.action, at: r.created_at, by: r.full_name, reason: r.reason }));
+}
+
 module.exports = {
   listPanels, savePanel, rejectSample, listCriticalPending, ackCritical,
-  searchResults, trend, printableResult, printableVisit
+  searchResults, trend, printableResult, printableVisit, timeline
 };

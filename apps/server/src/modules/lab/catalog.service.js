@@ -1,7 +1,8 @@
+const { AppError, ErrorCodes } = require('../../core/errors/AppError');
 const { getPool, withTransaction } = require('../../core/db/pool');
 const audit = require('../../core/audit/audit');
 
-const row = (r) => ({ id: r.id, name: r.name, sampleType: r.sample_type, items: r.items, active: r.active, tatMinutes: r.tat_minutes });
+const row = (r) => ({ id: r.id, name: r.name, sampleType: r.sample_type, items: r.items, active: r.active, tatMinutes: r.tat_minutes, serviceId: r.service_id });
 
 async function listTests() {
   const { rows } = await getPool().query('SELECT * FROM lab_tests WHERE active ORDER BY name');
@@ -11,11 +12,21 @@ async function listTests() {
 // Saving by name creates the test or replaces its items.
 async function saveTest(data, user) {
   return withTransaction(async (client) => {
+    if (data.serviceId) {
+      const { rows: [svc] } = await client.query(
+        "SELECT id FROM services WHERE id = $1 AND category = 'lab' AND branch_id = $2", [data.serviceId, user.branchId || 1]);
+      if (!svc) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'الخدمة ليست من خدمات المعمل', 400, { fields: ['serviceId'] });
+      const { rows: [other] } = await client.query(
+        'SELECT name FROM lab_tests WHERE service_id = $1 AND active AND name <> $2', [data.serviceId, data.name]);
+      if (other) throw new AppError(ErrorCodes.CONFLICT, `الخدمة مربوطة بالفعل بتحليل: ${other.name}`, 409);
+    }
     const { rows: [r] } = await client.query(
-      `INSERT INTO lab_tests (name, sample_type, items, active, updated_by, tat_minutes) VALUES ($1,$2,$3,$4,$5,$6)
-       ON CONFLICT (name) DO UPDATE SET sample_type = $2, items = $3, active = $4, updated_by = $5, tat_minutes = $6, updated_at = NOW()
+      `INSERT INTO lab_tests (name, sample_type, items, active, updated_by, tat_minutes, service_id) VALUES ($1,$2,$3,$4,$5,$6,$7)
+       ON CONFLICT (name) DO UPDATE SET sample_type = $2, items = $3, active = $4, updated_by = $5, tat_minutes = $6,
+         service_id = $7, updated_at = NOW()
        RETURNING *`,
-      [data.name, data.sampleType || 'blood', JSON.stringify(data.items), data.active !== false, user.id, data.tatMinutes ?? null]);
+      [data.name, data.sampleType || 'blood', JSON.stringify(data.items), data.active !== false, user.id,
+        data.tatMinutes ?? null, data.serviceId ?? null]);
     await audit.record(client, { user, action: 'lab.catalog_save', entity: 'lab_test', entityId: r.id, after: row(r) });
     return row(r);
   }, user);

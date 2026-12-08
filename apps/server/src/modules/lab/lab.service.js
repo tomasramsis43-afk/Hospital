@@ -32,7 +32,8 @@ const rowToResult = (r) => ({
   id: r.id, orderId: r.order_id, sampleId: r.sample_id, patientId: r.patient_id,
   visitId: r.visit_id, version: r.version, tests: r.tests || [], critical: r.critical,
   status: r.status, enteredBy: r.entered_by, enteredByName: r.entered_by_name || null,
-  enteredAt: r.entered_at, verifiedBy: r.verified_by, verifiedAt: r.verified_at,
+  enteredAt: r.entered_at, verifiedBy: r.verified_by, verifiedByName: r.verified_by_name || null, verifiedAt: r.verified_at,
+  barcode: r.barcode || null, correctionReason: r.correction_reason || null,
   patientName: r.patient_name, mrn: r.mrn
 });
 
@@ -96,6 +97,58 @@ async function receiveSample(data, user) {
   return sample;
 }
 
+const cleanTests = (tests) => tests.map((t) => ({
+  code: t.code || null,
+  name: t.name,
+  value: t.value,
+  unit: t.unit || null,
+  referenceRange: t.referenceRange || null,
+  flag: ['normal', 'low', 'high', 'critical'].includes(t.flag) ? t.flag : 'normal'
+}));
+
+// Flags and reference ranges for values not saved yet, so the screen colours them while typing.
+async function previewFlags(data, user) {
+  requireDb();
+  const order = await loadOrder(getPool(), data.orderId, user);
+  return catalog.applyCatalog(getPool(), cleanTests(data.tests), order.patient_id);
+}
+
+/**
+ * A correction never overwrites: it adds a version that needs verifying again.
+ */
+async function correctResult(resultId, data, user) {
+  requireDb();
+  const result = await withTransaction(async (client) => {
+    const { rows: [old] } = await client.query(
+      'SELECT * FROM lab_results WHERE id = $1 AND branch_id = $2', [resultId, branchOf(user)]);
+    if (!old) throw new AppError(ErrorCodes.NOT_FOUND, 'النتيجة غير موجودة', 404);
+    await loadOrder(client, old.order_id, user, true);
+    const { rows: [latest] } = await client.query(
+      'SELECT id FROM lab_results WHERE order_id = $1 ORDER BY version DESC LIMIT 1', [old.order_id]);
+    if (latest.id !== old.id) throw new AppError(ErrorCodes.CONFLICT, 'توجد نسخة أحدث من هذه النتيجة', 409);
+    const tests = await catalog.applyCatalog(client, cleanTests(data.tests), old.patient_id);
+    const critical = tests.some((t) => t.flag === 'critical');
+    const { rows: [row] } = await client.query(
+      `INSERT INTO lab_results (order_id, sample_id, patient_id, visit_id, version, tests, critical,
+         status, entered_by, branch_id, correction_reason)
+       VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,'final',$8,$9,$10) RETURNING *`,
+      [old.order_id, old.sample_id, old.patient_id, old.visit_id, old.version + 1,
+        JSON.stringify(tests), critical, userId(user), old.branch_id, data.reason]);
+    await client.query("UPDATE lab_results SET status = 'corrected' WHERE id = $1", [old.id]);
+    await audit.record(client, {
+      user, action: 'lab.result.correct', entity: 'lab_result', entityId: row.id,
+      before: { resultId: old.id, version: old.version, tests: old.tests },
+      after: { version: row.version, reason: data.reason, tests }
+    });
+    await outbox.enqueue(client, DomainEvents.LAB_RESULT_READY, {
+      resultId: row.id, orderId: old.order_id, patientId: old.patient_id, visitId: old.visit_id, hasCritical: critical
+    });
+    return rowToResult(row);
+  }, user);
+  outbox.notify();
+  return result;
+}
+
 /**
  * Enter a final result. Requires a received sample, and completes the order.
  */
@@ -107,14 +160,7 @@ async function enterResult(data, user) {
       fields: ['orderId', 'tests']
     });
   }
-  let clean = tests.map((t) => ({
-    code: t.code || null,
-    name: t.name,
-    value: t.value,
-    unit: t.unit || null,
-    referenceRange: t.referenceRange || null,
-    flag: ['normal', 'low', 'high', 'critical'].includes(t.flag) ? t.flag : 'normal'
-  }));
+  let clean = cleanTests(tests);
 
   const result = await withTransaction(async (client) => {
     const order = await loadOrder(client, orderId, user, true);
@@ -180,8 +226,11 @@ async function verifyResult(resultId, user) {
 async function getPatientResults(patientId, limit = 20, user) {
   requireDb();
   const { rows } = await getPool().query(
-    `SELECT r.*, u.full_name AS entered_by_name
-       FROM lab_results r LEFT JOIN users u ON u.id = r.entered_by
+    `SELECT r.*, u.full_name AS entered_by_name, uv.full_name AS verified_by_name, s.barcode
+       FROM lab_results r
+       LEFT JOIN users u ON u.id = r.entered_by
+       LEFT JOIN users uv ON uv.id = r.verified_by
+       LEFT JOIN lab_samples s ON s.id = r.sample_id
       WHERE r.patient_id = $1 AND r.branch_id = $3
       ORDER BY r.entered_at DESC LIMIT $2`,
     [patientId, Math.min(Number(limit) || 20, 100), branchOf(user)]);
@@ -219,6 +268,8 @@ async function getResult(resultId, user) {
 module.exports = {
   receiveSample,
   enterResult,
+  previewFlags,
+  correctResult,
   verifyResult,
   getPatientResults,
   getPendingSamples,

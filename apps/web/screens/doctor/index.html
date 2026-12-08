@@ -40,6 +40,7 @@
     .order .items { font-size: 0.9rem; }
     .mini { padding: 4px 10px; font-size: 0.78rem; border-radius: 8px; border: 1px solid var(--color-border); background: var(--color-surface); cursor: pointer; }
     @media (max-width: 900px) { .doctor-grid { grid-template-columns: 1fr; } .row2 { grid-template-columns: 1fr; } }
+    #criticalPanel { border-color: var(--color-danger); color: var(--color-danger); margin-bottom: var(--space-4); }
   </style>
   <link rel="stylesheet" href="../../assets/css/theme.css" />
   <link rel="stylesheet" href="../../assets/css/shell.css" />
@@ -49,6 +50,7 @@
     <main class="main-content">
       <div class="page-content">
         <p class="message" id="message" role="status"></p>
+        <section class="panel" id="criticalPanel" role="alert" hidden></section>
         <div class="doctor-grid">
           <section class="panel">
             <div class="panel-title"><span>قائمة الانتظار</span>
@@ -179,6 +181,14 @@
       if (className) node.className = className;
       if (text != null) node.textContent = text;
       return node;
+    }
+
+    async function loadCritical() {
+      const list = await api('/lab/critical/pending').catch(() => []);
+      const box = $('criticalPanel');
+      box.hidden = !list.length;
+      box.replaceChildren(el('strong', null, 'نتائج معمل حرجة'), ...list.map((c) =>
+        el('div', null, `${c.patientName} · ${c.mrn || ''} — ${c.items.map((i) => `${i.name} ${i.value} ${i.unit || ''}`).join('، ')}`)));
     }
 
     async function loadVisits() {
@@ -417,6 +427,8 @@
     i18n.ready.then(() => {
       initTheme(null);
       document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
+      loadCritical();
+      setInterval(() => { if (!document.hidden) loadCritical(); }, 30000);
       return loadVisits();
     }).catch((err) => notify(err.message, true));
   </script>

@@ -264,27 +264,33 @@
     return openPrintWindow(sale.invoiceNumber || 'صيدلية', body);
   }
 
-  function printLabResult(result, order, patient) {
-    const r = (result && result.result && result.result.tests) ? result.result : (result || {});
-    const tests = r.tests || result.tests || [];
-    const rows = (tests||[]).map((t) => `<tr>
-      <td>${esc(t.name || '')}</td><td>${esc(t.value ?? '')}</td><td>${esc(t.unit || '')}</td>
-      <td>${esc(t.referenceRange || t.normalRange || '')}</td><td>${esc(t.flag || '')}</td>
-    </tr>`).join('') || '<tr><td colspan="5">لا توجد نتائج</td></tr>';
+  // One sheet for every verified order passed in; data comes from the report endpoints only.
+  function printLabReport({ patient, reports }, logo) {
+    const FLAG = { low: 'منخفض', high: 'مرتفع', critical: 'حرج' };
+    const when = (v) => (v ? new Date(v).toLocaleString('ar-EG-u-nu-latn') : '');
+    const gender = { male: 'ذكر', female: 'أنثى' }[patient.gender] || patient.gender || '—';
+    const age = patient.dateOfBirth ? Math.floor((Date.now() - new Date(patient.dateOfBirth).getTime()) / 31557600000) : '—';
+    const sections = reports.map((r) => `
+      <h2>طلب #${esc(r.orderId)}${r.barcode ? ' · ' + esc(r.barcode) : ''}${r.version > 1 ? ' · نسخة معدّلة ' + esc(r.version) : ''}</h2>
+      <table><thead><tr><th>الفحص</th><th>النتيجة</th><th>الوحدة</th><th>المعدل الطبيعي</th><th>التنبيه</th></tr></thead><tbody>
+      ${r.tests.map((t) => `<tr><td>${esc(t.name)}</td><td${t.flag && t.flag !== 'normal' ? ' style="font-weight:700"' : ''}>${esc(t.value)}</td><td>${esc(t.unit || '')}</td><td>${esc(t.referenceRange || '')}</td><td>${esc(FLAG[t.flag] || '')}</td></tr>`).join('')}
+      </tbody></table>
+      <div style="display:flex;justify-content:space-between;margin-bottom:18px;font-size:0.85rem">
+        <span>اعتمدها: <strong>${esc(r.verifiedBy || '—')}</strong> · ${esc(when(r.verifiedAt))}</span>
+        <span>التوقيع: ........................</span>
+      </div>`).join('');
     const body = `
       <div class="head">
-        <div><div class="brand">المستشفى التخصصي</div><div class="sub">تقرير نتيجة معمل</div></div>
-        <div class="meta"><div><strong>${esc((result.sample && result.sample.barcode) || ('#' + ((result.sample && result.sample.id) || r.sampleId || '')))}</strong></div>
-        <div>${esc(((r.reportedAt || r.enteredAt || (result.result && result.result.reportedAt) || '')+'').slice(0,19).replace('T',' '))}</div></div>
+        <div style="display:flex;gap:10px;align-items:center">${logo ? `<img src="${esc(logo)}" alt="" style="height:48px">` : ''}
+          <div><div class="brand">المستشفى التخصصي</div><div class="sub">تقرير نتائج المعمل</div></div></div>
       </div>
       <table>
-        <tr><th>المريض</th><td>${esc((order && order.patientName) || (patient && patient.fullName) || '')}</td><th>الرقم الطبي</th><td>${esc((order && order.patientMrn) || (patient && patient.mrn) || '')}</td></tr>
-        <tr><th>رقم الطلب</th><td>#${esc((order && order.id) || r.orderId || '')}</td><th>الحالة</th><td><span class="badge">${esc((r.status === 'verified' || (result.result && result.result.status==='verified')) ? 'معتمد' : 'مسودة')}</span></td></tr>
+        <tr><th>المريض</th><td>${esc(patient.name)}</td><th>الرقم الطبي</th><td>${esc(patient.mrn || '')}</td></tr>
+        <tr><th>النوع</th><td>${esc(gender)}</td><th>السن</th><td>${esc(age)}</td></tr>
       </table>
-      <h2>النتائج</h2>
-      <table><thead><tr><th>الفحص</th><th>النتيجة</th><th>الوحدة</th><th>المرجع</th><th>ملاحظة</th></tr></thead><tbody>${rows}</tbody></table>
-      <div class="foot">تمت الطباعة من نظام المستشفى — ${new Date().toLocaleString('ar-EG-u-nu-latn')}</div>`;
-    return openPrintWindow('نتيجة معمل', body);
+      ${sections}
+      <div class="foot">تمت الطباعة ${when(Date.now())}</div>`;
+    return openPrintWindow('نتائج المعمل', body);
   }
 
   function printRadiologyReport(report, order, patient) {
@@ -396,7 +402,7 @@
     return openPrintWindow('إيصال الانتظار', body, { slip: true });
   }
 
-  global.HospitalPrint = { printWaitingReceipt, printElement, printPatientCard, printSlip, printInvoice, printPaymentReceipt, printPatientFile, printPharmacyInvoice, printLabResult, printRadiologyReport, printEncounter, printGenericReport, openPrintWindow, money, esc };
+  global.HospitalPrint = { printWaitingReceipt, printElement, printPatientCard, printSlip, printInvoice, printPaymentReceipt, printPatientFile, printPharmacyInvoice, printLabReport, printRadiologyReport, printEncounter, printGenericReport, openPrintWindow, money, esc };
 
 
 })(typeof window !== 'undefined' ? window : globalThis);
