@@ -358,7 +358,45 @@
     return openPrintWindow(title, body, { slip: true });
   }
 
-  global.HospitalPrint = { printElement, printPatientCard, printSlip, printInvoice, printPaymentReceipt, printPatientFile, printPharmacyInvoice, printLabResult, printRadiologyReport, printEncounter, printGenericReport, openPrintWindow, money, esc };
+  /** 80mm waiting receipt for a fully collected invoice, from GET /invoices/:id/waiting-receipt */
+  function printWaitingReceipt(r) {
+    const amount = (v) => `${money(v)} ج.م`;
+    const when = (v) => new Date(v).toLocaleString('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo', dateStyle: 'short', timeStyle: 'short' });
+    const method = { cash: 'نقدي', card: 'بطاقة', transfer: 'تحويل' };
+    const table = (rows) => `<table>${rows.filter(Boolean).map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join('')}</table>`;
+    const body = `
+      <div class="center"><div class="brand">المستشفى التخصصي</div><div class="sub">إيصال الانتظار · رقم الدور</div></div>
+      <div class="big">${esc(r.visit.queueNumber ?? '—')}</div>
+      ${table([
+        ['المريض', r.patient.fullName],
+        ['رقم الملف', r.patient.mrn],
+        ['الطبيب', r.visit.doctorName || ''],
+        ['العيادة / التخصص', r.visit.specialty || ''],
+        ['رقم الزيارة', r.visit.visitNumber || ''],
+        r.visit.openedAt && ['تاريخ الزيارة', when(r.visit.openedAt)]
+      ])}
+      ${table([
+        ['رقم الفاتورة', r.invoiceNumber],
+        ...r.items.map((it) => [`${it.description}${Number(it.quantity) > 1 ? ` ×${it.quantity}` : ''}`, amount(it.lineTotal)]),
+        ['قبل الخصم', amount(r.subtotal)],
+        Number(r.discount) > 0 && [`خصم ${Number(r.discountPercent)}%`, `-${amount(r.discount)}`],
+        ['الإجمالي', amount(r.total)],
+        ['المدفوع', amount(r.paidAmount)],
+        ['المتبقي', amount(Number(r.total) - Number(r.paidAmount))]
+      ])}
+      ${table([
+        ...r.receipts.flatMap((p) => [
+          [`إيصال السداد ${p.receiptNumber}`, `${amount(p.amount)} · ${method[p.method] || p.method}`],
+          p.bookReceiptNumber && ['رقم السند الدفتري', p.bookReceiptNumber]
+        ]),
+        ['المحصّل', r.receipts[0]?.collectedBy || ''],
+        ['وقت الطباعة', when(r.printedAt)]
+      ])}
+      <div class="foot center">نسخة رقم ${esc(r.copy)} · يرجى الانتظار حتى يُنادى عليك</div>`;
+    return openPrintWindow('إيصال الانتظار', body, { slip: true });
+  }
+
+  global.HospitalPrint = { printWaitingReceipt, printElement, printPatientCard, printSlip, printInvoice, printPaymentReceipt, printPatientFile, printPharmacyInvoice, printLabResult, printRadiologyReport, printEncounter, printGenericReport, openPrintWindow, money, esc };
 
 
 })(typeof window !== 'undefined' ? window : globalThis);
