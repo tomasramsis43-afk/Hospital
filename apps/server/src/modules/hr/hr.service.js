@@ -48,6 +48,7 @@ const mapEmp = (r) => ({
   branchId: r.branch_id,
   baseSalary: r.base_salary != null ? Number(r.base_salary) : 0,
   isDoctor: !!r.is_doctor,
+  isInsured: r.is_insured !== false,
   staffCategory: r.staff_category || (r.is_doctor ? 'doctor' : 'other'),
   specialties: r.catalog_specialties?.length ? r.catalog_specialties : (r.specialties || []),
   specialtyCodes: r.specialty_codes || [],
@@ -280,6 +281,7 @@ async function upsertEmployee(data, user) {
     baseSalary = 0,
     isDoctor = false,
     staffCategory = null,
+    isInsured = true,
     specialties = []
   } = data;
   if (!fullName || (id && !employeeCode)) {
@@ -319,9 +321,9 @@ async function upsertEmployee(data, user) {
         `UPDATE employees SET
            employee_code = $2, full_name = $3, department = $4, job_title = $5,
            phone = $6, hire_date = $7, user_id = $8, is_active = $9, base_salary = $10,
-           is_doctor = $11, specialties = $12, staff_category = $14
+           is_doctor = $11, specialties = $12, staff_category = $14, is_insured = $15
          WHERE id = $1 AND branch_id = $13 RETURNING *`,
-        [id, employeeCode, fullName, department, jobTitle, phone, hireDate, userId, isActive, Number(baseSalary) || 0, !!isDoctor, doctorSpecialties, branchOf(user), staffCategory]
+        [id, employeeCode, fullName, department, jobTitle, phone, hireDate, userId, isActive, Number(baseSalary) || 0, !!isDoctor, doctorSpecialties, branchOf(user), staffCategory, isInsured !== false]
       );
       if (!rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'الموظف غير موجود', 404);
       const catalog = await syncEmployeeSpecialtyAssignments(client, rows[0]);
@@ -332,8 +334,8 @@ async function upsertEmployee(data, user) {
     }
     const { rows } = await client.query(
       `INSERT INTO employees
-         (employee_code, full_name, department, job_title, phone, hire_date, user_id, is_active, branch_id, base_salary, is_doctor, specialties, staff_category)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+         (employee_code, full_name, department, job_title, phone, hire_date, user_id, is_active, branch_id, base_salary, is_doctor, specialties, staff_category, is_insured)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
        ON CONFLICT (branch_id, employee_code) DO UPDATE SET
          full_name = EXCLUDED.full_name,
          department = EXCLUDED.department,
@@ -345,9 +347,10 @@ async function upsertEmployee(data, user) {
          base_salary = EXCLUDED.base_salary,
          is_doctor = EXCLUDED.is_doctor,
          specialties = EXCLUDED.specialties,
-         staff_category = EXCLUDED.staff_category
+         staff_category = EXCLUDED.staff_category,
+         is_insured = EXCLUDED.is_insured
        RETURNING *`,
-      [employeeCode, fullName, department, jobTitle, phone, hireDate, userId, isActive, branchOf(user), Number(baseSalary) || 0, !!isDoctor, doctorSpecialties, staffCategory]
+      [employeeCode, fullName, department, jobTitle, phone, hireDate, userId, isActive, branchOf(user), Number(baseSalary) || 0, !!isDoctor, doctorSpecialties, staffCategory, isInsured !== false]
     );
     const catalog = await syncEmployeeSpecialtyAssignments(client, rows[0]);
     await applyPersonal(client, rows[0].id, personal);
@@ -611,7 +614,7 @@ async function generatePayroll({ year, month, workingDays = 30 }, user) {
       const ratio = (presentDays + absentDays + leaveDays) === 0 ? 1 : Math.min(1, (presentDays + leaveDays) / wd);
       const earned = egyptPayroll.round2(base * ratio);
       const absenceDeduction = egyptPayroll.round2(base - earned);
-      const { insuranceEmployee, insuranceEmployer, incomeTax } = egyptPayroll.calculate({ base, earned });
+      const { insuranceEmployee, insuranceEmployer, incomeTax } = egyptPayroll.calculate({ base, earned, insured: e.is_insured !== false });
       const gross = egyptPayroll.round2(base);
       const deductions = egyptPayroll.round2(absenceDeduction + insuranceEmployee + incomeTax);
       const net = egyptPayroll.round2(gross - deductions);
