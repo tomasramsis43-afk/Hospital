@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>لوحة الإدارة | Management Dashboard</title>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../assets/css/tokens.css" />
+  <link rel="stylesheet" href="../../assets/css/dashboard.css" />
+  <link rel="stylesheet" href="../../assets/css/forms.css" />
+  <style>
+    .toolbar { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; justify-content: space-between; margin-bottom: var(--space-4); }
+    .seg { display: inline-flex; background: var(--color-surface-tint); border-radius: 10px; padding: 3px; }
+    .seg button { border: 0; background: none; font: inherit; font-size: 0.85rem; padding: 6px 16px; border-radius: 8px; color: var(--color-text-muted); cursor: pointer; }
+    .seg button[aria-pressed="true"] { background: var(--color-surface); color: var(--color-text-primary); font-weight: 700; box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+    .seg button:focus-visible, .bar-row:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-3); margin-bottom: var(--space-4); }
+    .panel { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--card-radius); box-shadow: var(--card-shadow); padding: var(--space-5); }
+    .panel h2 { font-size: 1rem; margin: 0 0 var(--space-3); }
+    .kpi .label { font-size: 0.8rem; color: var(--color-text-muted); }
+    .kpi .value { font-size: 1.6rem; font-weight: 800; line-height: 1.4; }
+    .delta { font-size: 0.75rem; font-weight: 700; padding: 1px 8px; border-radius: 99px; }
+    .delta.up { background: var(--color-success-soft); color: var(--color-success); }
+    .delta.down { background: var(--color-danger-soft); color: var(--color-danger); }
+    .delta.none { background: var(--color-surface-tint); color: var(--color-text-muted); }
+    .cols { display: grid; grid-template-columns: 3fr 2fr; gap: var(--space-3); margin-bottom: var(--space-3); }
+    @media (max-width: 860px) { .cols { grid-template-columns: 1fr; } }
+    .bars { display: flex; flex-direction: column; gap: 6px; }
+    .bar-row { display: grid; grid-template-columns: 96px 1fr 96px; gap: 10px; align-items: center; font-size: 0.85rem; border: 0; background: none; font-family: inherit; color: inherit; text-align: start; padding: 3px 6px; border-radius: 8px; width: 100%; }
+    button.bar-row { cursor: pointer; }
+    button.bar-row:hover, button.bar-row[aria-pressed="true"] { background: var(--color-accent-soft); }
+    .track { height: 12px; background: var(--color-surface-tint); border-radius: 6px; overflow: hidden; }
+    .fill { display: block; height: 100%; background: var(--color-accent); border-radius: 6px; }
+    .fill.warn { background: var(--color-warning); } .fill.ok { background: var(--color-success); }
+    .num { text-align: end; font-variant-numeric: tabular-nums; }
+    .ring { display: flex; align-items: center; gap: 14px; margin-bottom: var(--space-4); }
+    table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+    th, td { text-align: start; padding: 8px 6px; border-bottom: 1px solid var(--color-border); }
+    th { color: var(--color-text-muted); font-weight: 600; }
+    td.n, th.n { text-align: end; font-variant-numeric: tabular-nums; }
+    .scroll { overflow-x: auto; }
+    .aging { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; text-align: center; margin: 8px 0 var(--space-4); }
+    .aging div { background: var(--color-surface-tint); border-radius: 10px; padding: 8px 4px; font-size: 0.75rem; color: var(--color-text-muted); }
+    .aging b { display: block; font-size: 0.95rem; color: var(--color-text-primary); }
+    .aging .late b { color: var(--color-danger); }
+    .alert { font-size: 0.85rem; padding: 8px 10px; border-radius: 10px; margin-bottom: 6px; }
+    .alert.warning { background: var(--color-warning-soft); color: var(--color-warning); }
+    .alert.critical { background: var(--color-danger-soft); color: var(--color-danger); }
+    .muted { color: var(--color-text-muted); font-size: 0.82rem; }
+    .message.error { color: var(--color-danger); }
+  </style>
+  <link rel="stylesheet" href="../../assets/css/theme.css" />
+  <link rel="stylesheet" href="../../assets/css/shell.css" />
+</head>
+<body>
+  <div class="app-layout">
+    <main class="main-content">
+      <div class="page-content">
+        <div class="page-header">
+          <span class="eyebrow">الإدارة</span>
+          <h1 class="page-title">لوحة متابعة الإدارة</h1>
+          <p class="page-subtitle">الإيراد والتحصيل والإشغال وأداء الأطباء ومستحقات التعاقدات في مكان واحد.</p>
+        </div>
+
+        <div class="toolbar">
+          <div class="seg" role="group" aria-label="الفترة" id="periods">
+            <button type="button" data-p="day" aria-pressed="true">اليوم</button>
+            <button type="button" data-p="week" aria-pressed="false">آخر 7 أيام</button>
+            <button type="button" data-p="month" aria-pressed="false">آخر 30 يوماً</button>
+          </div>
+          <span class="muted" id="stamp"></span>
+        </div>
+        <p class="message error" id="message" role="status"></p>
+
+        <section class="kpis" id="kpis" aria-label="المؤشرات الرئيسية"></section>
+
+        <div class="cols">
+          <section class="panel">
+            <h2>الإيراد حسب القسم <span class="muted">(اضغط على قسم لتصفية الأطباء)</span></h2>
+            <div class="bars" id="depts"></div>
+          </section>
+          <section class="panel">
+            <h2>إشغال الأسرّة</h2>
+            <div class="ring">
+              <svg width="96" height="96" viewBox="0 0 36 36" role="img" aria-label="نسبة الإشغال">
+                <circle cx="18" cy="18" r="15.9" fill="none" stroke="var(--color-surface-tint)" stroke-width="4"></circle>
+                <circle id="occRing" cx="18" cy="18" r="15.9" fill="none" stroke="var(--color-accent)" stroke-width="4" stroke-dasharray="0 100" transform="rotate(-90 18 18)" stroke-linecap="round"></circle>
+                <text id="occTxt" x="18" y="20.5" text-anchor="middle" font-size="7.5" font-weight="700" fill="var(--color-text-primary)">0%</text>
+              </svg>
+              <div class="muted" id="occSub"></div>
+            </div>
+            <h2>متوسط انتظار العيادات</h2>
+            <div class="bars" id="waits"></div>
+          </section>
+        </div>
+
+        <div class="cols">
+          <section class="panel">
+            <h2 id="docTitle">أداء الأطباء</h2>
+            <div class="scroll">
+              <table>
+                <thead><tr><th>الطبيب</th><th>القسم</th><th class="n">الكشوفات</th><th class="n">الإيراد</th><th class="n">نصيب الطبيب</th></tr></thead>
+                <tbody id="docs"></tbody>
+              </table>
+            </div>
+          </section>
+          <section class="panel">
+            <h2>مستحقات شركات التأمين والتعاقدات</h2>
+            <div class="muted" id="claimTotal"></div>
+            <div class="aging" id="aging"></div>
+            <h2>تنبيهات تحتاج قراراً</h2>
+            <div id="alerts"></div>
+          </section>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script src="../../assets/js/i18n.js"></script>
+  <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/theme.js"></script>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const fmt = (n) => Number(n || 0).toLocaleString('ar-EG', { maximumFractionDigits: 0 });
+    const egp = (n) => `${fmt(n)} ج.م`;
+    const CATEGORY = {
+      clinic: 'العيادات', lab: 'المعمل', radiology: 'الأشعة', pharmacy: 'الصيدلية', emergency: 'الطوارئ',
+      inpatient: 'الداخلي', intermediate: 'الوسيط', icu: 'العناية المركزة', nursery: 'الحضانة', dialysis: 'الغسيل الكلوي',
+      procedure: 'الإجراءات', room: 'الإقامة', nursing: 'التمريض', other: 'أخرى'
+    };
+    const catName = (c) => CATEGORY[c] || c;
+    const PERIOD_LABEL = { day: 'اليوم', week: 'آخر 7 أيام', month: 'آخر 30 يوماً' };
+    let period = 'day';
+    let category = null;
+    let data = null;
+
+    function deltaBadge(v) {
+      if (v === null || v === undefined) return html`<span class="delta none">لا مقارنة</span>`;
+      return html`<span class="delta ${v >= 0 ? 'up' : 'down'}">${v >= 0 ? '▲' : '▼'} ${Math.abs(v)}%</span>`;
+    }
+
+    function alertText(a) {
+      switch (a.code) {
+        case 'claims_over_90': return `مستحقات متأخرة أكثر من 90 يوماً بقيمة ${egp(a.amount)} — تحتاج متابعة مع الجهة المتعاقدة.`;
+        case 'clinic_wait': return `متوسط انتظار العيادات ${fmt(a.minutes)} دقيقة، أعلى من الهدف (${fmt(a.target)} دقيقة).`;
+        case 'cash_shortage': return `عجز في الخزنة بقيمة ${egp(a.amount)} في ${fmt(a.count)} وردية خلال آخر 48 ساعة.`;
+        case 'low_stock': return `${fmt(a.count)} صنف وصل لحد الطلب أو أقل في المخازن.`;
+        default: return a.code;
+      }
+    }
+
+    function render() {
+      const d = data;
+      const k = d.kpis;
+      $('stamp').textContent = `${PERIOD_LABEL[period]} · آخر تحديث ${new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}`;
+      $('kpis').innerHTML = [
+        ['الإيراد', egp(k.revenue.value), k.revenue.delta],
+        ['المحصّل (بعد المرتجعات)', egp(k.cash.value), k.cash.delta],
+        ['آجل على الجهات المتعاقدة', egp(k.credit.value), k.credit.delta],
+        ['مرضى جدد', fmt(k.newPatients.value), k.newPatients.delta]
+      ].map(([l, v, dl]) => html`<div class="panel kpi"><div class="label">${l}</div><div class="value">${v}</div>${raw(deltaBadge(dl))}</div>`).join('');
+
+      const max = Math.max(...d.departments.map((x) => x.amount), 1);
+      $('depts').innerHTML = d.departments.length ? d.departments.map((x) => html`<button type="button" class="bar-row" data-c="${x.category}" aria-pressed="${category === x.category}"><span>${catName(x.category)}</span><span class="track"><span class="fill" style="width:${(x.amount / max) * 100}%"></span></span><span class="num">${fmt(x.amount)}</span></button>`).join('')
+        : '<div class="muted">لا توجد فواتير في هذه الفترة.</div>';
+
+      $('occRing').setAttribute('stroke-dasharray', `${d.beds.percent} ${100 - d.beds.percent}`);
+      $('occTxt').textContent = `${d.beds.percent}%`;
+      $('occSub').textContent = d.beds.total ? `${fmt(d.beds.occupied)} سريراً مشغولاً من ${fmt(d.beds.total)} (الحالة الحالية)` : 'لا توجد أسرّة مسجلة.';
+
+      const target = d.waiting.targetMinutes;
+      $('waits').innerHTML = d.waiting.bySpecialty.length ? d.waiting.bySpecialty.map((w) => html`<div class="bar-row"><span>${w.specialty}</span><span class="track"><span class="fill ${w.avgMinutes > target ? 'warn' : 'ok'}" style="width:${Math.min((w.avgMinutes / (target * 1.5)) * 100, 100)}%"></span></span><span class="num">${fmt(w.avgMinutes)} د</span></div>`).join('')
+        : '<div class="muted">لا توجد زيارات تم استدعاؤها في هذه الفترة.</div>';
+
+      const rows = d.doctors.map((x) => {
+        if (!category) return { ...x, shown: { revenue: x.revenue, share: x.share } };
+        const c = x.categories[category];
+        return c ? { ...x, shown: c } : null;
+      }).filter(Boolean).sort((a, b) => b.shown.revenue - a.shown.revenue);
+      $('docTitle').textContent = category ? `أداء الأطباء — ${catName(category)}` : 'أداء الأطباء';
+      $('docs').innerHTML = rows.length ? rows.map((x) => html`<tr><td>${x.name}</td><td>${x.department}</td><td class="n">${fmt(x.visits)}</td><td class="n">${fmt(x.shown.revenue)}</td><td class="n">${fmt(x.shown.share)}</td></tr>`).join('')
+        : '<tr><td colspan="5">لا يوجد أطباء بإيراد في هذا القسم.</td></tr>';
+
+      const r = d.receivables;
+      $('claimTotal').textContent = `إجمالي المستحق على الجهات: ${egp(r.total)}`;
+      $('aging').innerHTML = [['0–30 يوم', r.d30, ''], ['31–60', r.d60, ''], ['61–90', r.d90, ''], ['أكثر من 90', r.over90, 'late']]
+        .map(([l, v, cls]) => html`<div class="${cls}"><b>${fmt(v)}</b>${l}</div>`).join('');
+      $('alerts').innerHTML = d.alerts.length ? d.alerts.map((a) => html`<div class="alert ${a.level}">${alertText(a)}</div>`).join('')
+        : '<div class="muted">لا توجد تنبيهات الآن.</div>';
+    }
+
+    async function load() {
+      $('message').textContent = '';
+      try {
+        data = await api(`/reports/management?period=${period}`);
+        render();
+      } catch (e) {
+        $('message').textContent = e.status === 403 ? 'هذه اللوحة متاحة للإدارة والمالية فقط.' : e.message;
+      }
+    }
+
+    $('periods').addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-p]');
+      if (!b) return;
+      period = b.dataset.p;
+      document.querySelectorAll('#periods button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      load();
+    });
+    $('depts').addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-c]');
+      if (!b || !data) return;
+      category = category === b.dataset.c ? null : b.dataset.c;
+      render();
+    });
+    load();
+  </script>
+  <script src="../../assets/js/nav.js"></script>
+</body>
+</html>

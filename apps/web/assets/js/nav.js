@@ -39,6 +39,7 @@
     ['accounting', 'المحاسبة', 'Accounting', ['accountant', 'financial_director', 'general_manager']],
     ['doctor-statement', 'كشف حساب الطبيب', 'Doctor statement', ['accountant', 'financial_director']],
     ['cash-statement', 'كشف حساب الخزنة', 'Cash statement', ['cashier', 'cashier_supervisor', 'accountant', 'financial_director', 'general_manager']],
+    ['management', 'لوحة الإدارة', 'Management', ['general_manager', 'medical_director', 'financial_director', 'accountant']],
     ['reports', 'التقارير', 'Reports', ['general_manager', 'medical_director', 'financial_director', 'accountant', 'quality_officer']],
     ['services', 'إدارة الخدمات والأسعار', 'Services & pricing', ['financial_director', 'general_manager']],
     ['settings', 'الإعدادات والموظفين', 'Settings & HR', ['general_manager', 'it_admin']]
@@ -84,6 +85,7 @@
     'doctor-statement': '<path d="M6 3h9l4 4v14H6z"/><path d="M9 12h6M9 16h6M12 9v0"/>',
     'cash-statement': '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h10M7 13h6M7 17h8"/><circle cx="17" cy="17" r="2"/>',
     accounting: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 8h10M7 12h6M7 16h8"/>',
+    management: '<rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/>',
     reports: '<path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/><path d="M22 20H2"/>',
     services: '<path d="M12 2v4M12 18v4M2 12h4M18 12h4"/><circle cx="12" cy="12" r="4"/><path d="M19.1 4.9l-2.8 2.8M7.7 16.3l-2.8 2.8M19.1 19.1l-2.8-2.8M7.7 7.7L4.9 4.9"/>',
     settings: '<circle cx="12" cy="12" r="3"/><path d="M12 1v2M12 21v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M1 12h2M21 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4"/>'
@@ -174,7 +176,7 @@
 
   const nav = aside.querySelector('.app-nav');
   const groups = [
-    ['نظرة عامة', 'Overview', ['dashboard']],
+    ['نظرة عامة', 'Overview', ['dashboard', 'management']],
     ['الاستقبال والمرضى', 'Front desk & patients', ['reception', 'patient-file', 'clinic-schedules', 'waiting-receipt']],
     ['العيادات والخدمات الطبية', 'Clinical services', ['doctor', 'lab', 'radiology', 'pharmacy', 'blood-bank']],
     ['الطوارئ والتنويم والعمليات', 'Acute care', ['er', 'ward', 'or']],

@@ -1,0 +1,136 @@
+/**
+ * Management dashboard: finance-only, aggregates revenue / collection / departments / doctors,
+ * and ages unpaid insurance shares. Requires a migrated DATABASE_URL (skips on the mock DB).
+ */
+const test = require('node:test');
+const assert = require('node:assert');
+const crypto = require('crypto');
+
+process.env.JWT_SECRET = process.env.JWT_SECRET || crypto.randomBytes(32).toString('hex');
+const { initDb, getPool, isDatabaseMock } = require('../src/core/db/pool');
+const { createApp } = require('../src/app');
+
+const password = 'Mgmt-dash-1234';
+const sfx = Date.now().toString(36);
+const names = { reception: `md_recp_${sfx}`, cashier: `md_cash_${sfx}`, accountant: `md_acct_${sfx}` };
+let server, base, pool, doctorId, serviceId, contractId;
+const tokens = {};
+
+async function call(path, { method, body, token } = {}) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (body !== undefined || method === 'POST' || method === 'PUT') headers['Idempotency-Key'] = crypto.randomUUID();
+  const res = await fetch(base + path, { method: method || (body !== undefined ? 'POST' : 'GET'), headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined });
+  return { status: res.status, body: await res.json().catch(() => ({})) };
+}
+const snapshot = async (period = 'day') => (await call(`/api/reports/management?period=${period}`, { token: tokens.accountant })).body;
+
+test.before(async () => {
+  await initDb({});
+  if (isDatabaseMock()) return;
+  pool = getPool();
+  const auth = require('../src/modules/auth/auth.service');
+  await auth.createUser({ username: names.reception, password, fullName: 'MD Reception', roles: ['reception'] });
+  await auth.createUser({ username: names.cashier, password, fullName: 'MD Cashier', roles: ['cashier'] });
+  await auth.createUser({ username: names.accountant, password, fullName: 'MD Accountant', roles: ['accountant'] });
+  server = createApp().listen(0);
+  base = `http://127.0.0.1:${server.address().port}`;
+  for (const [k, u] of Object.entries(names)) {
+    const r = await call('/api/auth/login', { body: { username: u, password } });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    tokens[k] = r.body.token;
+  }
+  doctorId = (await pool.query(
+    `INSERT INTO employees (employee_code, full_name, department, job_title, is_doctor, branch_id)
+     VALUES ($1,'د. اختبار الإدارة','باطنة','استشاري',true,1) RETURNING id`, [`MD${sfx}`])).rows[0].id;
+  await pool.query('UPDATE employees SET doctor_default_share_percent = 40 WHERE id = $1', [doctorId]);
+  serviceId = (await pool.query(
+    `INSERT INTO services (code, name_ar, category, price, branch_id) VALUES ($1,'كشف إدارة','clinic',1000,1) RETURNING id`,
+    [`MD-${sfx}`])).rows[0].id;
+  contractId = (await pool.query(
+    `INSERT INTO contracts (company_name, contract_number, start_date, end_date, coverage_percent, branch_id)
+     VALUES ('شركة اختبار', $1, CURRENT_DATE - 400, CURRENT_DATE + 400, 80, 1) RETURNING id`, [`MD-C-${sfx}`])).rows[0].id;
+});
+test.after(async () => {
+  if (server) server.close();
+  if (pool) {
+    await pool.query(`UPDATE shifts SET status = 'closed', closed_at = NOW(), closing_balance = opening_balance
+                       WHERE status = 'open' AND user_id IN (SELECT id FROM users WHERE username = ANY($1))`, [Object.values(names)]).catch(() => {});
+    await pool.end().catch(() => {});
+  }
+});
+
+test('management dashboard is finance-only', async (t) => {
+  if (isDatabaseMock() || !base) return t.skip('requires real DATABASE_URL');
+  assert.equal((await call('/api/reports/management')).status, 401);
+  assert.equal((await call('/api/reports/management', { token: tokens.reception })).status, 403);
+  assert.equal((await call('/api/reports/management', { token: tokens.cashier })).status, 403);
+  const ok = await call('/api/reports/management?period=week', { token: tokens.accountant });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.equal(ok.body.period, 'week');
+  assert.equal(ok.body.days, 7);
+  // an unknown period falls back to today instead of failing or widening the range
+  assert.equal((await snapshot('year')).period, 'day');
+});
+
+test('management dashboard: revenue, collection, department, doctor and aging', async (t) => {
+  if (isDatabaseMock() || !base) return t.skip('requires real DATABASE_URL');
+  const before = await snapshot('month');
+
+  const patient = await call('/api/patients', { token: tokens.reception,
+    body: { fullName: 'مريض لوحة الإدارة', phone: `01${Date.now().toString().slice(-9)}` } });
+  const patientId = patient.body.id || patient.body.patient?.id;
+  const inv = await call('/api/invoices', { token: tokens.reception,
+    body: { patientId, specialty: 'باطنة', doctorEmployeeId: doctorId, items: [{ serviceId, quantity: 1 }] } });
+  assert.equal(inv.status, 201, JSON.stringify(inv.body));
+  assert.equal((await call('/api/shifts/open', { body: { openingBalance: 0, varianceReason: 'فرق اختبار' }, token: tokens.cashier })).status, 201);
+  assert.equal((await call(`/api/invoices/${inv.body.id}/approve`, { body: {}, token: tokens.cashier })).status, 200);
+  assert.equal((await call(`/api/invoices/${inv.body.id}/pay`, { token: tokens.cashier,
+    body: { amount: 400, method: 'cash', bookReceiptNumber: 'MD-1' } })).status, 200);
+
+  const after = await snapshot('month');
+  assert.equal(after.kpis.revenue.value - before.kpis.revenue.value, 1000);
+  assert.equal(after.kpis.cash.value - before.kpis.cash.value, 400);
+  assert.equal(after.kpis.newPatients.value - before.kpis.newPatients.value, 1);
+  const clinic = (r) => r.departments.find((d) => d.category === 'clinic')?.amount || 0;
+  assert.equal(clinic(after) - clinic(before), 1000);
+  const doc = after.doctors.find((d) => d.id === doctorId);
+  assert.ok(doc, 'doctor appears in the ranking');
+  assert.equal(doc.revenue, 1000);
+  assert.equal(doc.share, 400);
+  assert.equal(doc.categories.clinic.revenue, 1000);
+
+  // a contract invoice from 100 days ago with no paid claim is "over 90 days"
+  await pool.query(
+    `UPDATE invoices SET contract_id = $2, company_share = 800, created_at = NOW() - INTERVAL '100 days' WHERE id = $1`,
+    [inv.body.id, contractId]);
+  const aged = await snapshot('month');
+  assert.equal(aged.receivables.over90 - before.receivables.over90, 800);
+  assert.ok(aged.alerts.some((a) => a.code === 'claims_over_90'));
+
+  // once that month's claim is paid, the share is no longer receivable
+  await pool.query(
+    `INSERT INTO insurance_claims (contract_id, period_year, period_month, status, branch_id)
+     SELECT $1, EXTRACT(YEAR FROM created_at AT TIME ZONE 'Africa/Cairo')::int,
+            EXTRACT(MONTH FROM created_at AT TIME ZONE 'Africa/Cairo')::int, 'paid', 1
+       FROM invoices WHERE id = $2`, [contractId, inv.body.id]);
+  const settled = await snapshot('month');
+  assert.equal(settled.receivables.over90, before.receivables.over90);
+});
+
+test('management dashboard: waiting time and bed occupancy', async (t) => {
+  if (isDatabaseMock() || !base) return t.skip('requires real DATABASE_URL');
+  const patient = await call('/api/patients', { token: tokens.reception,
+    body: { fullName: 'مريض انتظار', phone: `01${(Date.now() + 7).toString().slice(-9)}` } });
+  const patientId = patient.body.id || patient.body.patient?.id;
+  await pool.query(
+    `INSERT INTO visits (visit_number, patient_id, specialty, visit_type, status, branch_id, opened_at, called_at)
+     VALUES ($1, $2, $3, 'clinic', 'open', 1, NOW() - INTERVAL '40 minutes', NOW() - INTERVAL '10 minutes')`,
+    [`MD-V-${sfx}`, patientId, `تخصص-${sfx}`]);
+  const s = await snapshot('day');
+  const row = s.waiting.bySpecialty.find((w) => w.specialty === `تخصص-${sfx}`);
+  assert.ok(row, 'specialty appears in the waiting list');
+  assert.equal(row.avgMinutes, 30);
+  assert.ok(s.beds.percent >= 0 && s.beds.percent <= 100);
+});

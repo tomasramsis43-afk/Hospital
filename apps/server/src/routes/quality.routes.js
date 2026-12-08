@@ -9,6 +9,7 @@ const quality = require('../modules/quality/quality.service');
 const bloodBank = require('../modules/blood-bank/blood-bank.service');
 const equipment = require('../modules/equipment/equipment.service');
 const reports = require('../modules/reports/reports.service');
+const management = require('../modules/reports/management.service');
 const { intParam, wrap, limitOf } = require('./helpers');
 
 function registerQualityRoutes(r) {
@@ -97,6 +98,10 @@ function registerQualityRoutes(r) {
 
   r.get('/reports/kpis', authenticate, requireAnyPermission('report:financial', 'report:operational'), wrap(async (req, res) => {
     res.json(await reports.kpis(req.user));
+  }));
+
+  r.get('/reports/management', authenticate, requirePermission('report:financial'), wrap(async (req, res) => {
+    res.json(await management.managementDashboard(String(req.query.period || 'day'), req.user));
   }));
 
   r.get('/reports/dashboard', authenticate, requireAnyPermission('report:financial', 'report:operational'), wrap(async (req, res) => {
