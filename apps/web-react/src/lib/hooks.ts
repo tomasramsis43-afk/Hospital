@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import type { ApiError } from './legacy';
 
 /**
@@ -57,4 +57,9 @@ export function useAction() {
     try { await fn(); } catch (e) { window.toast?.error((e as Error).message); } finally { busyRef.current = false; setBusy(false); }
   }, []);
   return { busy, run };
+}
+
+/** Keyboard navigation (arrows, Home/End, Enter) for a list-detail list whose rows carry `.ld-row`. */
+export function useListNav<E extends HTMLElement>(ref: RefObject<E | null>, key: unknown) {
+  useEffect(() => { window.ui?.listNav(ref.current); }, [ref, key]);
 }
