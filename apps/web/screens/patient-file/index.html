@@ -8,193 +8,446 @@
   <link rel="stylesheet" href="../../assets/css/tokens.css" />
   <link rel="stylesheet" href="../../assets/css/dashboard.css" />
   <link rel="stylesheet" href="../../assets/css/forms.css" />
-  <style>
-    .two-col{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.3fr);gap:var(--space-6);align-items:start}
-    .metrics{display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:8px;margin:12px 0}
-    .metric{background:var(--color-bg);border:1px solid var(--color-border);border-radius:10px;padding:10px;text-align:center}
-    .metric b{display:block;font-size:1.2rem}
-    .event{border-bottom:1px solid var(--color-border);padding:10px 4px}
-    .event .meta{font-size:.78rem;color:var(--color-text-muted)}
-    #msg{min-height:1.3em;margin-bottom:10px}
-    #msg.error{color:var(--color-danger)}#msg.ok{color:var(--color-success)}
-    .allergy{background:var(--color-danger-soft);border:1px solid var(--color-danger);color:var(--color-danger);border-radius:8px;padding:6px 10px;display:inline-block;margin:2px;font-size:.85rem}
-    #searchResults{max-height:min(54rem,60vh);overflow-y:auto;overscroll-behavior:contain}
-    @media(max-width:960px){.two-col{grid-template-columns:1fr}}
-  </style>
+  <link rel="stylesheet" href="../../assets/css/components.css" />
   <link rel="stylesheet" href="../../assets/css/theme.css" />
   <link rel="stylesheet" href="../../assets/css/shell.css" />
+  <link rel="stylesheet" href="../../assets/css/kit.css" />
+  <style>
+    #finder { max-inline-size: 760px; margin-inline: auto; }
+    #finder h1 { font-size: 26px; margin: 0 0 var(--space-4); }
+    #results { margin-block-start: var(--space-3); max-block-size: 60vh; overflow-y: auto; }
+    #msg { min-block-size: 1.3em; margin: 0 0 var(--space-3); }
+    #msg.error { color: var(--color-danger); }
+    #msg.ok { color: var(--color-success); }
+    .back { margin-block-end: var(--space-3); }
+    .back svg { inline-size: 16px; block-size: 16px; }
+    [dir="rtl"] .back svg { transform: scaleX(-1); }
+    .vitals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+    .vital { padding-block: 6px; border-block-end: 1px solid var(--color-border); }
+    .vital b { display: block; font-size: 18px; font-variant-numeric: tabular-nums; }
+    .vital span { font-size: 12px; color: var(--color-text-muted); }
+    .results-table td, .results-table th { padding: 8px; }
+    .flag-h { color: var(--color-danger); font-weight: 700; }
+    .flag-l { color: var(--color-accent); font-weight: 700; }
+    .tl-item { cursor: default; }
+    .tl-item.clickable { cursor: pointer; }
+    .tl-item.clickable:hover { background: var(--color-surface-soft); }
+    .tl-empty { padding: var(--space-6) 0; color: var(--color-text-muted); text-align: center; }
+  </style>
 </head>
 <body>
   <div class="app-layout"><main class="main-content">
     <div class="page-content">
       <p id="msg" role="status"></p>
-      <section class="panel">
-        <div class="field-row">
-          <div class="field" style="flex:2"><label>بحث (اسم / هاتف / رقم طبي)</label><input id="q" placeholder="اكتب للبحث..." /></div>
-          <div class="field"><label>&nbsp;</label><button class="btn btn-primary" type="button" id="searchBtn">بحث</button></div>
+
+      <section id="finder" class="panel">
+        <h1>ملف المريض</h1>
+        <div class="big-search">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="q" type="search" autocomplete="off" aria-label="بحث عن مريض" placeholder="اسم المريض أو الهاتف أو الرقم الطبي" />
         </div>
-        <div id="searchResults"></div>
+        <p class="muted" style="margin:var(--space-2) 0 0;font-size:13px">اكتب حرفين على الأقل. الأسهم للتنقل و Enter للفتح. <span class="kbd">/</span> للبحث من أي مكان.</p>
+        <ul id="results" class="people" role="listbox" aria-label="نتائج البحث"></ul>
       </section>
-      <div class="two-col" id="filePanel" hidden>
-        <div class="stack">
+
+      <div id="record" hidden>
+        <button class="btn btn-ghost back" type="button" id="backBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+          بحث عن مريض آخر
+        </button>
+
+        <section class="panel">
+          <div class="record-head">
+            <div class="avatar" id="avatar" aria-hidden="true"></div>
+            <div>
+              <h1 class="record-name" id="pName">—</h1>
+              <div class="record-sub" id="pSub"></div>
+            </div>
+            <div class="record-actions">
+              <button class="btn btn-primary" type="button" id="newVisitBtn">زيارة جديدة</button>
+              <button class="btn" type="button" id="bookBtn">حجز موعد</button>
+              <button class="btn" type="button" id="editPatientBtn">تعديل البيانات</button>
+              <button class="btn" type="button" id="printCardBtn">طباعة البطاقة</button>
+              <button class="btn" type="button" id="printFileBtn">طباعة الملف</button>
+            </div>
+          </div>
+          <div class="flags" id="flags"></div>
+          <div class="facts" id="facts"></div>
+        </section>
+
+        <div class="record-body">
           <section class="panel">
-            <div class="panel-title">
-              <span id="patientTitle">—</span>
-              <div class="actions">
-                <button class="btn" type="button" id="editPatientBtn">تعديل البيانات</button>
-                <button class="btn" type="button" id="printCardBtn">طباعة البطاقة</button>
-                
-<button class="btn btn-primary" type="button" id="printFileBtn">طباعة الملف</button>
+            <div class="section-head">
+              <h2>السجل الطبي والمالي</h2>
+              <div class="segmented" role="tablist" id="filters" aria-label="تصفية السجل">
+                <button type="button" role="tab" data-f="all" aria-selected="true">الكل</button>
+                <button type="button" role="tab" data-f="clinical" aria-selected="false">الكشوف والزيارات</button>
+                <button type="button" role="tab" data-f="results" aria-selected="false">التحاليل والأشعة</button>
+                <button type="button" role="tab" data-f="money" aria-selected="false">المالية والصيدلية</button>
               </div>
             </div>
-            <div id="patientInfo"></div>
-            <div class="metrics" id="metrics"></div>
-            <div class="actions" style="margin-top:12px;flex-wrap:wrap">
-              <button class="btn" type="button" id="btnReception">الاستقبال</button>
-              <button class="btn" type="button" id="btnDoctor">العيادات</button>
-              <button class="btn" type="button" id="btnCashier">الخزنة</button>
-            </div>
+            <ol class="timeline" id="timeline" aria-live="polite"></ol>
           </section>
-          <section class="panel">
-            <h2>الفواتير</h2>
-            <div id="invoicesBox" class="muted">—</div>
-          </section>
-          <section class="panel">
-            <h2>المرفقات</h2>
-            <div id="attachBox" class="muted">—</div>
-          </section>
-        </div>
-        <div class="stack">
-          <section class="panel">
-            <div class="panel-title"><span>الخط الزمني</span><button class="btn" type="button" id="refreshFile">تحديث</button></div>
-            <div id="timeline"></div>
-          </section>
+
+          <aside>
+            <section class="panel" id="dxPanel">
+              <div class="section-head"><h2>التشخيصات</h2></div>
+              <div id="dxBox" class="tag-list"></div>
+            </section>
+            <section class="panel" id="vitalsPanel">
+              <div class="section-head"><h2>آخر علامات حيوية</h2><span class="muted" id="vitalsWhen" style="font-size:12px"></span></div>
+              <div id="vitalsBox" class="vitals"></div>
+            </section>
+            <section class="panel">
+              <div class="section-head"><h2>المواعيد القادمة</h2></div>
+              <dl class="kv" id="apptBox"></dl>
+            </section>
+            <section class="panel">
+              <div class="section-head"><h2>البيانات الأساسية</h2></div>
+              <dl class="kv" id="infoBox"></dl>
+            </section>
+          </aside>
         </div>
       </div>
     </div>
   </main></div>
+
+  <div class="drawer" id="drawer" data-no-search role="dialog" aria-modal="true" aria-labelledby="drawerTitle">
+    <div class="drawer-head">
+      <h2 id="drawerTitle">—</h2>
+      <div style="display:flex;gap:8px">
+        <button class="btn" type="button" id="drawerPrint" hidden>طباعة</button>
+        <button class="btn btn-ghost" type="button" id="drawerClose" aria-label="إغلاق">إغلاق</button>
+      </div>
+    </div>
+    <div class="drawer-body" id="drawerBody"></div>
+  </div>
+
   <script src="../../assets/js/i18n.js"></script>
   <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/format.js"></script>
   <script src="../../assets/js/theme.js"></script>
   <script src="../../assets/js/print.js"></script>
   <script src="../../assets/js/edit-dialog.js"></script>
   <script>
     const $ = (id) => document.getElementById(id);
-    let currentId = null;
-    let currentTimeline = null;
+    let current = null;
+    let filter = 'all';
+    let labCache = null;
+
     function msg(t, err) {
       const el = $('msg'); el.textContent = t || '';
       el.classList.toggle('error', !!err); el.classList.toggle('ok', !!t && !err);
     }
-    function typeAr(t) {
-      return ({ visit:'زيارة', note:'ملاحظة', lab:'معمل', radiology:'أشعة', invoice:'فاتورة', admission:'إقامة', attachment:'مرفق' }[t] || t);
-    }
 
+    const ICONS = {
+      visit: '<path d="M4 21v-2a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v2"/><circle cx="12" cy="7" r="4"/>',
+      note: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/>',
+      lab: '<path d="M9 3h6M10 3v6L4.5 18.5A2 2 0 0 0 6.2 21h11.6a2 2 0 0 0 1.7-2.5L14 9V3"/><path d="M7 15h10"/>',
+      radiology: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="12" cy="12" r="4"/>',
+      invoice: '<path d="M6 2h12v20l-3-2-3 2-3-2-3 2z"/><path d="M9 7h6M9 11h6M9 15h4"/>',
+      pharmacy: '<rect x="3" y="9" width="18" height="6" rx="3" transform="rotate(-45 12 12)"/><path d="m8.5 8.5 7 7"/>',
+      admission: '<path d="M3 18V6M3 14h18v4M21 14v-2a3 3 0 0 0-3-3h-7v5"/><circle cx="7" cy="11" r="2"/>',
+      appointment: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/>',
+      attachment: '<path d="m21 12-8.5 8.5a5 5 0 0 1-7-7L14 5a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L15 8"/>',
+      nursing: '<path d="M22 12h-4l-3 8L9 4l-3 8H2"/>',
+      alert: '<path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>',
+      bed: '<path d="M3 18V6M3 14h18v4M21 14v-2a3 3 0 0 0-3-3h-7v5"/>',
+      shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
+      wallet: '<rect x="2" y="6" width="20" height="14" rx="2"/><path d="M16 13h2M2 10h20"/>'
+    };
+    const icon = (k) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[k] || ICONS.note}</svg>`;
+    const GROUPS = { clinical: ['visit', 'note', 'admission', 'appointment', 'nursing', 'attachment'], results: ['lab', 'radiology'], money: ['invoice', 'pharmacy'] };
+    const GENDER = { male: 'ذكر', female: 'أنثى' };
+    // Clinical free text is data: the English dictionary must not rewrite words inside it.
+    const FREE_TEXT = ['note', 'radiology', 'nursing', 'attachment'];
+
+    // ---------- Search ----------
+    let searchSeq = 0;
+    let active = -1;
     async function search() {
       const q = $('q').value.trim();
-      if (!q) return msg('اكتب كلمة بحث', true);
-      const list = await api('/patients?q=' + encodeURIComponent(q));
-      const box = $('searchResults');
+      const box = $('results');
+      if (q.length < 2) { box.replaceChildren(); active = -1; return; }
+      const seq = ++searchSeq;
+      let list;
+      try { list = await api('/patients?q=' + encodeURIComponent(q) + '&limit=20'); }
+      catch (e) { return msg(e.message, true); }
+      if (seq !== searchSeq) return;
       box.replaceChildren();
-      if (!list.length) { box.textContent = 'لا نتائج'; return; }
-      for (const p of list) {
-        const row = document.createElement('div');
-        row.className = 'list-row';
-        row.style.cssText = 'display:flex;justify-content:space-between;gap:8px;align-items:center;padding:10px 0;border-bottom:1px solid var(--color-border)';
-        const info = document.createElement('div');
-        info.innerHTML = html`<strong>${p.fullName}</strong><div class="list-meta">${p.mrn} · ${p.phone || ''}</div>`;
-        const actions = document.createElement('div');
-        actions.className = 'actions';
-        const open = document.createElement('button');
-        open.className = 'btn btn-primary'; open.type = 'button'; open.textContent = 'فتح الملف';
-        open.onclick = () => openFile(p.id);
-        const card = document.createElement('button');
-        card.className = 'btn'; card.type = 'button'; card.textContent = 'طباعة البطاقة';
-        card.onclick = () => printCard(p.id);
-        actions.append(open, card);
-        row.append(info, actions);
-        box.append(row);
+      active = -1;
+      if (!list.length) {
+        const li = document.createElement('li'); li.className = 'muted'; li.style.padding = '12px 4px';
+        li.textContent = 'لا يوجد مريض بهذا البحث. سجّله من الاستقبال.';
+        box.append(li); return;
+      }
+      list.forEach((p, i) => {
+        const li = document.createElement('li');
+        li.className = 'person'; li.tabIndex = -1; li.setAttribute('role', 'option'); li.dataset.id = p.id;
+        li.innerHTML = html`<span class="avatar sm" aria-hidden="true">${fmt.initials(p.fullName)}</span>
+          <div><div class="person-name">${p.fullName}</div><div class="person-meta"><bdi>${p.mrn}</bdi>${p.phone ? ' · ' : ''}<bdi>${p.phone || ''}</bdi></div></div>
+          <span class="person-meta">${p.dateOfBirth ? fmt.date(p.dateOfBirth) : ''}</span>`;
+        li.onclick = () => openFile(p.id);
+        box.append(li);
+      });
+    }
+    function moveActive(step) {
+      const items = [...$('results').querySelectorAll('.person')];
+      if (!items.length) return;
+      active = (active + step + items.length) % items.length;
+      items.forEach((el, i) => el.setAttribute('aria-selected', String(i === active)));
+      items[active].scrollIntoView({ block: 'nearest' });
+    }
+    let debounce;
+    $('q').addEventListener('input', () => { clearTimeout(debounce); debounce = setTimeout(search, 220); });
+    $('q').addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown') { e.preventDefault(); moveActive(1); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); moveActive(-1); }
+      else if (e.key === 'Enter') {
+        e.preventDefault();
+        const items = [...$('results').querySelectorAll('.person')];
+        const pick = items[active >= 0 ? active : 0];
+        if (pick) openFile(Number(pick.dataset.id));
+        else search();
+      }
+    });
+
+    // ---------- Record ----------
+    async function openFile(id) {
+      msg('');
+      let data, contract = null;
+      try {
+        [data, contract] = await Promise.all([
+          api(`/patients/${id}/timeline`),
+          api(`/patients/${id}/contract`).catch(() => null)
+        ]);
+      } catch (e) { return msg(e.message, true); }
+      current = { id, data, contract };
+      labCache = null;
+      history.replaceState(null, '', '?id=' + id);
+      $('finder').hidden = true;
+      $('record').hidden = false;
+      renderHeader();
+      renderTimeline();
+      renderAside();
+      window.scrollTo({ top: 0 });
+    }
+
+    function renderHeader() {
+      const { data, contract } = current;
+      const p = data.patient || {};
+      const h = data.header || {};
+      $('avatar').textContent = fmt.initials(p.fullName);
+      $('pName').textContent = p.fullName || '—';
+      const sub = [
+        html`<span>رقم طبي <bdi>${p.mrn}</bdi></span>`,
+        p.age ? html`<span>${p.age.label}</span>` : '',
+        p.gender ? html`<span>${GENDER[p.gender] || p.gender}</span>` : '',
+        p.phone ? html`<span><bdi>${p.phone}</bdi></span>` : '',
+        p.bloodType ? html`<span>فصيلة ${p.bloodType}</span>` : ''
+      ].filter(Boolean);
+      $('pSub').innerHTML = sub.join('');
+
+      const flags = [];
+      const allergies = p.allergies || [];
+      if (allergies.length) allergies.forEach((a) => flags.push(html`<span class="flag danger">${raw(icon('alert'))}حساسية: ${a}</span>`));
+      else flags.push(html`<span class="flag">لا حساسية مسجّلة</span>`);
+      if (h.criticalResults) flags.push(html`<span class="flag danger">${raw(icon('lab'))}${h.criticalResults} نتيجة حرجة</span>`);
+      if (h.admission) flags.push(html`<span class="flag info">${raw(icon('bed'))}مقيم: ${h.admission.ward || ''}${h.admission.bed ? ' · سرير ' + h.admission.bed : ''}</span>`);
+      if (contract?.contract) flags.push(html`<span class="flag success">${raw(icon('shield'))}${contract.contract.companyName} · تغطية ${contract.contract.coveragePercent}%</span>`);
+      if (h.outstanding > 0) flags.push(html`<span class="flag warning">${raw(icon('wallet'))}مستحق ${fmt.money(h.outstanding)}</span>`);
+      $('flags').innerHTML = flags.join('');
+
+      const s = data.summary || {};
+      const facts = [
+        ['آخر زيارة', h.lastVisitAt ? fmt.relative(h.lastVisitAt) : 'لا زيارات', h.lastVisitAt ? fmt.date(h.lastVisitAt) : ''],
+        ['الموعد القادم', h.nextAppointment ? fmt.date(h.nextAppointment.at, { weekday: 'short' }) : 'لا يوجد', h.nextAppointment ? `${fmt.time(h.nextAppointment.at)} · ${h.nextAppointment.specialty || ''}` : ''],
+        ['المستحق على المريض', fmt.money(h.outstanding || 0), h.outstanding > 0 ? 'فواتير غير مسددة' : 'لا مديونية', h.outstanding > 0 ? 'danger' : ''],
+        ['الزيارات', fmt.num(s.visits || 0), (s.invoices || 0) + ' فاتورة'],
+        data.clinical ? ['التحاليل والأشعة', fmt.num((s.labs || 0) + (s.radiology || 0)), (s.labs || 0) + ' تحليل · ' + (s.radiology || 0) + ' أشعة'] : null
+      ].filter(Boolean);
+      $('facts').innerHTML = facts.map(([label, value, note, cls]) =>
+        html`<div class="fact"><div class="fact-label">${label}</div><div class="fact-value ${cls || ''}">${value}</div>${note ? raw(html`<div class="fact-note">${note}</div>`) : ''}</div>`).join('');
+      document.querySelector('[data-f="results"]').hidden = !data.clinical;
+    }
+
+    function renderTimeline() {
+      const list = $('timeline');
+      list.replaceChildren();
+      const events = (current.data.events || []).filter((e) => filter === 'all' || (GROUPS[filter] || []).includes(e.type));
+      if (!events.length) {
+        const li = document.createElement('li'); li.className = 'tl-empty';
+        li.textContent = filter === 'all' ? 'لا يوجد سجل لهذا المريض بعد' : 'لا شيء في هذا التصنيف';
+        list.append(li); return;
+      }
+      let month = '';
+      for (const e of events) {
+        const d = new Date(e.at);
+        const m = fmt.monthYear(d.getFullYear(), d.getMonth() + 1);
+        if (m !== month) {
+          month = m;
+          const h = document.createElement('li'); h.className = 'tl-month'; h.textContent = m; list.append(h);
+        }
+        const li = document.createElement('li');
+        const clickable = ['invoice', 'lab', 'radiology', 'note'].includes(e.type);
+        li.className = 'tl-item' + (e.critical ? ' critical' : '') + (clickable ? ' clickable' : '');
+        li.dataset.type = e.type;
+        if (clickable) { li.tabIndex = 0; li.setAttribute('role', 'button'); }
+        li.innerHTML = html`<span class="tl-icon">${raw(icon(e.critical ? 'alert' : e.type))}</span>
+          <div><div class="tl-title">${e.title}</div>${e.detail ? raw(html`<div class="tl-detail"${raw(FREE_TEXT.includes(e.type) ? ' translate="no"' : '')}>${e.detail}</div>`) : ''}${e.by ? raw(html`<div class="tl-by">${e.by}</div>`) : ''}</div>
+          <div class="tl-when">${e.amount != null ? raw(html`<div class="tl-amount">${fmt.money(e.amount)}</div>`) : ''}<div>${fmt.date(e.at, { year: undefined })}</div><div>${fmt.time(e.at)}</div></div>`;
+        if (clickable) {
+          const open = () => openEvent(e).catch((err) => msg(err.message, true));
+          li.onclick = open;
+          li.onkeydown = (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); open(); } };
+        }
+        list.append(li);
       }
     }
 
-    async function printCard(id) {
-      HospitalPrint.printPatientCard(await api(`/patients/${id}/card`));
-    }
-
-    async function openFile(id) {
-      currentId = id;
-      const data = await api(`/patients/${id}/timeline`);
-      currentTimeline = data;
-      $('searchResults').replaceChildren();
-      $('filePanel').hidden = false;
+    function renderAside() {
+      const { data } = current;
+      const h = data.header || {};
       const p = data.patient || {};
-      $('patientTitle').textContent = `${p.fullName || ''} · ${p.mrn || ''}`;
-      const allergies = (p.allergies || []).map((a) => html`<span class="allergy">${a}</span>`).join(' ') || 'لا حساسية مسجّلة';
-      $('patientInfo').innerHTML = html`
-        <div class="list-meta">هاتف: ${p.phone || '—'} · النوع: ${{ male: 'ذكر', female: 'أنثى' }[p.gender] || '—'} · الميلاد: ${(p.dateOfBirth || '—').slice(0, 10)}</div>
-        <div class="list-meta">فصيلة الدم: ${p.bloodType || '—'} · العنوان: ${p.address || '—'}</div>
-        <div style="margin-top:8px">${raw(allergies)}</div>`;
-      const s = data.summary || {};
-      $('metrics').innerHTML = [
-        ['زيارات', s.visits], ['ملاحظات', s.notes], ['معمل', s.labs],
-        ['أشعة', s.radiology], ['فواتير', s.invoices], ['إقامات', s.admissions]
-      ].map(([k,v]) => html`<div class="metric"><b>${v ?? 0}</b>${k}</div>`).join('');
-      const tl = $('timeline');
-      tl.replaceChildren();
-      (data.events || []).forEach((e) => {
-        const div = document.createElement('div');
-        div.className = 'event';
-        div.innerHTML = html`<div><strong>${typeAr(e.type)}</strong> — ${e.title || ''}</div>
-          <div class="meta">${(e.at || '').toString().slice(0,19).replace('T',' ')}</div>
-          <div>${e.detail || ''}</div>`;
-        tl.append(div);
-      });
-      if (!(data.events || []).length) tl.textContent = 'لا أحداث بعد';
-      const inv = $('invoicesBox');
-      inv.replaceChildren();
-      (data.invoices || []).forEach((i) => {
-        const row = document.createElement('div');
-        row.className = 'list-row';
-        row.style.cssText = 'display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--color-border)';
-        row.innerHTML = html`<div><strong>${i.invoice_number}</strong><div class="list-meta">${i.status} · ${i.total} ج.م</div></div>`;
-        const btn = document.createElement('button');
-        btn.className = 'btn'; btn.type = 'button'; btn.textContent = 'طباعة';
-        btn.onclick = async () => {
-          const full = await api(`/invoices/${i.id}`);
-          HospitalPrint.printInvoice(full);
-        };
-        row.append(btn);
-        inv.append(row);
-      });
-      if (!(data.invoices || []).length) inv.textContent = 'لا فواتير';
-      const ab = $('attachBox');
-      ab.textContent = (data.attachments || []).length
-        ? data.attachments.map((a) => a.file_name || a.fileName).join(' · ')
-        : 'لا مرفقات';
+      $('dxPanel').hidden = !data.clinical;
+      $('vitalsPanel').hidden = !data.clinical;
+      $('dxBox').innerHTML = (h.diagnoses || []).length
+        ? h.diagnoses.map((d) => html`<span class="tag" translate="no">${d}</span>`).join('')
+        : '<span class="muted">لا تشخيصات مسجّلة</span>';
+      const VLABEL = { bp: 'الضغط', pulse: 'النبض', hr: 'النبض', temp: 'الحرارة', temperature: 'الحرارة', spo2: 'الأكسجين', rr: 'التنفس', weight: 'الوزن', height: 'الطول', sugar: 'السكر', glucose: 'السكر' };
+      if (h.vitals) {
+        $('vitalsWhen').textContent = fmt.relative(h.vitals.at);
+        $('vitalsBox').innerHTML = Object.entries(h.vitals.values).map(([k, v]) =>
+          html`<div class="vital"><b>${v}</b><span>${VLABEL[k.toLowerCase()] || k}</span></div>`).join('');
+      } else {
+        $('vitalsWhen').textContent = '';
+        $('vitalsBox').innerHTML = '<span class="muted">لم تُسجّل علامات حيوية</span>';
+      }
+      const upcoming = data.upcoming || [];
+      $('apptBox').innerHTML = upcoming.length
+        ? upcoming.slice(0, 5).map((a) => html`<div><dt>${a.specialty || ''}${a.doctor ? ' · ' + a.doctor : ''}</dt><dd>${fmt.date(a.at, { weekday: 'short', year: undefined })} ${fmt.time(a.at)}</dd></div>`).join('')
+        : '<span class="muted">لا مواعيد قادمة</span>';
+      const info = [
+        ['تاريخ الميلاد', p.dateOfBirth ? fmt.date(p.dateOfBirth) : '—'],
+        ['الهاتف', p.phone || '—'],
+        ['العنوان', p.address || '—'],
+        ['فصيلة الدم', p.bloodType || '—'],
+        ['تاريخ التسجيل', p.createdAt ? fmt.date(p.createdAt) : '—']
+      ];
+      $('infoBox').innerHTML = info.map(([k, v]) => html`<div><dt>${k}</dt><dd><bdi>${v}</bdi></dd></div>`).join('');
     }
 
-    $('searchBtn').onclick = () => search().catch((e) => msg(e.message, true));
-    $('q').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); search().catch((err) => msg(err.message, true)); } });
-    $('editPatientBtn').onclick = () => currentId && HospitalEdit.patient(currentId, () => {
-      msg('تم تعديل بيانات المريض');
-      return openFile(currentId);
-    }).catch((e) => msg(e.message, true));
-    $('printCardBtn').onclick = () => currentId && printCard(currentId).catch((e) => msg(e.message, true));
-    $('printFileBtn').onclick = () => {
-      if (!currentTimeline) return msg('افتح ملفاً أولاً', true);
-      try { HospitalPrint.printPatientFile(currentTimeline); } catch (e) { msg(e.message, true); }
+    // ---------- Drawer ----------
+    let drawerPrint = null;
+    let lastFocus = null;
+    function openDrawer(title, body, onPrint) {
+      lastFocus = document.activeElement;
+      $('drawerTitle').textContent = title;
+      $('drawerBody').replaceChildren(body);
+      drawerPrint = onPrint || null;
+      $('drawerPrint').hidden = !onPrint;
+      let scrim = document.querySelector('.drawer-scrim');
+      if (!scrim) { scrim = document.createElement('div'); scrim.className = 'drawer-scrim'; scrim.onclick = closeDrawer; document.body.append(scrim); }
+      $('drawer').classList.add('open');
+      $('drawerClose').focus();
+    }
+    function closeDrawer() {
+      $('drawer').classList.remove('open');
+      document.querySelector('.drawer-scrim')?.remove();
+      if (lastFocus) lastFocus.focus();
+    }
+    $('drawerClose').onclick = closeDrawer;
+    $('drawerPrint').onclick = () => drawerPrint && drawerPrint();
+
+    function table(head, rows) {
+      const t = document.createElement('table');
+      t.className = 'results-table';
+      t.innerHTML = '<thead><tr>' + head.map((h) => html`<th>${h}</th>`).join('') + '</tr></thead>';
+      const tb = document.createElement('tbody');
+      rows.forEach((cells) => { const tr = document.createElement('tr'); tr.innerHTML = cells.join(''); tb.append(tr); });
+      t.append(tb); return t;
+    }
+
+    async function openEvent(e) {
+      if (e.type === 'invoice') {
+        const inv = await api(`/invoices/${e.id}`);
+        const wrap = document.createElement('div');
+        const kv = document.createElement('dl'); kv.className = 'kv';
+        kv.innerHTML = [
+          ['الحالة', e.detail], ['التاريخ', fmt.dateTime(inv.createdAt || e.at)],
+          ['الإجمالي', fmt.money(inv.total)], ['المدفوع', fmt.money(inv.paidAmount || 0)],
+          inv.companyShare ? ['على شركة التعاقد', fmt.money(inv.companyShare)] : null,
+          inv.patientShare != null ? ['على المريض', fmt.money(inv.patientShare)] : null
+        ].filter(Boolean).map(([k, v]) => html`<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
+        wrap.append(kv);
+        const items = inv.items || [];
+        if (items.length) {
+          const h = document.createElement('h3'); h.textContent = 'البنود'; h.style.cssText = 'font-size:15px;margin:20px 0 8px'; wrap.append(h);
+          wrap.append(table(['الخدمة', 'الكمية', 'القيمة'], items.map((it) =>
+            [html`<td>${it.serviceName || it.description || it.name || ''}</td>`, html`<td class="num">${it.quantity || 1}</td>`, html`<td class="num">${fmt.money(it.lineTotal ?? it.total ?? it.unitPrice)}</td>`])));
+        }
+        openDrawer(e.title, wrap, () => HospitalPrint.printInvoice(inv));
+      } else if (e.type === 'lab') {
+        if (!labCache) labCache = await api(`/patients/${current.id}/lab-results?limit=100`);
+        const r = labCache.find((x) => Number(x.id) === Number(e.id));
+        if (!r) return msg('النتيجة غير متاحة', true);
+        const wrap = document.createElement('div');
+        const meta = document.createElement('p'); meta.className = 'muted';
+        meta.textContent = [e.detail, r.verifiedByName ? 'اعتمدها ' + r.verifiedByName : null].filter(Boolean).join(' · ');
+        wrap.append(meta);
+        wrap.append(table(['الفحص', 'النتيجة', 'المعدل الطبيعي'], (r.tests || []).map((t) => {
+          const f = String(t.flag || '').toUpperCase();
+          const cls = f.startsWith('H') ? 'flag-h' : f.startsWith('L') ? 'flag-l' : '';
+          return [html`<td>${t.name || t.code || ''}</td>`,
+            html`<td class="num ${cls}"><bdi>${t.value ?? ''}</bdi> <bdi>${t.unit || ''}</bdi>${f && f !== 'N' ? raw(html` <span class="badge">${f}</span>`) : ''}</td>`,
+            html`<td class="num"><bdi>${t.referenceRange || ''}</bdi></td>`];
+        })));
+        openDrawer(e.title, wrap, () => HospitalPrint.printLabReport({ ...r, patientName: current.data.patient.fullName, mrn: current.data.patient.mrn }));
+      } else if (e.type === 'radiology' || e.type === 'note') {
+        const p = document.createElement('div');
+        p.innerHTML = html`<p class="muted">${fmt.dateTime(e.at)}${e.by ? ' · ' + e.by : ''}</p><p translate="no" style="white-space:pre-wrap;line-height:1.8">${e.detail || ''}</p>`;
+        openDrawer(e.title, p);
+      }
+    }
+
+    // ---------- Actions ----------
+    $('filters').addEventListener('click', (ev) => {
+      const b = ev.target.closest('button[data-f]');
+      if (!b) return;
+      filter = b.dataset.f;
+      $('filters').querySelectorAll('button').forEach((x) => x.setAttribute('aria-selected', String(x === b)));
+      renderTimeline();
+    });
+    $('backBtn').onclick = () => {
+      $('record').hidden = true; $('finder').hidden = false; current = null;
+      history.replaceState(null, '', location.pathname);
+      $('q').focus(); $('q').select();
     };
-    $('refreshFile').onclick = () => currentId && openFile(currentId).catch((e) => msg(e.message, true));
-    $('btnReception').onclick = () => { location.href = '../reception/'; };
-    $('btnDoctor').onclick = () => { location.href = '../doctor/'; };
-    $('btnCashier').onclick = () => { location.href = '../cashier/'; };
+    $('newVisitBtn').onclick = () => { location.href = '../reception/?patientId=' + current.id; };
+    $('bookBtn').onclick = () => { location.href = '../reception/?patientId=' + current.id + '#book'; };
+    $('editPatientBtn').onclick = () => current && HospitalEdit.patient(current.id, () => {
+      msg('تم تعديل بيانات المريض');
+      return openFile(current.id);
+    }).catch((e) => msg(e.message, true));
+    $('printCardBtn').onclick = async () => {
+      try { HospitalPrint.printPatientCard(await api(`/patients/${current.id}/card`)); } catch (e) { msg(e.message, true); }
+    };
+    $('printFileBtn').onclick = () => {
+      try { HospitalPrint.printPatientFile(current.data); } catch (e) { msg(e.message, true); }
+    };
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && $('drawer').classList.contains('open')) { closeDrawer(); return; }
+      if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '')) {
+        e.preventDefault();
+        if (!$('record').hidden) $('backBtn').click(); else $('q').focus();
+      }
+    });
 
     i18n.ready.then(() => {
       initTheme(null);
       document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
-      const params = new URLSearchParams(location.search);
-      const id = Number(params.get('id'));
-      if (id) openFile(id).catch((e) => msg(e.message, true));
+      const id = Number(new URLSearchParams(location.search).get('id'));
+      if (id) openFile(id); else $('q').focus();
     }).catch((e) => msg(e.message, true));
   </script>
 </body>

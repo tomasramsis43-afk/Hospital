@@ -1850,7 +1850,13 @@
       $('apptDate').value = new Date().toLocaleDateString('en-CA');
       renderChips();
       await loadSpecialtiesMaster();
-      return Promise.all([loadQueue(), loadServices(), loadInvoices(), loadAppts(), loadVisitDoctors(), loadOnline()]);
+      await Promise.all([loadQueue(), loadServices(), loadInvoices(), loadAppts(), loadVisitDoctors(), loadOnline()]);
+      // Opened from the patient file ("new visit"): start with that patient selected.
+      const preset = Number(new URLSearchParams(location.search).get('patientId'));
+      if (preset) {
+        await setPatient(await api(`/patients/${preset}`));
+        if (location.hash === '#book') $('modeBook').click();
+      }
     }).catch((e) => notify(e.message, true));
     setInterval(() => { if (!document.hidden) { loadInvoices().catch(() => {}); loadQueue().catch(() => {}); } }, 12000);
   </script>

@@ -358,7 +358,7 @@
   input.className = 'cmdk-input';
   input.type = 'text';
   input.autocomplete = 'off';
-  input.placeholder = tr('اكتب اسم قسم…', 'Type a section name…');
+  input.placeholder = tr('ابحث عن مريض أو فاتورة أو قسم أو إجراء…', 'Find a patient, invoice, section or action…');
   const list = document.createElement('div');
   list.className = 'cmdk-list';
   list.setAttribute('role', 'listbox');
@@ -369,34 +369,94 @@
   overlay.append(box);
   document.body.append(overlay);
 
+  // Results: quick actions and sections match locally; patients and invoices come from the API
+  // as the person types. Each item is { group, label, sub, icon, href }.
   let results = [];
   let active = 0;
-  const norm = (x) => String(x || '').toLowerCase().replace(/[\u064B-\u065F\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه');
+  let seq = 0;
+  const norm = (x) => String(x || '').toLowerCase().replace(/[ً-ٟـ]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه');
+  const ACTIONS = [
+    ['reception', 'تسجيل مريض جديد وفتح زيارة', 'Register a patient and open a visit'],
+    ['patient-file', 'فتح ملف مريض', 'Open a patient file'],
+    ['cashier', 'طلبات الدفع في الخزينة', 'Payment requests at the cashier'],
+    ['doctor', 'قائمة مرضى العيادة', 'Clinic patient list'],
+    ['lab', 'عينات بانتظار النتيجة', 'Samples awaiting results'],
+    ['hr', 'مسير الرواتب والسلف', 'Payroll and advances'],
+    ['reports', 'التقارير اليومية', 'Daily reports']
+  ].filter((a) => byPath.has(a[0]));
+  const G = { actions: tr('إجراءات سريعة', 'Quick actions'), sections: tr('الأقسام', 'Sections'), patients: tr('المرضى', 'Patients'), invoices: tr('الفواتير', 'Invoices') };
+  const PERSON = 'M4 21v-2a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z';
+  const RECEIPT = 'M6 2h12v20l-3-2-3 2-3-2-3 2zM9 7h6M9 11h6M9 15h4';
+  const pathIcon = (d) => { const w = document.createElement('span'); w.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`; return w.firstElementChild; };
+
   const paintList = () => {
     list.replaceChildren();
     if (!results.length) {
       const e = document.createElement('div'); e.className = 'cmdk-empty'; e.textContent = tr('لا توجد نتائج', 'No results'); list.append(e); return;
     }
-    const g = document.createElement('div'); g.className = 'cmdk-group'; g.textContent = tr('الأقسام', 'Sections'); list.append(g);
-    results.forEach((row, i) => {
+    let group = '';
+    results.forEach((item, i) => {
+      if (item.group !== group) {
+        group = item.group;
+        const g = document.createElement('div'); g.className = 'cmdk-group'; g.textContent = G[group]; list.append(g);
+      }
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'cmdk-item';
       b.setAttribute('role', 'option');
       b.setAttribute('aria-selected', String(i === active));
-      b.append(mkIcon(row[0]));
-      const sp = document.createElement('span'); sp.textContent = labelOf(row); b.append(sp);
-      b.addEventListener('click', () => { location.href = `../${row[0]}/`; });
+      b.append(item.svg ? pathIcon(item.svg) : mkIcon(item.icon));
+      const sp = document.createElement('span'); sp.className = 'cmdk-label'; sp.textContent = item.label; b.append(sp);
+      if (item.sub) { const sub = document.createElement('small'); sub.className = 'cmdk-sub'; sub.textContent = item.sub; b.append(sub); }
+      b.addEventListener('click', () => { location.href = item.href; });
       b.addEventListener('mousemove', () => { if (active !== i) { active = i; paintList(); } });
       list.append(b);
     });
     list.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
   };
+  const localResults = (q) => {
+    const match = (...texts) => !q || texts.some((x) => norm(x).includes(q));
+    const actions = ACTIONS.filter((a) => match(a[1], a[2])).map((a) => ({ group: 'actions', label: tr(a[1], a[2]), icon: a[0], href: `../${a[0]}/` }));
+    const sections = screens.filter((row) => match(labelOf(row), row[1], row[2], row[0])).map((row) => ({ group: 'sections', label: labelOf(row), icon: row[0], href: `../${row[0]}/` }));
+    return [...actions.slice(0, q ? 4 : 3), ...sections];
+  };
+  const remoteResults = async (raw) => {
+    if (typeof api !== 'function' || raw.length < 2) return [];
+    const out = [];
+    const jobs = [];
+    if (byPath.has('patient-file') || byPath.has('reception')) {
+      jobs.push(api('/patients?q=' + encodeURIComponent(raw) + '&limit=6').then((list) => list.forEach((p) => out.push({
+        group: 'patients', label: p.fullName, sub: [p.mrn, p.phone].filter(Boolean).join(' · '), svg: PERSON,
+        href: byPath.has('patient-file') ? `../patient-file/?id=${p.id}` : `../reception/?patientId=${p.id}`
+      }))).catch(() => {}));
+    }
+    if (/\d/.test(raw) && byPath.has('cashier')) {
+      jobs.push(api('/invoices?number=' + encodeURIComponent(raw) + '&limit=5').then((list) => list.forEach((inv) => out.push({
+        group: 'invoices', label: inv.invoiceNumber, sub: [inv.patientName, inv.total != null ? Number(inv.total).toLocaleString() + ' ' + tr('ج.م', 'EGP') : null].filter(Boolean).join(' · '), svg: RECEIPT,
+        href: byPath.has('patient-file') ? `../patient-file/?id=${inv.patientId}` : '../cashier/'
+      }))).catch(() => {}));
+    }
+    await Promise.all(jobs);
+    return out.sort((a, b) => (a.group === b.group ? 0 : a.group === 'patients' ? -1 : 1));
+  };
+  let remoteTimer;
   const filter = () => {
-    const q = norm(input.value.trim());
-    results = !q ? screens.slice() : screens.filter((row) => norm(labelOf(row)).includes(q) || norm(row[1]).includes(q) || norm(row[2]).includes(q) || row[0].includes(q));
+    const raw = input.value.trim();
+    const q = norm(raw);
+    const mine = ++seq;
+    results = localResults(q);
     active = 0;
     paintList();
+    clearTimeout(remoteTimer);
+    if (raw.length < 2) return;
+    remoteTimer = setTimeout(async () => {
+      const found = await remoteResults(raw);
+      if (mine !== seq || !found.length) return;
+      // People and invoices first: typing a name means "find this person".
+      results = [...found, ...localResults(q)];
+      active = 0;
+      paintList();
+    }, 200);
   };
   const openPalette = () => { setSidebar(false); overlay.classList.add('open'); input.value = ''; filter(); input.focus(); };
   const closePalette = () => overlay.classList.remove('open');
@@ -406,11 +466,15 @@
   input.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); active = Math.min(active + 1, results.length - 1); paintList(); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); active = Math.max(active - 1, 0); paintList(); }
-    else if (e.key === 'Enter') { e.preventDefault(); const row = results[active]; if (row) location.href = `../${row[0]}/`; }
+    else if (e.key === 'Enter') { e.preventDefault(); const item = results[active]; if (item) location.href = item.href; }
     else if (e.key === 'Escape') { e.preventDefault(); closePalette(); }
   });
   document.addEventListener('keydown', (e) => {
-    if ((e.ctrlKey || e.metaKey) && e.key === '/') { e.preventDefault(); overlay.classList.contains('open') ? closePalette() : openPalette(); }
+    const k = e.key.toLowerCase();
+    // Ctrl+/ always; Ctrl+K too unless the screen has its own search box.
+    if ((e.ctrlKey || e.metaKey) && (k === '/' || (k === 'k' && !document.querySelector('.search-box input')))) {
+      e.preventDefault(); overlay.classList.contains('open') ? closePalette() : openPalette();
+    }
     else if (e.key === 'Escape' && overlay.classList.contains('open')) closePalette();
   });
 

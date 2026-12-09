@@ -475,12 +475,17 @@ async function getInvoice(id, user) {
   });
 }
 
-async function listInvoices({ visitId, patientId, status, limit = 50 }, user) {
+async function listInvoices({ visitId, patientId, status, number, limit = 50 }, user) {
   requireDb();
   const where = ['i.branch_id = $1'];
   const params = [branchOf(user)];
   if (visitId) { params.push(visitId); where.push(`i.visit_id = $${params.length}`); }
   if (patientId) { params.push(patientId); where.push(`i.patient_id = $${params.length}`); }
+  if (number) {
+    // Invoice number search for the command palette: prefix match, case-insensitive.
+    params.push(String(number).trim().slice(0, 40).replace(/[\\%_]/g, '\\$&') + '%');
+    where.push(`i.invoice_number ILIKE $${params.length}`);
+  }
   if (status) {
     params.push(String(status).split(',').filter(Boolean));
     where.push(`i.status = ANY($${params.length}::text[])`);
