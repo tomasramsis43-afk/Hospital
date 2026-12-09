@@ -1,6 +1,6 @@
 // Usage: node scripts/new-screen.mjs <name> "<page title>" [extra legacy script names...]
 // Writes screens/<name>/index.html from scripts/shell.html (the shared page shell).
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -12,4 +12,11 @@ const scripts = extra.map((s) => `\n  <script src="/assets/js/${s}" vite-ignore>
 const out = tpl.replaceAll('{name}', name).replace('{title}', title).replace('{extra}', scripts);
 mkdirSync(join(root, 'screens', name), { recursive: true });
 writeFileSync(join(root, 'screens', name, 'index.html'), out);
+const src = join(root, 'src/screens', name);
+mkdirSync(src, { recursive: true });
+const main = join(src, 'main.tsx');
+if (!existsSync(main)) {
+  writeFileSync(main, `import { StrictMode } from 'react';\nimport { createRoot } from 'react-dom/client';\nimport { Screen } from './Screen';\nimport './screen.css';\n\ncreateRoot(document.getElementById('root')!).render(<StrictMode><Screen /></StrictMode>);\n`);
+  if (!existsSync(join(src, 'screen.css'))) writeFileSync(join(src, 'screen.css'), '');
+}
 console.log(`screens/${name}/index.html`);

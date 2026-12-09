@@ -11,7 +11,10 @@ export type ApiError = Error & { status?: number; details?: { fields?: string[];
 
 export type SessionUser = { id: number; username: string; fullName?: string; roles: string[]; permissions?: string[]; branchId?: number; [k: string]: unknown };
 
-type EditField = { name: string; label: string; type?: string; required?: boolean; value?: unknown; maxLength?: number; options?: Array<{ value: string; label: string }> | string[]; [k: string]: unknown };
+/** Field for Edit.open (edit.js): options are [value, label] pairs. */
+export type EditFormField = { key: string; label: string; type?: string; required?: boolean; maxLength?: number; wide?: boolean; options?: Array<[string, string]>; min?: number; max?: number; step?: number | string; hint?: string };
+
+export type EditField = { name: string; label: string; type?: string; required?: boolean; value?: unknown; maxLength?: number; options?: Array<{ value: string; label: string }> | string[]; [k: string]: unknown };
 
 declare global {
   interface Window {
@@ -20,8 +23,19 @@ declare global {
     i18n?: { lang: 'ar' | 'en'; t(key: string): string; tx(text: string): string; has(key: string): boolean; ready: Promise<unknown> };
     toast?: { success(m: string): void; error(m: string): void; info(m: string): void; warning(m: string): void };
     live?: { on(topics: string | string[], fn: (event?: unknown) => void): unknown; off(topics: string | string[], fn: (event?: unknown) => void): void };
-    HospitalEdit?: { ask(opts: { title: string; saveLabel?: string; fields: EditField[] }): Promise<Record<string, string> | null>; [k: string]: unknown };
-    HospitalPrint?: Record<string, (...args: never[]) => unknown>;
+    HospitalEdit?: {
+      ask(opts: { title: string; saveLabel?: string; fields: EditField[] }): Promise<Record<string, string> | null>;
+      open(opts: { title: string; fields: EditField[]; saveLabel?: string; onSave(values: Record<string, string>): Promise<unknown> | unknown }): Promise<unknown>;
+      confirm(opts: { title: string; message: string; confirmLabel?: string }): Promise<boolean>;
+      notice(opts: { title: string; message: string }): Promise<void>;
+      reasonField(label?: string): EditField;
+      amountField(label: string, value?: string): EditField;
+    };
+    Edit?: {
+      open<V = Record<string, unknown>>(opts: { title: string; values?: V; fields: EditFormField[]; save(payload: Record<string, unknown>): Promise<unknown> }): Promise<unknown>;
+      patch(path: string, payload: unknown): Promise<unknown>;
+    };
+    HospitalPrint?: Record<string, (...args: any[]) => unknown>; // eslint-disable-line @typescript-eslint/no-explicit-any
     offline?: { enqueue(item: { path: string; body: unknown; label: string }): void };
     ui?: { listNav(box: HTMLElement | null, opts?: { from?: HTMLElement | null }): void };
   }
@@ -54,7 +68,25 @@ export const toast = {
   info: (m: string) => window.toast?.info(m),
   warning: (m: string) => window.toast?.warning(m)
 };
+const dialogs = () => {
+  if (!window.HospitalEdit) throw new Error('edit-dialog.js not loaded');
+  return window.HospitalEdit;
+};
+export const confirmDialog = (title: string, message: string, confirmLabel?: string) => dialogs().confirm({ title, message, confirmLabel });
+export const notice = (title: string, message: string) => dialogs().notice({ title, message });
+export const editRecord = (opts: Parameters<NonNullable<Window['Edit']>['open']>[0]) => {
+  if (!window.Edit) throw new Error('edit.js not loaded');
+  return window.Edit.open(opts);
+};
+export const patch = (path: string, payload: unknown) => api(path, payload, { method: 'PATCH' });
 export const ask = (opts: Parameters<NonNullable<Window['HospitalEdit']>['ask']>[0]) => {
   if (!window.HospitalEdit) throw new Error('edit-dialog.js not loaded');
   return window.HospitalEdit.ask(opts);
 };
+
+/** Print helpers from print.js (HospitalPrint.printWaitingReceipt, printInvoice, ...). */
+export function print(name: string, ...args: unknown[]): unknown {
+  const fn = window.HospitalPrint?.[name];
+  if (!fn) throw new Error(`print.js has no ${name}`);
+  return fn(...args);
+}
