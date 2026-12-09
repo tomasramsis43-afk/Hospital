@@ -30,6 +30,7 @@
     ['or', 'العمليات', 'Operating Rooms', ['doctor', 'medical_director', 'nurse', 'or_nurse']],
     ['inventory', 'المخازن', 'Inventory', ['pharmacist', 'store_keeper', 'inventory_manager', 'general_manager']],
     ['suppliers', 'الموردون والمشتريات', 'Suppliers & Procurement', ['pharmacist', 'storekeeper', 'store_keeper', 'inventory_manager', 'accountant', 'financial_director', 'general_manager']],
+    ['supplier-reports', 'تقارير الموردين', 'Supplier reports', ['storekeeper', 'store_keeper', 'inventory_manager', 'accountant', 'financial_director', 'general_manager']],
     ['pharmacy', 'الصيدلية', 'Pharmacy', ['pharmacist', 'pharmacy_manager']],
     ['equipment', 'صيانة الأجهزة', 'Equipment', ['biomedical', 'it_admin', 'general_manager']],
     ['contracts', 'التعاقدات', 'Contracts', ['financial_director', 'accountant', 'contracts_officer', 'general_manager']],
@@ -77,6 +78,7 @@
     or: '<path d="M4 20l6-6"/><path d="M14 4l6 6"/><path d="M14 10l-6 6"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="7" r="2"/>',
     inventory: '<path d="M21 8l-9-5-9 5 9 5 9-5z"/>',
     suppliers: '<circle cx="9" cy="8" r="3"/><circle cx="17" cy="10" r="2.5"/><path d="M3 20a6 6 0 0112 0M14 20a5 5 0 017 0"/>',
+    'supplier-reports': '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/><path d="M4 7l5-3 6 4 5-5"/>',
     pharmacy: '<path d="M9 3h6v4H9zM10 11h4v10h-4zM7 11h10v2H7z"/>',
     equipment: '<path d="M14.7 6.3a1 1 0 000 1.4l1.6 1.6a1 1 0 001.4 0l3.77-3.77a6 6 0 01-7.94 7.94l-6.91 6.91a2.12 2.12 0 01-3-3l6.91-6.91a6 6 0 017.94-7.94l-3.76 3.76z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/>',
     contracts: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h5"/>',
@@ -184,7 +186,7 @@
     ['العيادات والخدمات الطبية', 'Clinical services', ['doctor', 'lab', 'radiology', 'pharmacy', 'blood-bank']],
     ['الطوارئ والتنويم والعمليات', 'Acute care', ['er', 'ward', 'or']],
     ['المالية', 'Finance', ['cashier', 'cash-statement', 'accounting', 'doctor-statement', 'contracts', 'services']],
-    ['الإدارة والدعم', 'Operations', ['inventory', 'suppliers', 'equipment', 'quality', 'hr', 'reports', 'settings']]
+    ['الإدارة والدعم', 'Operations', ['inventory', 'suppliers', 'supplier-reports', 'equipment', 'quality', 'hr', 'reports', 'settings']]
   ];
   const byPath = new Map(screens.map((row) => [row[0], row]));
   const placed = new Set();

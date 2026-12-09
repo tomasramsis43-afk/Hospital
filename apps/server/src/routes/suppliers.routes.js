@@ -4,6 +4,7 @@ const { wrap, intParam } = require('./helpers');
 const suppliers = require('../modules/suppliers/suppliers.service');
 
 function registerSuppliersRoutes(r) {
+  r.get('/supplier-reports', authenticate, requirePermission('supplier_report:read'), wrap(async(req,res)=>res.json(await suppliers.reports(req.query, req.user))));
   r.get('/suppliers/dashboard', authenticate, requirePermission('supplier:read'), wrap(async (req,res)=>res.json(await suppliers.dashboard(req.user))));
   r.get('/suppliers/categories', authenticate, requirePermission('supplier:read'), wrap(async (req,res)=>res.json(await suppliers.categories(req.user))));
   r.get('/suppliers', authenticate, requirePermission('supplier:read'), wrap(async (req,res)=>res.json(await suppliers.listSuppliers(req.query, req.user))));
