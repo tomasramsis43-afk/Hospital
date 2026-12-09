@@ -285,5 +285,9 @@
   "إلغاء": "Cancel",
   "الكل": "All",
   "تم تقديم الطلب، بانتظار اعتماد مسؤول آخر": "Request submitted, awaiting approval by another manager",
-  "نوع الطلب": "Request type"
+  "نوع الطلب": "Request type",
+  "الموظفون": "Employees",
+  "الورديات": "Shifts",
+  "الرواتب": "Payroll",
+  "أقسام الموارد البشرية": "HR sections"
 }

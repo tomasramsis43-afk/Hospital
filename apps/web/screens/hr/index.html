@@ -58,6 +58,14 @@
     .roster td.leave { background: var(--color-danger-soft); color: var(--color-danger); font-size: .8rem; }
     .roster tr.cover td { background: var(--color-surface-soft); font-size: .8rem; }
     .roster .low { color: var(--color-danger); font-weight: 800; }
+    [hidden] { display: none !important; }
+    .hr-tabs { display: flex; inline-size: 100%; margin-block-end: var(--space-4); padding: 3px; border-radius: 10px; }
+    .hr-tabs button { flex: 1; padding: 8px 12px; font-size: 14px; font-weight: 600; }
+    .hr-tabs .count { margin-inline-start: 6px; padding: 0 7px; border-radius: 999px; font-size: 12px; font-variant-numeric: tabular-nums; background: var(--color-warning-soft); color: var(--color-warning); }
+    .hr-tabs .count:empty { display: none; }
+    .section-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
+    .section-bar h2 { margin: 0; }
+    #newEmpBox { margin-block: var(--space-4); padding: var(--space-4); border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-surface-soft); }
     .tpl-row { display: flex; gap: 10px; align-items: center; padding: 4px 0; flex-wrap: wrap; }
   </style>
 </head>
@@ -66,9 +74,21 @@
     <main class="main-content">
       <div class="page-content">
         <p class="msg" id="msg" role="status"></p>
-        <div class="hr-grid">
+        <nav class="segmented hr-tabs" id="hrTabs" role="tablist" aria-label="أقسام الموارد البشرية">
+          <button type="button" role="tab" data-tab="employees" aria-selected="true">الموظفون</button>
+          <button type="button" role="tab" data-tab="leaves" aria-selected="false">الإجازات<span class="count" id="cntLeaves"></span></button>
+          <button type="button" role="tab" data-tab="shifts" aria-selected="false">الورديات</button>
+          <button type="button" role="tab" data-tab="payroll" aria-selected="false">الرواتب</button>
+          <button type="button" role="tab" data-tab="loans" aria-selected="false">السلف والقروض<span class="count" id="cntLoans"></span></button>
+        </nav>
+        <div class="hr-grid" data-section="employees">
           <section class="panel">
-            <h2>موظف جديد</h2>
+            <div class="section-bar">
+              <h2>الموظفون</h2>
+              <button class="btn btn-primary" type="button" id="toggleNewEmp" aria-expanded="false" aria-controls="newEmpBox">موظف جديد</button>
+            </div>
+            <div id="newEmpBox" hidden>
+            <h3 style="margin:0 0 12px">موظف جديد</h3>
             <form id="empForm" class="stack">
               <div class="row">
                 <div class="field"><label>الكود</label><input id="code" maxlength="40" placeholder="يُولَّد تلقائياً" /></div>
@@ -88,7 +108,7 @@
               <button class="btn btn-primary" type="submit">حفظ الموظف</button>
             </form>
             <p class="muted" style="margin-top:8px">لا يشترط ربط الموظف بحساب دخول على النظام. اختيار فئة «الأطباء» يُفعِّل الطبيب من هنا ويظهرون في الاستقبال وجداول العيادات.</p>
-            <h3 style="margin-top:20px">قائمة الموظفين</h3>
+            </div>
             <div class="employee-filters" role="search" aria-label="بحث وتصفية الموظفين">
               <div class="field search"><label for="empSearch">بحث بالاسم أو الكود أو الهاتف أو التخصص</label><input id="empSearch" type="search" autocomplete="off" placeholder="اكتب اسمًا أو كودًا أو تخصصًا…" /></div>
               <div class="field"><label for="empDepartmentFilter">القسم</label><select id="empDepartmentFilter"><option value="">كل الأقسام</option></select></div>
@@ -101,7 +121,7 @@
             <div id="empList" class="muted">جارٍ التحميل…</div>
           </section>
         </div>
-        <section class="panel" id="employeeFilePanel" style="display:none">
+        <section class="panel" id="employeeFilePanel" data-section="employees" style="display:none">
           <div class="row" style="justify-content:space-between;align-items:center">
             <h2 id="employeeFileTitle" style="margin:0">ملف الموظف</h2>
             <button class="btn" type="button" id="closeEmployeeFile">إغلاق</button>
@@ -175,7 +195,7 @@
             </div>
           </div>
         </section>
-        <section class="panel" id="leavePanel">
+        <section class="panel" id="leavePanel" data-section="leaves" hidden>
           <h2>الإجازات</h2>
           <p class="muted" style="margin:6px 0 0">تُسجَّل هنا لأي موظف، وبعد الاعتماد تظهر في الحضور. السنوية والعارضة تُخصم من الرصيد، والمرضية والوضع بمرتب، وبدون مرتب تُحسب غياباً في الراتب.</p>
           <p class="msg error" id="leaveErr" role="alert"></p>
@@ -196,7 +216,7 @@
           </div>
           <div id="leaveList" class="muted">جارٍ التحميل…</div>
         </section>
-        <section class="panel" id="shiftPanel">
+        <section class="panel" id="shiftPanel" data-section="shifts" hidden>
           <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
             <h2 style="margin:0">جدول الورديات <small class="muted" id="shRange"></small></h2>
             <div class="row" style="gap:6px">
@@ -223,7 +243,7 @@
           </div>
           <div id="rosterBox" class="muted">جارٍ التحميل…</div>
         </section>
-        <section class="panel">
+        <section class="panel" data-section="payroll" hidden>
           <h2>مسير الرواتب</h2>
           <div class="row" style="margin-bottom:12px">
             <div class="field"><label>سنة</label><input id="py" type="number" min="2020" max="2100" /></div>
@@ -244,7 +264,7 @@
           <div id="payList" class="muted">—</div>
           <div id="payDetail" style="margin-top:12px"></div>
         </section>
-        <section class="panel" id="loanPanel">
+        <section class="panel" id="loanPanel" data-section="loans" hidden>
           <h2>السلف والقروض</h2>
           <p class="muted">السلفة تُخصم مرة واحدة من راتب الشهر المحدد، والقرض على أقساط شهرية. يعتمد الطلب شخص غير مقدمه، ويصرفه المسؤول المالي من الخزينة الرئيسية أو البنك، ثم يخصم المسير القسط تلقائيًا بما لا يتجاوز صافي الراتب.</p>
           <form id="loanForm" class="row" style="margin-bottom:12px">
@@ -435,6 +455,7 @@
     $('lvEmp').addEventListener('change', showLeaveBalance);
     $('lvFrom').addEventListener('change', () => { if (!$('lvTo').value || $('lvTo').value < $('lvFrom').value) $('lvTo').value = $('lvFrom').value; showLeaveBalance(); });
     async function loadLeaves() {
+      loadTabCounts().catch(() => {});
       const box = $('leaveList');
       const st = $('lvStatus').value;
       const list = await api('/hr/leaves' + (st ? '?status=' + st : ''));
@@ -971,6 +992,7 @@
       catch (e) { msg(e.message, true); }
     }
     async function loadLoans() {
+      loadTabCounts().catch(() => {});
       const box = $('loanList');
       const status = $('loanFilter').value;
       let list;
@@ -1050,6 +1072,46 @@
       } catch (e) { msg(e.message, true); }
     });
 
+
+    // One task at a time: the tab bar shows one section and keeps it in the address (#leaves) for reloads and links.
+    const TABS = ['employees', 'leaves', 'shifts', 'payroll', 'loans'];
+    function showTab(tab, focus) {
+      if (!TABS.includes(tab)) tab = 'employees';
+      document.querySelectorAll('#hrTabs [role="tab"]').forEach((b) => {
+        const on = b.dataset.tab === tab;
+        b.setAttribute('aria-selected', String(on));
+        b.tabIndex = on ? 0 : -1;
+        if (on && focus) b.focus();
+      });
+      document.querySelectorAll('[data-section]').forEach((el) => { el.hidden = el.dataset.section !== tab; });
+      if (location.hash.slice(1) !== tab) history.replaceState(null, '', '#' + tab);
+    }
+    $('hrTabs').addEventListener('click', (e) => { const b = e.target.closest('[role="tab"]'); if (b) showTab(b.dataset.tab); });
+    $('hrTabs').addEventListener('keydown', (e) => {
+      const i = TABS.indexOf(document.activeElement?.dataset?.tab);
+      if (i < 0) return;
+      const step = { ArrowLeft: 1, ArrowRight: -1, Home: -i, End: TABS.length - 1 - i }[e.key];
+      if (step === undefined) return;
+      e.preventDefault();
+      const dir = document.dir === 'rtl' || ['Home', 'End'].includes(e.key) ? 1 : -1;
+      showTab(TABS[(i + step * dir + TABS.length) % TABS.length], true);
+    });
+    window.addEventListener('hashchange', () => showTab(location.hash.slice(1)));
+    // Opening an employee file from anywhere brings its section forward.
+    new MutationObserver(() => { if ($('employeeFilePanel').style.display !== 'none') showTab('employees'); })
+      .observe($('employeeFilePanel'), { attributes: true, attributeFilter: ['style'] });
+    $('toggleNewEmp').addEventListener('click', () => {
+      const open = $('newEmpBox').hidden;
+      $('newEmpBox').hidden = !open;
+      $('toggleNewEmp').setAttribute('aria-expanded', String(open));
+      if (open) $('name').focus();
+    });
+    async function loadTabCounts() {
+      const [lv, ln] = await Promise.all([api('/hr/leaves?status=pending').catch(() => []), api('/hr/loans?status=pending').catch(() => [])]);
+      $('cntLeaves').textContent = lv.length || '';
+      $('cntLoans').textContent = ln.length || '';
+    }
+    showTab(location.hash.slice(1));
 
     i18n.ready.then(async () => {
       if (typeof initTheme === 'function') initTheme(null);
