@@ -13,6 +13,7 @@ const employeeFiles = require('../modules/hr/employee-files.service');
 const leaves = require('../modules/hr/leaves.service');
 const payrollAdjustments = require('../modules/hr/payroll-adjustments.service');
 const loans = require('../modules/hr/loans.service');
+const overtime = require('../modules/hr/overtime.service');
 const shifts = require('../modules/hr/shifts.service');
 const organization = require('../modules/organization/organization.service');
 const approvals = require('../modules/approvals/approval.service');
@@ -210,6 +211,18 @@ function registerAdminRoutes(r) {
   }));
   r.delete('/hr/payroll-adjustments/:id', authenticate, requirePermission('hr:manage'), intParam, wrap(async (req, res) => {
     res.json(await payrollAdjustments.voidAdjustment(req.params.id, req.user));
+  }));
+  r.get('/hr/overtime', authenticate, requirePermission('hr:read'), wrap(async (req, res) => {
+    res.json(await overtime.calculate({ year: req.query.year, month: req.query.month }, req.user));
+  }));
+  r.post('/hr/overtime/apply', authenticate, requirePermission('hr:manage'), wrap(async (req, res) => {
+    res.json(await overtime.apply(req.body || {}, req.user));
+  }));
+  r.get('/hr/overtime/rules', authenticate, requirePermission('hr:read'), wrap(async (req, res) => {
+    res.json(await overtime.getRules(req.user));
+  }));
+  r.put('/hr/overtime/rules', authenticate, requirePermission('hr:manage'), wrap(async (req, res) => {
+    res.json(await overtime.updateRules(req.body || {}, req.user));
   }));
   r.get('/hr/loans', authenticate, requirePermission('hr:read'), wrap(async (req, res) => {
     res.json(await loans.listLoans(req.user, { status: req.query.status || null, employeeId: req.query.employeeId || null }));

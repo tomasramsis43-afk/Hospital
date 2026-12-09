@@ -975,5 +975,12 @@
   "{0} غير صالح (YYYY-MM-DD)": "{0} is invalid (YYYY-MM-DD)",
   "صرف أتعاب فريق طبي": "Medical team fee payment",
   "المبلغ المدفوع غير صالح": "Invalid paid amount",
-  "المبلغ المدفوع لا يزيد عن إجمالي الفاتورة": "The paid amount cannot exceed the invoice total"
+  "المبلغ المدفوع لا يزيد عن إجمالي الفاتورة": "The paid amount cannot exceed the invoice total",
+  "اختر موظفاً واحداً على الأقل": "Choose at least one employee",
+  "معامل الأجر بين 1 و 5": "The pay rate must be between 1 and 5",
+  "وقت غير صالح": "Invalid time",
+  "ساعات الشهر غير صالحة": "Invalid monthly hours",
+  "ساعات اليوم غير صالحة": "Invalid day hours",
+  "الحد الأدنى بالدقائق بين 0 و 240": "The minimum must be between 0 and 240 minutes",
+  "ساعات إضافية من الحضور: {0} ساعة في {1} يوم": "Overtime from attendance: {0} hours on {1} day(s)"
 }

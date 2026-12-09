@@ -67,6 +67,17 @@
     .section-bar h2 { margin: 0; }
     #newEmpBox { margin-block: var(--space-4); padding: var(--space-4); border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-surface-soft); }
     .tpl-row { display: flex; gap: 10px; align-items: center; padding: 4px 0; flex-wrap: wrap; }
+    .ot-bar { gap: 8px; margin-bottom: 10px; }
+    .ot-rules { gap: 10px; align-items: end; padding: 12px; margin-bottom: 12px; border: 1px solid var(--color-border); border-radius: 10px; }
+    .ot-rules .field { flex: 0 1 150px; }
+    .ot-check { display: flex; gap: 6px; align-items: center; font-size: 0.85rem; }
+    .ot-num { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .ot-flag { display: inline-block; font-size: 0.75rem; font-weight: 600; padding: 1px 8px; border-radius: 999px; margin-inline-start: 6px; }
+    .ot-flag.warn { background: var(--color-warning-soft); color: var(--color-warning); }
+    .ot-flag.ok { background: var(--color-success-soft); color: var(--color-success); }
+    .ot-days { font-size: 0.8rem; color: var(--color-text-muted); }
+    .ot-days summary { cursor: pointer; }
+    .ot-days ul { margin: 4px 0 0; padding-inline-start: 18px; }
   </style>
 </head>
 <body>
@@ -251,6 +262,26 @@
             <div class="field"><label>أيام العمل</label><input id="pwd" type="number" min="1" max="31" value="30" /></div>
             <button class="btn btn-primary" type="button" id="genPay">توليد مسير</button>
           </div>
+          <h3>الساعات الإضافية من الحضور</h3>
+          <p class="muted">تُحسب من البصمة مقارنةً بجدول النوبات: الدقائق بعد نهاية النوبة، ويوم بلا نوبة في شهر له جدول يُحسب يوم راحة. راجعها ثم اعتمدها لتدخل المسير كبند ساعات إضافية.</p>
+          <div class="row ot-bar">
+            <button class="btn" type="button" id="otCalc">حساب للفترة</button>
+            <button class="btn btn-primary" type="button" id="otApply" disabled>اعتماد المحدد</button>
+            <button class="btn btn-ghost" type="button" id="otRulesToggle" aria-expanded="false" aria-controls="otRules">قواعد الحساب</button>
+          </div>
+          <form id="otRules" class="row ot-rules" hidden>
+            <div class="field"><label for="otDay">معامل النهار</label><input id="otDay" type="number" step="0.05" min="1" max="5" /></div>
+            <div class="field"><label for="otNight">معامل الليل</label><input id="otNight" type="number" step="0.05" min="1" max="5" /></div>
+            <div class="field"><label for="otRest">معامل يوم الراحة</label><input id="otRest" type="number" step="0.05" min="1" max="5" /></div>
+            <div class="field"><label for="otNightStart">بداية الليل</label><input id="otNightStart" type="time" /></div>
+            <div class="field"><label for="otNightEnd">نهاية الليل</label><input id="otNightEnd" type="time" /></div>
+            <div class="field"><label for="otMonthly">ساعات الشهر</label><input id="otMonthly" type="number" min="1" max="400" /></div>
+            <div class="field"><label for="otDayHours">ساعات اليوم بلا جدول</label><input id="otDayHours" type="number" step="0.5" min="1" max="24" /></div>
+            <div class="field"><label for="otMin">أقل مدة تُحتسب (دقيقة)</label><input id="otMin" type="number" min="0" max="240" /></div>
+            <label class="ot-check"><input id="otEarly" type="checkbox" /> احتساب الحضور قبل بداية النوبة</label>
+            <button class="btn" type="submit">حفظ القواعد</button>
+          </form>
+          <div id="otList" class="muted" style="margin-bottom:16px">اختر السنة والشهر ثم اضغط حساب للفترة.</div>
           <h3>بنود الأجر المتغير للفترة</h3>
           <p class="muted">بدل وحافز وساعات إضافية تُضاف للراتب، والجزاء يُخصم منه. التأمينات تُحسب على الأساسي فقط، والضريبة على الصافي المستحق. تُغلق البنود عند اعتماد المسير.</p>
           <form id="adjForm" class="row" style="margin-bottom:12px">
@@ -940,7 +971,7 @@
       const tb = document.createElement('tbody');
       for (const a of data.items) {
         const tr = document.createElement('tr');
-        tr.innerHTML = html`<td>${a.fullName}</td><td>${a.kindLabel}</td><td>${a.isDeduction ? '−' : '+'}${Number(a.amount).toFixed(2)}</td><td>${a.note || ''}</td>`;
+        tr.innerHTML = html`<td>${a.fullName}</td><td>${a.kindLabel}${raw(a.source === 'attendance' ? html`<span class="ot-flag ok">${'من الحضور'}</span>` : '')}</td><td>${a.isDeduction ? '−' : '+'}${Number(a.amount).toFixed(2)}</td><td>${a.note || ''}</td>`;
         const td = document.createElement('td');
         if (!data.locked) {
           const del = document.createElement('button');
@@ -983,6 +1014,96 @@
     $('py').addEventListener('change', () => loadAdjustments().catch(() => {}));
     $('pm').addEventListener('change', () => loadAdjustments().catch(() => {}));
     loadAdjustmentForm();
+
+    // ---- Overtime from attendance ----
+    const mins = (n) => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
+    let otData = null;
+    function otPeriod() {
+      const year = Number($('py').value); const month = Number($('pm').value);
+      if (!year || !month) throw new Error('اختر السنة والشهر أولًا');
+      return { year, month };
+    }
+    function renderOvertime() {
+      const box = $('otList');
+      const d = otData;
+      $('otApply').disabled = true;
+      if (!d.employees.length) { box.textContent = 'لا ساعات إضافية مسجلة بالحضور في هذه الفترة'; return; }
+      const table = document.createElement('table');
+      table.innerHTML = html`<thead><tr><th><input type="checkbox" id="otAll" aria-label="${'تحديد الكل'}" ${d.locked ? 'disabled' : ''}/></th>
+        <th>${'الموظف'}</th><th class="ot-num">${'نهار'}</th><th class="ot-num">${'ليل'}</th><th class="ot-num">${'يوم راحة'}</th>
+        <th class="ot-num">${'أجر الساعة'}</th><th class="ot-num">${'المبلغ المحسوب'}</th><th class="ot-num">${'المعتمد'}</th></tr></thead>`;
+      const tb = document.createElement('tbody');
+      for (const e of d.employees) {
+        const tr = document.createElement('tr');
+        const changed = !e.applied || Math.abs(e.applied.amount - e.amount) > 0.001;
+        const flags = [
+          e.missingCheckout.length ? html`<span class="ot-flag warn">${`بدون انصراف: ${e.missingCheckout.length} يوم`}</span>` : '',
+          e.manualOvertime ? html`<span class="ot-flag warn">${`ساعات إضافية يدوية ${fmt(e.manualOvertime)}`}</span>` : '',
+          e.applied && !changed ? html`<span class="ot-flag ok">${'معتمد'}</span>` : ''
+        ].join('');
+        const shiftLabel = (x) => (x.restDay ? html`${'يوم راحة'}` : x.shift ? html`<span translate="no">${x.shift.name}</span> <bdi dir="ltr">${x.shift.start}–${x.shift.end}</bdi>` : html`${'بدون جدول'}`);
+        const days = e.days.map((x) => html`<li><bdi>${x.date}</bdi> · ${raw(shiftLabel(x))} · ${'عمل'} <bdi>${mins(x.workedMin)}</bdi> · ${'إضافي'} <bdi>${mins(x.overtimeMin)}</bdi></li>`).join('');
+        tr.innerHTML = html`<td><input type="checkbox" class="ot-pick" value="${e.employeeId}" aria-label="${e.fullName}" ${d.locked ? 'disabled' : ''} ${changed && !d.locked && (e.amount > 0 || e.applied) ? 'checked' : ''}/></td>
+          <td><strong translate="no">${e.fullName}</strong> <span class="muted">${e.employeeCode || ''}</span>${raw(flags)}
+            ${raw(days ? html`<details class="ot-days"><summary>${`أيام إضافي: ${e.days.length}`}</summary><ul>${raw(days)}</ul></details>` : '')}</td>
+          <td class="ot-num">${mins(e.dayMin)}</td><td class="ot-num">${mins(e.nightMin)}</td><td class="ot-num">${mins(e.restMin)}</td>
+          <td class="ot-num">${e.hourly != null ? fmt(e.hourly) : '—'}</td><td class="ot-num"><strong>${fmt(e.amount)}</strong></td>
+          <td class="ot-num">${e.applied ? fmt(e.applied.amount) : '—'}</td>`;
+        tb.append(tr);
+      }
+      table.append(tb);
+      const note = document.createElement('p');
+      note.className = 'muted';
+      const r = d.rules;
+      note.textContent = d.locked ? 'مسير هذه الفترة معتمد، لا يمكن تعديل الساعات الإضافية.'
+        : `النهار ×${r.dayRate} · الليل (${r.nightStart}–${r.nightEnd}) ×${r.nightRate} · يوم الراحة ×${r.restDayRate} · أجر الساعة = الأساسي ÷ ${r.monthlyHours}`;
+      box.replaceChildren(table, note);
+      const sync = () => { $('otApply').disabled = d.locked || !box.querySelector('.ot-pick:checked'); };
+      box.querySelector('#otAll').addEventListener('change', (ev) => { box.querySelectorAll('.ot-pick:not(:disabled)').forEach((c) => { c.checked = ev.target.checked; }); sync(); });
+      box.querySelectorAll('.ot-pick').forEach((c) => c.addEventListener('change', sync));
+      sync();
+    }
+    async function loadOvertime() {
+      const { year, month } = otPeriod();
+      $('otList').textContent = '…';
+      otData = await api(`/hr/overtime?year=${year}&month=${month}`);
+      renderOvertime();
+    }
+    $('otCalc').addEventListener('click', () => loadOvertime().catch((e) => msg(e.message, true)));
+    $('otApply').addEventListener('click', async () => {
+      const ids = [...document.querySelectorAll('#otList .ot-pick:checked')].map((c) => Number(c.value));
+      if (!ids.length) return;
+      $('otApply').disabled = true;
+      try {
+        const { year, month } = otPeriod();
+        const r = await api('/hr/overtime/apply', { year, month, employeeIds: ids });
+        const total = r.results.reduce((s, x) => s + x.amount, 0);
+        msg(`اعتُمدت الساعات الإضافية لـ ${ids.length} موظف بإجمالي ${fmt(total)} ج.م`);
+        await Promise.all([loadOvertime(), loadAdjustments()]);
+      } catch (e) { msg(e.message, true); $('otApply').disabled = false; }
+    });
+    const OT_FIELDS = { otDay: 'dayRate', otNight: 'nightRate', otRest: 'restDayRate', otNightStart: 'nightStart', otNightEnd: 'nightEnd', otMonthly: 'monthlyHours', otDayHours: 'defaultDayHours', otMin: 'minMinutes' };
+    $('otRulesToggle').addEventListener('click', async () => {
+      const open = $('otRules').hidden;
+      $('otRules').hidden = !open;
+      $('otRulesToggle').setAttribute('aria-expanded', String(open));
+      if (!open) return;
+      try {
+        const r = await api('/hr/overtime/rules');
+        for (const [id, k] of Object.entries(OT_FIELDS)) $(id).value = r[k];
+        $('otEarly').checked = r.countEarlyArrival;
+      } catch (e) { msg(e.message, true); }
+    });
+    $('otRules').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const body = { countEarlyArrival: $('otEarly').checked };
+      for (const [id, k] of Object.entries(OT_FIELDS)) body[k] = ['nightStart', 'nightEnd'].includes(k) ? $(id).value : Number($(id).value);
+      try {
+        await api('/hr/overtime/rules', body, { method: 'PUT' });
+        msg('تم حفظ قواعد الساعات الإضافية');
+        if (otData) await loadOvertime();
+      } catch (e) { msg(e.message, true); }
+    });
 
     // ---- Advances and loans ----
     const fmt = (n) => Number(n).toFixed(2);

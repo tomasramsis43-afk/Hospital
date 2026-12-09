@@ -20,7 +20,8 @@ function mapAdj(r) {
   return {
     id: Number(r.id), employeeId: r.employee_id, employeeCode: r.employee_code, fullName: r.full_name,
     year: r.period_year, month: r.period_month, kind: r.kind, kindLabel: KINDS[r.kind] || r.kind,
-    isDeduction: r.kind === 'penalty', amount: Number(r.amount), note: r.note, createdAt: r.created_at
+    isDeduction: r.kind === 'penalty', amount: Number(r.amount), note: r.note, createdAt: r.created_at,
+    source: r.source || 'manual'
   };
 }
 
