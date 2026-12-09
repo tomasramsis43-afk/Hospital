@@ -121,6 +121,9 @@ function registerQualityRoutes(r) {
   r.get('/reports/management', authenticate, requirePermission('report:financial'), wrap(async (req, res) => {
     res.json(await management.managementDashboard(String(req.query.period || 'day'), req.user));
   }));
+  r.get('/reports/group', authenticate, requirePermission('report:financial'), wrap(async (req, res) => {
+    res.json(await management.groupDashboard(String(req.query.period || 'day'), req.user));
+  }));
 
   r.get('/reports/dashboard', authenticate, requireAnyPermission('report:financial', 'report:operational'), wrap(async (req, res) => {
     res.json(await reports.dashboard(req.user));
