@@ -1,0 +1,60 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ApiError } from './legacy';
+
+/**
+ * Runs `load` on mount and again whenever `key` changes (pass the filters it depends on, e.g.
+ * `${status}|${q}`); `reload()` runs it on demand. Only the latest call's result is kept.
+ */
+export function useLoad<T>(load: () => Promise<T>, key: string = '') {
+  const [data, setData] = useState<T | undefined>(undefined);
+  const [error, setError] = useState<ApiError | null>(null);
+  const [loading, setLoading] = useState(true);
+  const loadRef = useRef(load);
+  const seq = useRef(0);
+  useEffect(() => { loadRef.current = load; });
+
+  const reload = useCallback(async () => {
+    const id = ++seq.current;
+    setLoading(true);
+    try {
+      const out = await loadRef.current();
+      if (id === seq.current) { setData(out); setError(null); }
+    } catch (e) {
+      if (id === seq.current) setError(e as ApiError);
+    } finally {
+      if (id === seq.current) setLoading(false);
+    }
+  }, []);
+
+  // Started from a microtask so the effect itself sets no state (react-hooks/set-state-in-effect).
+  useEffect(() => { void Promise.resolve().then(reload); }, [reload, key]);
+  return { data, error, loading, reload, setData };
+}
+
+/** Re-run `fn` when another desk changes something under these live topics (live.js, SSE). */
+export function useLive(topics: string | string[], fn: () => void) {
+  const ref = useRef(fn);
+  useEffect(() => { ref.current = fn; });
+  const key = Array.isArray(topics) ? topics.join(',') : topics;
+  useEffect(() => {
+    const live = window.live;
+    if (!live) return undefined;
+    const list = key.split(',');
+    const handler = () => ref.current();
+    live.on(list, handler);
+    return () => live.off(list, handler);
+  }, [key]);
+}
+
+/** Wraps an async action: busy flag for the button, error toast, no double submit. */
+export function useAction() {
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const run = useCallback(async (fn: () => Promise<unknown>) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    try { await fn(); } catch (e) { window.toast?.error((e as Error).message); } finally { busyRef.current = false; setBusy(false); }
+  }, []);
+  return { busy, run };
+}

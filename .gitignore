@@ -13,3 +13,6 @@ data/import/*
 *.pfx
 id_rsa*
 .claude/settings.local.json
+
+# React build output (npm run build:web)
+apps/web-react/dist/

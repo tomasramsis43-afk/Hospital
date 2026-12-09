@@ -18,5 +18,7 @@
  "مراحل": "stages",
  "مسارات الاعتماد": "Approval workflows",
  "ملاحظة (اختياري)": "Note (optional)",
- "ملاحظة الإجراء": "Action note"
+ "ملاحظة الإجراء": "Action note",
+ "الاعتمادات": "Approvals",
+ "تحديث": "Refresh"
 }

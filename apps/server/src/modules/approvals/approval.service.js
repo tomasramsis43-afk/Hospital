@@ -70,7 +70,7 @@ async function listRequests(user, { status, limit = 100 } = {}) {
   return withUserContext(user, async (client) => {
     const params = [branchOf(user), Math.min(Math.max(Number(limit) || 100, 1), 300)]; const where = ['r.branch_id=$1'];
     if (status) { params.push(status); where.push(`r.status=$${params.length}`); }
-    const { rows } = await client.query(`SELECT r,w.code workflow_code,
+    const { rows } = await client.query(`SELECT r.*,w.code workflow_code,
       (SELECT s.required_role_code FROM approval_steps s WHERE s.workflow_id=r.workflow_id AND s.step_no=r.current_step_no) required_role_code,
       (SELECT s.required_permission_code FROM approval_steps s WHERE s.workflow_id=r.workflow_id AND s.step_no=r.current_step_no) required_permission_code,
       (SELECT s.min_amount FROM approval_steps s WHERE s.workflow_id=r.workflow_id AND s.step_no=r.current_step_no) min_amount,

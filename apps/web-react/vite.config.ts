@@ -17,10 +17,13 @@ export default defineConfig(({ command }) => ({
     port: 5173,
     // shared design tokens live in apps/web/assets/css
     fs: { allow: [join(root, '../..')] },
-    proxy: { '/api': 'http://localhost:3000' }
+    // the page shell (legacy CSS/JS, translations, service worker) comes from the Express server
+    proxy: Object.fromEntries(['/api', '/assets', '/i18n', '/sw.js'].map((p) => [p, 'http://localhost:3000']))
   },
   build: {
     outDir: 'dist',
+    // /assets/ belongs to the legacy shell (apps/web/assets); React bundles go elsewhere
+    assetsDir: 'react-assets',
     emptyOutDir: true,
     sourcemap: true,
     rollupOptions: {

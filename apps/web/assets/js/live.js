@@ -88,6 +88,9 @@ window.live = (() => {
       queueMicrotask(connect);
       return fn;
     },
+    off(topics, fn) {
+      for (const t of [].concat(topics)) handlers.get(t)?.delete(fn);
+    },
     get connected() { return connected; }
   };
 })();

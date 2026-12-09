@@ -78,7 +78,12 @@ function createApp() {
     return res.type('text/yaml').sendFile(path.join(__dirname, '../../../docs/api/openapi.yaml'));
   });
 
-  // Web screens
+  // Web screens. A screen built in React (apps/web-react/dist, from `npm run build:web`) is served
+  // in place of the legacy one at the same URL; the legacy page shell (assets, i18n, sw.js) still
+  // comes from apps/web. LEGACY_UI=true serves only the legacy screens, without a redeploy.
+  if (process.env.LEGACY_UI !== 'true') {
+    app.use(express.static(path.join(__dirname, '../../web-react/dist'), { index: 'index.html' }));
+  }
   app.use(express.static(path.join(__dirname, '../../web')));
   app.get('/', (req, res) => res.redirect('/screens/login/'));
 
