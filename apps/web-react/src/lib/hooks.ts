@@ -63,3 +63,16 @@ export function useAction() {
 export function useListNav<E extends HTMLElement>(ref: RefObject<E | null>, key: unknown) {
   useEffect(() => { window.ui?.listNav(ref.current); }, [ref, key]);
 }
+
+/**
+ * Key-based translation (ar.json / en.json via i18n.t) for screens whose copy lives under keys
+ * such as `or.schedule`. Re-renders once the dictionary has loaded.
+ */
+export function useT() {
+  const [, setReady] = useState(false);
+  useEffect(() => { void window.i18n?.ready.then(() => setReady(true)); }, []);
+  return useCallback((key: string, vars?: Record<string, string | number>) => {
+    const i18n = window.i18n as (Window['i18n'] & { t(k: string, v?: Record<string, string | number>): string }) | undefined;
+    return i18n ? i18n.t(key, vars) : key;
+  }, []);
+}

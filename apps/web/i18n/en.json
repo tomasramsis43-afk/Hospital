@@ -102,6 +102,7 @@
   "error.CONFLICT": "This conflicts with an existing record or its current state",
   "error.NOT_FOUND": "Not found",
   "error.INTERNAL_ERROR": "Internal error",
+  "or.title": "Operating rooms",
   "or.schedule": "Surgery schedule",
   "or.day": "Day (leave empty for all upcoming and ongoing cases)",
   "or.noCases": "No surgeries",
