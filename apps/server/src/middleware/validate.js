@@ -19,7 +19,9 @@ const invoiceItem = z.object({
   // unitPrice: variable and open-price services only; doctor and note: open-price only (the server re-checks)
   unitPrice: optional(money),
   priceDoctor: optional(z.string().regex(/^(user|employee):\d+$/)),
-  priceNote: optional(text(300))
+  priceNote: optional(text(300)),
+  doctorEmployeeId: optional(id),
+  doctorWaived: z.boolean().optional()
 });
 const clearable = (schema) => z.union([z.literal(''), schema]).optional();
 const roles = z.array(z.string().max(40)).max(10);
@@ -247,7 +249,15 @@ const schemas = {
   cashboxExpense: z.object({
     amount: money, beneficiary: text(200), reason: text(500), expenseAccount: optional(text(20)),
     doctorEmployeeId: optional(id),
+    providerId: optional(id),
     attachment: optional(z.object({ name: text(200), type: text(60), data: z.string().min(1).max(960000) }))
+  }),
+  erPaymentRequest: z.object({ doctorEmployeeId: optional(id) }),
+  serviceProviders: z.object({ providers: z.array(z.object({ name: text(160), cost: moneyOrZero })).max(20) }),
+  itemProvider: z.object({ providerId: id }),
+  itemTerms: z.object({
+    providerId: optional(id), cost: optional(moneyOrZero), shareType: optional(z.enum(['percent', 'fixed'])),
+    shareValue: optional(z.coerce.number().min(0).max(10000000)), doctorEmployeeId: optional(id), reason: text(300)
   }),
   doctorShares: z.object({
     defaultPercent: z.preprocess((v) => (v === '' || v === undefined ? null : v), z.coerce.number().min(0).max(100).nullable()),
@@ -336,6 +346,7 @@ const schemas = {
     quantity: z.coerce.number().int().min(1).max(999).default(1),
     chargeType: z.enum(['service', 'nursing', 'doctor_visit', 'medication', 'supply', 'lab', 'radiology', 'surgery']).default('service'),
     unitPrice: optional(money),
+    doctorWaived: z.boolean().optional(),
     note: optional(text(300))
   }),
   discharge: z.object({ reason: optional(text(500)), type: optional(z.enum(['discharge', 'transfer'])) }),

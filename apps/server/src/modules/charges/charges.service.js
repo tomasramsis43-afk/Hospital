@@ -29,7 +29,10 @@ const rowToCharge = (r) => ({
   chargeDate: r.charge_date, note: r.note, invoiceId: r.invoice_id, createdAt: r.created_at
 });
 
-const toItem = (serviceId, quantity, unitPrice) => ({ serviceId, quantity, ...(unitPrice ? { unitPrice: String(unitPrice) } : {}) });
+const toItem = (serviceId, quantity, unitPrice, doctorWaived, doctorEmployeeId) => ({
+  serviceId, quantity, doctorWaived: Boolean(doctorWaived),
+  ...(unitPrice ? { unitPrice: String(unitPrice) } : {}), ...(doctorEmployeeId ? { doctorEmployeeId } : {})
+});
 
 // scope = { erTicketId } | { admissionId }
 const scopeColumn = (scope) => (scope.erTicketId ? 'er_ticket_id' : 'admission_id');
@@ -51,7 +54,7 @@ async function loadScope(client, scope, user, forUpdate = false) {
   return { ...rows[0], kind: 'adm', invoiceId: rows[0].final_invoice_id };
 }
 
-async function addCharge(scope, { serviceId, quantity = 1, chargeType = 'service', note = null, unitPrice = null }, user) {
+async function addCharge(scope, { serviceId, quantity = 1, chargeType = 'service', note = null, unitPrice = null, doctorWaived = false }, user) {
   requireDb();
   if (!TYPES.includes(chargeType)) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'نوع الرسم غير معروف', 400, { fields: ['chargeType'] });
@@ -74,10 +77,10 @@ async function addCharge(scope, { serviceId, quantity = 1, chargeType = 'service
     }
     const { rows } = await client.query(
       `INSERT INTO encounter_charges (branch_id, patient_id, er_ticket_id, admission_id, service_id, quantity,
-         charge_type, note, created_by, unit_price)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+         charge_type, note, created_by, unit_price, doctor_waived)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
       [branchOf(user), target.patient_id, scope.erTicketId || null, scope.admissionId || null,
-        serviceId, qty, chargeType, note, userId(user), unitPrice || null]);
+        serviceId, qty, chargeType, note, userId(user), unitPrice || null, Boolean(doctorWaived)]);
     const { category, code, name_ar: name } = svc.rows[0];
     if (scope.admissionId && ['lab', 'radiology'].includes(category)) {
       await client.query(
@@ -132,14 +135,14 @@ async function accrueDaily(admissionId, user) {
 }
 
 /** Build the invoice (payment request to the cashier) from all uninvoiced charges. */
-async function requestPayment(scope, user) {
+async function requestPayment(scope, user, { doctorEmployeeId = null } = {}) {
   requireDb();
   const pool = getPool();
   const col = scope.erTicketId ? 'er_tickets' : 'admissions';
   const flag = scope.erTicketId ? 'payment_requested_at' : 'final_invoice_requested_at';
   const link = scope.erTicketId ? 'invoice_id' : 'final_invoice_id';
   if (scope.admissionId) await accrueDaily(scope.admissionId, user);
-  if (scope.erTicketId) return requestErBatch(scope.erTicketId, user);
+  if (scope.erTicketId) return requestErBatch(scope.erTicketId, user, doctorEmployeeId);
 
   // claim: only one request can pass
   const claim = await pool.query(
@@ -151,8 +154,8 @@ async function requestPayment(scope, user) {
   }
   try {
     const lines = await pool.query(
-      `SELECT service_id, unit_price, SUM(quantity)::int AS qty FROM encounter_charges
-        WHERE ${scopeColumn(scope)} = $1 AND invoice_id IS NULL AND branch_id = $2 GROUP BY service_id, unit_price`,
+      `SELECT service_id, unit_price, doctor_waived, SUM(quantity)::int AS qty FROM encounter_charges
+        WHERE ${scopeColumn(scope)} = $1 AND invoice_id IS NULL AND branch_id = $2 GROUP BY service_id, unit_price, doctor_waived`,
       [scopeId(scope), branchOf(user)]);
     if (!lines.rows.length) {
       throw new AppError(ErrorCodes.VALIDATION_ERROR, 'لا توجد رسوم لإرسالها للخزنة', 400, { fields: ['charges'] });
@@ -160,7 +163,7 @@ async function requestPayment(scope, user) {
     const invoice = await billing.createInvoice({
       visitId: claim.rows[0].visit_id || null,
       patientId: claim.rows[0].visit_id ? null : claim.rows[0].patient_id,
-      items: lines.rows.map((l) => toItem(l.service_id, l.qty, l.unit_price))
+      items: lines.rows.map((l) => toItem(l.service_id, l.qty, l.unit_price, l.doctor_waived))
     }, user);
     await withTransaction(async (client) => {
       await client.query(`UPDATE ${col} SET ${link} = $2 WHERE id = $1`, [scopeId(scope), invoice.id]);
@@ -180,7 +183,7 @@ async function requestPayment(scope, user) {
 }
 
 /** ER: invoice only the charges not yet invoiced. Repeatable; the cashier sees just the new batch. */
-async function requestErBatch(erTicketId, user) {
+async function requestErBatch(erTicketId, user, doctorEmployeeId) {
   const pool = getPool();
   const claim = await pool.query(
     `UPDATE er_tickets SET request_lock = true WHERE id = $1 AND branch_id = $2 AND request_lock = false
@@ -192,7 +195,7 @@ async function requestErBatch(erTicketId, user) {
   try {
     // snapshot the exact charge ids in this batch so a charge added meanwhile is never marked invoiced unbilled
     const pending = await pool.query(
-      `SELECT id, service_id, quantity, unit_price FROM encounter_charges
+      `SELECT id, service_id, quantity, unit_price, doctor_waived FROM encounter_charges
         WHERE er_ticket_id = $1 AND invoice_id IS NULL AND branch_id = $2 ORDER BY id`,
       [erTicketId, branchOf(user)]);
     if (!pending.rows.length) {
@@ -200,8 +203,8 @@ async function requestErBatch(erTicketId, user) {
     }
     const byLine = new Map();
     for (const c of pending.rows) {
-      const key = `${c.service_id}:${c.unit_price ?? ''}`;
-      const line = byLine.get(key) || toItem(c.service_id, 0, c.unit_price);
+      const key = `${c.service_id}:${c.unit_price ?? ''}:${c.doctor_waived}`;
+      const line = byLine.get(key) || toItem(c.service_id, 0, c.unit_price, c.doctor_waived, doctorEmployeeId);
       line.quantity += c.quantity;
       byLine.set(key, line);
     }

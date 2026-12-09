@@ -19,6 +19,7 @@ const audit = require('../../core/audit/audit');
 const ledger = require('../ledger/ledger.service');
 
 const PAYABLE = '2440';
+const PROVIDERS_PAYABLE = '2450';
 const branchOf = (user) => user?.branchId || 1;
 function requireDb() {
   if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'كشف حساب الطبيب يحتاج قاعدة بيانات', 503);
@@ -27,79 +28,140 @@ const isoDate = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ?
 
 // ---------- accrual: share lines created with the invoice items ----------
 
-/**
- * (Re)build the share lines of an invoice. Called every time the items are written (create / edit
- * of a returned invoice). Lines that already released money are never touched.
- */
-async function syncInvoiceLines(client, invoiceId) {
-  const { rows: [who] } = await client.query(
+// The share that applies to a line: override on this line -> doctor+service -> doctor default -> the service's own.
+const SHARE_RULE = (employee, service, override) => `
+  SELECT t, v FROM (
+    ${override}
+    SELECT 1 AS pri, d.share_type::text AS t, d.share_value AS v
+      FROM doctor_service_shares d WHERE d.employee_id = ${employee} AND d.service_id = ${service}
+    UNION ALL
+    SELECT 2, 'percent', e.doctor_default_share_percent FROM employees e
+     WHERE e.id = ${employee} AND e.doctor_default_share_percent IS NOT NULL
+    UNION ALL
+    SELECT 3, s.doctor_share_type::text, s.doctor_share_value FROM services s
+     WHERE s.id = ${service} AND s.doctor_share_type IS NOT NULL
+  ) c ORDER BY pri LIMIT 1`;
+
+const visitDoctor = async (client, visitId) => {
+  const { rows: [r] } = await client.query(
     `SELECT COALESCE(v.doctor_employee_id,
               (SELECT e.id FROM employees e WHERE e.user_id = v.doctor_id AND e.is_doctor LIMIT 1)) AS employee_id
-       FROM invoices i JOIN visits v ON v.id = i.visit_id WHERE i.id = $1`, [invoiceId]);
-  await client.query('DELETE FROM doctor_share_lines WHERE invoice_id = $1 AND released_amount = 0', [invoiceId]);
-  const employeeId = who?.employee_id;
-  if (!employeeId) return 0;
-  const { rows: [doc] } = await client.query('SELECT 1 FROM employees WHERE id = $1 AND is_doctor', [employeeId]);
-  if (!doc) return 0;
-  const res = await client.query(
-    `INSERT INTO doctor_share_lines (employee_id, invoice_id, invoice_item_id, service_id, patient_id, description,
-                                     base_amount, share_type, share_value, share_amount, branch_id)
-     SELECT $2, ii.invoice_id, ii.id, ii.service_id, inv.patient_id, ii.description, b.base, p.t, p.v,
-            LEAST(b.base, CASE WHEN p.t = 'percent' THEN round(b.base * p.v / 100, 2) ELSE round(p.v * ii.quantity, 2) END),
-            inv.branch_id
-       FROM invoice_items ii
-       JOIN invoices inv ON inv.id = ii.invoice_id
-      CROSS JOIN LATERAL (SELECT round(ii.amount * ii.quantity * (100 - COALESCE(inv.discount_percent, 0)) / 100, 2) AS base) b
-      CROSS JOIN LATERAL (
-        SELECT t, v FROM (
-          SELECT 1 AS pri, d.share_type::text AS t, d.share_value AS v
-            FROM doctor_service_shares d WHERE d.employee_id = $2 AND d.service_id = ii.service_id
-          UNION ALL
-          SELECT 2, 'percent', e.doctor_default_share_percent FROM employees e
-           WHERE e.id = $2 AND e.doctor_default_share_percent IS NOT NULL
-          UNION ALL
-          SELECT 3, s.doctor_share_type::text, s.doctor_share_value FROM services s
-           WHERE s.id = ii.service_id AND s.doctor_share_type IS NOT NULL
-        ) c ORDER BY pri LIMIT 1) p
-      WHERE ii.invoice_id = $1 AND ii.service_id IS NOT NULL
-     ON CONFLICT (invoice_item_id) DO NOTHING`, [invoiceId, employeeId]);
-  return res.rowCount;
+       FROM visits v WHERE v.id = $1`, [visitId]);
+  return r?.employee_id || null;
+};
+
+/** What the doctor gives up when he waives his share of a line (cost of an external provider comes off first). */
+async function waivedShare(client, { employeeId, serviceId, amount, quantity, cost }) {
+  const { rows: [r] } = await client.query(
+    `SELECT LEAST(b.base, CASE WHEN p.t = 'percent' THEN round(b.base * p.v / 100, 2) ELSE round(p.v * $4::int, 2) END) AS share
+       FROM (SELECT GREATEST(0, $3::numeric * $4::int - $5::numeric) AS base) b
+      CROSS JOIN LATERAL (${SHARE_RULE('$1::int', '$2::int', '')}) p`,
+    [employeeId, serviceId, amount, quantity, cost]);
+  return Number(r?.share || 0);
 }
 
 /**
- * Bring the released part of every line of the invoice in line with what is paid now.
- * `inv` is the invoice row AFTER the payment / refund was applied.
+ * Make the share lines of an invoice match its items. Runs when items are written and again when the
+ * accounts desk sets a provider, cost or share on a line. A line still waiting for its provider earns
+ * nothing yet; a waived line never does. Money already released above the new share is reversed.
+ */
+async function syncInvoiceLines(client, invoiceId, user = null) {
+  const { rows: [inv] } = await client.query('SELECT * FROM invoices WHERE id = $1', [invoiceId]);
+  const fallback = inv.visit_id ? await visitDoctor(client, inv.visit_id) : null;
+  const { rows: wanted } = await client.query(
+    `SELECT ii.id AS item_id, d.employee_id, ii.service_id, ii.description, b.base, p.t, p.v,
+            LEAST(b.base, CASE WHEN p.t = 'percent' THEN round(b.base * p.v / 100, 2) ELSE round(p.v * ii.quantity, 2) END) AS share
+       FROM invoice_items ii
+       JOIN invoices inv ON inv.id = ii.invoice_id
+      CROSS JOIN LATERAL (SELECT COALESCE(ii.doctor_employee_id, $2::int) AS employee_id) d
+       JOIN employees doc ON doc.id = d.employee_id AND doc.is_doctor
+      CROSS JOIN LATERAL (SELECT GREATEST(0, round(ii.amount * ii.quantity * (100 - COALESCE(inv.discount_percent, 0)) / 100, 2)
+                            - COALESCE(ii.external_cost, 0)) AS base) b
+      CROSS JOIN LATERAL (${SHARE_RULE('d.employee_id', 'ii.service_id',
+        `SELECT 0 AS pri, ii.share_override_type::text AS t, ii.share_override_value AS v WHERE ii.share_override_type IS NOT NULL
+    UNION ALL`)}) p
+      WHERE ii.invoice_id = $1 AND ii.service_id IS NOT NULL AND NOT ii.needs_provider AND NOT ii.doctor_waived`,
+    [invoiceId, fallback]);
+  const keep = wanted.map((w) => w.item_id);
+  await client.query(
+    'DELETE FROM doctor_share_lines WHERE invoice_id = $1 AND released_amount = 0 AND NOT (invoice_item_id = ANY($2::int[])) AND NOT EXISTS (SELECT 1 FROM doctor_account_entries a WHERE a.line_id = doctor_share_lines.id)',
+    [invoiceId, keep]);
+  const { rows: existing } = await client.query('SELECT * FROM doctor_share_lines WHERE invoice_id = $1 FOR UPDATE', [invoiceId]);
+  for (const line of existing) {
+    const next = wanted.find((w) => w.item_id === line.invoice_item_id);
+    const share = next ? Number(next.share) : 0;
+    if (Number(line.released_amount) > share) await moveReleased(client, inv, line, share.toFixed(2), user);
+    if (!next) await client.query('UPDATE doctor_share_lines SET share_amount = $2 WHERE id = $1', [line.id, 0]);
+  }
+  for (const w of wanted) {
+    await client.query(
+      `INSERT INTO doctor_share_lines (employee_id, invoice_id, invoice_item_id, service_id, patient_id, description,
+                                       base_amount, share_type, share_value, share_amount, branch_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+       ON CONFLICT (invoice_item_id) DO UPDATE SET base_amount = EXCLUDED.base_amount, share_type = EXCLUDED.share_type,
+         share_value = EXCLUDED.share_value, share_amount = EXCLUDED.share_amount`,
+      [w.employee_id, invoiceId, w.item_id, w.service_id, inv.patient_id, w.description, w.base, w.t, w.v, w.share, inv.branch_id]);
+  }
+  return wanted.length;
+}
+
+async function postShare(client, inv, { debitAccount, creditAccount, amount, description, referenceType, referenceId }, user) {
+  await ledger.postEntry(client, {
+    referenceType, referenceId, debitAccount, creditAccount, amount, description,
+    branchId: inv.branch_id, createdBy: Number.isInteger(user?.id) ? user.id : null
+  });
+}
+
+/** Move a share line's released amount to `target`, writing the doctor's account entry and the journal. */
+async function moveReleased(client, inv, line, target, user) {
+  const delta = Math.round((Number(target) - Number(line.released_amount)) * 100) / 100;
+  if (!delta) return;
+  const up = delta > 0;
+  const amount = Math.abs(delta).toFixed(2);
+  await client.query('UPDATE doctor_share_lines SET released_amount = $2 WHERE id = $1', [line.id, target]);
+  const description = `${up ? 'حصة طبيب' : 'عكس حصة طبيب'} · ${line.description} · ${inv.invoice_number}`;
+  const { rows: [entry] } = await client.query(
+    `INSERT INTO doctor_account_entries (employee_id, kind, credit, debit, line_id, invoice_id, patient_id, description, created_by, branch_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+    [line.employee_id, up ? 'share_release' : 'share_reversal', up ? amount : 0, up ? 0 : amount,
+     line.id, inv.id, inv.patient_id, description, Number.isInteger(user?.id) ? user.id : null, inv.branch_id]);
+  await postShare(client, inv, {
+    referenceType: 'doctor_share', referenceId: entry.id, amount, description,
+    debitAccount: up ? ledger.Accounts.REVENUE : PAYABLE, creditAccount: up ? PAYABLE : ledger.Accounts.REVENUE
+  }, user);
+}
+
+/**
+ * Bring the released part of every line of the invoice in line with what is paid now: the doctor's
+ * share and the external provider's cost. `inv` is the invoice row AFTER the payment / refund.
  */
 async function releaseForInvoice(client, inv, user) {
   const due = Number(inv.patient_share != null && inv.patient_share !== '' ? inv.patient_share : inv.total) || 0;
   if (!(due > 0)) return;
   const { rows: lines } = await client.query(
     `SELECT id, employee_id, description, released_amount,
-            round(share_amount * LEAST(1, GREATEST(0, $2::numeric) / $3::numeric), 2) AS target,
-            round(share_amount * LEAST(1, GREATEST(0, $2::numeric) / $3::numeric), 2) - released_amount AS delta
+            round(share_amount * LEAST(1, GREATEST(0, $2::numeric) / $3::numeric), 2) AS target
        FROM doctor_share_lines WHERE invoice_id = $1 ORDER BY id FOR UPDATE`,
     [inv.id, inv.paid_amount, String(due)]);
-  for (const line of lines) {
-    const delta = Number(line.delta);
+  for (const line of lines) await moveReleased(client, inv, line, line.target, user);
+  const { rows: costs } = await client.query(
+    `SELECT id, description, cost_released,
+            round(COALESCE(external_cost, 0) * LEAST(1, GREATEST(0, $2::numeric) / $3::numeric), 2) AS target
+       FROM invoice_items WHERE invoice_id = $1 AND (external_cost > 0 OR cost_released <> 0) ORDER BY id FOR UPDATE`,
+    [inv.id, inv.paid_amount, String(due)]);
+  for (const item of costs) {
+    const delta = Math.round((Number(item.target) - Number(item.cost_released)) * 100) / 100;
     if (!delta) continue;
     const up = delta > 0;
-    const amount = Math.abs(delta).toFixed(2);
-    await client.query('UPDATE doctor_share_lines SET released_amount = $2 WHERE id = $1', [line.id, line.target]);
-    const description = `${up ? 'حصة طبيب' : 'عكس حصة طبيب'} · ${line.description} · ${inv.invoice_number}`;
-    const { rows: [entry] } = await client.query(
-      `INSERT INTO doctor_account_entries (employee_id, kind, credit, debit, line_id, invoice_id, patient_id, description, created_by, branch_id)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
-      [line.employee_id, up ? 'share_release' : 'share_reversal', up ? amount : 0, up ? 0 : amount,
-       line.id, inv.id, inv.patient_id, description, Number.isInteger(user?.id) ? user.id : null, inv.branch_id]);
-    await ledger.postEntry(client, {
-      referenceType: 'doctor_share', referenceId: entry.id,
-      debitAccount: up ? ledger.Accounts.REVENUE : PAYABLE, creditAccount: up ? PAYABLE : ledger.Accounts.REVENUE,
-      amount, description, branchId: inv.branch_id, createdBy: Number.isInteger(user?.id) ? user.id : null
-    });
+    await client.query('UPDATE invoice_items SET cost_released = $2 WHERE id = $1', [item.id, item.target]);
+    await postShare(client, inv, {
+      referenceType: 'provider_cost', referenceId: item.id, amount: Math.abs(delta).toFixed(2),
+      description: `${up ? 'تكلفة مورد' : 'عكس تكلفة مورد'} · ${item.description} · ${inv.invoice_number}`,
+      debitAccount: up ? ledger.Accounts.REVENUE : PROVIDERS_PAYABLE, creditAccount: up ? PROVIDERS_PAYABLE : ledger.Accounts.REVENUE
+    }, user);
   }
 }
 
-// ---------- balance helpers ----------
 async function balanceOf(client, employeeId) {
   const { rows: [r] } = await client.query(
     'SELECT COALESCE(SUM(credit - debit), 0) AS balance FROM doctor_account_entries WHERE employee_id = $1', [employeeId]);
@@ -371,7 +433,7 @@ async function setOpeningBalance(employeeId, { amount, side, date = null, note }
 
 module.exports = {
   setOpeningBalance,
-  PAYABLE, syncInvoiceLines, releaseForInvoice, balanceOf,
+  PAYABLE, PROVIDERS_PAYABLE, visitDoctor, waivedShare, syncInvoiceLines, releaseForInvoice, balanceOf,
   assertCanRequestPayout, recordPayout,
   getStatement, listDoctors, getShares, saveShares, addAdjustment
 };
