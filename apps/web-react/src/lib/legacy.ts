@@ -14,7 +14,7 @@ export type SessionUser = { id: number; username: string; fullName?: string; rol
 /** Field for Edit.open (edit.js): options are [value, label] pairs. */
 export type EditFormField = { key: string; label: string; type?: string; required?: boolean; maxLength?: number; wide?: boolean; options?: Array<[string, string]>; min?: number; max?: number; step?: number | string; hint?: string };
 
-export type EditField = { name: string; label: string; type?: string; required?: boolean; value?: unknown; maxLength?: number; options?: Array<{ value: string; label: string }> | string[]; [k: string]: unknown };
+export type EditField = { name: string; label: string; type?: string; required?: boolean; value?: unknown; maxLength?: number; options?: Array<[string, string]>; [k: string]: unknown };
 
 declare global {
   interface Window {
