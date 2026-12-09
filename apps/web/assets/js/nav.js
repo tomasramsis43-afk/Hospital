@@ -16,6 +16,7 @@
 
   // path, ar, en, allowed roles (empty = admin only via isAdmin checks above)
   const allScreens = [
+    ['home', 'مساحة عملي', 'My workspace', '*'],
     ['reception', 'الاستقبال', 'Reception', ['reception', 'reception_supervisor', 'general_manager']],
     ['patient-file', 'ملف المريض', 'Patient file', ['reception', 'reception_supervisor', 'doctor', 'nurse', 'medical_director', 'general_manager']],
     ['clinic-schedules', 'جداول العيادات', 'Clinic schedules', ['reception_supervisor', 'medical_director', 'general_manager']],
@@ -50,7 +51,7 @@
 
   const screens = allScreens.filter((row) => {
     const allowed = row[3] || [];
-    return hasRole(...allowed);
+    return allowed === '*' || hasRole(...allowed);
   });
 
   const currentPath = location.pathname.split('/').filter((p) => p && p !== 'index.html').pop() || '';
@@ -64,6 +65,7 @@
   }
 
   const icons = {
+    home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>',
     'clinic-schedules': '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M8 15l2 2 4-4"/>',
     reception: '<path d="M15 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/>',
     'patient-file': '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8M8 9h2"/>',
@@ -181,7 +183,7 @@
 
   const nav = aside.querySelector('.app-nav');
   const groups = [
-    ['نظرة عامة', 'Overview', ['dashboard', 'management']],
+    ['نظرة عامة', 'Overview', ['home', 'dashboard', 'management']],
     ['الاستقبال والمرضى', 'Front desk & patients', ['reception', 'patient-file', 'clinic-schedules', 'waiting-receipt']],
     ['العيادات والخدمات الطبية', 'Clinical services', ['doctor', 'lab', 'radiology', 'pharmacy', 'blood-bank']],
     ['الطوارئ والتنويم والعمليات', 'Acute care', ['er', 'ward', 'or']],
@@ -301,7 +303,7 @@
   const MENU_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
   const SEARCH_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>';
 
-  const PINNED = ['reception', 'patient-file', 'doctor', 'lab', 'radiology', 'pharmacy', 'cashier', 'dashboard', 'er', 'ward'];
+  const PINNED = ['home', 'reception', 'patient-file', 'doctor', 'lab', 'radiology', 'pharmacy', 'cashier', 'dashboard', 'er', 'ward'];
   const pinned = PINNED.map((p) => byPath.get(p)).filter(Boolean).slice(0, 4);
   if (!pinned.length) screens.slice(0, 4).forEach((row) => pinned.push(row));
 

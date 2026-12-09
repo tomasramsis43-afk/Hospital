@@ -9,6 +9,7 @@ const quality = require('../modules/quality/quality.service');
 const bloodBank = require('../modules/blood-bank/blood-bank.service');
 const equipment = require('../modules/equipment/equipment.service');
 const reports = require('../modules/reports/reports.service');
+const home = require('../modules/reports/home.service');
 const { dailyMovementReport } = require('../modules/reports/daily-movement.service');
 const management = require('../modules/reports/management.service');
 const { intParam, wrap, limitOf } = require('./helpers');
@@ -106,6 +107,10 @@ function registerQualityRoutes(r) {
     res.json(await reports.stockAlertsReport(req.user));
   }));
 
+  // Any signed-in user: each section is filtered by permission inside the service.
+  r.get('/home/workspace', authenticate, wrap(async (req, res) => {
+    res.json(await home.workspace(req.user));
+  }));
   r.get('/reports/kpis', authenticate, requireAnyPermission('report:financial', 'report:operational'), wrap(async (req, res) => {
     res.json(await reports.kpis(req.user));
   }));

@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>مساحة عملي | My workspace</title>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../assets/css/tokens.css" />
+  <link rel="stylesheet" href="../../assets/css/dashboard.css" />
+  <link rel="stylesheet" href="../../assets/css/forms.css" />
+  <link rel="stylesheet" href="../../assets/css/components.css" />
+  <link rel="stylesheet" href="../../assets/css/theme.css" />
+  <link rel="stylesheet" href="../../assets/css/shell.css" />
+  <link rel="stylesheet" href="../../assets/css/kit.css" />
+  <style>
+    .head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap; margin-block-end: var(--space-5); }
+    .head h1 { margin: 0; font-size: 26px; }
+    .head p { margin: 4px 0 0; color: var(--color-text-secondary); }
+    .updated { font-size: 12px; color: var(--color-text-muted); }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: var(--space-5); align-items: start; }
+    .grid > .wide { grid-column: 1 / -1; }
+    .panel h2 { margin: 0; font-size: 16px; font-weight: 600; }
+    .count-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
+    .count-row .fact:first-child { padding-inline-start: 0; }
+    .row-link { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--space-3); align-items: center; padding: 10px 4px; border-block-end: 1px solid var(--color-border); color: inherit; text-decoration: none; border-radius: 8px; }
+    .row-link:hover, .row-link:focus-visible { background: var(--color-surface-soft); outline: none; }
+    .row-link:last-child { border-block-end: 0; }
+    .qnum { inline-size: 40px; block-size: 40px; border-radius: 10px; display: grid; place-items: center; font-weight: 700; font-variant-numeric: tabular-nums; background: var(--color-surface-soft); }
+    .qnum.called { background: var(--color-accent); color: var(--color-on-accent); }
+    .row-title { font-weight: 600; }
+    .row-sub { font-size: 13px; color: var(--color-text-muted); }
+    .wait { font-variant-numeric: tabular-nums; font-weight: 600; font-size: 14px; text-align: end; }
+    .wait.long { color: var(--color-danger); }
+    .bars { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+    .bar-row { display: grid; grid-template-columns: minmax(90px, 30%) minmax(0, 1fr) auto; gap: var(--space-3); align-items: center; font-size: 14px; }
+    .bar-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .bar-track { block-size: 10px; }
+    .bar-fill { block-size: 100%; background: var(--color-accent); border-start-end-radius: 4px; border-end-end-radius: 4px; min-inline-size: 2px; }
+    .bar-value { font-variant-numeric: tabular-nums; font-weight: 600; min-inline-size: 72px; text-align: end; }
+    .empty { color: var(--color-text-muted); padding: var(--space-3) 0; margin: 0; }
+    .panel-foot { margin-block-start: var(--space-4); display: flex; gap: var(--space-2); flex-wrap: wrap; }
+    .section-head .btn { padding-block: 6px; }
+  </style>
+</head>
+<body>
+  <div class="app-layout"><main class="main-content">
+    <div class="page-content">
+      <div class="head">
+        <div>
+          <h1 id="title">مساحة عملي</h1>
+          <p id="today"></p>
+        </div>
+        <span class="updated" id="updated" role="status"></span>
+      </div>
+      <div class="grid" id="grid" aria-busy="true"></div>
+    </div>
+  </main></div>
+
+  <script src="../../assets/js/i18n.js"></script>
+  <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/format.js"></script>
+  <script src="../../assets/js/theme.js"></script>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+    const LONG_WAIT_MIN = 30;
+
+    function panel(title, opts = {}) {
+      const p = el('section', 'panel' + (opts.wide ? ' wide' : ''));
+      const head = el('div', 'section-head');
+      head.append(el('h2', null, title));
+      if (opts.link) { const a = el('a', 'btn', opts.linkText || 'فتح'); a.href = opts.link; head.append(a); }
+      p.append(head);
+      return p;
+    }
+    function facts(items) {
+      const box = el('div', 'facts count-row');
+      box.style.marginBlockStart = '0';
+      box.style.borderBlockStart = '0';
+      for (const [label, value, note, cls] of items) {
+        const f = el('div', 'fact');
+        f.append(el('div', 'fact-label', label), el('div', 'fact-value' + (cls ? ' ' + cls : ''), value));
+        if (note) f.append(el('div', 'fact-note', note));
+        box.append(f);
+      }
+      return box;
+    }
+    function bars(rows, { value, label, format, title }) {
+      if (!rows.length) return el('p', 'empty', 'لا بيانات اليوم بعد');
+      const max = Math.max(...rows.map(value), 1);
+      const ul = el('ul', 'bars');
+      for (const r of rows) {
+        const li = el('li', 'bar-row');
+        li.title = title(r);
+        const track = el('div', 'bar-track');
+        const fill = el('div', 'bar-fill');
+        fill.style.inlineSize = (value(r) / max * 100).toFixed(1) + '%';
+        track.append(fill);
+        li.append(el('span', 'bar-label', label(r)), track, el('span', 'bar-value', format(r)));
+        ul.append(li);
+      }
+      return ul;
+    }
+
+    function management(d) {
+      const p = panel('المستشفى الآن', { wide: true, link: '../dashboard/', linkText: 'لوحة القيادة' });
+      const occ = d.beds ? Math.round(d.occupied / d.beds * 100) : 0;
+      p.append(facts([
+        ['زيارات اليوم', fmt.num(d.visits)],
+        ['في الانتظار الآن', fmt.num(d.waiting), d.avgWaitMinutes != null ? `متوسط الانتظار ${d.avgWaitMinutes} د` : '', d.avgWaitMinutes > LONG_WAIT_MIN ? 'danger' : ''],
+        ['المحصّل اليوم', fmt.money(d.collected), `من ${fmt.money(d.billed)} مفوتر`],
+        ['مستحقات لم تُحصّل', fmt.money(d.receivable)],
+        ['إشغال الأسرّة', `${occ}%`, `${d.occupied} من ${d.beds} سرير`],
+        ['الطوارئ', fmt.num(d.erActive), 'حالة مفتوحة']
+      ]));
+      const out = [p];
+      const q = panel('الانتظار في العيادات الآن');
+      q.append(bars(d.queues, {
+        value: (r) => r.waiting, label: (r) => r.name,
+        format: (r) => `${r.waiting} · ${fmt.ago(r.oldest)}`,
+        title: (r) => `${r.name}: ${r.waiting} في الانتظار، أقدمهم منذ ${fmt.ago(r.oldest)}`
+      }));
+      const s = panel('الإيراد حسب التخصص اليوم', { link: '../reports/', linkText: 'التقارير' });
+      s.append(bars(d.bySpecialty.filter((r) => r.revenue > 0), {
+        value: (r) => r.revenue, label: (r) => r.name, format: (r) => fmt.money(r.revenue),
+        title: (r) => `${r.name}: ${fmt.money(r.revenue)} · ${r.visits} زيارة`
+      }));
+      out.push(q, s);
+      return out;
+    }
+
+    function clinic(d) {
+      const p = panel('قائمة انتظاري', { link: '../doctor/', linkText: 'فتح العيادة' });
+      p.append(facts([
+        ['في الانتظار', fmt.num(d.waiting.length)],
+        ['تم الكشف اليوم', fmt.num(d.seenToday)],
+        ['نتائج حرجة لمرضاي', fmt.num(d.critical.length), 'آخر 48 ساعة', d.critical.length ? 'danger' : '']
+      ]));
+      if (!d.waiting.length) p.append(el('p', 'empty', 'لا مرضى في انتظارك الآن'));
+      for (const w of d.waiting) {
+        const a = el('a', 'row-link');
+        a.href = `../patient-file/?id=${w.patientId}`;
+        const num = el('span', 'qnum' + (w.called ? ' called' : ''), w.queueNumber ?? '—');
+        const mid = el('div');
+        mid.append(el('div', 'row-title', w.name));
+        mid.append(el('div', 'row-sub', [w.called ? 'تم النداء' : null, w.specialty, w.allergies.length ? 'حساسية: ' + w.allergies.join('، ') : null].filter(Boolean).join(' · ')));
+        const mins = (Date.now() - new Date(w.since)) / 60000;
+        a.append(num, mid, el('span', 'wait' + (mins > LONG_WAIT_MIN ? ' long' : ''), fmt.ago(w.since)));
+        p.append(a);
+      }
+      const out = [p];
+      if (d.critical.length) {
+        const c = panel('نتائج حرجة');
+        for (const r of d.critical) {
+          const a = el('a', 'row-link');
+          a.href = `../patient-file/?id=${r.patientId}`;
+          const icon = el('span', 'qnum'); icon.style.background = 'var(--color-danger-soft)'; icon.style.color = 'var(--color-danger)'; icon.textContent = '!';
+          const mid = el('div');
+          mid.append(el('div', 'row-title', r.name), el('div', 'row-sub', r.tests.join(' · ')));
+          a.append(icon, mid, el('span', 'row-sub', fmt.relative(r.at)));
+          c.append(a);
+        }
+        out.push(c);
+      }
+      return out;
+    }
+
+    function cashier(d) {
+      const p = panel('الخزينة', { link: '../cashier/', linkText: 'فتح الخزينة' });
+      p.append(facts([
+        ['طلبات بانتظار التحصيل', fmt.num(d.pending), d.oldestSince ? `أقدمها منذ ${fmt.ago(d.oldestSince)}` : 'لا طلبات', d.oldestSince && (Date.now() - new Date(d.oldestSince)) / 60000 > 15 ? 'danger' : ''],
+        ['قيمة المطلوب', fmt.money(d.pendingAmount)]
+      ]));
+      const s = el('dl', 'kv');
+      s.style.marginBlockStart = 'var(--space-4)';
+      const rows = d.shift
+        ? [['ورديتي', `مفتوحة منذ ${fmt.time(d.shift.since)}`], ['رصيد الافتتاح', fmt.money(d.shift.opening)], ['المحصّل في الوردية', fmt.money(d.shift.collected)], ['المردود', fmt.money(d.shift.refunded)]]
+        : [['ورديتي', 'لا توجد وردية مفتوحة']];
+      for (const [k, v] of rows) { const r = el('div'); r.append(el('dt', null, k), el('dd', null, v)); s.append(r); }
+      p.append(s);
+      return [p];
+    }
+
+    function lab(d) {
+      const p = panel('المعمل', { link: '../lab/', linkText: 'فتح المعمل' });
+      p.append(facts([
+        ['بانتظار سحب العينة', fmt.num(d.awaitingSample), d.oldestSince ? `أقدم طلب منذ ${fmt.ago(d.oldestSince)}` : ''],
+        ['قيد التحليل', fmt.num(d.inProgress)],
+        ['بانتظار الاعتماد', fmt.num(d.toVerify), '', d.toVerify ? 'danger' : '']
+      ]));
+      return [p];
+    }
+
+    function stock(d) {
+      const p = panel('المخزون', { link: '../inventory/', linkText: 'فتح المخازن' });
+      p.append(facts([['أصناف تحت حد الطلب', fmt.num(d.low.length), '', d.low.length ? 'danger' : ''], ['تشغيلات تنتهي خلال 60 يوماً', fmt.num(d.expiring.length)]]));
+      const kv = el('dl', 'kv'); kv.style.marginBlockStart = 'var(--space-4)';
+      for (const i of d.low.slice(0, 5)) { const r = el('div'); r.append(el('dt', null, i.name), el('dd', null, `${fmt.num(i.quantity)} / ${fmt.num(i.min)} ${i.unit || ''}`)); kv.append(r); }
+      for (const l of d.expiring.slice(0, 5)) { const r = el('div'); r.append(el('dt', null, `${l.name} · ${l.lot}`), el('dd', null, fmt.date(l.expiry))); kv.append(r); }
+      if (kv.children.length) p.append(kv);
+      return [p];
+    }
+
+    function hr(d) {
+      const p = panel('الموارد البشرية', { link: '../hr/', linkText: 'فتح الموارد البشرية' });
+      p.append(facts([
+        ['طلبات إجازة', fmt.num(d.leaves)],
+        ['سلف بانتظار الاعتماد', fmt.num(d.loans)],
+        ['سلف بانتظار الصرف', fmt.num(d.loansToPay)],
+        ['مسيرات مسودة', fmt.num(d.payrollDrafts)]
+      ]));
+      return [p];
+    }
+
+    function approvals(d) {
+      const p = panel('الاعتمادات', { link: '../approvals/', linkText: 'فتح الاعتمادات' });
+      p.append(facts([['طلبات بانتظار قرارك', fmt.num(d.pending), '', d.pending ? 'danger' : '']]));
+      return [p];
+    }
+
+    const RENDER = { management, clinic, cashier, lab, stock, hr, approvals };
+    async function load() {
+      let data;
+      try { data = await api('/home/workspace'); }
+      catch (e) { $('updated').textContent = e.message; return; }
+      const grid = $('grid');
+      const panels = [];
+      for (const key of data.sections) {
+        if (data[key]?.error) { const p = panel(key); p.append(el('p', 'empty', 'تعذر تحميل هذا القسم')); panels.push(p); continue; }
+        if (RENDER[key]) panels.push(...RENDER[key](data[key]));
+      }
+      if (!panels.length) {
+        const p = panel('لا مهام معلّقة');
+        p.append(el('p', 'empty', 'استخدم شريط التنقل بالأسفل أو Ctrl+/ للوصول لأي قسم.'));
+        panels.push(p);
+      }
+      grid.replaceChildren(...panels);
+      grid.setAttribute('aria-busy', 'false');
+      $('updated').textContent = 'آخر تحديث ' + fmt.time(new Date());
+    }
+
+    i18n.ready.then(() => {
+      initTheme(null);
+      document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
+      const user = session.user || {};
+      $('title').textContent = user.fullName || 'مساحة عملي';
+      $('today').textContent = fmt.date(new Date(), { weekday: 'long', month: 'long' });
+      load();
+      setInterval(() => { if (!document.hidden) load(); }, 30000);
+    }).catch((e) => { $('updated').textContent = e.message; });
+  </script>
+</body>
+</html>

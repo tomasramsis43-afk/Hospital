@@ -75,7 +75,7 @@
         const result = await api('/auth/login', Object.fromEntries(new FormData(form)));
         session.save(result);
         const reception = ['super_admin', 'reception', 'reception_supervisor'];
-        location.href = result.user.roles.some((r) => reception.includes(r)) ? '../reception/' : '../dashboard/';
+        location.href = result.user.roles.some((r) => reception.includes(r)) ? '../reception/' : '../home/';
       } catch (err) {
         message.textContent = err.message;
         button.disabled = false;
