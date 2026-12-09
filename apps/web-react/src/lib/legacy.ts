@@ -14,7 +14,11 @@ export type ApiError = Error & { status?: number; details?: { fields?: string[];
 export type SessionUser = { id: number; username: string; fullName?: string; roles: string[]; permissions?: string[]; branchId?: number; [k: string]: unknown };
 
 /** Field for Edit.open (edit.js): options are [value, label] pairs. */
-export type EditFormField = { key: string; label: string; type?: string; required?: boolean; maxLength?: number; wide?: boolean; options?: Array<[string, string]>; min?: number; max?: number; step?: number | string; hint?: string };
+export type EditFormField = {
+  key: string; label: string; type?: string; required?: boolean; maxLength?: number; wide?: boolean; options?: Array<[string, string]>; min?: number; max?: number; step?: number | string; hint?: string; placeholder?: string;
+  /** A select whose options follow another field of the same dialog. */
+  dependsOn?: string; optionsFor?(value: string): Array<[string, string]>;
+};
 
 export type EditField = { name: string; label: string; type?: string; required?: boolean; value?: unknown; maxLength?: number; options?: Array<[string, string]>; [k: string]: unknown };
 
@@ -35,7 +39,7 @@ declare global {
       patient(id: number, onSaved: () => unknown): Promise<unknown>;
     };
     Edit?: {
-      open<V = Record<string, unknown>>(opts: { title: string; values?: V; fields: EditFormField[]; save(payload: Record<string, unknown>): Promise<unknown> }): Promise<unknown>;
+      open<V = Record<string, unknown>>(opts: { title: string; values?: V; fields: EditFormField[]; sendAll?: boolean; save(payload: Record<string, unknown>): Promise<unknown> }): Promise<unknown>;
       patch(path: string, payload: unknown): Promise<unknown>;
     };
     HospitalPrint?: Record<string, (...args: any[]) => unknown>; // eslint-disable-line @typescript-eslint/no-explicit-any
