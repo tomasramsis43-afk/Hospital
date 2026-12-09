@@ -7,6 +7,8 @@
  */
 
 export type ApiOptions = { method?: string; idempotencyKey?: string; ifMatch?: string | number; headers?: Record<string, string> };
+/** toast.js options: how long the message stays, in ms (receipt numbers deserve longer). */
+export type ToastOptions = { duration?: number };
 export type ApiError = Error & { status?: number; details?: { fields?: string[]; [k: string]: unknown }; offline?: boolean };
 
 export type SessionUser = { id: number; username: string; fullName?: string; roles: string[]; permissions?: string[]; branchId?: number; [k: string]: unknown };
@@ -21,7 +23,7 @@ declare global {
     api: (path: string, body?: unknown, options?: ApiOptions) => Promise<unknown>;
     session: { token: string | null; user: SessionUser | null; logout(): void; save(result: unknown): void };
     i18n?: { lang: 'ar' | 'en'; t(key: string): string; tx(text: string): string; has(key: string): boolean; ready: Promise<unknown>; initToggle?(button: HTMLElement): void };
-    toast?: { success(m: string): void; error(m: string): void; info(m: string): void; warning(m: string): void };
+    toast?: { success(m: string, o?: ToastOptions): void; error(m: string, o?: ToastOptions): void; info(m: string, o?: ToastOptions): void; warning(m: string, o?: ToastOptions): void };
     live?: { on(topics: string | string[], fn: (event?: unknown) => void): unknown; off(topics: string | string[], fn: (event?: unknown) => void): void };
     HospitalEdit?: {
       ask(opts: { title: string; saveLabel?: string; message?: string; fields: EditField[] }): Promise<Record<string, string> | null>;
@@ -90,10 +92,10 @@ export function fmt(): NonNullable<Window['fmt']> {
 }
 
 export const toast = {
-  success: (m: string) => window.toast?.success(m),
-  error: (m: string) => window.toast?.error(m),
-  info: (m: string) => window.toast?.info(m),
-  warning: (m: string) => window.toast?.warning(m)
+  success: (m: string, o?: ToastOptions) => window.toast?.success(m, o),
+  error: (m: string, o?: ToastOptions) => window.toast?.error(m, o),
+  info: (m: string, o?: ToastOptions) => window.toast?.info(m, o),
+  warning: (m: string, o?: ToastOptions) => window.toast?.warning(m, o)
 };
 const dialogs = () => {
   if (!window.HospitalEdit) throw new Error('edit-dialog.js not loaded');

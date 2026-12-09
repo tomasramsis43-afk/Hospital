@@ -1,0 +1,521 @@
+import { useEffect, useRef, useState } from 'react';
+import { amountField, api, ask, confirmDialog, hasRole, newKey, print, reasonField, toast, user } from '../../lib/legacy';
+import { useAction, useListNav, useLive, useLoad } from '../../lib/hooks';
+import { Segmented } from '../../components/Segmented';
+
+type Counted = { total: string; counts?: Record<string, number>; varianceReason?: string };
+type TreasuryApi = { countCash(o: { title: string; saveLabel: string; onSave(v: Counted): Promise<void> }): void; printShiftReport(id: number): Promise<void>; readAttachment(f?: File): Promise<unknown>; openAttachment(id: number): Promise<void> };
+const treasury = () => (window as unknown as { Treasury: TreasuryApi }).Treasury;
+type Shift = {
+  id: number; drawer?: string; expectedBalance: number; drawerMax?: number; handoverExpectedBalance?: number; openingBalance?: number; handoverFromShiftId?: number; openingVariance?: number; handoverFromUserName?: string;
+  cashBalance?: number; branchCashBalance?: number; openedAt: string; collected?: { cash: number; card: number; transfer: number; total: number; refunds: number; paymentsCount: number };
+  otherIncome?: { total: number; count: number }; expenses?: { approved: number; pendingCount: number; pendingTotal: number };
+};
+type OpenShift = { id: number; drawer: string; userName: string; expectedBalance: number };
+type InvRow = { id: number; invoiceNumber: string; patientId: number; patientName?: string; patientMrn?: string; status: string; total: number; remaining?: number; sentAt?: string; createdAt: string };
+type Payment = { receiptNumber: string; bookReceiptNumber?: string };
+type Invoice = InvRow & {
+  version?: number; createdBy?: number; subtotal?: number; discount?: number; discountPercent?: number; vatTotal?: number; paidAmount: number; companyShare?: number; hospitalShare?: number; patientShare?: number;
+  returnReason?: string; voidReason?: string; cancelRequest?: { status: string; reason?: string }; payments?: Payment[];
+  items?: Array<{ description: string; quantity: number; amount: number; priceSource?: string; priceDoctorName?: string; priceNote?: string }>;
+};
+type PayResult = { payment: Payment; invoice: Partial<Invoice> & { status: string }; routing?: { clinicQueued?: boolean; orders?: Array<{ orderType: string }> } };
+type CancelReq = { id: number; invoiceId: number; invoiceNumber: string; patientName?: string; total: number; paidAmount: number; reason: string; requestedByName?: string };
+
+const money = (v: unknown) => Number(v || 0).toFixed(2);
+const METHOD: Record<string, string> = { cash: 'نقدي', card: 'بطاقة', transfer: 'تحويل' };
+const STATUS: Record<string, string> = { sent: 'بانتظار الاعتماد', approved: 'معتمدة', partial: 'مدفوعة جزئياً', paid: 'مسددة', returned: 'مرتجعة للاستقبال', voided: 'ملغاة', draft: 'مسودة' };
+const FILTERS: Array<[string, string]> = [['sent,approved,partial', 'المعلقين للدفع'], ['sent', 'بانتظار الاعتماد'], ['approved,partial', 'معتمدة — تحصيل'], ['paid', 'مسددة'], ['returned', 'مرتجعة للاستقبال'], ['voided', 'ملغاة'], ['', 'الكل']];
+const EXP_ST: Record<string, [string, string]> = { pending: ['بانتظار المحاسب', 'status-sent'], approved: ['معتمد ومصروف', 'status-paid'], rejected: ['مرفوض', 'status-returned'], cancelled: ['ملغي', 'status-voided'] };
+const AMOUNT_RE = /^\d+(\.\d{1,2})?$/;
+
+function useInterval(fn: () => void, ms: number) {
+  const ref = useRef(fn);
+  useEffect(() => { ref.current = fn; });
+  useEffect(() => { const id = setInterval(() => { if (!document.hidden) ref.current(); }, ms); return () => clearInterval(id); }, [ms]);
+}
+const Stat = ({ label, value, main }: { label: string; value: unknown; main?: boolean }) => <div className={`stat${main ? ' main' : ''}`}><span>{label}</span><strong>{money(value)}</strong></div>;
+const KV = ({ k, v, cls }: { k: string; v: string; cls?: string }) => <div className={`kv${cls ? ` ${cls}` : ''}`}><span className="muted">{k}</span><span>{v}</span></div>;
+
+async function reviewClose(shiftId: number, counted: string) {
+  const r = await api<{ expected?: number; expectedBalance?: number }>(`/shifts/${shiftId}/report`);
+  const expected = Number(r.expected ?? r.expectedBalance);
+  const diff = Math.round((Number(counted) - expected) * 100) / 100;
+  const ok = await confirmDialog('مراجعة قبل الإقفال', `المفروض: ${money(expected)} · المعدود: ${money(counted)} · ${diff < 0 ? `عجز ${money(-diff)}` : diff > 0 ? `زيادة ${money(diff)}` : 'مطابق'}`, 'إقفال الوردية');
+  if (!ok) throw new Error('لم يتم الإقفال. راجع العد.');
+}
+function closeShift(id: number, title: string, done: (variance: number) => Promise<void>) {
+  treasury().countCash({ title, saveLabel: 'مراجعة الإقفال', onSave: async ({ total, counts, varianceReason }) => {
+    await reviewClose(id, total);
+    const closed = await api<{ variance: number }>(`/shifts/${id}/close`, { closingBalance: total, counts, varianceReason }, { idempotencyKey: newKey() });
+    treasury().printShiftReport(id).catch((e: Error) => toast.error(e.message));
+    await done(closed.variance);
+  } });
+}
+
+function ShiftPanel({ data, canClose, reload }: { data: { shift: Shift | null; cashBalance: number; handovers: Array<{ id: number; mine: boolean; userName: string }>; open: OpenShift[] }; canClose: boolean; reload(): Promise<void> }) {
+  const { shift, cashBalance, handovers, open } = data;
+  const [more, setMore] = useState(false);
+  const others = open.filter((s) => !shift || s.id !== shift.id);
+  const over = shift && Number(shift.drawerMax) > 0 && Number(shift.expectedBalance) > Number(shift.drawerMax);
+  const ok = (m: string) => { toast.success(m, { duration: 7000 }); return reload(); };
+  const otherShifts = others.length > 0 && (
+    <div className="other-shifts">
+      <div className="muted">ورديات مفتوحة أخرى</div>
+      {others.map((s) => (
+        <div className="kv" key={s.id}><span>{`${s.drawer === 'pharmacy' ? 'درج الصيدلية' : 'الخزنة'} · ${s.userName} · ${money(s.expectedBalance)} ج.م`}</span>
+          <button className="btn btn-sm" type="button" onClick={() => closeShift(s.id, `إقفال وردية ${s.userName}`, (v) => ok(`تم إقفال وردية ${s.userName}. الفرق: ${money(v)} ج.م`))}>إقفال</button></div>
+      ))}
+    </div>
+  );
+  if (!shift) {
+    const openNew = () => treasury().countCash({ title: 'استلام العهدة', saveLabel: 'تأكيد الاستلام وفتح الوردية', onSave: async ({ total, counts, varianceReason }) => {
+      const o = await api<{ openingVariance?: number; handoverFromUserName?: string }>('/shifts/open', { countedBalance: total, counts, varianceReason }, { idempotencyKey: newKey() });
+      const v = Number(o.openingVariance || 0);
+      await ok(v < 0 ? `تم فتح الوردية. عجز التسليم ${money(-v)} ج.م على عهدة ${o.handoverFromUserName || 'مسؤول الوردية السابقة'}` : v > 0 ? `تم فتح الوردية. زيادة التسليم ${money(v)} ج.م` : 'تم فتح الوردية واستلام العهدة كاملة');
+    } });
+    const take = (h: { id: number; userName: string }) => treasury().countCash({ title: 'عد النقدية المستلمة', saveLabel: 'تأكيد الاستلام وفتح ورديتي', onSave: async ({ total, counts, varianceReason }) => {
+      const r = await api<{ variance: number }>(`/shifts/${h.id}/receive`, { countedBalance: total, counts, varianceReason }, { idempotencyKey: newKey() });
+      await ok(`تم الاستلام وفتح ورديتك. الفرق على الوردية السابقة: ${money(r.variance)} ج.م`);
+    } });
+    return (
+      <section className="panel">
+        <div className="shift-stats">
+          <Stat label="رصيد الخزنة والوردية مغلقة (ج.م)" value={cashBalance} main />
+          <div className="shift-actions">
+            <button className="btn btn-primary" type="button" disabled={handovers.length > 0} onClick={openNew}>عد النقدية وفتح وردية</button>
+            {handovers.map((h) => (h.mine ? <span className="muted" key={h.id}>ورديتك في انتظار الاستلام</span> : <button key={h.id} className="btn btn-primary" type="button" onClick={() => take(h)}>{`استلام وردية ${h.userName}`}</button>))}
+          </div>
+        </div>
+        {otherShifts}
+      </section>
+    );
+  }
+  const c = shift.collected;
+  const ov = Number(shift.openingVariance);
+  const handover = () => treasury().countCash({ title: 'تسليم الوردية (يتوقف التحصيل بعدها)', saveLabel: 'تأكيد التسليم', onSave: async ({ total, counts }) => {
+    await api('/shifts/handover', { countedBalance: total, counts }, { idempotencyKey: newKey() });
+    await ok('تم التسليم. في انتظار استلام الكاشير التالي');
+  } });
+  return (
+    <section className="panel">
+      <div className="shift-stats">
+        <Stat label="المفروض في الدرج (ج.م)" value={shift.expectedBalance} main />
+        <Stat label="نقدي" value={c?.cash} /><Stat label="بطاقة" value={c?.card} /><Stat label="تحويل" value={c?.transfer} />
+        <Stat label={`إجمالي المحصل (${c?.paymentsCount || 0} عملية)`} value={c?.total} />
+        <div className="shift-actions">
+          <button className="btn" type="button" disabled={!canClose} title={canClose ? undefined : 'يقفل الوردية مشرف الخزينة (فصل مهام)'} onClick={() => closeShift(shift.id, 'إقفال الوردية', (v) => ok(`تم إقفال الوردية. الفرق: ${money(v)} ج.م`))}>إقفال الوردية</button>
+          <button className="btn btn-primary" type="button" onClick={handover}>تسليم الوردية</button>
+        </div>
+      </div>
+      {over && <p className="drawer-warning" role="status">{`نقدية الدرج ${money(shift.expectedBalance)} ج.م تجاوزت الحد ${money(shift.drawerMax)} ج.م. سجّل توريداً.`}</p>}
+      <details open={more} onToggle={(e) => setMore(e.currentTarget.open)}>
+        <summary>تفاصيل الوردية</summary>
+        <div className="shift-more">
+          <KV k="رصيد التسليم المتوقع" v={`${money(shift.handoverExpectedBalance)} ج.م`} />
+          <KV k="المبلغ المستلم والمعدود" v={`${money(shift.openingBalance)} ج.م`} />
+          {shift.handoverFromShiftId && <KV k={ov < 0 ? 'عجز التسليم على عهدة' : 'زيادة التسليم من الوردية السابقة'} v={`${money(Math.abs(ov))} ج.م${shift.handoverFromUserName ? ` · ${shift.handoverFromUserName}` : ''}`} cls={ov ? 'strong' : undefined} />}
+          <KV k="الرصيد الحالي في الخزنة — كل العمليات النقدية" v={`${money(shift.cashBalance ?? shift.branchCashBalance ?? cashBalance ?? shift.expectedBalance)} ج.م`} />
+          <KV k="استردادات" v={`${money(c?.refunds)} ج.م`} />
+          <KV k="إيرادات أخرى" v={`${money(shift.otherIncome?.total)} ج.م · ${shift.otherIncome?.count || 0} إيصال`} />
+          <KV k="مصروفات معتمدة" v={`${money(shift.expenses?.approved)} ج.م`} />
+          {!!Number(shift.expenses?.pendingCount) && <KV k="طلبات صرف معلقة" v={`${shift.expenses!.pendingCount} · ${money(shift.expenses!.pendingTotal)} ج.م`} />}
+          <KV k="بدأت" v={new Date(shift.openedAt).toLocaleString('ar-EG-u-nu-latn')} />
+          {otherShifts}
+          {!canClose && <div className="muted">الإقفال يتم بواسطة مشرف الخزينة حسب فصل المهام.</div>}
+        </div>
+      </details>
+    </section>
+  );
+}
+
+function CancelRequests({ list, onDone }: { list: CancelReq[]; onDone(invoiceId: number): Promise<void> }) {
+  const { busy, run } = useAction();
+  const [form, setForm] = useState<Record<number, { method: string; returned: boolean }>>({});
+  if (!list.length) return null;
+  return (
+    <section className="panel">
+      <div className="panel-title"><span>طلبات إلغاء من الاستقبال <span className="status-badge status-returned">{list.length}</span></span></div>
+      <p className="muted">الفاتورة لا تُلغى إلا باعتمادك. لو لم تعتمد أو رفضت، تبقى كما هي.</p>
+      {list.map((r) => {
+        const paid = Number(r.paidAmount) > 0;
+        const f = form[r.id] || { method: 'cash', returned: false };
+        const approve = () => void run(async () => {
+          if (paid && !f.returned) throw new Error('استلم الإيصال الأصلي من المريض ثم أكد ذلك');
+          if (!(await confirmDialog('إلغاء الفاتورة', `تأكيد إلغاء الفاتورة ${r.invoiceNumber}؟`, 'تأكيد الإلغاء'))) return;
+          const out = await api<{ refund?: { amount: number; receiptNumber: string } }>(`/invoices/cancel-requests/${r.id}/approve`, paid ? { refundMethod: f.method, originalReceiptReturned: true } : {}, { idempotencyKey: newKey() });
+          toast.success(out.refund ? `تم إلغاء ${r.invoiceNumber} ورد ${money(out.refund.amount)} — إيصال رد ${out.refund.receiptNumber}` : `تم إلغاء الفاتورة ${r.invoiceNumber}`, { duration: 7000 });
+          await onDone(r.invoiceId);
+        });
+        const reject = () => void run(async () => {
+          const v = await ask({ title: 'رفض طلب الإلغاء', saveLabel: 'رفض', fields: [reasonField('سبب الرفض (يظهر للاستقبال)')] });
+          if (!v) return;
+          await api(`/invoices/cancel-requests/${r.id}/reject`, { note: v.reason }, { idempotencyKey: newKey() });
+          toast.success('تم رفض طلب الإلغاء، الفاتورة كما هي');
+          await onDone(r.invoiceId);
+        });
+        return (
+          <div className="invoice-row cancel-row" key={r.id}>
+            <div><div className="strong"><bdi>{r.invoiceNumber}</bdi> · {r.patientName || ''}</div>
+              <div className="muted">{`${money(r.total)} ج.م — السبب: ${r.reason}${r.requestedByName ? ` — طلبه ${r.requestedByName}` : ''}`}</div></div>
+            <div className="actions">
+              {paid && <>
+                <select aria-label="طريقة رد المبلغ" data-no-search value={f.method} onChange={(e) => setForm({ ...form, [r.id]: { ...f, method: e.target.value } })}><option value="cash">رد نقدي</option><option value="card">رد على البطاقة</option><option value="transfer">رد بتحويل</option></select>
+                <label className="check"><input type="checkbox" checked={f.returned} onChange={(e) => setForm({ ...form, [r.id]: { ...f, returned: e.target.checked } })} /> استلمت الإيصال الأصلي</label>
+              </>}
+              <button className="btn btn-primary" type="button" disabled={busy} onClick={approve}>{paid ? `تأكيد الإلغاء ورد ${money(r.paidAmount)}` : 'تأكيد الإلغاء'}</button>
+              <button className="btn" type="button" disabled={busy} onClick={reject}>رفض</button>
+            </div>
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
+function Detail({ id, hasShift, onChanged, onClose }: { id: number; hasShift: boolean; onChanged(): Promise<void>; onClose(): void }) {
+  const inv = useLoad(() => api<Invoice>(`/invoices/${id}`), String(id));
+  const ext = useLoad(() => api<Array<{ itemId: number; description: string; needsProvider: boolean; options: Array<{ providerId: number; name: string; cost: number }> }>>(`/external-costs/invoices/${id}`).catch(() => []), String(id));
+  const { busy, run } = useAction();
+  const [method, setMethod] = useState('cash');
+  const [amount, setAmount] = useState<string | null>(null);
+  const [book, setBook] = useState('');
+  const [received, setReceived] = useState('');
+  const [amount2, setAmount2] = useState('');
+  const [method2, setMethod2] = useState('card');
+  const bookRef = useRef<HTMLInputElement>(null);
+  const d = inv.data;
+  const remaining = Number(d?.remaining ?? d?.total ?? 0);
+  const amt = amount ?? money(remaining);
+  const me = user()?.id;
+  const own = me != null && d?.createdBy === me;
+  const awaiting = d?.status === 'sent';
+  const collectable = d ? ['approved', 'partial'].includes(d.status) : false;
+  const lastPayment = d?.payments?.length ? d.payments[d.payments.length - 1] : null;
+  const canRefund = hasRole('super_admin', 'financial_director', 'cashier_supervisor');
+  const canVoid = canRefund;
+  useEffect(() => { if (awaiting || collectable) bookRef.current?.focus(); }, [awaiting, collectable]);
+  const after = async () => { setAmount(null); setBook(''); setReceived(''); setAmount2(''); await Promise.all([inv.reload(), onChanged()]); };
+
+  const validate = () => {
+    if (!hasShift) throw new Error('افتح وردية أولاً قبل استلام أي مبلغ');
+    const a = amt.trim();
+    if (!AMOUNT_RE.test(a) || !/[1-9]/.test(a)) throw new Error('أدخل مبلغاً صحيحاً');
+    const b = book.trim();
+    if (!b) { bookRef.current?.focus(); throw new Error('أدخل رقم سند القبض الدفتري لتأكيد السداد'); }
+    let part: { amount: string; method: string } | null = null;
+    if (amount2.trim() && Number(amount2) !== 0) {
+      if (!AMOUNT_RE.test(amount2.trim())) throw new Error('مبلغ الطريقة الثانية غير صحيح');
+      if (method2 === method) throw new Error('اختر طريقة دفع مختلفة للجزء الثاني');
+      if (Math.round((Number(a) + Number(amount2)) * 100) > Math.round(remaining * 100)) throw new Error('مجموع الجزأين أكبر من المتبقي');
+      part = { amount: amount2.trim(), method: method2 };
+    }
+    return { a, b, part };
+  };
+  const extra = (r: PayResult) => `${r.routing?.clinicQueued ? ' · أُضيف لطابور العيادة' : ''}${r.routing?.orders?.length ? ` · طلبات: ${r.routing.orders.map((o) => o.orderType).join(', ')}` : ''}${r.payment.bookReceiptNumber ? ` · دفتري ${r.payment.bookReceiptNumber}` : ''}`;
+  const collect = async (a: string, b: string, part: { amount: string; method: string } | null, label: string) => {
+    const results: PayResult[] = [];
+    const first = await api<PayResult>(`/invoices/${id}/pay`, { amount: a, method, bookReceiptNumber: b }, { idempotencyKey: newKey() });
+    toast.success(`${label} — إيصال ${first.payment.receiptNumber}${extra(first)}`, { duration: 7000 });
+    results.push(first);
+    if (part) {
+      try {
+        const second = await api<PayResult>(`/invoices/${id}/pay`, { ...part, bookReceiptNumber: b }, { idempotencyKey: newKey() });
+        toast.success(`تم تحصيل الجزء الثاني — إيصال ${second.payment.receiptNumber}`, { duration: 7000 });
+        results.push(second);
+      } catch (e) { toast.error(`الجزء الأول اتسجل، والثاني لم يتسجل: ${(e as Error).message}. راجع المتبقي قبل التحصيل.`); }
+    }
+    try {
+      if (results[results.length - 1].invoice.status === 'paid') print('printWaitingReceipt', await api(`/invoices/${id}/waiting-receipt`));
+      else for (const r of results) print('printPaymentReceipt', { ...d, ...r.invoice }, r.payment);
+    } catch (e) { toast.error(`تعذرت طباعة الإيصال: ${(e as Error).message}`); }
+  };
+  const pay = () => void run(async () => { const { a, b, part } = validate(); await collect(a, b, part, 'تم السداد'); await after(); });
+  const approvePay = () => void run(async () => {
+    const { a, b, part } = validate();
+    await api(`/invoices/${id}/approve`, {}, { idempotencyKey: newKey(), ifMatch: d!.version });
+    try { await collect(a, b, part, 'تم الاعتماد والتحصيل'); } catch (e) { toast.error(`تم الاعتماد لكن التحصيل لم يتم: ${(e as Error).message}`); }
+    await after();
+  });
+  const primary = awaiting ? (own ? null : approvePay) : collectable ? pay : null;
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      if (e.key === 'Enter' && e.ctrlKey && primary) { e.preventDefault(); primary(); }
+      else if (e.key === 'Escape' && !document.querySelector('dialog[open]') && !['input', 'select', 'textarea'].includes((e.target as HTMLElement).tagName.toLowerCase())) onClose();
+    };
+    document.addEventListener('keydown', on);
+    return () => document.removeEventListener('keydown', on);
+  }, [primary, onClose]);
+  const withReason = (title: string, label: string, path: string, done: string) => void run(async () => {
+    const v = await ask({ title, saveLabel: title === 'إرجاع الفاتورة للاستقبال' ? 'إرجاع' : 'إلغاء الفاتورة', fields: [reasonField(label)] });
+    if (!v) return;
+    await api(`/invoices/${id}/${path}`, { reason: v.reason }, { idempotencyKey: newKey(), ifMatch: d!.version });
+    toast.success(done); await after();
+  });
+  const refund = () => void run(async () => {
+    const v = await ask({ title: 'استرداد مبلغ', saveLabel: 'تسجيل الاسترداد', fields: [amountField('مبلغ الاسترداد (ج.م)', money(d!.paidAmount)), reasonField('سبب الاسترداد')] });
+    if (!v) return;
+    await api(`/invoices/${id}/refund`, { amount: String(v.amount), method, reason: v.reason }, { idempotencyKey: newKey(), ifMatch: d!.version });
+    toast.success('تم تسجيل الاسترداد'); await after();
+  });
+  const quick = (q: string) => setAmount(money(q === 'full' ? remaining : q === 'half' ? remaining / 2 : Math.min(Number(q), remaining)));
+  const diff = Math.round((Number(received) - Number(amt)) * 100) / 100;
+
+  if (!d) return <section className="panel"><p className="muted">…</p></section>;
+  return (
+    <section className="panel" aria-labelledby="inv-title">
+      <div className="panel-title"><span id="inv-title">الفاتورة <bdi className="muted">{d.invoiceNumber}</bdi></span><span className={`status-badge status-${d.status}`}>{STATUS[d.status] || d.status}</span></div>
+      <div className="invoice-body">
+        <div>
+          <h2 className="patient-name" translate="no">{d.patientName || ''}</h2><bdi className="muted">{d.patientMrn || ''}</bdi>
+          <div className="lines">
+            {d.items?.map((i, k) => (
+              <div className="line-item" key={k}>
+                <div><bdi>{i.description}</bdi>{Number(i.quantity) > 1 && <bdi>{` ×${i.quantity}`}</bdi>}{i.priceSource === 'doctor' && <div className="muted">{`سعر حدده د. ${i.priceDoctorName || ''}${i.priceNote ? ` - ${i.priceNote}` : ''}`}</div>}</div>
+                <span>{money(Number(i.amount) * Number(i.quantity))}</span>
+              </div>
+            ))}
+            {ext.data?.filter((r) => r.needsProvider).map((r) => (
+              <select key={r.itemId} aria-label={`مورد ${r.description}`} defaultValue="" onChange={(e) => { const v = Number(e.target.value); if (v) void run(async () => { await api(`/external-costs/items/${r.itemId}/provider`, { providerId: v }); toast.success('تم تحديد المورد'); await ext.reload(); }); }}>
+                <option value="">{`اختر المورد · ${r.description}`}</option>{r.options.map((o) => <option key={o.providerId} value={o.providerId}>{`${o.name} · ${money(o.cost)}`}</option>)}
+              </select>
+            ))}
+          </div>
+          <KV k="الإجمالي" v={`${money(d.subtotal ?? d.total)} ج.م`} />
+          {Number(d.discount) > 0 && <KV k={`خصم ${d.discountPercent}%`} v={`- ${money(d.discount)} ج.م`} />}
+          {Number(d.vatTotal) > 0 && <KV k="ضريبة القيمة المضافة" v={`${money(d.vatTotal)} ج.م`} />}
+          {Number(d.paidAmount) > 0 && <><KV k="المطلوب" v={`${money(d.total)} ج.م`} /><KV k="المدفوع" v={`${money(d.paidAmount)} ج.م`} /></>}
+          <KV k={d.status === 'paid' ? 'مسدد' : 'المتبقي'} v={`${money(d.status === 'paid' ? d.paidAmount : d.remaining)} ج.م`} cls="total" />
+          {(Number(d.companyShare) > 0 || Number(d.hospitalShare) > 0) && <><KV k="تحمل الشركة" v={`${money(d.companyShare)} ج.م`} /><KV k="تحمل المستشفى" v={`${money(d.hospitalShare || 0)} ج.م`} /><KV k="تحمل المريض" v={`${money(d.patientShare)} ج.م`} /></>}
+          {d.status === 'returned' && <KV k="سبب الإرجاع" v={d.returnReason || ''} />}
+          {d.cancelRequest?.status === 'pending' && <KV k="طلب إلغاء من الاستقبال" v={d.cancelRequest.reason || ''} />}
+          {d.status === 'voided' && <KV k="السبب" v={d.voidReason || ''} />}
+        </div>
+        <div className="pay-box">
+          {(awaiting || collectable) && (
+            <div className="pay-fields">
+              <div className="field"><label htmlFor="pay-method">طريقة الدفع</label><select id="pay-method" data-no-search value={method} onChange={(e) => setMethod(e.target.value)}>{Object.entries(METHOD).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>
+              <div className="field"><label htmlFor="pay-amount">المبلغ المدفوع</label><input id="pay-amount" inputMode="decimal" value={amt} onChange={(e) => setAmount(e.target.value)} /></div>
+              <div className="chips">{[['full', 'الكل'], ['half', 'النصف'], ['100', '100'], ['200', '200'], ['500', '500']].map(([q, l]) => <button key={q} className="btn" type="button" onClick={() => quick(q)}>{l}</button>)}</div>
+              <div className="field"><label htmlFor="book">رقم سند القبض الدفتري (إجباري)</label><input id="book" ref={bookRef} className="book" maxLength={60} autoComplete="off" required value={book} onChange={(e) => setBook(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && primary) { e.preventDefault(); primary(); } }} /></div>
+              <details>
+                <summary>حساب الباقي أو الدفع بطريقتين</summary>
+                <div className="pay-fields">
+                  <div className="field"><label htmlFor="received">المستلم من المريض (نقدي)</label><input id="received" inputMode="decimal" autoComplete="off" value={received} onChange={(e) => setReceived(e.target.value)} /></div>
+                  <div className="chips">{[50, 100, 200].map((n) => <button key={n} className="btn" type="button" onClick={() => setReceived(String((Number(received) || 0) + n))}>{`+${n}`}</button>)}<button className="btn" type="button" onClick={() => setReceived('')}>مسح</button></div>
+                  <strong aria-live="polite">{!Number(received) || Number.isNaN(diff) ? '' : diff >= 0 ? `الباقي للمريض: ${money(diff)}` : `ناقص: ${money(-diff)}`}</strong>
+                  <div className="field"><label htmlFor="amount2">جزء بطريقة ثانية (اختياري)</label><input id="amount2" inputMode="decimal" autoComplete="off" placeholder="0" value={amount2} onChange={(e) => setAmount2(e.target.value)} /></div>
+                  <select aria-label="الطريقة الثانية" data-no-search value={method2} onChange={(e) => setMethod2(e.target.value)}><option value="card">بطاقة</option><option value="transfer">تحويل</option><option value="cash">نقدي</option></select>
+                </div>
+              </details>
+            </div>
+          )}
+          {awaiting && own && <p className="muted">لا يمكنك اعتماد فاتورة أنشأتها بنفسك، يعتمدها موظف خزنة آخر.</p>}
+          {awaiting && <button className="btn btn-primary big" type="button" disabled={busy || own} onClick={approvePay}>اعتماد وتحصيل</button>}
+          {collectable && <button className="btn btn-primary big" type="button" disabled={busy} onClick={pay}>تأكيد السداد</button>}
+          {d.status === 'paid' && <button className="btn btn-primary big" type="button" disabled={busy} onClick={() => void run(async () => print('printWaitingReceipt', await api(`/invoices/${id}/waiting-receipt`)))}>طباعة إيصال الانتظار</button>}
+        </div>
+      </div>
+      <div className="invoice-extra actions">
+        <button className="btn" type="button" onClick={() => print('printInvoice', d)}>طباعة الفاتورة</button>
+        {lastPayment && <button className="btn" type="button" onClick={() => print('printPaymentReceipt', d, lastPayment)}>طباعة آخر إيصال</button>}
+        {awaiting && <button className="btn" type="button" disabled={busy} onClick={() => withReason('إرجاع الفاتورة للاستقبال', 'سبب الإرجاع', 'return', 'تم إرجاع الفاتورة للاستقبال')}>إرجاع للاستقبال</button>}
+        {canRefund && Number(d.paidAmount) > 0 && <button className="btn" type="button" disabled={busy} onClick={refund}>استرداد</button>}
+        {canVoid && d.status === 'approved' && Number(d.paidAmount) === 0 && <button className="btn" type="button" disabled={busy} onClick={() => withReason('إلغاء الفاتورة', 'سبب إلغاء الفاتورة', 'void', 'تم إلغاء الفاتورة')}>إلغاء الفاتورة</button>}
+      </div>
+    </section>
+  );
+}
+
+function Cashbox({ hasShift, onChanged, onClose }: { hasShift: boolean; onChanged(): void; onClose(): void }) {
+  const [tab, setTab] = useState<'income' | 'expense' | 'deposit'>('income');
+  const { busy, run } = useAction();
+  const items = useLoad(() => api<Array<{ id: number; nameAr: string }>>('/cashbox/income-items'));
+  const accounts = useLoad(() => api<Array<{ code: string; nameAr: string }>>('/cashbox/expense-accounts'));
+  const doctors = useLoad(() => api<Array<{ id: number; name: string }>>('/cashbox/doctors').catch(() => []));
+  const receipts = useLoad(() => (hasShift ? api<Array<{ id: number; itemName: string; payerName: string; receiptNumber: string; createdAt: string; method: string; amount: number }>>('/cashbox/receipts') : Promise.resolve(null)), String(hasShift));
+  const mine = useLoad(() => api<Array<{ id: number; amount: number; beneficiary: string; doctorEmployeeId?: number; requestNumber: string; reason: string; decisionNote?: string; status: string }>>('/cashbox/expenses?mine=1'));
+  useInterval(() => void mine.reload(), 15000);
+  const [inc, setInc] = useState({ item: '', payer: '', amount: '', method: 'cash', notes: '' });
+  const [exp, setExp] = useState({ doctor: '', account: '', beneficiary: '', amount: '', reason: '' });
+  const [dep, setDep] = useState({ dest: 'main_safe', amount: '', slip: '', notes: '' });
+  const fileRef = useRef<HTMLInputElement>(null);
+  const need = (m: string) => { if (!hasShift) throw new Error(m); };
+  const collect = () => void run(async () => {
+    need('افتح وردية أولاً قبل التحصيل');
+    const itemId = Number(inc.item || items.data?.[0]?.id);
+    if (!itemId) throw new Error('اختر بند الإيراد');
+    if (!inc.payer.trim()) throw new Error('اكتب اسم الدافع');
+    if (!(Number(inc.amount) > 0)) throw new Error('اكتب مبلغاً صحيحاً');
+    const r = await api<{ receiptNumber: string }>('/cashbox/receipts', { itemId, amount: String(inc.amount), method: inc.method, payerName: inc.payer.trim(), notes: inc.notes.trim() || undefined }, { idempotencyKey: newKey() });
+    toast.success(`تم التحصيل · إيصال ${r.receiptNumber}`, { duration: 7000 });
+    setInc({ ...inc, payer: '', amount: '', notes: '' }); await receipts.reload(); onChanged();
+  });
+  const request = () => void run(async () => {
+    need('افتح وردية أولاً قبل طلب الصرف');
+    const doc = doctors.data?.find((x) => String(x.id) === exp.doctor);
+    if (!doc && !exp.beneficiary.trim()) throw new Error('اكتب اسم المستفيد');
+    if (!exp.reason.trim()) throw new Error('اكتب سبب الصرف');
+    if (!(Number(exp.amount) > 0)) throw new Error('اكتب مبلغاً صحيحاً');
+    const r = await api<{ requestNumber: string }>('/cashbox/expenses', {
+      amount: String(exp.amount), beneficiary: doc ? doc.name : exp.beneficiary.trim(), reason: exp.reason.trim(),
+      attachment: await treasury().readAttachment(fileRef.current?.files?.[0]),
+      ...(doc ? { doctorEmployeeId: doc.id } : { expenseAccount: exp.account || accounts.data?.[0]?.code || undefined })
+    }, { idempotencyKey: newKey() });
+    toast.success(`أُرسل الطلب ${r.requestNumber} للمحاسب`, { duration: 7000 });
+    setExp({ doctor: '', account: exp.account, beneficiary: '', amount: '', reason: '' }); if (fileRef.current) fileRef.current.value = '';
+    await mine.reload(); onChanged();
+  });
+  const deposit = () => void run(async () => {
+    need('افتح وردية أولاً قبل التوريد');
+    if (!(Number(dep.amount) > 0)) throw new Error('اكتب مبلغاً صحيحاً');
+    if (!dep.slip.trim()) throw new Error('اكتب رقم إيصال الإيداع');
+    const d = await api<{ depositNumber: string }>('/cashbox/deposits', { amount: dep.amount, destination: dep.dest, slipNumber: dep.slip.trim(), notes: dep.notes.trim() || undefined }, { idempotencyKey: newKey() });
+    toast.success(`تم تسجيل التوريد ${d.depositNumber}`, { duration: 7000 });
+    setDep({ ...dep, amount: '', slip: '', notes: '' }); onChanged();
+  });
+  return (
+    <div className="cb-back" role="presentation" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <section className="cb-box panel" role="dialog" aria-modal="true" aria-labelledby="cb-title">
+        <div className="panel-title"><span id="cb-title">إيرادات أخرى ومصروفات الخزنة</span><button className="btn" type="button" onClick={onClose}>إغلاق</button></div>
+        <Segmented label="العملية" value={tab} options={[['income', 'تحصيل إيراد آخر'], ['expense', 'طلب صرف'], ['deposit', 'توريد']]} onChange={setTab} />
+        {tab === 'income' && (
+          <div className="cb-form">
+            <div className="field"><label htmlFor="cb-item">بند الإيراد</label><select id="cb-item" value={inc.item} onChange={(e) => setInc({ ...inc, item: e.target.value })}>{items.data?.length ? items.data.map((i) => <option key={i.id} value={i.id}>{i.nameAr}</option>) : <option value="">لا توجد بنود — اطلب من المحاسبة إضافتها</option>}</select></div>
+            <div className="field"><label htmlFor="cb-payer">الدافع / الجهة</label><input id="cb-payer" maxLength={200} autoComplete="off" placeholder="مثلاً: د. أحمد محمود" value={inc.payer} onChange={(e) => setInc({ ...inc, payer: e.target.value })} /></div>
+            <div className="field"><label htmlFor="cb-amount">المبلغ</label><input id="cb-amount" inputMode="decimal" value={inc.amount} onChange={(e) => setInc({ ...inc, amount: e.target.value })} /></div>
+            <div className="field"><label htmlFor="cb-method">طريقة الدفع</label><select id="cb-method" data-no-search value={inc.method} onChange={(e) => setInc({ ...inc, method: e.target.value })}>{Object.entries(METHOD).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>
+            <div className="field"><label htmlFor="cb-notes">ملاحظات</label><input id="cb-notes" maxLength={500} autoComplete="off" value={inc.notes} onChange={(e) => setInc({ ...inc, notes: e.target.value })} /></div>
+            <div className="actions"><button className="btn btn-primary" type="button" disabled={busy} onClick={collect}>تحصيل وإصدار إيصال</button></div>
+            <div className="muted sub">إيصالات هذه الوردية</div>
+            {!hasShift ? <div className="muted">افتح وردية لتظهر الإيصالات</div> : receipts.data && !receipts.data.length ? <div className="muted">لا إيصالات بعد</div> : receipts.data?.map((r) => (
+              <div className="kv cb-row" key={r.id}><div><div>{`${r.itemName} · ${r.payerName}`}</div><div className="muted"><bdi>{r.receiptNumber}</bdi>{` · ${new Date(r.createdAt).toLocaleTimeString('ar-EG-u-nu-latn')} · ${METHOD[r.method] || r.method}`}</div></div><div className="amount">{money(r.amount)}</div></div>
+            ))}
+          </div>
+        )}
+        {tab === 'expense' && (
+          <div className="cb-form">
+            <p className="muted">الصرف لا يتم إلا بعد اعتماد المحاسب. الطلب يبقى معلقاً حتى يُبَتّ فيه.</p>
+            <div className="field"><label htmlFor="cb-doc">صرف لطبيب (يُخصم من كشف حسابه بعد الاعتماد)</label><select id="cb-doc" value={exp.doctor} onChange={(e) => setExp({ ...exp, doctor: e.target.value })}><option value="">— مصروف عادي (ليس لطبيب) —</option>{doctors.data?.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
+            {!exp.doctor && <>
+              <div className="field"><label htmlFor="cb-acc">بند المصروف</label><select id="cb-acc" value={exp.account} onChange={(e) => setExp({ ...exp, account: e.target.value })}>{accounts.data?.map((a) => <option key={a.code} value={a.code}>{`${a.code} — ${a.nameAr}`}</option>)}</select></div>
+              <div className="field"><label htmlFor="cb-ben">المستفيد</label><input id="cb-ben" maxLength={200} autoComplete="off" value={exp.beneficiary} onChange={(e) => setExp({ ...exp, beneficiary: e.target.value })} /></div>
+            </>}
+            <div className="field"><label htmlFor="cb-eamt">المبلغ</label><input id="cb-eamt" inputMode="decimal" value={exp.amount} onChange={(e) => setExp({ ...exp, amount: e.target.value })} /></div>
+            <div className="field"><label htmlFor="cb-reason">سبب الصرف</label><input id="cb-reason" maxLength={500} autoComplete="off" value={exp.reason} onChange={(e) => setExp({ ...exp, reason: e.target.value })} /></div>
+            <div className="field"><label htmlFor="cb-file">مرفق (صورة الفاتورة أو PDF)</label><input id="cb-file" ref={fileRef} type="file" accept="image/jpeg,image/png,application/pdf" /></div>
+            <div className="actions"><button className="btn btn-primary" type="button" disabled={busy} onClick={request}>إرسال للمحاسب للاعتماد</button></div>
+            <div className="muted sub">طلباتي</div>
+            {mine.data && !mine.data.length && <div className="muted">لا طلبات صرف</div>}
+            {mine.data?.slice(0, 30).map((e) => (
+              <div className="kv cb-row" key={e.id}>
+                <div><div>{`${money(e.amount)} ج.م · ${e.beneficiary}${e.doctorEmployeeId ? ' (صرف طبيب)' : ''}`}</div><div className="muted"><bdi>{e.requestNumber}</bdi>{` · ${e.reason}${e.decisionNote ? ` — ${e.decisionNote}` : ''}`}</div></div>
+                <div className="row-end"><span className={`status-badge ${EXP_ST[e.status]?.[1] || ''}`}>{EXP_ST[e.status]?.[0] || e.status}</span>
+                  {e.status === 'pending' && <button className="btn btn-sm" type="button" disabled={busy} onClick={() => void run(async () => { await api(`/cashbox/expenses/${e.id}/cancel`, {}, { idempotencyKey: newKey() }); toast.success('تم إلغاء الطلب'); await mine.reload(); onChanged(); })}>إلغاء الطلب</button>}</div>
+              </div>
+            ))}
+          </div>
+        )}
+        {tab === 'deposit' && (
+          <div className="cb-form">
+            <div className="field"><label htmlFor="dp-dest">التوريد إلى</label><select id="dp-dest" data-no-search value={dep.dest} onChange={(e) => setDep({ ...dep, dest: e.target.value })}><option value="main_safe">الخزنة الرئيسية</option><option value="bank">البنك</option></select></div>
+            <div className="field"><label htmlFor="dp-amount">المبلغ</label><input id="dp-amount" inputMode="decimal" value={dep.amount} onChange={(e) => setDep({ ...dep, amount: e.target.value })} /></div>
+            <div className="field"><label htmlFor="dp-slip">رقم إيصال الإيداع أو الاستلام</label><input id="dp-slip" maxLength={60} autoComplete="off" value={dep.slip} onChange={(e) => setDep({ ...dep, slip: e.target.value })} /></div>
+            <div className="field"><label htmlFor="dp-notes">ملاحظات</label><input id="dp-notes" maxLength={500} autoComplete="off" value={dep.notes} onChange={(e) => setDep({ ...dep, notes: e.target.value })} /></div>
+            <div className="actions"><button className="btn btn-primary" type="button" disabled={busy} onClick={deposit}>تسجيل التوريد</button></div>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
+
+export function Screen() {
+  const canClose = hasRole('super_admin', 'cashier_supervisor', 'financial_director', 'accountant');
+  const canCashbox = hasRole('super_admin', 'cashier', 'cashier_supervisor');
+  const [status, setStatus] = useState('sent,approved,partial');
+  const [q, setQ] = useState('');
+  const [sel, setSel] = useState<number | null>(null);
+  const [cb, setCb] = useState(false);
+  const [rev, setRev] = useState(0);
+  const listRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const shift = useLoad(async () => {
+    const [cur, handovers, open] = await Promise.all([api<{ shift: Shift | null; cashBalance: number }>('/shifts/current'), api<Array<{ id: number; mine: boolean; userName: string }>>('/shifts/handovers').catch(() => []), canClose ? api<OpenShift[]>('/shifts').catch(() => []) : Promise.resolve([])]);
+    return { ...cur, handovers, open };
+  });
+  const day = useLoad(() => api<{ openingBalance: number; totalIn: number; totalOut: number; closingBalance: number }>('/cashbox/today'));
+  const invoices = useLoad(async () => {
+    const raw = await api<InvRow[] | { items?: InvRow[]; data?: InvRow[] }>(`/invoices?${status ? `status=${encodeURIComponent(status)}&` : ''}limit=100`);
+    const list = Array.isArray(raw) ? raw : raw.items || raw.data || [];
+    const waiting = status === 'sent' ? list.length : (await api<InvRow[]>('/invoices?status=sent&limit=200').catch(() => [])).length;
+    return { list, waiting };
+  }, status);
+  const cancels = useLoad(() => api<CancelReq[]>('/invoices/cancel-requests').catch(() => []));
+  const [now, setNow] = useState(() => Date.now());
+  useInterval(() => { void shift.reload(); void day.reload(); }, 5000);
+  useInterval(() => { void cancels.reload(); if (status.startsWith('sent')) void invoices.reload(); setNow(Date.now()); }, 10000);
+  useLive(['billing', 'orders', 'er', 'beds'], () => void invoices.reload());
+  const term = q.trim().toLowerCase();
+  const rows = (invoices.data?.list || []).filter((i) => !term || [i.invoiceNumber, i.patientName, i.patientMrn].some((x) => String(x || '').toLowerCase().includes(term)) || String(i.patientId).includes(term));
+  useListNav(listRef, rows.length);
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => { if (e.key === 'F2') { e.preventDefault(); searchRef.current?.focus(); } };
+    document.addEventListener('keydown', on);
+    return () => document.removeEventListener('keydown', on);
+  }, []);
+  const changed = async () => { await Promise.all([invoices.reload(), shift.reload(), day.reload(), cancels.reload()]); };
+  const searchEnter = () => {
+    if (!term) return;
+    const hits = (invoices.data?.list || []).filter((i) => String(i.invoiceNumber || '').toLowerCase() === term || String(i.patientMrn || '').toLowerCase() === term);
+    if (hits.length !== 1) { toast.error(hits.length ? 'أكثر من فاتورة لهذا المريض، اختر من القائمة' : 'لا توجد فاتورة بهذا الرقم في القائمة'); return; }
+    setSel(hits[0].id); setQ('');
+  };
+  const d = day.data;
+  return (
+    <div className="cashier">
+      <header className="cashier-head">
+        <h1>الخزنة</h1>
+        <div className="actions">
+          <a className="btn" href="../cash-statement/">كشف الخزنة وسجل العمليات</a>
+          {canCashbox && <button className="btn" type="button" onClick={() => setCb(true)}>إيرادات ومصروفات وتوريد</button>}
+        </div>
+      </header>
+      {d && <section className="panel"><div className="shift-stats"><Stat label="رصيد أول اليوم (ج.م)" value={d.openingBalance} /><Stat label="إجمالي الوارد (ج.م)" value={d.totalIn} /><Stat label="إجمالي الصادر (ج.م)" value={d.totalOut} /><Stat label="رصيد نهاية المدة (ج.م)" value={d.closingBalance} main /></div></section>}
+      {shift.data ? <ShiftPanel data={shift.data} canClose={canClose} reload={async () => { await Promise.all([shift.reload(), day.reload()]); setRev((r) => r + 1); }} /> : <section className="panel"><p className="muted">…</p></section>}
+      <div className="ld">
+        <div className="list-col">
+          <CancelRequests list={cancels.data || []} onDone={async (id) => { await changed(); if (sel === id) setRev((r) => r + 1); }} />
+          <section className="panel">
+            <div className="panel-title"><span>فواتير الاستقبال</span>{!!invoices.data?.waiting && <span className="status-badge status-sent">{`${invoices.data.waiting} بانتظار الاعتماد`}</span>}</div>
+            <div className="inbox-tools">
+              <select aria-label="حالة الفواتير" data-no-search value={status} onChange={(e) => setStatus(e.target.value)}>{FILTERS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+              <button className="btn" type="button" onClick={() => void invoices.reload()}>تحديث</button>
+            </div>
+            <input ref={searchRef} className="inv-search" type="search" placeholder="رقم الفاتورة أو اسم المريض (F2)" aria-label="بحث برقم الفاتورة أو اسم المريض أو الرقم الطبي" autoComplete="off" value={q} onChange={(e) => setQ(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter' && !e.ctrlKey) { e.preventDefault(); searchEnter(); } else if (e.key === 'ArrowDown') { e.preventDefault(); listRef.current?.querySelector<HTMLElement>('.ld-row')?.focus(); } }} />
+            <div className="inv-list" ref={listRef}>
+              {!invoices.data && <div className="muted">جارٍ التحميل…</div>}
+              {invoices.data && !rows.length && <div className="empty"><strong>لا توجد فواتير في هذا الفلتر</strong><p className="muted">جرّب فلتر «الكل» أو «بانتظار الاعتماد»، وتأكد أن الاستقبال أرسل الفاتورة بنجاح.</p></div>}
+              {rows.map((i) => {
+                const at = new Date(i.sentAt || i.createdAt);
+                const min = Math.floor((now - at.getTime()) / 60000);
+                return (
+                  <div key={i.id} className={`invoice-row ld-row${sel === i.id ? ' active' : ''}`} tabIndex={0} role="button" aria-current={sel === i.id || undefined} onClick={() => setSel(i.id)} onKeyDown={(e) => { if (e.key === 'Enter') setSel(i.id); }}>
+                    <div><div className="strong" translate="no">{i.patientName || `مريض #${i.patientId}`}</div>
+                      <div className="muted"><bdi>{i.invoiceNumber}</bdi> · {at.toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit' })}{i.status === 'sent' && min >= 15 && <> · <span className="late">{min < 60 ? `منتظر ${min} دقيقة` : `منتظر ${Math.floor(min / 60)} ساعة`}</span></>}</div></div>
+                    <div className="row-end-col"><div className="amount">{money(i.status === 'paid' ? i.total : i.remaining ?? i.total)}</div><span className={`status-badge status-${i.status}`}>{STATUS[i.status] || i.status}</span></div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        </div>
+        <div className="ld-detail">
+          {sel ? <Detail key={`${sel}-${rev}`} id={sel} hasShift={!!shift.data?.shift} onChanged={changed} onClose={() => setSel(null)} /> : <section className="panel muted">اختر فاتورة من القائمة لعرض تفاصيلها وتحصيلها.</section>}
+        </div>
+      </div>
+      {cb && <Cashbox hasShift={!!shift.data?.shift} onChanged={() => void Promise.all([shift.reload(), day.reload()])} onClose={() => setCb(false)} />}
+    </div>
+  );
+}
