@@ -49,7 +49,7 @@ declare global {
       date(v: unknown, opts?: Intl.DateTimeFormatOptions): string; dateTime(v: unknown): string; time(v: unknown): string;
       relative(v: unknown): string; ago(v: unknown): string; monthYear(y: number, m: number): string; initials(name: unknown): string;
     };
-    ui?: { listNav(box: HTMLElement | null, opts?: { from?: HTMLElement | null }): void };
+    ui?: { listNav(box: HTMLElement | null, opts?: { from?: HTMLElement | null }): void; clearFormErrors(form: HTMLFormElement | null): void; applyApiErrors(form: HTMLFormElement | null, err: unknown): boolean };
   }
 }
 
