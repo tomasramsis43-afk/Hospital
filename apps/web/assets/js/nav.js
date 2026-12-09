@@ -505,7 +505,8 @@ document.addEventListener('keydown', (e) => {
 
 (() => {
   const wrap = (table) => {
-    if (table.closest('.table-wrap, .scroll-wrap')) return;
+    // React owns its DOM: moving a table it rendered breaks its next update (removeChild on a moved node).
+    if (table.closest('.table-wrap, .scroll-wrap, [data-react-root]')) return;
     const parent = table.parentElement;
     if (parent && /(auto|scroll)/.test(getComputedStyle(parent).overflowY + getComputedStyle(parent).overflowX)) return;
     const box = document.createElement('div');
