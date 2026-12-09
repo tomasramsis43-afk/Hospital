@@ -259,5 +259,11 @@
  "— اختر التخصص أولاً —": "— Choose the specialty first —",
  "— اختر الطبيب —": "— Choose the doctor —",
  "— كل التخصصات —": "— All specialties —",
- "✓ أُرسلت للخزنة": "✓ sent to cashier"
+ "✓ أُرسلت للخزنة": "✓ sent to cashier",
+ "ابحث بالاسم أو الهاتف أو الرقم الطبي، أو سجّل مريضاً جديداً.": "Search by name, phone or MRN, or register a new patient.",
+ "تغيير المريض": "Change patient",
+ "غير مسدد:": "Unpaid:",
+ "محجوز": "Booked",
+ "حضر": "Arrived",
+ "ملغي": "Cancelled"
 }

@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="../../assets/css/theme.css" />
   <link rel="stylesheet" href="../../assets/css/shell.css" />
   <link rel="stylesheet" href="../../assets/css/components.css" />
+  <link rel="stylesheet" href="../../assets/css/kit.css" />
   <style>
     :root {
       --rc-ok:var(--color-success); --rc-er:var(--color-danger); --rc-wr:var(--color-warning); --rc-gold:var(--color-warning); --rc-orange:var(--color-warning); --rc-blue:var(--color-accent);
@@ -42,13 +43,15 @@
       margin-top: var(--space-5); padding-top: var(--space-5);
       border-top: 1px solid var(--color-border);
     }
-    .patient-bar {
-      display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
-      padding: 12px 14px; border-radius: 14px;
-      background: var(--color-surface-soft); border: 1px solid var(--color-border);
-    }
-    .patient-bar strong { font-size: 1.05rem; }
-    .patient-bar > div:first-child { flex-basis: 100%; }
+    .patient-bar { padding: var(--space-4); border-radius: 14px; background: var(--color-surface-soft); border: 1px solid var(--color-border); }
+    .patient-bar .record-name { font-size: 20px; }
+    .patient-bar .avatar { inline-size: 48px; block-size: 48px; font-size: 18px; }
+    .patient-bar .flags { margin-block-start: var(--space-3); }
+    .patient-bar .flags:empty { display: none; }
+    .record-tools { display: flex; flex-wrap: wrap; gap: 4px; margin-block-start: var(--space-3); padding-block-start: var(--space-3); border-block-start: 1px solid var(--color-border); }
+    .record-tools .btn { min-block-size: 32px; padding: 4px 12px; font-size: 13px; }
+    .record-tools .last-visit { margin: 0; margin-inline-start: auto; color: var(--color-text-secondary); font-size: 13px; }
+    .no-patient { margin: var(--space-2) 0 0; }
     .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 12px; }
     .chip {
       border: 1px solid var(--color-border); background: var(--color-surface);
@@ -86,8 +89,10 @@
       padding: 12px 0 4px; font-weight: 800; font-size: 1.05rem;
     }
     .tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
-    .tag{font-size:.72rem;padding:2px 10px;border-radius:999px;font-weight:700;border:1px solid}
-    .tag.er{color:var(--rc-er);border-color:var(--rc-er)}.tag.ok{color:var(--rc-ok);border-color:var(--rc-ok)}.tag.wr{color:var(--rc-wr);border-color:var(--rc-wr)}
+    .tag { display: inline-flex; gap: 4px; font-size: 13px; padding: 4px 10px; border-radius: 999px; font-weight: 600; background: var(--color-surface-soft); color: var(--color-text-secondary); }
+    .tag.er { background: var(--color-danger-soft); color: var(--color-danger); }
+    .tag.ok { background: var(--color-success-soft); color: var(--color-success); }
+    .tag.wr { background: var(--color-warning-soft); color: var(--color-warning); }
     .step{display:flex;align-items:center;gap:4px}
     .step button{width:28px;height:28px;border-radius:8px;border:1px solid var(--color-border);background:var(--color-surface);cursor:pointer;color:inherit}
     .sumbox{background:var(--color-surface-soft);border-radius:12px;padding:10px;margin-top:8px}
@@ -95,14 +100,16 @@
     .sumbox .tot{font-weight:800;border-top:1px dashed var(--color-border);margin-top:4px;padding-top:6px}
     kbd { border: 1px solid currentColor; border-radius: 5px; padding: 0 6px; font-size: .72rem; opacity: .7; }
     .qboard { display: grid; grid-template-columns: minmax(0, 1fr); }
-    .retbar{background:var(--color-danger-soft);border:1px solid var(--rc-er);color:var(--rc-er);border-radius:12px;padding:8px 12px;display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:var(--space-4);cursor:pointer}
-    .svc-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
-    .svc-tab { border: 1px solid var(--color-border); background: var(--color-surface); border-radius: 12px;
-      padding: 10px 18px; font: inherit; font-weight: 800; cursor: pointer; color: var(--color-text-secondary); }
-    .svc-tab[aria-selected="true"] { background: var(--rc-s-sel); color: var(--color-on-accent); border-color: transparent; }
-    .svc-tab.er { border-color: var(--rc-er); color: var(--rc-er); }
-    .svc-tab.er[aria-selected="true"] { background: var(--rc-s-er); color: var(--color-on-accent); }
-    .modebar { display: flex; gap: 8px; margin-bottom: 10px; }
+    .retbar{background:var(--color-warning-soft);border:1px solid var(--color-warning);color:var(--color-warning);font-weight:600;border-radius:10px;padding:10px 14px;display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:var(--space-4);cursor:pointer}
+    .svc-tabs, .modebar { display: flex; gap: 2px; padding: 3px; background: var(--glass-field); border-radius: 10px; }
+    .modebar { display: inline-flex; margin-bottom: var(--space-4); }
+    .svc-tab, .modebar .chip { flex: 1; border: 0; background: transparent; border-radius: 8px; padding: 8px 14px; font: inherit; font-weight: 600;
+      cursor: pointer; color: var(--color-text-secondary); white-space: nowrap; transition: background-color .15s, color .15s; }
+    .svc-tab[aria-selected="true"], .modebar .chip[aria-pressed="true"] { background: var(--glass-control); color: var(--color-text-primary); box-shadow: 0 1px 2px rgba(0, 0, 0, .14); }
+    .svc-tab.er { color: var(--color-danger); }
+    .svc-tab.er[aria-selected="true"] { background: var(--color-danger-soft); color: var(--color-danger); }
+    .svc-tab kbd, .modebar kbd { margin-inline-start: 4px; }
+    .pane-tools .btn { min-block-size: 30px; padding: 4px 12px; font-size: 13px; }
     .slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 6px; margin: 6px 0 10px; }
     .slot { border: 1px solid var(--rc-ok); color: var(--rc-ok); background: var(--color-success-soft); border-radius: 10px;
       padding: 6px 0; font: inherit; font-weight: 700; cursor: pointer; }
@@ -147,18 +154,26 @@
                 <button class="btn" type="button" id="toggleNew">مريض جديد <kbd>F4</kbd></button>
               </div>
               <div id="searchResults"></div>
+              <p class="muted no-patient" id="noPatient">ابحث بالاسم أو الهاتف أو الرقم الطبي، أو سجّل مريضاً جديداً.</p>
               <div class="patient-bar" id="patientBar" hidden>
-                <div>
-                  <strong id="pName"></strong>
-                  <div class="muted" id="pMeta"></div>
-                  <div class="tags" id="pTags"></div>
+                <div class="record-head">
+                  <div class="avatar" id="pAvatar" aria-hidden="true"></div>
+                  <div>
+                    <h2 class="record-name" id="pName"></h2>
+                    <div class="record-sub" id="pMeta"></div>
+                  </div>
+                  <div class="record-actions">
+                    <a class="btn" id="openFile" href="#">ملف المريض</a>
+                    <button class="btn" type="button" id="clearPatient">تغيير المريض</button>
+                  </div>
+                </div>
+                <div class="flags" id="pTags"></div>
+                <div class="record-tools">
+                  <button class="btn btn-ghost" type="button" id="editPatient">تعديل البيانات</button>
+                  <button class="btn btn-ghost" type="button" id="printPatientCard">طباعة البطاقة</button>
+                  <button class="btn btn-ghost" type="button" id="linkContract">التعاقد</button>
                   <div class="last-visit" id="pLast" hidden><span id="pLastText"></span><button class="btn" type="button" id="repeatVisit">كرر آخر زيارة</button></div>
                 </div>
-                <button class="btn" type="button" id="editPatient">تعديل البيانات</button>
-                <button class="btn" type="button" id="printPatientCard">طباعة البطاقة</button>
-                <button class="btn" type="button" id="linkContract">التعاقد</button>
-                <button class="btn" type="button" id="clearPatient">تغيير</button>
-                <a class="btn" id="openFile" href="#">ملف المريض</a>
               </div>
               <form id="contractForm" class="field-row" hidden>
                 <div class="field"><label>جهة التعاقد</label><select name="contractId" id="contractSelect" required></select></div>
@@ -315,6 +330,7 @@
 
   <script src="../../assets/js/i18n.js"></script>
   <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/format.js"></script>
   <script src="../../assets/js/toast.js"></script>
   <script src="../../assets/js/ui.js"></script>
   <script src="../../assets/js/edit.js"></script>
@@ -368,6 +384,7 @@
     async function setPatient(p) {
       patient = p;
       $('patientBar').hidden = !p;
+      $('noPatient').hidden = !!p;
       $('pTags').replaceChildren();
       $('pLast').hidden = true;
       lastInvoice = null;
@@ -376,6 +393,7 @@
       contractPrices = {};
       if (!p) { renderDraft(); return; }
       $('pName').textContent = p.fullName;
+      $('pAvatar').textContent = fmt.initials(p.fullName);
       // Search results carry no birth date
       if (p.dateOfBirth === undefined) p = { ...p, ...await api(`/patients/${p.id}`).catch(() => null) };
       if (patient?.id !== p.id) return;
@@ -383,8 +401,12 @@
       const age = p.dateOfBirth ? Math.floor((Date.now() - new Date(p.dateOfBirth)) / 31557600000) : null;
       $('pMeta').textContent = [age != null && `${age} سنة`, { male: 'ذكر', female: 'أنثى' }[p.gender], p.mrn, p.phone].filter(Boolean).join(' · ');
       $('openFile').href = `../patient-file/?id=${p.id}`;
-      const tag = (cls, text) => { const t = document.createElement('span'); t.className = 'tag ' + cls; t.textContent = text; $('pTags').append(t); };
-      if (Array.isArray(p.allergies) && p.allergies.length) tag('er', 'حساسية: ' + p.allergies.join('، '));
+      const tag = (cls, text, value) => {
+        const t = document.createElement('span'); t.className = 'tag ' + cls; t.textContent = text;
+        if (value) t.append(Object.assign(document.createElement('span'), { textContent: value }));
+        $('pTags').append(t);
+      };
+      if (Array.isArray(p.allergies) && p.allergies.length) tag('er', 'حساسية:', p.allergies.join('، '));
       if (openVisits.some((v) => v.patientId === p.id)) tag('ok', 'زيارة مفتوحة اليوم');
       if ((window.__appts || []).some((a) => a.patientId === p.id && a.status === 'booked')) tag('wr', 'عنده موعد محجوز اليوم');
       try {
@@ -406,6 +428,7 @@
     }
 
     let lastInvoice = null;
+    const APPT_STATUS = { booked: 'محجوز', checked_in: 'حضر', cancelled: 'ملغي', no_show: 'لم يحضر' };
     const UNPAID = ['sent', 'approved', 'partial', 'returned'];
     const localDay = (value) => new Date(value).toLocaleDateString('en-CA');
     function daysAgo(value) {
@@ -420,14 +443,17 @@
       const due = list.filter((i) => UNPAID.includes(i.status)).reduce((sum, i) => sum + Number(i.remaining || 0), 0);
       $('pTags').querySelector('[data-due]')?.remove();
       if (due > 0) {
-        const t = Object.assign(document.createElement('span'), { className: 'tag wr', textContent: `غير مسدد: ${money(due)} ج.م` });
+        const t = Object.assign(document.createElement('span'), { className: 'tag wr', textContent: 'غير مسدد:' });
+        t.append(Object.assign(document.createElement('bdi'), { textContent: fmt.money(due) }));
         t.dataset.due = '';
         $('pTags').append(t);
       }
       lastInvoice = detail;
       $('pLast').hidden = !detail;
       if (detail) {
-        $('pLastText').textContent = ['آخر زيارة: ' + (detail.specialty || '—'), detail.doctorName, daysAgo(detail.createdAt)].filter(Boolean).join(' · ');
+        $('pLastText').replaceChildren(
+          Object.assign(document.createElement('span'), { textContent: 'آخر زيارة:' }), ' ',
+          Object.assign(document.createElement('span'), { textContent: [detail.specialty || '—', detail.doctorName, daysAgo(detail.createdAt)].filter(Boolean).join(' · ') }));
       }
     }
 
@@ -1537,7 +1563,7 @@
         title.textContent = `${time} · ${a.patientName || ''} · ${a.specialty || ''}`;
         const meta = document.createElement('div');
         meta.className = 'muted';
-        meta.textContent = `حالة: ${a.status || ''}${a.doctorName ? ' · ' + a.doctorName : ''}`;
+        meta.textContent = `حالة: ${APPT_STATUS[a.status] || a.status || ''}${a.doctorName ? ' · ' + a.doctorName : ''}`;
         left.append(title, meta);
         div.append(left);
         if (a.status === 'booked') {
