@@ -1,4 +1,4 @@
-const i18n = (() => {
+const i18n = window.i18n = (() => {
   const lang = localStorage.getItem('lang') === 'en' ? 'en' : 'ar';
   const root = document.documentElement;
   root.lang = lang;

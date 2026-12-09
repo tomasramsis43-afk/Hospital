@@ -19,8 +19,8 @@ export type EditField = { name: string; label: string; type?: string; required?:
 declare global {
   interface Window {
     api: (path: string, body?: unknown, options?: ApiOptions) => Promise<unknown>;
-    session: { token: string | null; user: SessionUser | null; logout(): void };
-    i18n?: { lang: 'ar' | 'en'; t(key: string): string; tx(text: string): string; has(key: string): boolean; ready: Promise<unknown> };
+    session: { token: string | null; user: SessionUser | null; logout(): void; save(result: unknown): void };
+    i18n?: { lang: 'ar' | 'en'; t(key: string): string; tx(text: string): string; has(key: string): boolean; ready: Promise<unknown>; initToggle?(button: HTMLElement): void };
     toast?: { success(m: string): void; error(m: string): void; info(m: string): void; warning(m: string): void };
     live?: { on(topics: string | string[], fn: (event?: unknown) => void): unknown; off(topics: string | string[], fn: (event?: unknown) => void): void };
     HospitalEdit?: {
@@ -41,11 +41,10 @@ declare global {
   }
 }
 
-// api.js, i18n.js and nav.js declare these with `const` at script top level, so they are global
-// bindings but not window properties. Read them through an indirect eval-free lookup.
+// The legacy page shell puts these on window (the server's CSP forbids eval, so no other lookup works).
 const g = globalThis as unknown as Record<string, unknown>;
 function legacy<T>(name: string): T {
-  const v = g[name] ?? (typeof document !== 'undefined' ? (Function(`return typeof ${name} === 'undefined' ? undefined : ${name}`)() as unknown) : undefined);
+  const v = g[name];
   if (v === undefined) throw new Error(`legacy script not loaded: ${name}`);
   return v as T;
 }
@@ -59,8 +58,23 @@ export const hasRole = (...roles: string[]): boolean => {
   const mine = user()?.roles || [];
   return mine.includes('super_admin') || roles.some((r) => mine.includes(r));
 };
-export const lang = (): 'ar' | 'en' => (g.i18n as Window['i18n'])?.lang || (document.documentElement.lang === 'en' ? 'en' : 'ar');
+const i18nObj = (): Window['i18n'] => { try { return legacy<Window['i18n']>('i18n'); } catch { return undefined; } };
+export const lang = (): 'ar' | 'en' => i18nObj()?.lang || (document.documentElement.lang === 'en' ? 'en' : 'ar');
 export const newKey = (): string => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}${Math.random().toString(16).slice(2)}`).replace(/[^A-Za-z0-9_-]/g, '');
+
+/** Wires a public page's language button (once per element). */
+export function langToggle(button: HTMLElement | null) {
+  if (!button || button.dataset.ready) return;
+  button.dataset.ready = '1';
+  i18nObj()?.initToggle?.(button);
+}
+/** Wires a public page's theme button once translations are loaded. */
+export function themeToggle(button: HTMLElement | null) {
+  if (!button || button.dataset.ready) return;
+  button.dataset.ready = '1';
+  const init = (window as unknown as { initTheme?: (b: HTMLElement) => void }).initTheme;
+  void (i18nObj()?.ready ?? Promise.resolve()).then(() => init?.(button));
+}
 
 export const toast = {
   success: (m: string) => window.toast?.success(m),

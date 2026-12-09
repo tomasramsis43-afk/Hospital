@@ -1,0 +1,5 @@
+.login-page .panel.booking { width: min(480px, 100%); }
+.booking-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-block-end: 8px; }
+.booking .list-meta { margin-block-end: 16px; }
+.booking-ok { color: var(--color-success); }
+.booking-err { color: var(--color-danger); }

@@ -25,3 +25,5 @@
 .bar i { display: block; block-size: 100%; background: var(--color-accent); border-radius: 10px; }
 .empty { text-align: center; padding: 20px; color: var(--color-text-muted); }
 .panel + .panel, .stat-grid + .panel { margin-block-start: var(--space-4); }
+
+.public-root { display: contents; }

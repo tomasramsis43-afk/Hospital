@@ -1,4 +1,5 @@
 {
+ "أمين مخزن": "Storekeeper",
  "إضافة تكليف قسم": "Add department assignment",
  "إنهاء": "End",
  "إنهاء التكليف": "End assignment",
@@ -11,6 +12,7 @@
  "القسم فعّال": "Department is active",
  "الموظف": "Employee",
  "النهاية": "End",
+ "الهيكل التنظيمي": "Organization structure",
  "الهيكل التنظيمي | المستشفى التخصصي": "Organization | Specialized Hospital",
  "تعديل القسم": "Edit department",
  "تعذر تحميل الهيكل التنظيمي": "Could not load the organization",
@@ -22,10 +24,11 @@
  "لا توجد أدوار": "No roles",
  "لا توجد أقسام": "No departments",
  "لا توجد تكليفات فعالة": "No active assignments",
+ "مسؤول النظام التقني": "IT system administrator",
+ "مسؤول جودة": "Quality officer",
  "معرف القسم": "Department ID",
  "معرف المستخدم": "User ID",
  "مفتوح": "Open-ended",
  "يبدأ في": "Starts on",
- "ينتهي في": "Ends on",
- "الهيكل التنظيمي": "Organization structure"
+ "ينتهي في": "Ends on"
 }

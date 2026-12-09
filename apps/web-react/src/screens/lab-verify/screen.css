@@ -1,0 +1,11 @@
+.login-page .panel.verify { width: min(720px, 100%); }
+.verify-top { display: flex; justify-content: flex-end; margin-block-end: var(--space-2); }
+.verify h1 { font-size: 1.25rem; margin: 0 0 var(--space-2); }
+.verify .ok { display: inline-block; background: var(--color-success-soft); color: var(--color-success); border-radius: var(--radius-pill); padding: 2px 12px; font-weight: 700; font-size: .85rem; }
+.verify .err { color: var(--color-danger); font-weight: 700; }
+.verify .muted { color: var(--color-text-muted); font-size: .88rem; }
+.verify table { width: 100%; border-collapse: collapse; margin-block-start: var(--space-3); font-size: .9rem; font-variant-numeric: tabular-nums; }
+.verify th, .verify td { text-align: start; padding: 8px 6px; border-bottom: 1px solid var(--color-border); }
+.verify th { color: var(--color-text-muted); font-size: .78rem; font-weight: 600; }
+.verify .critical { color: var(--color-danger); font-weight: 700; }
+.verify .wide { overflow-x: auto; }

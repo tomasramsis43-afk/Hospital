@@ -111,3 +111,6 @@ function initTheme(button) {
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
+
+// React screens read these from window (a top-level const is not a window property).
+window.session = session;
