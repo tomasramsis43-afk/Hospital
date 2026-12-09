@@ -242,7 +242,8 @@ const schemas = {
   // openingBalance remains accepted as a legacy alias for older clients.
   shiftOpen: z.object({
     countedBalance: optional(moneyOrZero), openingBalance: optional(moneyOrZero),
-    counts: optional(cashCounts), varianceReason: optional(text(500))
+    counts: optional(cashCounts), varianceReason: optional(text(500)),
+    drawer: optional(z.enum(['treasury', 'pharmacy']))
   })
     .refine((v) => v.countedBalance !== undefined || v.openingBalance !== undefined,
       { message: 'أدخل المبلغ الفعلي المستلم والمعدود' }),

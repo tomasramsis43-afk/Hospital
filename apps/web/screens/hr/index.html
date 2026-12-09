@@ -855,7 +855,7 @@
           bank.className = 'btn btn-primary'; bank.type = 'button'; bank.textContent = 'صرف بنك';
           bank.onclick = () => disburse(r.id, 'bank');
           const cash = document.createElement('button');
-          cash.className = 'btn'; cash.type = 'button'; cash.textContent = 'صرف صندوق';
+          cash.className = 'btn'; cash.type = 'button'; cash.textContent = 'صرف من الخزينة الرئيسية';
           cash.onclick = () => disburse(r.id, 'cash');
           td.append(bank, cash);
         }
@@ -865,7 +865,7 @@
     }
 
     async function disburse(id, method) {
-      const label = method === 'cash' ? 'الصندوق' : 'البنك';
+      const label = method === 'cash' ? 'الخزينة الرئيسية' : 'البنك';
       if (!(await HospitalEdit.confirm({ title: 'صرف المسير', message: 'تأكيد صرف المسير من ' + label + ' وترحيل القيد؟', confirmLabel: 'صرف' }))) return;
       try {
         const res = await api('/hr/payroll/' + id + '/pay', { method });

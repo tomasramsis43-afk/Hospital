@@ -87,6 +87,11 @@ test.before(async () => {
   server = createApp().listen(0);
   base = `http://127.0.0.1:${server.address().port}`;
   for (const n of ['admin', 'it', 'ph1', 'ph2']) tok[n] = await loginAs(`p1_${n}_${suffix}`);
+  // Cash sales and cash voids go through each pharmacist's own pharmacy drawer.
+  for (const n of ['ph1', 'ph2']) {
+    const shift = await call('/api/shifts/open', { countedBalance: '0', drawer: 'pharmacy', varianceReason: 'اختبار' }, tok[n]);
+    assert.strictEqual(shift.status, 201, JSON.stringify(shift.body));
+  }
 });
 
 test.after(async () => {

@@ -766,9 +766,10 @@ async function approvePayroll(id, user) {
 async function payPayroll(id, { method = 'bank' } = {}, user) {
   requireDb();
   if (method !== 'cash' && method !== 'bank') {
-    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'طريقة الصرف: صندوق أو بنك', 400);
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'طريقة الصرف: الخزينة الرئيسية أو البنك', 400);
   }
-  const creditAccount = method === 'cash' ? '1100' : '1200';
+  // Cash salaries leave the main safe (1110), never a cashier's drawer (1100).
+  const creditAccount = method === 'cash' ? '1110' : '1200';
   return withTransaction(async (client) => {
     const { rows } = await client.query(
       `SELECT * FROM payroll_runs WHERE id = $1 AND branch_id = $2 FOR UPDATE`,
@@ -785,10 +786,10 @@ async function payPayroll(id, { method = 'bank' } = {}, user) {
         throw new AppError(ErrorCodes.CONFLICT, 'لا يوجد قيد استحقاق لهذا المسير — أعد الاعتماد بعد ترحيل دليل الحسابات', 409);
       }
       journal = await ledger.postBalancedJournal(client, {
-        description: `صرف رواتب ${run.period_year}-${String(run.period_month).padStart(2, '0')} من ${method === 'cash' ? 'الصندوق' : 'البنك'}`,
+        description: `صرف رواتب ${run.period_year}-${String(run.period_month).padStart(2, '0')} من ${method === 'cash' ? 'الخزينة الرئيسية' : 'البنك'}`,
         lines: [
           { accountCode: '2410', debit: net, memo: 'تسوية مستحقات الرواتب' },
-          { accountCode: creditAccount, credit: net, memo: method === 'cash' ? 'صرف من الصندوق' : 'صرف من البنك' }
+          { accountCode: creditAccount, credit: net, memo: method === 'cash' ? 'صرف من الخزينة الرئيسية' : 'صرف من البنك' }
         ],
         branchId: branchOf(user),
         createdBy: user?.id ?? null,

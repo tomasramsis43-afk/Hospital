@@ -48,6 +48,9 @@ test.before(async () => {
   base = `http://127.0.0.1:${server.address().port}`;
   token = await loginAs(`pa_admin_${suffix}`);
   recToken = await loginAs(`pa_rec_${suffix}`);
+  // Cash sales go into the pharmacy drawer, so the seller needs an open pharmacy shift.
+  const shift = await call('/api/shifts/open', { countedBalance: '0', drawer: 'pharmacy', varianceReason: 'اختبار' }, token);
+  assert.strictEqual(shift.status, 201, JSON.stringify(shift.body));
 });
 
 test.after(async () => {

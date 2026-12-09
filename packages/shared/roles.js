@@ -248,7 +248,7 @@ const RolePermissions = {
     'patient:read', 'radiology:report'
   ],
   [Roles.PHARMACIST]: [
-    'patient:read', 'inventory:read', 'inventory:manage', 'blood:read', 'blood:manage', 'supplier:read', 'supplier:create', 'supplier:update', 'procurement:request', 'procurement:receive', 'procurement:inspect', 'supplier_report:read'
+    'patient:read', 'inventory:read', 'inventory:manage', 'shift:open', 'blood:read', 'blood:manage', 'supplier:read', 'supplier:create', 'supplier:update', 'procurement:request', 'procurement:receive', 'procurement:inspect', 'supplier_report:read'
   ],
   [Roles.STOREKEEPER]: [
     'patient:read', 'inventory:read', 'inventory:manage', 'stock:adjust', 'blood:read', 'blood:manage', 'supplier:read', 'procurement:request', 'procurement:receive', 'procurement:inspect', 'procurement:return', 'supplier_report:read'

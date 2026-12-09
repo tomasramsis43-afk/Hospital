@@ -26,6 +26,8 @@
     .tab-badge{display:inline-block;min-width:18px;padding:0 6px;margin-inline-start:6px;border-radius:9px;background:var(--color-danger);color:#fff;font-size:.72rem;line-height:18px;text-align:center}
     tr.is-expired td{background:var(--color-danger-soft)}
     tr.is-d30 td{background:var(--color-warning-soft)}
+    .shift-bar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+    .shift-bar .actions{display:flex;gap:8px}
     @media(max-width:1000px){.layout{grid-template-columns:1fr}}
   </style>
   <link rel="stylesheet" href="../../assets/css/theme.css" />
@@ -35,6 +37,14 @@
   <div class="app-layout"><main class="main-content">
     <div class="page-content">
       <p id="msg" role="status"></p>
+      <section class="panel shift-bar" aria-label="وردية الصيدلية">
+        <div><strong>وردية الصيدلية</strong> <span id="shiftInfo" class="list-meta">…</span></div>
+        <div class="actions">
+          <button class="btn btn-primary" type="button" id="shiftOpenBtn" hidden>فتح وردية</button>
+          <button class="btn" type="button" id="shiftReceiveBtn" hidden>استلام وردية</button>
+          <button class="btn" type="button" id="shiftHandoverBtn" hidden>تسليم الوردية</button>
+        </div>
+      </section>
       <div class="metrics" id="metrics"></div>
       <div class="segmented" role="tablist" style="margin-bottom:12px;flex-wrap:wrap">
         <button type="button" role="tab" data-tab="sales" aria-selected="true">المبيعات</button>
@@ -341,7 +351,7 @@
       $('customerName').value = '';
       $('patientId').value = '';
       $('discount').value = '0';
-      await Promise.all([loadDash(), loadSales()]);
+      await Promise.all([loadDash(), loadSales(), loadShift()]);
     }
 
     async function loadSales() {
@@ -367,7 +377,7 @@
           const reason = vals.reason;
           await api('/pharmacy/sales/' + s.id + '/void', { reason }, { idempotencyKey: crypto.randomUUID() });
           msg('تم الإلغاء');
-          await Promise.all([loadDash(), loadSales(), loadExp(), loadLow(), runStock()]);
+          await Promise.all([loadDash(), loadSales(), loadExp(), loadLow(), runStock(), loadShift()]);
         };
         td.append(print, voidBtn);
         tr.append(td);
@@ -644,12 +654,62 @@
     $('stockQ').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); runStock().catch((err) => msg(err.message, true)); } });
     $('moveClose').onclick = () => { $('moveBox').hidden = true; };
 
+    // Pharmacy drawer: cash sales need an open shift; handover is counted blind by the next pharmacist,
+    // and the treasury supervisor closes the drawer from the cashier screen.
+    let pendingHandovers = [];
+    async function loadShift() {
+      const [{ shift }, pending] = await Promise.all([api('/shifts/current'), api('/shifts/handovers')]);
+      pendingHandovers = pending.filter((h) => !h.mine);
+      const mine = shift && shift.drawer === 'pharmacy' ? shift : null;
+      $('shiftInfo').textContent = mine
+        ? `مفتوحة · الدرج المتوقع ${money(mine.expectedBalance)} ج.م · مبيعات نقدية ${money(mine.pharmacySales?.cash)} ج.م`
+        : (pending.some((h) => h.mine) ? 'سلّمت ورديتك وتنتظر الاستلام' : 'لا توجد وردية مفتوحة: البيع النقدي متوقف');
+      $('shiftOpenBtn').hidden = !!shift || pendingHandovers.length > 0 || pending.some((h) => h.mine);
+      $('shiftReceiveBtn').hidden = !!shift || pendingHandovers.length === 0;
+      $('shiftHandoverBtn').hidden = !mine;
+    }
+    const countField = (label) => ({ name: 'amount', label, type: 'number', step: '0.01', min: 0, required: true });
+    $('shiftOpenBtn').onclick = async () => {
+      const v = await HospitalEdit.ask({ title: 'فتح وردية الصيدلية', saveLabel: 'فتح الوردية',
+        message: 'عُدّ النقدية الموجودة في درج الصيدلية الآن.',
+        fields: [countField('المبلغ المعدود'), { name: 'reason', label: 'سبب الفرق (إن وجد)', type: 'textarea', maxLength: 500 }] });
+      if (!v) return;
+      try {
+        await api('/shifts/open', { countedBalance: String(v.amount), drawer: 'pharmacy', varianceReason: v.reason || undefined },
+          { idempotencyKey: crypto.randomUUID() });
+        msg('تم فتح الوردية'); await loadShift();
+      } catch (e) { msg(e.message, true); }
+    };
+    $('shiftHandoverBtn').onclick = async () => {
+      const v = await HospitalEdit.ask({ title: 'تسليم وردية الصيدلية', saveLabel: 'تسليم',
+        message: 'عُدّ الدرج. بعد التسليم يتوقف البيع النقدي حتى يستلم زميل الوردية أو يقفلها المشرف.',
+        fields: [countField('المبلغ المعدود')] });
+      if (!v) return;
+      try {
+        await api('/shifts/handover', { countedBalance: String(v.amount) }, { idempotencyKey: crypto.randomUUID() });
+        msg('تم تسليم الوردية'); await loadShift();
+      } catch (e) { msg(e.message, true); }
+    };
+    $('shiftReceiveBtn').onclick = async () => {
+      const h = pendingHandovers[0];
+      if (!h) return;
+      const v = await HospitalEdit.ask({ title: 'استلام وردية ' + h.userName, saveLabel: 'استلام',
+        message: 'عُدّ الدرج بنفسك قبل الاستلام.',
+        fields: [countField('المبلغ المعدود'), { name: 'reason', label: 'سبب الفرق (إن وجد)', type: 'textarea', maxLength: 500 }] });
+      if (!v) return;
+      try {
+        await api('/shifts/' + h.id + '/receive', { countedBalance: String(v.amount), varianceReason: v.reason || undefined },
+          { idempotencyKey: crypto.randomUUID() });
+        msg('تم استلام الوردية'); await loadShift();
+      } catch (e) { msg(e.message, true); }
+    };
+
     i18n.ready.then(() => {
       initTheme(null);
       document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
       renderCart();
       selectTab(location.hash.slice(1));
-      return Promise.all([loadDash(), loadSales(), loadExp(), loadLow(), loadWriteOffs(), runStock(), loadSuppliers(), loadPurchases(), loadScheduled()]);
+      return Promise.all([loadShift().catch((e) => msg(e.message, true)), loadDash(), loadSales(), loadExp(), loadLow(), loadWriteOffs(), runStock(), loadSuppliers(), loadPurchases(), loadScheduled()]);
     }).catch((e) => msg(e.message, true));
   </script>
 </body>

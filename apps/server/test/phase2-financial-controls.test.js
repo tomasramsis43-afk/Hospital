@@ -235,3 +235,67 @@ test('treasury officer refunds: cash needs an open shift, card does not', async 
     "SELECT shift_id FROM payments WHERE invoice_id = $1 AND kind = 'refund' AND method = 'cash'", [inv.body.id]);
   assert.ok(rows[0].shift_id, 'cash refund recorded on the drawer');
 });
+
+test('pharmacy drawer: cash sale needs a pharmacy shift, counts in it, and a cash void comes out of it', async () => {
+  const sku = `P2D-${sfx}`;
+  await call('/api/pharmacy/drugs', { sku, name: 'P2 Drawer Drug', unitCost: 5, sellPrice: 25 }, tok.admin);
+  await call('/api/pharmacy/receive', { sku, quantity: 20, lotNumber: 'D1', expiryDate: '2031-01-01', unitCost: 5 }, tok.admin);
+  const ph2 = await auth.createUser({ username: `p2_ph2_${sfx}`, password, fullName: 'P2 ph2', roles: ['pharmacist'] });
+  const ph2Tok = (await call('/api/auth/login', { username: `p2_ph2_${sfx}`, password }, null, { key: false })).body.token;
+  assert.ok(ph2.id);
+
+  const noShift = await call('/api/pharmacy/sales', { items: [{ sku, quantity: 1 }] }, tok.ph);
+  assert.strictEqual(noShift.status, 409);
+  assert.strictEqual(noShift.body.error.code, 'FINANCIAL_LOCK');
+  const card = await call('/api/pharmacy/sales', { items: [{ sku, quantity: 1 }], paymentMethod: 'card' }, tok.ph);
+  assert.strictEqual(card.status, 201, 'card sales need no drawer');
+
+  // The pharmacist cannot open the treasury drawer, only the pharmacy one.
+  assert.strictEqual((await call('/api/shifts/open', { countedBalance: '0', drawer: 'treasury' }, tok.ph)).status, 403);
+  const opened = await call('/api/shifts/open', { countedBalance: '100', varianceReason: 'أول تشغيل' }, tok.ph);
+  assert.strictEqual(opened.status, 201, JSON.stringify(opened.body));
+  assert.strictEqual(opened.body.drawer, 'pharmacy', 'a pharmacist opens the pharmacy drawer by default');
+
+  const sale = await call('/api/pharmacy/sales', { items: [{ sku, quantity: 2 }] }, tok.ph);
+  assert.strictEqual(sale.status, 201, JSON.stringify(sale.body));
+  let cur = await call('/api/shifts/current', null, tok.ph);
+  assert.strictEqual(Number(cur.body.shift.expectedBalance), 150, '100 float + 50 cash sale');
+
+  // ph2 voids it from their own drawer: needs their own open pharmacy shift.
+  assert.strictEqual((await call(`/api/pharmacy/sales/${sale.body.id}/void`, { reason: 'x' }, ph2Tok)).status, 409);
+  // ph hands over; ph2 receives blind (that opens ph2's shift on the same drawer).
+  assert.strictEqual((await call('/api/shifts/handover', { countedBalance: '150' }, tok.ph)).status, 200);
+  const pend = await call('/api/shifts/handovers', null, ph2Tok);
+  const h = pend.body.find((x) => !x.mine);
+  assert.ok(h, 'ph2 sees the pharmacy handover');
+  const recv = await call(`/api/shifts/${h.id}/receive`, { countedBalance: '150' }, ph2Tok);
+  assert.strictEqual(recv.status, 201, JSON.stringify(recv.body));
+  assert.strictEqual(recv.body.shift.drawer, 'pharmacy');
+
+  const voided = await call(`/api/pharmacy/sales/${sale.body.id}/void`, { reason: 'إرجاع' }, ph2Tok);
+  assert.strictEqual(voided.status, 200, JSON.stringify(voided.body));
+  cur = await call('/api/shifts/current', null, ph2Tok);
+  assert.strictEqual(Number(cur.body.shift.expectedBalance), 100, '150 received - 50 handed back');
+
+  // The treasury cashier's own handover chain is untouched by the pharmacy drawer.
+  const treas = await call('/api/shifts/handovers', null, tok.cash);
+  assert.ok(!treas.body.some((x) => x.id === h.id), 'treasury does not see pharmacy handovers');
+});
+
+test('payroll paid in cash leaves the main safe (1110), not a drawer (1100)', async () => {
+  const year = 2032;
+  const month = 1 + Number.parseInt(sfx.slice(2, 4), 16) % 12;
+  const emp = await call('/api/hr/employees', { employeeCode: `PS-${sfx}`, fullName: 'موظف صرف نقدي', department: 'تمريض', baseSalary: 3000 }, tok.admin, { key: false });
+  assert.strictEqual(emp.status, 201, JSON.stringify(emp.body));
+  const gen = await call('/api/hr/payroll/generate', { year, month, workingDays: 30 }, tok.hrA, { key: false });
+  assert.strictEqual(gen.status, 201, JSON.stringify(gen.body));
+  assert.strictEqual((await call(`/api/hr/payroll/${gen.body.id}/approve`, {}, tok.hrB, { key: false })).status, 200);
+  const paid = await call(`/api/hr/payroll/${gen.body.id}/pay`, { method: 'cash' }, tok.admin, { key: false });
+  assert.strictEqual(paid.status, 200, JSON.stringify(paid.body));
+  {
+    const { rows } = await getPool().query(
+      `SELECT jl.account_code FROM journal_lines jl JOIN journal_entries je ON je.id = jl.entry_id
+        WHERE je.reference_type = 'payroll_payment' AND je.reference_id = $1 AND jl.credit > 0`, [String(gen.body.id)]);
+    assert.deepStrictEqual(rows.map((r) => r.account_code), ['1110']);
+  }
+});

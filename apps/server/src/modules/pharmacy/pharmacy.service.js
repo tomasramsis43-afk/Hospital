@@ -171,6 +171,17 @@ function saleAccount(method) {
   return ledger.Accounts.BANK;
 }
 
+/** The seller's open pharmacy-drawer shift, locked. Cash must land in (or leave) a counted drawer. */
+async function lockPharmacyShift(client, user, action) {
+  const { rows } = await client.query(
+    `SELECT id FROM shifts WHERE user_id = $1 AND status = 'open' AND drawer = 'pharmacy'
+      ORDER BY opened_at DESC, id DESC LIMIT 1 FOR UPDATE`, [user?.id]);
+  if (!rows[0]) {
+    throw new AppError(ErrorCodes.FINANCIAL_LOCK, `افتح وردية الصيدلية أولاً قبل ${action} نقداً`, 409);
+  }
+  return rows[0].id;
+}
+
 async function createSale(data, user) {
   requireDb();
   const {
@@ -261,12 +272,13 @@ async function createSale(data, user) {
     }
     const total = Money.subtract(subtotal, disc);
     const paid = paymentMethod === 'credit' ? '0.00' : (paidAmount != null ? Money.normalize(paidAmount) : total);
+    const shiftId = paymentMethod === 'cash' ? await lockPharmacyShift(client, user, 'البيع') : null;
     const { rows: saleRows } = await client.query(
       `INSERT INTO pharmacy_sales
-         (invoice_number, patient_id, customer_name, subtotal, discount, total, paid_amount, payment_method, notes, branch_id, created_by)
-       VALUES ('PH' || lpad(nextval('pharmacy_invoice_seq')::text, 8, '0'), $1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+         (invoice_number, patient_id, customer_name, subtotal, discount, total, paid_amount, payment_method, notes, branch_id, created_by, shift_id)
+       VALUES ('PH' || lpad(nextval('pharmacy_invoice_seq')::text, 8, '0'), $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
        RETURNING *`,
-      [patientId, customerName, subtotal, disc, total, paid, paymentMethod, notes, branchOf(user), user?.id ?? null]);
+      [patientId, customerName, subtotal, disc, total, paid, paymentMethod, notes, branchOf(user), user?.id ?? null, shiftId]);
     const sale = saleRows[0];
     for (const ln of lineRows) {
       await client.query(
@@ -359,13 +371,15 @@ async function voidSale(id, reason, user) {
   return withTransaction(async (client) => {
     // Lock the sale row first so two concurrent voids cannot both restore stock.
     const { rows: locked } = await client.query(
-      'SELECT id, status, created_by FROM pharmacy_sales WHERE id = $1 AND branch_id = $2 FOR UPDATE', [id, branchOf(user)]);
+      'SELECT id, status, created_by, payment_method FROM pharmacy_sales WHERE id = $1 AND branch_id = $2 FOR UPDATE', [id, branchOf(user)]);
     if (!locked[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'فاتورة الصيدلية غير موجودة', 404);
     if (locked[0].status !== 'completed') throw new AppError(ErrorCodes.CONFLICT, 'لا يمكن إلغاء هذه الفاتورة', 409);
     if (locked[0].created_by != null && Number(locked[0].created_by) === Number(user?.id)
         && !(user?.roles || []).includes('super_admin')) {
       throw new AppError(ErrorCodes.FORBIDDEN, 'لا يمكن إلغاء فاتورة بعتها بنفسك؛ يلغيها زميل أو مشرف', 403);
     }
+    // Cash handed back comes out of the voider's drawer.
+    const voidShiftId = locked[0].payment_method === 'cash' ? await lockPharmacyShift(client, user, 'رد المبلغ') : null;
     const sale = await getSale(id, user, client);
     const { rows: rawItems } = await client.query(
       `SELECT * FROM pharmacy_sale_items WHERE sale_id = $1`, [id]);
@@ -381,8 +395,8 @@ async function voidSale(id, reason, user) {
          String(id), branchOf(user), user?.id ?? null]);
     }
     await client.query(
-      `UPDATE pharmacy_sales SET status = 'voided', notes = COALESCE(notes,'') || $2 WHERE id = $1 AND status = 'completed'`,
-      [id, reason ? `\nإلغاء: ${reason}` : '\nملغاة']);
+      `UPDATE pharmacy_sales SET status = 'voided', void_shift_id = $3, notes = COALESCE(notes,'') || $2 WHERE id = $1 AND status = 'completed'`,
+      [id, reason ? `\nإلغاء: ${reason}` : '\nملغاة', voidShiftId]);
     // Reverse accounting
     const payMethod = sale.paymentMethod || 'cash';
     const cashAccount = saleAccount(payMethod);

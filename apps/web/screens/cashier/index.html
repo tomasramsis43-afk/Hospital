@@ -345,7 +345,7 @@
         const row = document.createElement('div');
         row.className = 'kv';
         const name = document.createElement('span');
-        name.textContent = `${s.userName} · ${money(s.expectedBalance)} ج.م`;
+        name.textContent = `${s.drawer === 'pharmacy' ? 'درج الصيدلية' : 'الخزنة'} · ${s.userName} · ${money(s.expectedBalance)} ج.م`;
         const btn = document.createElement('button');
         btn.className = 'btn';
         btn.type = 'button';

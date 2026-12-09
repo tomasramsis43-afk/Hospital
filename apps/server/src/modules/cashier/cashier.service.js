@@ -17,8 +17,30 @@ function requireDb() {
   if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'الخزينة تحتاج قاعدة بيانات', 503);
 }
 
+const DRAWERS = ['treasury', 'pharmacy'];
+const TREASURY_ROLES = ['cashier', 'cashier_supervisor'];
+
+/**
+ * Which drawer a user works: a pharmacist the pharmacy drawer, treasury staff the treasury drawer.
+ * Someone holding both (or super_admin) may name one; it must be one their roles allow.
+ */
+function drawerFor(user, requested = null) {
+  const roles = user?.roles || [];
+  const admin = roles.includes('super_admin');
+  const pharmacy = admin || roles.includes('pharmacist');
+  const treasury = admin || roles.some((r) => TREASURY_ROLES.includes(r)) || !roles.includes('pharmacist');
+  if (requested) {
+    if (!DRAWERS.includes(requested)) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'درج غير معروف', 400);
+    if ((requested === 'pharmacy' && !pharmacy) || (requested === 'treasury' && !treasury)) {
+      throw new AppError(ErrorCodes.INSUFFICIENT_PERMISSION, 'لا يمكنك العمل على هذا الدرج', 403);
+    }
+    return requested;
+  }
+  return treasury ? 'treasury' : 'pharmacy';
+}
+
 const rowToShift = (r) => r && ({
-  id: r.id, userId: r.user_id, branchId: r.branch_id, status: r.status,
+  id: r.id, userId: r.user_id, branchId: r.branch_id, status: r.status, drawer: r.drawer || 'treasury',
   openingBalance: r.opening_balance, closingBalance: r.closing_balance,
   expectedBalance: r.expected_balance, variance: r.variance,
   handoverExpectedBalance: r.handover_expected_balance,
@@ -38,13 +60,18 @@ const DRAWER_SQL = (shiftRef) => `
   + COALESCE((SELECT SUM(r.amount) FROM other_receipts r WHERE r.shift_id = ${shiftRef} AND r.method = 'cash'), 0)
   - COALESCE((SELECT SUM(e.amount) FROM cash_expense_requests e
                WHERE e.paid_shift_id = ${shiftRef} AND e.status = 'approved'), 0)
-  - COALESCE((SELECT SUM(d.amount) FROM cash_deposits d WHERE d.shift_id = ${shiftRef}), 0)`;
+  - COALESCE((SELECT SUM(d.amount) FROM cash_deposits d WHERE d.shift_id = ${shiftRef}), 0)
+  + COALESCE((SELECT SUM(ps.total) FROM pharmacy_sales ps WHERE ps.shift_id = ${shiftRef} AND ps.payment_method = 'cash'), 0)
+  - COALESCE((SELECT SUM(ps.total) FROM pharmacy_sales ps WHERE ps.void_shift_id = ${shiftRef} AND ps.payment_method = 'cash'), 0)`;
 const EXPECTED_SQL = `SELECT ${DRAWER_SQL('s.id')} AS expected FROM shifts s WHERE s.id = $1`;
 // Branch cash balance: first counted float plus every cash movement across all shifts.
 // Opening balances of later shifts are handovers, not new money, so they are not added again.
+// The first counted float of each drawer (treasury, pharmacy) is the only money brought in from outside.
+const FIRST_FLOAT_SQL = `COALESCE((SELECT SUM(f.opening_balance) FROM (
+    SELECT DISTINCT ON (s.drawer) s.opening_balance FROM shifts s
+     WHERE s.branch_id = $1 ORDER BY s.drawer, s.opened_at, s.id) f), 0)`;
 const BRANCH_CASH_SQL = `
-  COALESCE((SELECT s.opening_balance FROM shifts s
-             WHERE s.branch_id = $1 ORDER BY s.opened_at, s.id LIMIT 1), 0)
+  ${FIRST_FLOAT_SQL}
   + COALESCE((SELECT SUM(CASE WHEN p.kind = 'payment' THEN p.amount WHEN p.kind = 'refund' THEN -p.amount END)
                FROM payments p WHERE p.branch_id = $1 AND p.method = 'cash'), 0)
   + COALESCE((SELECT SUM(r.amount) FROM other_receipts r
@@ -52,7 +79,11 @@ const BRANCH_CASH_SQL = `
   - COALESCE((SELECT SUM(e.amount) FROM cash_expense_requests e
                WHERE e.branch_id = $1 AND e.status = 'approved'), 0)
   - COALESCE((SELECT SUM(d.amount) FROM cash_deposits d WHERE d.branch_id = $1), 0)
-  + COALESCE((SELECT SUM(COALESCE(s.variance, 0) + s.opening_variance) FROM shifts s WHERE s.branch_id = $1), 0)`;
+  + COALESCE((SELECT SUM(COALESCE(s.variance, 0) + s.opening_variance) FROM shifts s WHERE s.branch_id = $1), 0)
+  + COALESCE((SELECT SUM(ps.total) FROM pharmacy_sales ps
+               WHERE ps.branch_id = $1 AND ps.payment_method = 'cash' AND ps.shift_id IS NOT NULL), 0)
+  - COALESCE((SELECT SUM(ps.total) FROM pharmacy_sales ps
+               WHERE ps.branch_id = $1 AND ps.payment_method = 'cash' AND ps.void_shift_id IS NOT NULL), 0)`;
 
 async function getBranchCashBalance(user) {
   requireDb();
@@ -96,19 +127,20 @@ function requireReason(variance, reason) {
   }
 }
 
-async function openShift(countedBalance, user, { counts, varianceReason } = {}) {
+async function openShift(countedBalance, user, { counts, varianceReason, drawer: requested } = {}) {
   requireDb();
+  const drawer = drawerFor(user, requested);
   try {
     const shift = await withTransaction(async (client) => {
       const branchId = user.branchId || 1;
       const { rows: waiting } = await client.query(
-        "SELECT 1 FROM shifts WHERE branch_id = $1 AND status = 'pending_handover' LIMIT 1", [branchId]);
+        "SELECT 1 FROM shifts WHERE branch_id = $1 AND drawer = $2 AND status = 'pending_handover' LIMIT 1", [branchId, drawer]);
       if (waiting[0]) throw new AppError(ErrorCodes.CONFLICT, 'توجد وردية في انتظار الاستلام، استلمها أو يقفلها المشرف', 409);
       const { rows: [previous] } = await client.query(
         `SELECT s.id, s.user_id, s.closing_balance, u.full_name AS user_name
            FROM shifts s JOIN users u ON u.id = s.user_id
-          WHERE s.branch_id = $1 AND s.status = 'closed' AND s.closing_balance IS NOT NULL
-          ORDER BY s.closed_at DESC NULLS LAST, s.id DESC LIMIT 1 FOR UPDATE`, [branchId]);
+          WHERE s.branch_id = $1 AND s.drawer = $2 AND s.status = 'closed' AND s.closing_balance IS NOT NULL
+          ORDER BY s.closed_at DESC NULLS LAST, s.id DESC LIMIT 1 FOR UPDATE`, [branchId, drawer]);
       const actual = Number(countedBalance);
       const expected = previous ? Number(previous.closing_balance) : actual;
       const openingVariance = Math.round((actual - expected) * 100) / 100;
@@ -117,14 +149,14 @@ async function openShift(countedBalance, user, { counts, varianceReason } = {}) 
       const { rows } = await client.query(
         `INSERT INTO shifts
            (user_id, branch_id, opening_balance, handover_expected_balance, opening_variance,
-            handover_from_shift_id, handover_from_user_id, opening_counts, opening_variance_reason)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+            handover_from_shift_id, handover_from_user_id, opening_counts, opening_variance_reason, drawer)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
         [user.id, branchId, actual, expected, openingVariance,
-          previous?.id || null, previous?.user_id || null, counts || null, varianceReason || null]);
+          previous?.id || null, previous?.user_id || null, counts || null, varianceReason || null, drawer]);
       await postVariance(client, { shiftId: rows[0].id, variance: openingVariance, label: 'تسليم', branchId, userId: user.id });
       const opened = rowToShift({ ...rows[0], handover_from_user_name: previous?.user_name });
       await audit.record(client, { user, action: 'shift.open', entity: 'shift', entityId: rows[0].id,
-        after: { countedBalance: actual, handoverExpectedBalance: expected, openingVariance,
+        after: { drawer, countedBalance: actual, handoverExpectedBalance: expected, openingVariance,
           handoverFromShiftId: previous?.id || null, handoverFromUserId: previous?.user_id || null } });
       await outbox.enqueue(client, DomainEvents.SHIFT_OPENED, {
         shiftId: rows[0].id, userId: user.id, openingVariance,
@@ -182,8 +214,14 @@ async function getCurrentShift(user) {
             COUNT(*) FILTER (WHERE status = 'pending' AND requested_by = $2)::int AS pending_n,
             COALESCE(SUM(amount) FILTER (WHERE status = 'pending' AND requested_by = $2), 0) AS pending_total
        FROM cash_expense_requests WHERE branch_id = $3`, [shiftId, user.id, rows[0].branch_id]);
+  const { rows: [ph] } = await getPool().query(
+    `SELECT COALESCE(SUM(total) FILTER (WHERE shift_id = $1 AND payment_method = 'cash'), 0) AS cash,
+            COUNT(*) FILTER (WHERE shift_id = $1)::int AS n,
+            COALESCE(SUM(total) FILTER (WHERE void_shift_id = $1 AND payment_method = 'cash'), 0) AS voided
+       FROM pharmacy_sales WHERE shift_id = $1 OR void_shift_id = $1`, [shiftId]);
   return {
     ...rowToShift({ ...rows[0], handover_from_user_name: handover?.user_name }),
+    pharmacySales: { cash: Number(ph.cash).toFixed(2), count: ph.n, voidedCash: Number(ph.voided).toFixed(2) },
     expectedBalance: expected,
     drawerMax: (await treasurySettings()).drawerMax,
     branchCashBalance: branchCash,
@@ -238,7 +276,8 @@ async function listPendingHandovers(user) {
   const { rows } = await getPool().query(
     `SELECT s.id, s.user_id, s.handover_at, u.full_name AS user_name
        FROM shifts s JOIN users u ON u.id = s.user_id
-      WHERE s.status = 'pending_handover' AND s.branch_id = $1 ORDER BY s.handover_at`, [user.branchId || 1]);
+      WHERE s.status = 'pending_handover' AND s.branch_id = $1 AND s.drawer = $2 ORDER BY s.handover_at`,
+    [user.branchId || 1, drawerFor(user)]);
   return rows.map((r) => ({ id: r.id, userName: r.user_name, submittedAt: r.handover_at, mine: r.user_id === user.id }));
 }
 
@@ -253,6 +292,7 @@ async function receiveHandover(shiftId, countedBalance, user, { counts, variance
       if (!row || row.branch_id !== branchId) throw new AppError(ErrorCodes.NOT_FOUND, 'الوردية غير موجودة', 404);
       if (row.status !== 'pending_handover') throw new AppError(ErrorCodes.CONFLICT, 'الوردية ليست في انتظار الاستلام', 409);
       if (row.user_id === user.id) throw new AppError(ErrorCodes.FORBIDDEN, 'لا يمكنك استلام ورديتك', 403);
+      drawerFor(user, row.drawer || 'treasury'); // a pharmacist receives the pharmacy drawer only, and so on
       const { rows: [{ expected }] } = await client.query(EXPECTED_SQL, [shiftId]);
       const variance = Math.round((Number(countedBalance) - Number(expected)) * 100) / 100;
       requireReason(variance, varianceReason);
@@ -264,9 +304,9 @@ async function receiveHandover(shiftId, countedBalance, user, { counts, variance
       await postVariance(client, { shiftId, variance, label: 'تسليم', branchId, userId: user.id });
       const { rows: [opened] } = await client.query(
         `INSERT INTO shifts (user_id, branch_id, opening_balance, handover_expected_balance, opening_variance,
-           handover_from_shift_id, handover_from_user_id, opening_counts)
-         VALUES ($1,$2,$3,$3,0,$4,$5,$6) RETURNING *`,
-        [user.id, branchId, countedBalance, shiftId, row.user_id, counts || null]);
+           handover_from_shift_id, handover_from_user_id, opening_counts, drawer)
+         VALUES ($1,$2,$3,$3,0,$4,$5,$6,$7) RETURNING *`,
+        [user.id, branchId, countedBalance, shiftId, row.user_id, counts || null, row.drawer || 'treasury']);
       await audit.record(client, { user, action: 'shift.handover_receive', entity: 'shift', entityId: shiftId,
         after: { countedBalance, expectedBalance: expected, declaredBalance: row.declared_balance, variance, newShiftId: opened.id } });
       await outbox.enqueue(client, DomainEvents.SHIFT_CLOSED, { shiftId, userId: row.user_id, closedBy: user.id, variance });
@@ -314,4 +354,4 @@ async function closeShift(shiftId, closingBalance, user, { counts, varianceReaso
   return shift;
 }
 
-module.exports = { submitHandover, listPendingHandovers, receiveHandover, openShift, getCurrentShift, getBranchCashBalance, listOpenShifts, closeShift, EXPECTED_SQL, BRANCH_CASH_SQL };
+module.exports = { drawerFor, FIRST_FLOAT_SQL, submitHandover, listPendingHandovers, receiveHandover, openShift, getCurrentShift, getBranchCashBalance, listOpenShifts, closeShift, EXPECTED_SQL, BRANCH_CASH_SQL };
