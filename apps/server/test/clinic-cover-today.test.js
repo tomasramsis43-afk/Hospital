@@ -108,7 +108,7 @@ test('changing the cover the same day keeps one absence and is audited with the 
 test('the doctor of the visit decides the share, so the substitute earns by his own percentage', async () => {
   // the share query reads visits.doctor_id, which is the substitute once he is picked
   const src = require('fs').readFileSync(require.resolve('../src/modules/doctor-statement/doctor-statement.service.js'), 'utf8');
-  assert.match(src, /JOIN visits v ON v\.id = i\.visit_id/);
+  assert.match(src, /FROM visits v WHERE v\.id = \$1/);
   assert.match(src, /COALESCE\(v\.doctor_employee_id/);
 });
 

@@ -16,10 +16,12 @@ const id = z.coerce.number().int().positive().max(2147483647);
 const invoiceItem = z.object({
   serviceId: id,
   quantity: z.coerce.number().int().min(1).max(1000).default(1),
-  // Open-price services only: the price the doctor decided, who decided it, and why (the server re-checks all of it)
+  // unitPrice: variable and open-price services only; doctor and note: open-price only (the server re-checks)
   unitPrice: optional(money),
   priceDoctor: optional(z.string().regex(/^(user|employee):\d+$/)),
-  priceNote: optional(text(300))
+  priceNote: optional(text(300)),
+  doctorEmployeeId: optional(id),
+  doctorWaived: z.boolean().optional()
 });
 const clearable = (schema) => z.union([z.literal(''), schema]).optional();
 const roles = z.array(z.string().max(40)).max(10);
@@ -191,7 +193,7 @@ const schemas = {
     code: text(40).transform((v) => v.toUpperCase()), nameAr: text(160), nameEn: optional(text(160)),
     category: z.enum(['clinic','emergency','lab','radiology','pharmacy','inpatient','intermediate','icu','nursery','dialysis','procedure','other','room','nursing']),
     price: moneyOrZero, specialty: optional(text(50)), visitKind: optional(z.enum(['exam', 'consultation'])),
-    vatRate: z.number().min(0).max(100).optional()
+    vatRate: z.number().min(0).max(100).optional(), priceVariable: z.boolean().optional()
   }),
   clinicGeneral: z.object({ exam: optional(moneyOrZero), consultation: optional(moneyOrZero), applyToAll: z.boolean().optional(), reason: text(300) }),
   clinicException: z.object({ specialty: text(50), visitKind: z.enum(['exam', 'consultation']), price: moneyOrZero, reason: text(300) }),
@@ -199,7 +201,7 @@ const schemas = {
   serviceDoctorShare: z.object({
     type: z.enum(['percent', 'fixed', 'none']), value: z.coerce.number().min(0).max(1000000).default(0), reason: text(300)
   }).refine((d) => d.type !== 'percent' || d.value <= 100, { message: 'النسبة لا تزيد عن 100%', path: ['value'] }),
-  serviceOpenPricing: z.object({ priceMode: z.enum(['fixed', 'open']), minPrice: optional(money), maxPrice: optional(money), reason: text(300) }),
+  serviceOpenPricing: z.object({ priceMode: z.enum(['fixed', 'variable', 'open']), minPrice: optional(money), maxPrice: optional(money), reason: text(300) }),
   payrollAdjustment: z.object({
     employeeId: id,
     year: z.coerce.number().int().min(2020).max(2100),
@@ -247,7 +249,15 @@ const schemas = {
   cashboxExpense: z.object({
     amount: money, beneficiary: text(200), reason: text(500), expenseAccount: optional(text(20)),
     doctorEmployeeId: optional(id),
+    providerId: optional(id),
     attachment: optional(z.object({ name: text(200), type: text(60), data: z.string().min(1).max(960000) }))
+  }),
+  erPaymentRequest: z.object({ doctorEmployeeId: optional(id) }),
+  serviceProviders: z.object({ providers: z.array(z.object({ name: text(160), cost: moneyOrZero })).max(20) }),
+  itemProvider: z.object({ providerId: id }),
+  itemTerms: z.object({
+    providerId: optional(id), cost: optional(moneyOrZero), shareType: optional(z.enum(['percent', 'fixed'])),
+    shareValue: optional(z.coerce.number().min(0).max(10000000)), doctorEmployeeId: optional(id), reason: text(300)
   }),
   doctorShares: z.object({
     defaultPercent: z.preprocess((v) => (v === '' || v === undefined ? null : v), z.coerce.number().min(0).max(100).nullable()),
@@ -335,6 +345,8 @@ const schemas = {
     serviceId: id,
     quantity: z.coerce.number().int().min(1).max(999).default(1),
     chargeType: z.enum(['service', 'nursing', 'doctor_visit', 'medication', 'supply', 'lab', 'radiology', 'surgery']).default('service'),
+    unitPrice: optional(money),
+    doctorWaived: z.boolean().optional(),
     note: optional(text(300))
   }),
   discharge: z.object({ reason: optional(text(500)), type: optional(z.enum(['discharge', 'transfer'])) }),

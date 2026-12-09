@@ -203,7 +203,7 @@ function decodeAttachment(attachment) {
   return { name: attachment.name, type: attachment.type, data };
 }
 
-async function requestExpense({ amount, beneficiary, reason, expenseAccount = '5200', doctorEmployeeId = null, attachment }, user) {
+async function requestExpense({ amount, beneficiary, reason, expenseAccount = '5200', doctorEmployeeId = null, providerId = null, attachment }, user) {
   requireDb();
   const file = decodeAttachment(attachment);
   return withTransaction(async (client) => {
@@ -214,15 +214,21 @@ async function requestExpense({ amount, beneficiary, reason, expenseAccount = '5
       const doc = await doctorStatement.assertCanRequestPayout(client, doctorEmployeeId, amount, user);
       beneficiary = doc.full_name;
       expenseAccount = doctorStatement.PAYABLE;
+    } else if (providerId) {
+      const { rows: [provider] } = await client.query(
+        'SELECT name FROM service_providers WHERE id = $1 AND branch_id = $2', [providerId, branchOf(user)]);
+      if (!provider) throw new AppError(ErrorCodes.NOT_FOUND, 'المورد غير موجود', 404);
+      beneficiary = provider.name;
+      expenseAccount = doctorStatement.PROVIDERS_PAYABLE;
     } else {
       await assertAccount(client, expenseAccount, 'expense');
     }
     const { rows: [row] } = await client.query(
       `INSERT INTO cash_expense_requests (request_number, amount, beneficiary, reason, expense_account, requested_by, requested_shift_id, branch_id, doctor_employee_id,
-         attachment_name, attachment_type, attachment_data)
-       VALUES ('EX' || lpad(nextval('cash_expense_seq')::text, 6, '0'), $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+         attachment_name, attachment_type, attachment_data, provider_id)
+       VALUES ('EX' || lpad(nextval('cash_expense_seq')::text, 6, '0'), $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
       [amount, beneficiary, reason, expenseAccount, user.id, shift.id, branchOf(user), doctorEmployeeId || null,
-        file?.name || null, file?.type || null, file?.data || null]);
+        file?.name || null, file?.type || null, file?.data || null, doctorEmployeeId ? null : providerId]);
     await audit.record(client, { user, action: 'cashbox.expense.request', entity: 'cash_expense_request', entityId: row.id,
       after: { amount, beneficiary, expenseAccount, doctorEmployeeId: doctorEmployeeId || null } });
     return rowToExpense(row);
@@ -290,8 +296,9 @@ async function decideExpense(id, { decision, note, expenseAccount }, user) {
     const shift = await openShiftOf(client, row.requested_by);
     if (!shift) throw new AppError(ErrorCodes.CONFLICT, 'لا توجد وردية مفتوحة لصاحب الطلب، لا يمكن الصرف الآن', 409);
     const isDoctorPayout = !!row.doctor_employee_id;
-    const account = isDoctorPayout ? doctorStatement.PAYABLE : (expenseAccount || row.expense_account);
-    if (!isDoctorPayout) await assertAccount(client, account, 'expense');
+    const settlesPayable = isDoctorPayout || !!row.provider_id;
+    const account = settlesPayable ? row.expense_account : (expenseAccount || row.expense_account);
+    if (!settlesPayable) await assertAccount(client, account, 'expense');
     const { rows: [{ expected }] } = await client.query(EXPECTED_SQL, [shift.id]);
     if (Number(expected) < Number(row.amount)) {
       throw new AppError(ErrorCodes.CONFLICT, `رصيد الدرج (${Number(expected).toFixed(2)}) لا يكفي لهذا المبلغ`, 409);

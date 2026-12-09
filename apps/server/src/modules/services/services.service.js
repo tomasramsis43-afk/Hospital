@@ -15,7 +15,7 @@ async function listServices(category,user){
 async function createService(data,user){
  requireDb();
  return withTransaction(async client=>{
-  const {rows}=await client.query(`INSERT INTO services(code,name_ar,name_en,category,price,specialty,branch_id,created_by,visit_kind,vat_rate) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,[data.code,data.nameAr,data.nameEn||null,data.category,data.price,data.specialty||null,branchOf(user),user.id,data.category==='clinic'?(data.visitKind||'exam'):null,data.vatRate||0]);
+  const {rows}=await client.query(`INSERT INTO services(code,name_ar,name_en,category,price,specialty,branch_id,created_by,visit_kind,vat_rate,price_mode) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,[data.code,data.nameAr,data.nameEn||null,data.category,data.price,data.specialty||null,branchOf(user),user.id,data.category==='clinic'?(data.visitKind||'exam'):null,data.vatRate||0,data.priceVariable?'variable':'fixed']);
   const s=rows[0];
   await client.query(`INSERT INTO service_price_history(service_id,branch_id,old_price,new_price,changed_by,reason) VALUES($1,$2,NULL,$3,$4,'إنشاء الخدمة')`,[s.id,branchOf(user),s.price,user.id]);
   await audit.record(client,{user,action:'service.create',entity:'service',entityId:s.id,after:{code:s.code,category:s.category,price:s.price}});

@@ -656,6 +656,20 @@
         line.append(name, Object.assign(document.createElement('span'), { textContent: money(Number(i.amount) * Number(i.quantity)) }));
         lines.append(line);
       }
+      const shown = inv;
+      api(`/external-costs/invoices/${inv.id}`).then((rows) => {
+        if (selected !== shown) return;
+        for (const row of rows.filter((r) => r.needsProvider)) {
+          const pick = Object.assign(document.createElement('select'), { ariaLabel: `مورد ${row.description}` });
+          pick.append(new Option(`اختر المورد · ${row.description}`, ''), ...row.options.map((o) => new Option(`${o.name} · ${money(o.cost)}`, o.providerId)));
+          pick.addEventListener('change', async () => {
+            if (!pick.value) return;
+            try { await api(`/external-costs/items/${row.itemId}/provider`, { providerId: Number(pick.value) }); notify('تم تحديد المورد'); pick.remove(); }
+            catch (e) { notify(e.message, true); }
+          });
+          lines.append(pick);
+        }
+      }).catch(() => {});
       details.append(
         Object.assign(document.createElement('h2'), { className: 'patient-name', textContent: inv.patientName || '' }),
         Object.assign(document.createElement('bdi'), { className: 'muted', textContent: inv.patientMrn || '' }),

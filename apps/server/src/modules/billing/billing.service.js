@@ -176,6 +176,43 @@ async function priceOpenItem(client, { service, item, branchId, user, approval, 
  * Price the items (contract prices when the patient has one), write them, and set
  * subtotal, discount, total and the insurance split on the invoice.
  */
+/**
+ * External cost and doctor waiver of each line. One provider: its cost is applied at once; several: the line
+ * waits for the cashier or the accounts desk to choose. A waived line is reduced by the doctor's share.
+ */
+async function applyCostAndWaiver(client, { invoiceId, items, resolved }, user) {
+  const { rows: costs } = await client.query(
+    'SELECT service_id, provider_id, cost FROM service_costs WHERE service_id = ANY($1::int[])', [resolved.map((r) => r.serviceId)]);
+  const { rows: [inv] } = await client.query('SELECT visit_id FROM invoices WHERE id = $1', [invoiceId]);
+  const fallback = inv.visit_id ? await doctorStatement.visitDoctor(client, inv.visit_id) : null;
+  for (const [i, line] of resolved.entries()) {
+    const providers = costs.filter((c) => c.service_id === line.serviceId);
+    line.needsProvider = providers.length > 1;
+    line.providerId = providers.length === 1 ? providers[0].provider_id : null;
+    line.externalCost = providers.length === 1 ? (Number(providers[0].cost) * line.quantity).toFixed(2) : null;
+    line.doctorEmployeeId = items[i].doctorEmployeeId || null;
+    line.waivedAmount = 0;
+    if (!items[i].doctorWaived) continue;
+    const refuse = (message) => { throw new AppError(ErrorCodes.VALIDATION_ERROR, `${message}: "${line.description}"`, 400, { fields: ['items'] }); };
+    const employeeId = line.doctorEmployeeId || fallback;
+    if (!employeeId) refuse('اختر الطبيب قبل تسجيل التنازل');
+    if (line.needsProvider) refuse('الخدمة لها أكثر من مورد ولا يحسب التنازل قبل تحديده');
+    const share = await doctorStatement.waivedShare(client, {
+      employeeId, serviceId: line.serviceId, amount: line.amount, quantity: line.quantity, cost: line.externalCost || 0 });
+    if (!(share > 0)) refuse('لا يوجد نصيب للطبيب على هذه الخدمة');
+    // Per unit, to the piaster, so amount x quantity stays the invoiced line
+    const unit = Math.round((Number(line.amount) - share / line.quantity) * 100) / 100;
+    line.waivedAmount = ((Number(line.amount) - unit) * line.quantity).toFixed(2);
+    line.amount = unit.toFixed(2);
+    line.doctorWaived = true;
+  }
+  const waived = resolved.filter((r) => r.doctorWaived);
+  if (waived.length) {
+    await audit.record(client, { user, action: 'invoice.doctor_waiver', entity: 'invoice', entityId: invoiceId,
+      after: { items: waived.map((r) => ({ serviceId: r.serviceId, waived: r.waivedAmount })) } });
+  }
+}
+
 async function writeItemsAndTotals(client, { invoiceId, patientId, branchId, items, discountPercent, priceApproval = null }, user) {
   const serviceIds = [...new Set(items.map((item) => item.serviceId))];
   const catalog = await client.query(
@@ -203,8 +240,14 @@ async function writeItemsAndTotals(client, { invoiceId, patientId, branchId, ite
       resolved.push(await priceOpenItem(client, { service, item, branchId, user, approval: priceApproval, state: approvalState }));
       continue;
     }
-    if (item.unitPrice || item.priceDoctor || item.priceNote) {
+    const variable = service.price_mode === 'variable';
+    if (item.priceDoctor || item.priceNote || (item.unitPrice && !variable)) {
       throw new AppError(ErrorCodes.VALIDATION_ERROR, `الخدمة "${service.name_ar}" بسعر ثابت ولا يمكن تحديد سعر لها`, 400, { fields: ['items'] });
+    }
+    if (item.unitPrice) {
+      resolved.push({ serviceId: service.id, description: service.name_ar, amount: item.unitPrice, quantity: item.quantity,
+        vatRate: service.vat_rate, priceSource: 'reception', priceEnteredBy: userId(user) });
+      continue;
     }
     // Price from the services catalog (إدارة الخدمات والأسعار); a price agreed in the patient's contract overrides it.
     // The contract also splits the total between company, hospital and patient.
@@ -213,20 +256,30 @@ async function writeItemsAndTotals(client, { invoiceId, patientId, branchId, ite
       : service.price;
     resolved.push({ serviceId: service.id, description: service.name_ar, amount, quantity: item.quantity, vatRate: service.vat_rate });
   }
+  await applyCostAndWaiver(client, { invoiceId, items, resolved }, user);
   await client.query(
     `INSERT INTO invoice_items (invoice_id, service_id, description, amount, quantity, vat_rate,
+       doctor_employee_id, needs_provider, provider_id, external_cost, doctor_waived, waived_amount,
        price_source, price_doctor_user_id, price_doctor_employee_id, price_doctor_name, price_note, price_entered_by, price_approved_by)
-     SELECT $1, sid, d, a::numeric, q, v::numeric, ps, pdu, pde, pdn, pn, peb, pab
-       FROM unnest($2::int[], $3::text[], $4::text[], $5::int[], $6::text[], $7::text[], $8::int[], $9::int[], $10::text[], $11::text[], $12::int[], $13::int[])
-         AS t(sid,d,a,q,v,ps,pdu,pde,pdn,pn,peb,pab)`,
+     SELECT $1, sid, d, a::numeric, q, v::numeric, de, np, pid, ec::numeric, dw, wa::numeric, ps, pdu, pde, pdn, pn, peb, pab
+       FROM unnest($2::int[], $3::text[], $4::text[], $5::int[], $6::text[], $7::text[], $8::int[], $9::int[], $10::text[], $11::text[], $12::int[], $13::int[],
+                   $14::int[], $15::boolean[], $16::int[], $17::text[], $18::boolean[], $19::text[])
+         AS t(sid,d,a,q,v,ps,pdu,pde,pdn,pn,peb,pab,de,np,pid,ec,dw,wa)`,
     [invoiceId, resolved.map(i=>i.serviceId), resolved.map(i=>i.description), resolved.map(i=>i.amount), resolved.map(i=>i.quantity), resolved.map(i=>i.vatRate),
      resolved.map(i=>i.priceSource || 'catalog'), resolved.map(i=>i.priceDoctorUserId ?? null), resolved.map(i=>i.priceDoctorEmployeeId ?? null),
-     resolved.map(i=>i.priceDoctorName ?? null), resolved.map(i=>i.priceNote ?? null), resolved.map(i=>i.priceEnteredBy ?? null), resolved.map(i=>i.priceApprovedBy ?? null)]);
+     resolved.map(i=>i.priceDoctorName ?? null), resolved.map(i=>i.priceNote ?? null), resolved.map(i=>i.priceEnteredBy ?? null), resolved.map(i=>i.priceApprovedBy ?? null),
+     resolved.map(i=>i.doctorEmployeeId), resolved.map(i=>i.needsProvider), resolved.map(i=>i.providerId), resolved.map(i=>i.externalCost),
+     resolved.map(i=>Boolean(i.doctorWaived)), resolved.map(i=>String(i.waivedAmount))]);
   const openPriced = resolved.filter((i) => i.priceSource === 'doctor');
   if (openPriced.length) {
     await audit.record(client, { user, action: 'invoice.open_price', entity: 'invoice', entityId: invoiceId,
       after: { items: openPriced.map((i) => ({ serviceId: i.serviceId, amount: i.amount, quantity: i.quantity,
         doctor: i.priceDoctorName, note: i.priceNote, approvedBy: i.priceApprovedBy })) } });
+  }
+  const typed = resolved.filter((i) => i.priceSource === 'reception');
+  if (typed.length) {
+    await audit.record(client, { user, action: 'invoice.variable_price', entity: 'invoice', entityId: invoiceId,
+      after: { items: typed.map((i) => ({ serviceId: i.serviceId, amount: i.amount, quantity: i.quantity })) } });
   }
   const upd = await client.query(
     `WITH s AS (
@@ -378,7 +431,7 @@ async function getInvoice(id, user) {
     const inv = rows[0];
     if (!inv || inv.branch_id !== branchOf(user)) throw new AppError(ErrorCodes.NOT_FOUND, 'الفاتورة غير موجودة', 404);
     const [items, payments, visit] = await Promise.all([
-      client.query(`SELECT service_id, description, amount, quantity, vat_rate, amount * quantity AS line_total,
+      client.query(`SELECT id, doctor_employee_id, doctor_waived, waived_amount, service_id, description, amount, quantity, vat_rate, amount * quantity AS line_total,
         price_source, price_doctor_user_id, price_doctor_employee_id, price_doctor_name, price_note
         FROM invoice_items WHERE invoice_id = $1 ORDER BY id`, [id]),
       client.query('SELECT * FROM payments WHERE invoice_id = $1 ORDER BY id', [id]),
@@ -398,7 +451,8 @@ async function getInvoice(id, user) {
       visitNumber: v?.visit_number || null, specialty: v?.specialty || null,
       queueNumber: v?.queue_number ?? null, doctorName: v?.doctor_name || null,
       items: items.rows.map((i) => ({ serviceId: i.service_id, description: i.description, amount: i.amount, quantity: i.quantity, vatRate: i.vat_rate, lineTotal: i.line_total,
-        priceSource: i.price_source,
+        priceSource: i.price_source, itemId: i.id, doctorEmployeeId: i.doctor_employee_id,
+        doctorWaived: i.doctor_waived, waivedAmount: i.waived_amount,
         ...(i.price_source === 'doctor' ? {
           priceDoctorName: i.price_doctor_name, priceNote: i.price_note,
           priceDoctorKey: i.price_doctor_employee_id ? `employee:${i.price_doctor_employee_id}` : `user:${i.price_doctor_user_id}`

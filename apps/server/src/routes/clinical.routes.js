@@ -118,8 +118,8 @@ function registerClinicalRoutes(r) {
   r.post('/er/tickets/:id/charges', authenticate, requirePermission('er:create'), intParam, validate('charge'), wrap(async (req, res) => {
     res.status(201).json(await charges.addCharge({ erTicketId: Number(req.params.id) }, req.body, req.user));
   }));
-  r.post('/er/tickets/:id/payment-request', authenticate, requirePermission('er:create'), intParam, wrap(async (req, res) => {
-    res.status(201).json(await charges.requestPayment({ erTicketId: Number(req.params.id) }, req.user));
+  r.post('/er/tickets/:id/payment-request', authenticate, requirePermission('er:create'), intParam, validate('erPaymentRequest'), wrap(async (req, res) => {
+    res.status(201).json(await charges.requestPayment({ erTicketId: Number(req.params.id) }, req.user, req.body));
   }));
   r.post('/er/tickets/:id/start', authenticate, requirePermission('er:manage'), intParam, validate('erStart'), wrap(async (req, res) => {
     res.json(await emergency.startTreatment(req.params.id, req.body.doctorId, req.user));
