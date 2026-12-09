@@ -1,0 +1,186 @@
+/**
+ * Phase 2 audit fixes (financial controls):
+ *  - an invoice with nothing due from the patient is settled on approval and routed
+ *  - pharmacy credit (آجل) sales post to receivables, need a named customer, record no cash
+ *  - the person who generated a payroll run cannot approve it
+ *  - variable-price services: optional bounds, outside them needs a supervisor
+ *  - idempotency: a stale unfinished claim is never re-run
+ * Needs a migrated database in DATABASE_URL.
+ */
+const test = require('node:test');
+const assert = require('node:assert');
+const crypto = require('crypto');
+
+process.env.JWT_SECRET = process.env.JWT_SECRET || crypto.randomBytes(32).toString('hex');
+
+const { initDb, getPool, isDatabaseMock } = require('../src/core/db/pool');
+const { createApp } = require('../src/app');
+const auth = require('../src/modules/auth/auth.service');
+
+const password = 'Test-password-123';
+const sfx = crypto.randomBytes(3).toString('hex');
+let server;
+let base;
+const tok = {};
+const ids = {};
+
+async function call(path, body, token, { method, key = true, headers = {} } = {}) {
+  const res = await fetch(base + path, {
+    method: method || (body ? 'POST' : 'GET'),
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token && { Authorization: `Bearer ${token}` }),
+      ...(body && key && { 'Idempotency-Key': typeof key === 'string' ? key : crypto.randomUUID() }),
+      ...headers
+    },
+    body: body && JSON.stringify(body)
+  });
+  return { status: res.status, body: await res.json().catch(() => ({})) };
+}
+
+test.before(async () => {
+  await initDb({});
+  assert.ok(!isDatabaseMock(), 'tests need a real database');
+  const mk = async (name, roles) => {
+    const u = await auth.createUser({ username: `p2_${name}_${sfx}`, password, fullName: `P2 ${name}`, roles });
+    ids[name] = u.id;
+  };
+  await mk('admin', ['super_admin']);
+  await mk('rec', ['reception']);
+  await mk('cash', ['cashier']);
+  await mk('sup', ['reception_supervisor']);
+  await mk('hrA', ['general_manager']);
+  await mk('hrB', ['general_manager']);
+  await mk('ph', ['pharmacist']);
+  server = createApp().listen(0);
+  base = `http://127.0.0.1:${server.address().port}`;
+  for (const n of Object.keys(ids)) {
+    const r = await call('/api/auth/login', { username: `p2_${n}_${sfx}`, password }, null, { key: false });
+    assert.strictEqual(r.status, 200, `login ${n}`);
+    tok[n] = r.body.token;
+  }
+});
+
+test.after(async () => {
+  server.close();
+  await getPool().end();
+});
+
+async function newPatient() {
+  const p = await call('/api/patients', { fullName: `مريض ${crypto.randomBytes(2).toString('hex')}`, phone: `01${String(Date.now()).slice(-9)}` }, tok.rec, { key: false });
+  assert.strictEqual(p.status, 201, JSON.stringify(p.body));
+  return p.body.id || p.body.patient?.id;
+}
+
+async function newService(extra = '') {
+  const { rows } = await getPool().query(
+    `INSERT INTO services (code, name_ar, category, price, branch_id ${extra ? ', price_mode, min_price, max_price' : ''})
+     VALUES ($1, 'خدمة مرحلة 2', 'clinic', 200, 1 ${extra}) RETURNING id`, [`P2-${crypto.randomBytes(4).toString('hex')}`]);
+  return rows[0].id;
+}
+
+test('invoice with nothing due from the patient is paid on approval and routed', async () => {
+  const patientId = await newPatient();
+  const serviceId = await newService();
+  const inv = await call('/api/invoices', { patientId, specialty: 'عام', items: [{ serviceId, quantity: 1 }] }, tok.rec);
+  assert.ok([200, 201].includes(inv.status), JSON.stringify(inv.body));
+  // As a 100% contract would leave it: company pays everything.
+  await getPool().query('UPDATE invoices SET company_share = total, patient_share = 0 WHERE id = $1', [inv.body.id]);
+
+  const appr = await call(`/api/invoices/${inv.body.id}/approve`, {}, tok.cash);
+  assert.strictEqual(appr.status, 200, JSON.stringify(appr.body));
+  assert.strictEqual(appr.body.status, 'paid');
+  if (inv.body.visitId) {
+    const { rows } = await getPool().query('SELECT queue_status FROM visits WHERE id = $1', [inv.body.visitId]);
+    assert.ok(rows[0], 'visit exists');
+  }
+
+  // A normal invoice still waits for collection.
+  const normal = await call('/api/invoices', { patientId, specialty: 'عام', items: [{ serviceId, quantity: 1 }] }, tok.rec);
+  const appr2 = await call(`/api/invoices/${normal.body.id}/approve`, {}, tok.cash);
+  assert.strictEqual(appr2.body.status, 'approved');
+});
+
+test('variable price: bounds are optional; outside them a supervisor approves', async () => {
+  const patientId = await newPatient();
+  const free = await newService();
+  await getPool().query("UPDATE services SET price_mode = 'variable' WHERE id = $1", [free]);
+  const ok = await call('/api/invoices', { patientId, specialty: 'عام', items: [{ serviceId: free, unitPrice: '9999' }] }, tok.rec);
+  assert.ok([200, 201].includes(ok.status), 'no bounds: any price, as before');
+
+  const bounded = await newService(", 'variable', 100, 300");
+  const inside = await call('/api/invoices', { patientId, specialty: 'عام', items: [{ serviceId: bounded, unitPrice: '250' }] }, tok.rec);
+  assert.ok([200, 201].includes(inside.status), JSON.stringify(inside.body));
+
+  const outside = await call('/api/invoices', { patientId, specialty: 'عام', items: [{ serviceId: bounded, unitPrice: '5000' }] }, tok.rec);
+  assert.strictEqual(outside.status, 403);
+  assert.strictEqual(outside.body.error?.details?.requiresPriceApproval, true);
+
+  const approved = await call('/api/invoices', {
+    patientId, specialty: 'عام', items: [{ serviceId: bounded, unitPrice: '5000' }],
+    priceApprovalUsername: `p2_sup_${sfx}`, priceApprovalPassword: password
+  }, tok.rec);
+  assert.ok([200, 201].includes(approved.status), JSON.stringify(approved.body));
+  const { rows } = await getPool().query('SELECT price_approved_by FROM invoice_items WHERE invoice_id = $1', [approved.body.id]);
+  assert.strictEqual(rows[0].price_approved_by, ids.sup);
+});
+
+test('services: variable mode keeps optional bounds', async () => {
+  const id = await newService();
+  const r = await call(`/api/services/${id}/open-pricing`, { priceMode: 'variable', minPrice: '50', maxPrice: '80', reason: 'حدود' }, tok.admin, { method: 'PUT', key: false });
+  assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+  assert.strictEqual(Number(r.body.minPrice), 50);
+  const bad = await call(`/api/services/${id}/open-pricing`, { priceMode: 'variable', minPrice: '90', maxPrice: '80', reason: 'x' }, tok.admin, { method: 'PUT', key: false });
+  assert.strictEqual(bad.status, 400);
+  const none = await call(`/api/services/${id}/open-pricing`, { priceMode: 'variable', reason: 'بلا حدود' }, tok.admin, { method: 'PUT', key: false });
+  assert.strictEqual(none.body.minPrice, null);
+});
+
+test('pharmacy credit sale: receivables, named customer, no cash', async () => {
+  const sku = `P2-${sfx}`;
+  await call('/api/pharmacy/drugs', { sku, name: 'P2 Drug', unitCost: 4, sellPrice: 10 }, tok.admin);
+  await call('/api/pharmacy/receive', { sku, quantity: 20, lotNumber: 'C1', expiryDate: '2031-01-01', unitCost: 4 }, tok.admin);
+
+  const anon = await call('/api/pharmacy/sales', { items: [{ sku, quantity: 1 }], paymentMethod: 'credit' }, tok.ph);
+  assert.strictEqual(anon.status, 400, 'credit needs a name');
+
+  const sale = await call('/api/pharmacy/sales', { items: [{ sku, quantity: 2 }], paymentMethod: 'credit', customerName: 'عميل آجل' }, tok.ph);
+  assert.strictEqual(sale.status, 201, JSON.stringify(sale.body));
+  assert.strictEqual(Number(sale.body.paidAmount), 0);
+  const { rows } = await getPool().query(
+    `SELECT jl.account_code, jl.debit FROM journal_lines jl JOIN journal_entries je ON je.id = jl.entry_id
+      WHERE je.reference_type = 'pharmacy_sale' AND je.reference_id = $1 AND jl.debit > 0`, [String(sale.body.id)]);
+  const codes = rows.map((r) => r.account_code);
+  assert.ok(codes.includes('1300'), `debit receivables, got ${codes}`);
+  assert.ok(!codes.includes('1200') && !codes.includes('1100'), 'no bank or cash');
+});
+
+test('payroll: whoever generated the run cannot approve it', async () => {
+  const year = 2031;
+  const month = 1 + Number.parseInt(sfx.slice(0, 2), 16) % 12;
+  const gen = await call('/api/hr/payroll/generate', { year, month, workingDays: 30 }, tok.hrA, { key: false });
+  assert.strictEqual(gen.status, 201, JSON.stringify(gen.body));
+  const self = await call(`/api/hr/payroll/${gen.body.id}/approve`, {}, tok.hrA, { key: false });
+  assert.strictEqual(self.status, 403);
+  // Regenerating makes hrB the author: now hrB cannot approve, hrA can.
+  await call('/api/hr/payroll/generate', { year, month, workingDays: 30 }, tok.hrB, { key: false });
+  assert.strictEqual((await call(`/api/hr/payroll/${gen.body.id}/approve`, {}, tok.hrB, { key: false })).status, 403);
+  const other = await call(`/api/hr/payroll/${gen.body.id}/approve`, {}, tok.hrA, { key: false });
+  assert.strictEqual(other.status, 200, JSON.stringify(other.body));
+});
+
+test('idempotency: an unfinished stale claim is not run again', async () => {
+  const key = crypto.randomUUID();
+  const body = { items: [{ sku: `P2-${sfx}`, quantity: 1 }] };
+  const hash = crypto.createHash('sha256').update(`POST /api/pharmacy/sales\n${JSON.stringify(body)}`).digest('hex');
+  // Simulate a request that committed but crashed before its outcome was stored.
+  await getPool().query(
+    `INSERT INTO idempotency_keys (user_id, key, request_hash, method, path, created_at)
+     VALUES ($1, $2, $3, 'POST', '/api/pharmacy/sales', NOW() - interval '10 minutes')`, [ids.ph, key, hash]);
+  const before = await getPool().query('SELECT COUNT(*)::int n FROM pharmacy_sales');
+  const retry = await call('/api/pharmacy/sales', body, tok.ph, { key });
+  assert.strictEqual(retry.status, 409);
+  assert.strictEqual(retry.body.error?.details?.unknownOutcome, true);
+  const after = await getPool().query('SELECT COUNT(*)::int n FROM pharmacy_sales');
+  assert.strictEqual(after.rows[0].n, before.rows[0].n, 'nothing sold');
+});

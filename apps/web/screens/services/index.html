@@ -292,8 +292,23 @@
         const tick = Object.assign(document.createElement('input'), { type: 'checkbox', checked: x.priceMode !== 'fixed' });
         tick.addEventListener('change', async () => {
           try {
-            await api('/services/' + x.id + '/open-pricing', { priceMode: tick.checked ? 'variable' : 'fixed',
-              reason: tick.checked ? 'تفعيل القيمة المتغيرة' : 'إلغاء القيمة المتغيرة' }, { method: 'PUT' });
+            const body = { priceMode: tick.checked ? 'variable' : 'fixed',
+              reason: tick.checked ? 'تفعيل القيمة المتغيرة' : 'إلغاء القيمة المتغيرة' };
+            if (tick.checked) {
+              // Optional bounds: a price typed outside them at reception needs a supervisor.
+              const b = await HospitalEdit.ask({
+                title: 'حدود القيمة المتغيرة (اختياري)', saveLabel: 'حفظ',
+                message: 'اتركها فارغة للسماح بأي قيمة. أي سعر خارج الحدود يحتاج موافقة مشرف في الاستقبال.',
+                fields: [
+                  { name: 'minPrice', label: 'الحد الأدنى', type: 'number', step: '0.01', min: 0 },
+                  { name: 'maxPrice', label: 'الحد الأقصى', type: 'number', step: '0.01', min: 0 }
+                ]
+              });
+              if (!b) { tick.checked = false; return; }
+              if (b.minPrice) body.minPrice = String(b.minPrice);
+              if (b.maxPrice) body.maxPrice = String(b.maxPrice);
+            }
+            await api('/services/' + x.id + '/open-pricing', body, { method: 'PUT' });
             msg(tick.checked ? 'الاستقبال يقدر يعدل قيمة هذه الخدمة' : 'قيمة الخدمة ثابتة');
             await load();
           } catch (e) { tick.checked = !tick.checked; msg(e.message || 'فشل التحديث', true); }
@@ -301,6 +316,10 @@
         variable.append(tick, ' قيمة متغيرة');
         const costs = providerCosts.filter((c) => c.serviceId === x.id);
         tdPrice.append(Object.assign(document.createElement('div'), { textContent: money(x.price) + ' ج.م' }), variable);
+        if (x.priceMode === 'variable' && (x.minPrice != null || x.maxPrice != null)) {
+          tdPrice.append(Object.assign(document.createElement('div'), { className: 'muted',
+            textContent: 'الحدود: ' + (x.minPrice != null ? money(x.minPrice) : '—') + ' – ' + (x.maxPrice != null ? money(x.maxPrice) : '—') }));
+        }
         if (costs.length) tdPrice.append(Object.assign(document.createElement('div'), { className: 'muted', textContent: 'تكلفة: ' + costs.map((c) => `${c.name} ${money(c.cost)}`).join(' · ') }));
         const tdVat = document.createElement('td');
         tdVat.textContent = Number(x.vatRate) > 0 ? Number(x.vatRate) + '%' : 'معفاة';

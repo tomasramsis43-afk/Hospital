@@ -65,7 +65,10 @@ async function changeOpenPricing(id,{priceMode,minPrice,maxPrice,reason},user){
   const open=priceMode==='open';
   if(open&&(!minPrice||!maxPrice))throw new AppError(ErrorCodes.VALIDATION_ERROR,'حدد الحد الأدنى والأقصى للسعر',400,{fields:['minPrice','maxPrice']});
   if(open&&Number(maxPrice)<Number(minPrice))throw new AppError(ErrorCodes.VALIDATION_ERROR,'الحد الأقصى أقل من الحد الأدنى',400,{fields:['maxPrice']});
-  const min=open?minPrice:null,max=open?maxPrice:null;
+  // Variable price: bounds are optional; when set, a price outside them needs a supervisor at reception.
+  if(priceMode==='variable'&&minPrice&&maxPrice&&Number(maxPrice)<Number(minPrice))throw new AppError(ErrorCodes.VALIDATION_ERROR,'الحد الأقصى أقل من الحد الأدنى',400,{fields:['maxPrice']});
+  const bounded=open||priceMode==='variable';
+  const min=bounded?(minPrice||null):null,max=bounded?(maxPrice||null):null;
   const upd=await client.query('UPDATE services SET price_mode=$2,min_price=$3,max_price=$4 WHERE id=$1 RETURNING *',[id,priceMode,min,max]);
   await audit.record(client,{user,action:'service.open_pricing_changed',entity:'service',entityId:id,before:{priceMode:s.price_mode,minPrice:s.min_price,maxPrice:s.max_price},after:{priceMode,minPrice:min,maxPrice:max,reason}});
   return mapService(upd.rows[0]);

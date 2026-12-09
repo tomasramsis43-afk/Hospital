@@ -581,6 +581,8 @@ async function generatePayroll({ year, month, workingDays = 30 }, user) {
     if (existing.rows[0]) {
       runId = existing.rows[0].id;
       await client.query('DELETE FROM payroll_lines WHERE run_id = $1', [runId]);
+      // Whoever regenerated the figures last is their author for the approval check.
+      await client.query('UPDATE payroll_runs SET created_by = $2 WHERE id = $1', [runId, user?.id ?? null]);
     } else {
       const ins = await client.query(
         `INSERT INTO payroll_runs (period_year, period_month, status, branch_id, created_by)
@@ -702,6 +704,11 @@ async function approvePayroll(id, user) {
     const run = rows[0];
     if (!run || run.status !== 'draft') {
       throw new AppError(ErrorCodes.CONFLICT, 'لا يمكن اعتماد هذا المسير', 409);
+    }
+    // Segregation of duties: the person who generated the run does not approve it.
+    if (run.created_by != null && Number(run.created_by) === Number(user?.id)
+        && !(user?.roles || []).includes('super_admin')) {
+      throw new AppError(ErrorCodes.FORBIDDEN, 'لا يمكنك اعتماد مسير رواتب ولّدته بنفسك؛ يعتمده مسؤول آخر', 403);
     }
     const gross = money(run.total_gross);
     const deductions = money(run.total_deductions);

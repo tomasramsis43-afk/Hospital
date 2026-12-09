@@ -164,6 +164,13 @@ async function allocateFefo(client, itemId, qtyNeeded) {
   return allocations;
 }
 
+/** Debit side of a sale: the drawer for cash, the bank for card/transfer, receivables for credit (آجل). */
+function saleAccount(method) {
+  if (method === 'cash') return ledger.Accounts.CASH;
+  if (method === 'credit') return ledger.Accounts.AR;
+  return ledger.Accounts.BANK;
+}
+
 async function createSale(data, user) {
   requireDb();
   const {
@@ -173,6 +180,10 @@ async function createSale(data, user) {
   } = data;
   if (!items.length) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'أضف صنفاً واحداً على الأقل', 400);
   const canSetPrice = hasPermission(user?.roles || [], 'price:approve');
+  if (paymentMethod === 'credit' && !patientId && !(customerName && String(customerName).trim())) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'البيع الآجل يحتاج مريضاً أو اسم عميل حتى يمكن تحصيله لاحقاً', 400,
+      { fields: ['customerName'] });
+  }
 
   return withTransaction(async (client) => {
     if (patientId) {
@@ -249,7 +260,7 @@ async function createSale(data, user) {
       await billing().resolveDiscount(user, percent, discountReason, approvalUsername, approvalPassword);
     }
     const total = Money.subtract(subtotal, disc);
-    const paid = paidAmount != null ? Money.normalize(paidAmount) : total;
+    const paid = paymentMethod === 'credit' ? '0.00' : (paidAmount != null ? Money.normalize(paidAmount) : total);
     const { rows: saleRows } = await client.query(
       `INSERT INTO pharmacy_sales
          (invoice_number, patient_id, customer_name, subtotal, discount, total, paid_amount, payment_method, notes, branch_id, created_by)
@@ -270,14 +281,14 @@ async function createSale(data, user) {
       [String(sale.id), movementIds]);
 
     // Accounting: cash/bank + revenue, COGS + inventory
-    const cashAccount = paymentMethod === 'cash' ? ledger.Accounts.CASH : ledger.Accounts.BANK;
+    const cashAccount = saleAccount(paymentMethod);
     const totalNum = Number(total);
     const discNum = Number(disc);
     const cogs = lineRows.reduce((s, ln) => s + Number(ln.unitCost || 0) * Number(ln.quantity || 0), 0);
     const cogsN = Number(Money.normalize(cogs));
     const journalLines = [];
     if (totalNum > 0) {
-      journalLines.push({ accountCode: cashAccount, debit: totalNum, memo: 'تحصيل بيع صيدلية' });
+      journalLines.push({ accountCode: cashAccount, debit: totalNum, memo: paymentMethod === 'credit' ? 'بيع صيدلية آجل' : 'تحصيل بيع صيدلية' });
       journalLines.push({ accountCode: ledger.Accounts.PHARM_REV, credit: totalNum, memo: 'إيراد صيدلية' });
     }
     if (cogsN > 0) {
@@ -374,7 +385,7 @@ async function voidSale(id, reason, user) {
       [id, reason ? `\nإلغاء: ${reason}` : '\nملغاة']);
     // Reverse accounting
     const payMethod = sale.paymentMethod || 'cash';
-    const cashAccount = payMethod === 'cash' ? ledger.Accounts.CASH : ledger.Accounts.BANK;
+    const cashAccount = saleAccount(payMethod);
     const totalNum = Number(sale.total || 0);
     const cogs = (sale.items || []).reduce((s, ln) => s + Number(ln.unitCost || 0) * Number(ln.quantity || 0), 0);
     const cogsN = Number(Money.normalize(cogs));

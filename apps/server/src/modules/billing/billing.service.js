@@ -136,6 +136,33 @@ async function resolvePriceDoctor(client, key, branchId) {
 }
 
 /**
+ * A typed price outside the service's min/max needs another user with price:approve
+ * (one approval covers the whole invoice). Returns the approver id, or null when no
+ * approval was needed. A service without bounds needs none.
+ */
+async function approvePriceOutsideRange(service, unitPrice, { user, approval, state }) {
+  const price = Number(unitPrice);
+  const min = service.min_price != null ? Number(service.min_price) : null;
+  const max = service.max_price != null ? Number(service.max_price) : null;
+  const outside = (min != null && price < min) || (max != null && price > max);
+  if (!outside) return null;
+  if (!state.approver) {
+    if (!approval?.username || !approval?.password) {
+      const range = `${min ?? '—'} – ${max ?? '—'}`;
+      throw new AppError(ErrorCodes.INSUFFICIENT_PERMISSION,
+        `سعر "${service.name_ar}" خارج الحدود المسموحة (${range}) ويحتاج موافقة مشرف`,
+        403, { requiresApproval: true, requiresPriceApproval: true, serviceId: service.id, minPrice: service.min_price, maxPrice: service.max_price });
+    }
+    const approver = await auth.verifyCredentials(approval.username, approval.password, 'price:approve');
+    if (approver.id === userId(user)) {
+      throw new AppError(ErrorCodes.FORBIDDEN, 'لا يمكنك اعتماد سعر أدخلته بنفسك', 403);
+    }
+    state.approver = approver;
+  }
+  return state.approver.id;
+}
+
+/**
  * Open-price service: the doctor decides the price and reception enters it. The server requires the price,
  * the deciding doctor and a note, keeps the price inside the range management set, and asks for a
  * supervisor (price:approve, never the person who entered it) when it falls outside that range.
@@ -148,23 +175,7 @@ async function priceOpenItem(client, { service, item, branchId, user, approval, 
     throw new AppError(ErrorCodes.VALIDATION_ERROR, `اكتب ملاحظة السعر لخدمة "${service.name_ar}"`, 400, { fields: ['items'] });
   }
   const doctor = await resolvePriceDoctor(client, item.priceDoctor, branchId);
-  const price = Number(item.unitPrice);
-  let approvedBy = null;
-  if (price < Number(service.min_price) || price > Number(service.max_price)) {
-    if (!state.approver) {
-      if (!approval?.username || !approval?.password) {
-        throw new AppError(ErrorCodes.INSUFFICIENT_PERMISSION,
-          `سعر "${service.name_ar}" خارج الحدود المسموحة (${service.min_price} – ${service.max_price}) ويحتاج موافقة مشرف`,
-          403, { requiresApproval: true, requiresPriceApproval: true, serviceId: service.id, minPrice: service.min_price, maxPrice: service.max_price });
-      }
-      const approver = await auth.verifyCredentials(approval.username, approval.password, 'price:approve');
-      if (approver.id === userId(user)) {
-        throw new AppError(ErrorCodes.FORBIDDEN, 'لا يمكنك اعتماد سعر أدخلته بنفسك', 403);
-      }
-      state.approver = approver;
-    }
-    approvedBy = state.approver.id;
-  }
+  const approvedBy = await approvePriceOutsideRange(service, item.unitPrice, { user, approval, state });
   return {
     serviceId: service.id, description: service.name_ar, amount: item.unitPrice, quantity: item.quantity, vatRate: service.vat_rate,
     priceSource: 'doctor', priceDoctorUserId: doctor.userId, priceDoctorEmployeeId: doctor.employeeId, priceDoctorName: doctor.name,
@@ -245,8 +256,9 @@ async function writeItemsAndTotals(client, { invoiceId, patientId, branchId, ite
       throw new AppError(ErrorCodes.VALIDATION_ERROR, `الخدمة "${service.name_ar}" بسعر ثابت ولا يمكن تحديد سعر لها`, 400, { fields: ['items'] });
     }
     if (item.unitPrice) {
+      const approvedBy = await approvePriceOutsideRange(service, item.unitPrice, { user, approval: priceApproval, state: approvalState });
       resolved.push({ serviceId: service.id, description: service.name_ar, amount: item.unitPrice, quantity: item.quantity,
-        vatRate: service.vat_rate, priceSource: 'reception', priceEnteredBy: userId(user) });
+        vatRate: service.vat_rate, priceSource: 'reception', priceEnteredBy: userId(user), priceApprovedBy: approvedBy });
       continue;
     }
     // Price from the services catalog (إدارة الخدمات والأسعار); a price agreed in the patient's contract overrides it.
@@ -715,14 +727,25 @@ async function approve(invoiceId, user, ifMatch) {
     if (inv.created_by != null && inv.created_by === userId(user)) {
       throw new AppError(ErrorCodes.FORBIDDEN, 'لا يمكنك اعتماد فاتورة أنشأتها بنفسك', 403);
     }
+    // Nothing left for the patient to pay (contract covers it all): there is no
+    // collection step, so the invoice is settled on approval and the patient is
+    // routed now. Otherwise it would sit at 'approved' and never reach the clinic.
+    const nothingDue = !(patientDueAmount(inv) > 0);
     const { rows } = await client.query(
-      `UPDATE invoices SET status = 'approved', approved_at = NOW(), approved_by = $2, version = version + 1
-       WHERE id = $1 RETURNING *, total - paid_amount AS remaining`, [invoiceId, userId(user)]);
+      `UPDATE invoices SET status = $3, approved_at = NOW(), approved_by = $2, version = version + 1
+       WHERE id = $1 RETURNING *, total - paid_amount AS remaining`,
+      [invoiceId, userId(user), nothingDue ? 'paid' : 'approved']);
     await audit.record(client, { user, action: 'invoice.approve', entity: 'invoice', entityId: invoiceId,
-      before: { status: 'sent' }, after: { status: 'approved', total: inv.total } });
+      before: { status: 'sent' }, after: { status: rows[0].status, total: inv.total } });
     await outbox.enqueue(client, DomainEvents.INVOICE_APPROVED, {
       invoiceId, invoiceNumber: inv.invoice_number, total: inv.total, patientId: inv.patient_id, visitId: inv.visit_id });
-    return rowToInvoice(rows[0]);
+    const out = rowToInvoice(rows[0]);
+    if (nothingDue && inv.visit_id) {
+      out.routing = await routeAfterPayment(client, {
+        invoiceId, visitId: inv.visit_id, patientId: inv.patient_id, branchId: inv.branch_id, user
+      });
+    }
+    return out;
   }, user);
   outbox.notify();
   return result;
