@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>الموارد البشرية | HR</title>
-  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="../../assets/css/tokens.css" />
   <link rel="stylesheet" href="../../assets/css/dashboard.css" />
   <link rel="stylesheet" href="../../assets/css/forms.css" />
@@ -14,16 +14,16 @@
     .hr-grid { display: grid; grid-template-columns: 1fr; gap: var(--space-4); }
     .panel { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--card-radius); padding: var(--space-5); margin-bottom: var(--space-4); }
     table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
-    th, td { text-align: right; padding: 8px; border-bottom: 1px solid var(--color-border); }
+    th, td { text-align:start; padding: 8px; border-bottom: 1px solid var(--color-border); }
     .muted { color: var(--color-text-muted); }
     .msg { min-height: 22px; color: var(--color-success); }
     .msg.error { color: var(--color-danger); }
     .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; }
     .field { margin: 0; }
     .field label { display: block; font-size: 0.78rem; color: var(--color-text-muted); margin-bottom: 4px; }
-    .field input, .field select { width: 100%; box-sizing: border-box; min-height: 40px; padding: 8px 10px; border: 1px solid var(--color-border-strong, #b8c0cc); border-radius: 8px; font: inherit; background: var(--color-surface, #fff); color: var(--color-text-primary); }
-    .field input:hover, .field select:hover { border-color: var(--color-accent, #0a63d1); background: var(--color-surface, #fff); }
-    .field input:focus, .field select:focus { background: var(--color-surface, #fff); border-color: var(--color-accent, #0a63d1); box-shadow: 0 0 0 3px var(--color-accent-soft, rgba(10,99,209,.15)); outline: none; }
+    .field input, .field select { width: 100%; box-sizing: border-box; min-height: 40px; padding: 8px 10px; border: 1px solid var(--color-border-strong); border-radius: 8px; font: inherit; background: var(--color-surface); color: var(--color-text-primary); }
+    .field input:hover, .field select:hover { border-color: var(--color-accent); background: var(--color-surface); }
+    .field input:focus, .field select:focus { background: var(--color-surface); border-color: var(--color-accent); box-shadow: 0 0 0 3px var(--color-accent-soft); outline: none; }
     .field input::placeholder { color: var(--color-text-muted); opacity: .8; }
     .row > .field { flex: 1 1 190px; min-width: 0; }
     #empList { display: flex; flex-direction: column; gap: var(--space-4); max-height: none; overflow: visible; }
@@ -672,7 +672,7 @@
         const acct = document.createElement('div');
         acct.className = 'muted';
         acct.style.cssText = 'font-size:.75rem;margin-top:4px';
-        acct.textContent = e.account ? `🔑 ${e.account.username}${e.account.isActive ? '' : ' (معطّل)'}` : 'بدون حساب دخول';
+        acct.textContent = e.account ? `${e.account.username}${e.account.isActive ? '' : ' (معطّل)'}` : 'بدون حساب دخول';
         const accBtns = [];
         const mkBtn = (text, fn) => { const b = document.createElement('button'); b.className = 'btn'; b.type = 'button'; b.textContent = text; b.onclick = fn; accBtns.push(b); };
         const ROLE_CHOICES = [['doctor', 'طبيب'], ['nurse', 'تمريض'], ['reception', 'استقبال'], ['cashier', 'خزنة'], ['lab_tech', 'فني معمل'], ['radiology_tech', 'فني أشعة'], ['pharmacist', 'صيدلي'], ['storekeeper', 'أمين مخزن'], ['accountant', 'محاسب'], ['quality', 'جودة']];

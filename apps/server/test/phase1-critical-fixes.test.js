@@ -206,3 +206,9 @@ test('supplier reports endpoint answers (monthly query used a reserved word as a
   assert.strictEqual(r.status, 200, JSON.stringify(r.body).slice(0, 300));
   assert.ok(Array.isArray(r.body.monthly));
 });
+
+test('equipment maintenance log answers (route was shadowed by /equipment/:id)', async () => {
+  const r = await call('/api/equipment/maintenance', null, tok.admin);
+  assert.strictEqual(r.status, 200, JSON.stringify(r.body).slice(0, 300));
+  assert.ok(Array.isArray(r.body));
+});

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>الطوارئ | Emergency</title>
-  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="../../assets/css/tokens.css" />
   <link rel="stylesheet" href="../../assets/css/dashboard.css" />
   <link rel="stylesheet" href="../../assets/css/forms.css" />
@@ -14,8 +14,8 @@
     .panel-title { font-size: 1rem; font-weight: 700; margin-bottom: var(--space-3); padding-bottom: var(--space-3); border-bottom: 1px solid var(--color-border); display: flex; justify-content: space-between; align-items: center; gap: 8px; }
     .ticket { display: flex; gap: 10px; align-items: center; border-bottom: 1px solid var(--color-border); padding: 10px 6px; cursor: pointer; border-radius: 8px; }
     .ticket:hover, .ticket.active { background: var(--color-bg); }
-    .triage { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; color: #fff; flex: 0 0 auto; }
-    .t1 { background: var(--color-danger); } .t2 { background: #ea580c; } .t3 { background: #d97706; } .t4 { background: #059669; } .t5 { background: #6b7280; } .tn { background: #9ca3af; }
+    .triage { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; color: var(--color-on-accent); flex: 0 0 auto; }
+    .t1 { background: var(--triage-1); } .t2 { background: var(--triage-2); } .t3 { background: var(--triage-3); } .t4 { background: var(--triage-4); } .t5 { background: var(--triage-5); } .tn { background: var(--triage-none); }
     .ticket .name { font-weight: 700; }
     .ticket .meta { color: var(--color-text-muted); font-size: 0.8rem; }
     .field { margin-bottom: 10px; }
@@ -297,7 +297,7 @@
       $('spo2').value = current.vitals.spo2 || '';
       const allergy = $('allergyBox');
       allergy.replaceChildren();
-      if (current.allergies?.length) allergy.append(el('div', 'allergy', `⚠ حساسية: ${current.allergies.join('، ')}`));
+      if (current.allergies?.length) allergy.append(el('div', 'allergy', `حساسية: ${current.allergies.join('، ')}`));
       const parts = [];
       if (current.vitals.temp) parts.push(`حرارة ${current.vitals.temp}`);
       if (current.vitals.bp) parts.push(`ضغط ${current.vitals.bp}`);

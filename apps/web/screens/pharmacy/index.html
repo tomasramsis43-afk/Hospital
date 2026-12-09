@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>الصيدلية | Pharmacy</title>
-  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="../../assets/css/tokens.css" />
   <link rel="stylesheet" href="../../assets/css/dashboard.css" />
   <link rel="stylesheet" href="../../assets/css/forms.css" />
@@ -17,13 +17,13 @@
     .drug:hover{background:var(--color-bg)}
     .cart-line{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--color-border)}
     table{width:100%;border-collapse:collapse;font-size:.85rem}
-    th,td{padding:8px 6px;border-bottom:1px solid var(--color-border);text-align:right}
+    th,td{padding:8px 6px;border-bottom:1px solid var(--color-border);text-align:start}
     #msg{min-height:1.3em;margin-bottom:8px}
     #msg.error{color:var(--color-danger)}#msg.ok{color:var(--color-success)}
     .warn{color:var(--color-warning);font-size:.8rem}
     .layout.one{grid-template-columns:minmax(0,1fr)}
     .tab-panel[hidden]{display:none}
-    .tab-badge{display:inline-block;min-width:18px;padding:0 6px;margin-inline-start:6px;border-radius:9px;background:var(--color-danger);color:#fff;font-size:.72rem;line-height:18px;text-align:center}
+    .tab-badge{display:inline-block;min-width:18px;padding:0 6px;margin-inline-start:6px;border-radius:9px;background:var(--triage-1);color:var(--color-on-accent);font-size:.72rem;line-height:18px;text-align:center}
     tr.is-expired td{background:var(--color-danger-soft)}
     tr.is-d30 td{background:var(--color-warning-soft)}
     .shift-bar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}
@@ -354,13 +354,14 @@
       await Promise.all([loadDash(), loadSales(), loadShift()]);
     }
 
+    const SALE_STATUS = { completed: 'مكتملة', voided: 'ملغاة' };
     async function loadSales() {
       const list = await api('/pharmacy/sales?limit=30');
       const tb = $('salesRows');
       tb.replaceChildren();
       for (const s of list) {
         const tr = document.createElement('tr');
-        tr.innerHTML = html`<td>${s.invoiceNumber}</td><td>${money(s.total)}</td><td>${s.status}</td>`;
+        tr.innerHTML = html`<td>${s.invoiceNumber}</td><td>${money(s.total)}</td><td><span class="badge ${s.status === 'voided' ? '' : 'success'}">${SALE_STATUS[s.status] || s.status}</span></td>`;
         const td = document.createElement('td');
         const print = document.createElement('button');
         print.className = 'btn'; print.type = 'button'; print.textContent = 'طباعة';

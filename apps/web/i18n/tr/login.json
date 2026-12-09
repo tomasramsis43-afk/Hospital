@@ -1,0 +1,10 @@
+{
+ "اسم المستخدم": "Username",
+ "الخادم متصل بقاعدة البيانات": "The server is connected to the database",
+ "المستشفى التخصصي": "Specialized Hospital",
+ "تحذير: الخادم يعمل بدون قاعدة بيانات — لن تُحفظ الفواتير والمرضى. اضبط DATABASE_URL.": "Warning: the server is running without a database — invoices and patients will not be saved. Set DATABASE_URL.",
+ "تسجيل الدخول | المستشفى التخصصي": "Sign in | Specialized Hospital",
+ "تعذّر الاتصال بالخادم. تحقق من الشبكة أو تواصل مع قسم تقنية المعلومات.": "Cannot reach the server. Check the network or contact IT.",
+ "سجّل الدخول لمتابعة عمليات المستشفى": "Sign in to follow hospital operations",
+ "كلمة المرور": "Password"
+}

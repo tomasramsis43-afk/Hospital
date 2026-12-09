@@ -18,6 +18,10 @@ function registerQualityRoutes(r) {
   r.get('/equipment', authenticate, requirePermission('inventory:read'), wrap(async (req, res) => {
     res.json(await equipment.listAssets(req.user));
   }));
+  // Before /equipment/:id, or "maintenance" is taken as an id.
+  r.get('/equipment/maintenance', authenticate, requirePermission('inventory:read'), wrap(async (req, res) => {
+    res.json(await equipment.listMaintenance(req.user));
+  }));
   r.get('/equipment/:id', authenticate, requirePermission('inventory:read'), intParam, wrap(async (req, res) => {
     res.json(await equipment.getAsset(req.params.id, req.user));
   }));
@@ -29,9 +33,6 @@ function registerQualityRoutes(r) {
   }));
   r.post('/equipment/maintenance', authenticate, requirePermission('inventory:manage'), validate('maintenanceRecord'), wrap(async (req, res) => {
     res.status(201).json(await equipment.recordMaintenance(req.body, req.user));
-  }));
-  r.get('/equipment/maintenance', authenticate, requirePermission('inventory:read'), wrap(async (req, res) => {
-    res.json(await equipment.listMaintenance(req.user));
   }));
 
   // ---------- Quality & Accreditation (Phase 10) ----------

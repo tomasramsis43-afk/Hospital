@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>المعمل | Laboratory</title>
-  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="../../assets/css/tokens.css" />
   <link rel="stylesheet" href="../../assets/css/dashboard.css" />
   <link rel="stylesheet" href="../../assets/css/forms.css" />
@@ -27,7 +27,7 @@
     .test-row input, .test-row select { padding: 7px 8px; border: 1px solid var(--color-border); border-radius: 8px; font: inherit; background: var(--color-bg); color: var(--color-text-primary); width: 100%; }
     .test-row label { display: block; font-size: 0.7rem; color: var(--color-text-muted); margin-bottom: 2px; }
     table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
-    th, td { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--color-border); }
+    th, td { text-align:start; padding: 6px 8px; border-bottom: 1px solid var(--color-border); }
     .critical { color: var(--color-danger); font-weight: 800; }
     .badge { font-size: 0.72rem; padding: 2px 9px; border-radius: 20px; font-weight: 700; }
     .badge-paid { background: var(--color-accent-soft); color: var(--color-accent); }
@@ -36,13 +36,13 @@
     .badge-final { background: var(--color-accent-soft); color: var(--color-accent); }
     .badge-verified { background: var(--color-success-soft); color: var(--color-success); }
     .mini { padding: 4px 10px; font-size: 0.78rem; border-radius: 8px; border: 1px solid var(--color-border); background: var(--color-surface); cursor: pointer; }
-    .crit-box { background: var(--color-danger-soft, #fdecec); border: 1px solid var(--color-danger); border-radius: var(--card-radius); padding: var(--space-3) var(--space-4); margin-bottom: var(--space-4); }
+    .crit-box { background: var(--color-danger-soft); border: 1px solid var(--color-danger); border-radius: var(--card-radius); padding: var(--space-3) var(--space-4); margin-bottom: var(--space-4); }
     .crit-box .crit-title { color: var(--color-danger); font-weight: 800; margin-bottom: 6px; }
     .crit-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 4px 0; font-size: 0.85rem; }
     .hist-filters { display: grid; grid-template-columns: 1.4fr 1fr 1fr 1fr auto; gap: 6px; margin-bottom: 10px; }
     .hist-filters input { padding: 7px 8px; border: 1px solid var(--color-border); border-radius: 8px; font: inherit; background: var(--color-bg); color: var(--color-text-primary); width: 100%; }
     .hist-row { padding: 8px 0; border-bottom: 1px solid var(--color-border); font-size: 0.85rem; }
-    .badge-rejected { background: var(--color-danger-soft, #fdecec); color: var(--color-danger); }
+    .badge-rejected { background: var(--color-danger-soft); color: var(--color-danger); }
     .badge-corrected { background: var(--color-bg); color: var(--color-text-muted); }
     .test-row.flag-low input:nth-of-type(1), .test-row.flag-high input:nth-of-type(1) { color: var(--color-warning); }
     .test-row.flag-low > div:nth-child(2) input, .test-row.flag-high > div:nth-child(2) input { border-color: var(--color-warning); color: var(--color-warning); font-weight: 700; }
@@ -712,7 +712,7 @@
         head.append(el('strong', null, `${r.patientName} · ${r.mrn || ''}`),
           el('span', `badge badge-${r.status}`, r.status === 'verified' ? 'معتمدة' : 'نهائية'));
         head.lastChild.style.marginInlineStart = '8px';
-        if (r.critical) head.append(el('span', 'critical', ' ⚠ حرجة'));
+        if (r.critical) head.append(el('span', 'critical', ' حرجة'));
         const who = [`الباركود: ${r.barcode || '—'}`, r.receivedBy && `استلم: ${r.receivedBy}`, r.enteredBy && `أدخل: ${r.enteredBy}`, r.verifiedBy && `اعتمد: ${r.verifiedBy}`]
           .filter(Boolean).join(' · ');
         row.append(head, el('div', 'muted', `${new Date(r.enteredAt).toLocaleString('ar-EG-u-nu-latn')} · نسخة ${r.version}`), el('div', 'muted', who));

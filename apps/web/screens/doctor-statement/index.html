@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>كشف حساب الطبيب | Doctor statement</title>
-  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="../../assets/css/tokens.css" />
   <link rel="stylesheet" href="../../assets/css/dashboard.css" />
   <link rel="stylesheet" href="../../assets/css/forms.css" />
@@ -13,17 +13,17 @@
     .metrics{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-bottom:12px}
     .metric{background:var(--color-bg);border:1px solid var(--color-border);border-radius:10px;padding:10px;text-align:center}
     .metric b{display:block;font-size:1.15rem;font-variant-numeric:tabular-nums}
-    .metric.pend b{color:var(--color-warning,#b26a00)}
-    .metric.bal b{color:var(--color-success,#1b7f3b)}
+    .metric.pend b{color:var(--color-warning)}
+    .metric.bal b{color:var(--color-success)}
     table{width:100%;border-collapse:collapse;font-size:.85rem}
-    th,td{padding:8px 6px;border-bottom:1px solid var(--color-border);text-align:right}
+    th,td{padding:8px 6px;border-bottom:1px solid var(--color-border);text-align:start}
     td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
     .wrap{overflow:auto;max-height:420px;border:1px solid var(--color-border);border-radius:10px}
     .wrap th{position:sticky;top:0;background:var(--color-surface,var(--color-bg));white-space:nowrap}
-    .cr{color:var(--color-success,#1b7f3b)}.db{color:var(--color-danger,#b3261e)}
+    .cr{color:var(--color-success)}.db{color:var(--color-danger)}
     #msg{min-height:1.3em}#msg.error{color:var(--color-danger)}#msg.ok{color:var(--color-success)}
     .tabs{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}
-    .tabs button[aria-selected="true"]{font-weight:700;border-color:var(--color-primary,#0A63D1)}
+    .tabs button[aria-selected="true"]{font-weight:700;border-color:var(--color-accent)}
     .row3{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;align-items:end;margin-bottom:8px}
     .muted{color:var(--color-text-secondary)}
     @media print{.noprint,.app-nav,aside{display:none!important}.wrap{max-height:none;overflow:visible}}
