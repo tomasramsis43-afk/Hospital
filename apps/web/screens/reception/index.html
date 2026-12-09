@@ -278,8 +278,8 @@
               <details id="approvalBox">
                 <summary class="muted">خصم أعلى من حدك؟ بيانات مشرف الاعتماد</summary>
                 <div class="field-row">
-                  <div class="field"><label>مشرف</label><input id="approver" autocomplete="off" /></div>
-                  <div class="field"><label>كلمة المرور</label><input id="approverPass" type="password" autocomplete="off" /></div>
+                  <div class="field"><label>مشرف</label><input id="approver" name="approver-name" autocomplete="off" data-lpignore="true" /></div>
+                  <div class="field"><label>كلمة المرور</label><input id="approverPass" name="approver-code" type="password" autocomplete="one-time-code" data-lpignore="true" /></div>
                 </div>
               </details>
               <div class="actions confirm-bar">
@@ -1862,6 +1862,8 @@
       renderDraft();
       $('discount').value = '0';
       $('discountReason').value = '';
+      $('approver').value = '';
+      $('approverPass').value = '';
       notify(`تم إرسال ${inv.invoiceNumber} للخزنة · الحالة: ${inv.status || 'sent'} · ${money(inv.total)}`);
       await Promise.all([loadInvoices(), loadHistory(patient)]);
     }));
