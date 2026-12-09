@@ -228,6 +228,17 @@ const schemas = {
     amount: money,
     note: optional(text(300))
   }),
+  employeeLoan: z.object({
+    employeeId: id,
+    kind: z.enum(['advance', 'loan']),
+    principal: money,
+    installments: z.coerce.number().int().min(1).max(60).optional(),
+    startYear: z.coerce.number().int().min(2020).max(2100),
+    startMonth: z.coerce.number().int().min(1).max(12),
+    reason: optional(text(300))
+  }),
+  loanDecision: z.object({ decision: z.enum(['approve', 'reject']), note: optional(text(300)) }),
+  loanDisburse: z.object({ method: z.enum(['cash', 'bank']) }),
   serviceVat: z.object({ vatRate: z.number().min(0).max(100), reason: text(300) }),
   payment: z.object({ amount: money, method, bookReceiptNumber: text(60) }),
   voidInvoice: z.object({ reason: text(500) }),

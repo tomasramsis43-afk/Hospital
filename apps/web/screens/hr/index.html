@@ -14,6 +14,8 @@
     .hr-grid { display: grid; grid-template-columns: 1fr; gap: var(--space-4); }
     .panel { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--card-radius); padding: var(--space-5); margin-bottom: var(--space-4); }
     table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+    td.num { font-variant-numeric: tabular-nums; }
+    .badge.info { background: var(--color-accent-soft); color: var(--color-accent); }
     th, td { text-align:start; padding: 8px; border-bottom: 1px solid var(--color-border); }
     .muted { color: var(--color-text-muted); }
     .msg { min-height: 22px; color: var(--color-success); }
@@ -241,6 +243,34 @@
           <div id="adjList" class="muted" style="margin-bottom:16px">—</div>
           <div id="payList" class="muted">—</div>
           <div id="payDetail" style="margin-top:12px"></div>
+        </section>
+        <section class="panel" id="loanPanel">
+          <h2>السلف والقروض</h2>
+          <p class="muted">السلفة تُخصم مرة واحدة من راتب الشهر المحدد، والقرض على أقساط شهرية. يعتمد الطلب شخص غير مقدمه، ويصرفه المسؤول المالي من الخزينة الرئيسية أو البنك، ثم يخصم المسير القسط تلقائيًا بما لا يتجاوز صافي الراتب.</p>
+          <form id="loanForm" class="row" style="margin-bottom:12px">
+            <div class="field"><label for="loanEmp">الموظف</label><select id="loanEmp" required></select></div>
+            <div class="field"><label for="loanKind">نوع الطلب</label><select id="loanKind"><option value="advance">سلفة</option><option value="loan">قرض</option></select></div>
+            <div class="field"><label for="loanPrincipal">المبلغ (ج.م)</label><input id="loanPrincipal" type="number" min="0.01" step="0.01" required /></div>
+            <div class="field"><label for="loanInst">عدد الأقساط</label><input id="loanInst" type="number" min="1" max="60" value="1" disabled /></div>
+            <div class="field"><label for="loanYear">أول خصم: سنة</label><input id="loanYear" type="number" min="2020" max="2100" required /></div>
+            <div class="field"><label for="loanMonth">شهر</label><input id="loanMonth" type="number" min="1" max="12" required /></div>
+            <div class="field"><label for="loanReason">السبب</label><input id="loanReason" maxlength="300" /></div>
+            <button class="btn" type="submit">تقديم الطلب</button>
+          </form>
+          <div class="row" style="margin-bottom:12px">
+            <div class="field" style="flex:0 1 260px"><label for="loanFilter">الحالة</label>
+              <select id="loanFilter">
+                <option value="">الكل</option>
+                <option value="pending">بانتظار الاعتماد</option>
+                <option value="approved">معتمد بانتظار الصرف</option>
+                <option value="disbursed">جارٍ السداد</option>
+                <option value="settled">مسدد</option>
+                <option value="rejected">مرفوض</option>
+                <option value="cancelled">ملغي</option>
+              </select>
+            </div>
+          </div>
+          <div id="loanList" class="muted" role="status">جارٍ التحميل…</div>
         </section>
       </div>
     </main>
@@ -834,11 +864,11 @@
           const d = $('payDetail');
           d.innerHTML = '<h3>تفاصيل ' + full.year + '-' + full.month + '</h3>';
           const t = document.createElement('table');
-          t.innerHTML = '<thead><tr><th>الموظف</th><th>أساسي</th><th>حضور</th><th>غياب</th><th>أجر متغير</th><th>خصم غياب</th><th>جزاءات</th><th>تأمينات</th><th>ضريبة</th><th>صافي</th></tr></thead>';
+          t.innerHTML = '<thead><tr><th>الموظف</th><th>أساسي</th><th>حضور</th><th>غياب</th><th>أجر متغير</th><th>خصم غياب</th><th>جزاءات</th><th>تأمينات</th><th>ضريبة</th><th>سلف وقروض</th><th>صافي</th></tr></thead>';
           const body = document.createElement('tbody');
           for (const l of full.lines) {
             const row = document.createElement('tr');
-            row.innerHTML = html`<td>${l.fullName}</td><td>${l.baseSalary}</td><td>${l.presentDays}</td><td>${l.absentDays}</td><td>${l.variablePay}</td><td>${l.absenceDeduction}</td><td>${l.penaltyDeduction}</td><td>${l.insuranceEmployee}</td><td>${l.incomeTax}</td><td>${l.net}</td>`;
+            row.innerHTML = html`<td>${l.fullName}</td><td>${l.baseSalary}</td><td>${l.presentDays}</td><td>${l.absentDays}</td><td>${l.variablePay}</td><td>${l.absenceDeduction}</td><td>${l.penaltyDeduction}</td><td>${l.insuranceEmployee}</td><td>${l.incomeTax}</td><td>${l.loanDeduction}</td><td>${l.net}</td>`;
             body.append(row);
           }
           t.append(body); d.append(t);
@@ -910,6 +940,7 @@
         const [kinds, emps] = await Promise.all([api('/hr/payroll-adjustments/kinds'), api('/hr/employees')]);
         $('adjKind').replaceChildren(...kinds.map((k) => new Option(k.name + (k.isDeduction ? ' (خصم)' : ''), k.id)));
         $('adjEmp').replaceChildren(...emps.map((e) => new Option(e.fullName + ' · ' + e.employeeCode, e.id)));
+        $('loanEmp').replaceChildren(...emps.filter((e) => e.isActive !== false).map((e) => new Option(e.fullName + ' · ' + e.employeeCode, e.id)));
       } catch (e) { msg(e.message, true); }
     }
     $('adjForm').addEventListener('submit', async (ev) => {
@@ -931,6 +962,76 @@
     $('py').addEventListener('change', () => loadAdjustments().catch(() => {}));
     $('pm').addEventListener('change', () => loadAdjustments().catch(() => {}));
     loadAdjustmentForm();
+
+    // ---- Advances and loans ----
+    const fmt = (n) => Number(n).toFixed(2);
+    const LOAN_BADGE = { pending: 'badge-warning', approved: 'badge-warning', disbursed: 'info', settled: 'success' };
+    async function loanAction(path, body, done) {
+      try { await api('/hr/loans/' + path, body || {}); msg(done); await loadLoans(); }
+      catch (e) { msg(e.message, true); }
+    }
+    async function loadLoans() {
+      const box = $('loanList');
+      const status = $('loanFilter').value;
+      let list;
+      try { list = await api('/hr/loans' + (status ? '?status=' + status : '')); }
+      catch (e) { box.textContent = e.message; return; }
+      if (!list.length) { box.textContent = 'لا طلبات سلف أو قروض'; return; }
+      const table = document.createElement('table');
+      table.innerHTML = '<thead><tr><th>الموظف</th><th>نوع الطلب</th><th>المبلغ</th><th>القسط</th><th>يبدأ</th><th>المسدد</th><th>المتبقي</th><th>الحالة</th><th></th></tr></thead>';
+      const tb = document.createElement('tbody');
+      for (const l of list) {
+        const tr = document.createElement('tr');
+        tr.innerHTML = html`<td>${l.fullName}</td><td>${l.kindLabel}${l.installments > 1 ? ' · ' + l.installments + ' أقساط' : ''}</td><td class="num">${fmt(l.principal)}</td><td class="num">${fmt(l.installmentAmount)}</td><td>${l.startYear}-${String(l.startMonth).padStart(2, '0')}</td><td class="num">${fmt(l.repaid)}</td><td class="num">${fmt(l.remaining)}</td><td><span class="badge ${LOAN_BADGE[l.status] || ''}">${l.statusLabel}</span></td>`;
+        const td = document.createElement('td');
+        const btn = (text, cls, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = cls; b.textContent = text; b.onclick = fn; td.append(b); };
+        if (l.status === 'pending') {
+          btn('اعتماد', 'btn btn-primary', () => loanAction(l.id + '/decision', { decision: 'approve' }, 'تم اعتماد الطلب'));
+          btn('رفض', 'btn', async () => {
+            const v = await HospitalEdit.ask({ title: 'رفض الطلب', fields: [HospitalEdit.reasonField('سبب الرفض')], saveLabel: 'رفض' });
+            if (v) await loanAction(l.id + '/decision', { decision: 'reject', note: v.reason.trim() }, 'تم رفض الطلب');
+          });
+        }
+        if (l.status === 'approved') {
+          for (const [method, label] of [['cash', 'صرف من الخزينة الرئيسية'], ['bank', 'صرف بنك']]) {
+            btn(label, method === 'cash' ? 'btn btn-primary' : 'btn', async () => {
+              if (!(await HospitalEdit.confirm({ title: 'صرف ' + l.kindLabel, message: 'صرف ' + fmt(l.principal) + ' ج.م إلى ' + l.fullName + ' وترحيل القيد؟', confirmLabel: 'صرف' }))) return;
+              await loanAction(l.id + '/disburse', { method }, 'تم الصرف');
+            });
+          }
+        }
+        if (l.status === 'pending' || l.status === 'approved') {
+          btn('إلغاء', 'btn btn-ghost', async () => {
+            if (await HospitalEdit.confirm({ title: 'إلغاء الطلب', message: 'إلغاء طلب ' + l.kindLabel + ' ' + l.fullName + '؟', confirmLabel: 'إلغاء الطلب' })) {
+              await loanAction(l.id + '/cancel', {}, 'تم إلغاء الطلب');
+            }
+          });
+        }
+        tr.append(td); tb.append(tr);
+      }
+      table.append(tb); box.replaceChildren(table);
+    }
+    $('loanKind').addEventListener('change', () => {
+      const isLoan = $('loanKind').value === 'loan';
+      $('loanInst').disabled = !isLoan;
+      if (!isLoan) $('loanInst').value = 1;
+    });
+    $('loanFilter').addEventListener('change', loadLoans);
+    $('loanForm').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const kind = $('loanKind').value;
+      try {
+        await api('/hr/loans', {
+          employeeId: Number($('loanEmp').value), kind, principal: $('loanPrincipal').value,
+          installments: kind === 'loan' ? Number($('loanInst').value) : 1,
+          startYear: Number($('loanYear').value), startMonth: Number($('loanMonth').value),
+          reason: $('loanReason').value.trim() || undefined
+        });
+        msg('تم تقديم الطلب، بانتظار اعتماد مسؤول آخر');
+        $('loanPrincipal').value = ''; $('loanReason').value = '';
+        await loadLoans();
+      } catch (e) { msg(e.message, true); }
+    });
 
     $('genPay').addEventListener('click', async () => {
       const year = Number($('py').value);
@@ -956,6 +1057,10 @@
       const now = new Date();
       $('py').value = now.getFullYear();
       $('pm').value = now.getMonth() + 1;
+      const next = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+      $('loanYear').value = next.getFullYear();
+      $('loanMonth').value = next.getMonth() + 1;
+      loadLoans();
       async function loadSpecialtyList() {
         try {
           const list = await api('/specialties');

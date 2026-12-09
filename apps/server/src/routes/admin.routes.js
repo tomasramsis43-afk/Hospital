@@ -11,6 +11,7 @@ const hr = require('../modules/hr/hr.service');
 const employeeFiles = require('../modules/hr/employee-files.service');
 const leaves = require('../modules/hr/leaves.service');
 const payrollAdjustments = require('../modules/hr/payroll-adjustments.service');
+const loans = require('../modules/hr/loans.service');
 const shifts = require('../modules/hr/shifts.service');
 const organization = require('../modules/organization/organization.service');
 const approvals = require('../modules/approvals/approval.service');
@@ -208,6 +209,21 @@ function registerAdminRoutes(r) {
   }));
   r.delete('/hr/payroll-adjustments/:id', authenticate, requirePermission('hr:manage'), intParam, wrap(async (req, res) => {
     res.json(await payrollAdjustments.voidAdjustment(req.params.id, req.user));
+  }));
+  r.get('/hr/loans', authenticate, requirePermission('hr:read'), wrap(async (req, res) => {
+    res.json(await loans.listLoans(req.user, { status: req.query.status || null, employeeId: req.query.employeeId || null }));
+  }));
+  r.post('/hr/loans', authenticate, requirePermission('hr:manage'), validate('employeeLoan'), wrap(async (req, res) => {
+    res.status(201).json(await loans.requestLoan(req.body, req.user));
+  }));
+  r.post('/hr/loans/:id/decision', authenticate, requirePermission('hr:manage'), intParam, validate('loanDecision'), wrap(async (req, res) => {
+    res.json(await loans.decideLoan(req.params.id, req.body, req.user));
+  }));
+  r.post('/hr/loans/:id/cancel', authenticate, requirePermission('hr:manage'), intParam, wrap(async (req, res) => {
+    res.json(await loans.cancelLoan(req.params.id, req.user));
+  }));
+  r.post('/hr/loans/:id/disburse', authenticate, requirePermission('accounting:manage'), intParam, validate('loanDisburse'), wrap(async (req, res) => {
+    res.json(await loans.disburseLoan(req.params.id, req.body, req.user));
   }));
   r.get('/hr/payroll/:id', authenticate, requirePermission('hr:read'), intParam, wrap(async (req, res) => {
     res.json(await hr.getPayrollRun(req.params.id, req.user));
