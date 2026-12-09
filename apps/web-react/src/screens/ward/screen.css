@@ -1,0 +1,43 @@
+.ward-grid { display: grid; grid-template-columns: 1fr 380px; gap: var(--space-5); align-items: start; }
+.ward-grid .panel { margin-block-end: var(--space-4); }
+.ward-title { font-weight: 700; margin: 12px 0 6px; font-size: .9rem; }
+.beds { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; margin-block: 4px 8px; }
+.bed { border: 1px solid var(--color-border); border-radius: 10px; padding: 8px; font: inherit; font-size: .8rem; cursor: pointer; background: var(--color-bg); color: inherit; text-align: start; }
+.bed:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.bed .code { font-weight: 800; font-size: .9rem; }
+.bed.available { border-color: var(--color-success); }
+.bed.occupied { border-color: var(--color-danger); background: var(--color-danger-soft); }
+.bed.cleaning { border-color: var(--color-warning); background: var(--color-warning-soft); }
+.bed.maintenance { border-color: var(--color-border-strong); background: var(--color-surface-soft); }
+.bed.reserved { border-color: var(--color-accent); background: var(--color-accent-soft); }
+.bed .who { color: var(--color-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ward-grid .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ward-grid .row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+.ward-grid .muted { color: var(--color-text-muted); font-size: .85rem; }
+.ward-grid .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-block-start: 8px; }
+.adm { display: flex; gap: 8px; align-items: center; padding: 8px; border-block-end: 1px solid var(--color-border); cursor: pointer; border-radius: 8px; }
+.adm .grow { flex: 1; }
+.adm:hover, .adm.active { background: var(--color-surface-soft); }
+.adm:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+.adm .name { font-weight: 700; }
+.note { border: 1px solid var(--color-border); border-radius: 10px; padding: 8px; margin-block-end: 6px; }
+.note .head { font-size: .76rem; color: var(--color-text-muted); margin-block-end: 4px; }
+.note-field { margin-block-start: 10px; }
+.allergy { background: var(--color-danger-soft); border: 1px solid var(--color-danger); color: var(--color-danger); border-radius: 10px; padding: 6px 10px; font-size: .84rem; margin-block: 8px; }
+.charges { margin-block-start: 8px; display: grid; gap: 4px; }
+.charges .sent { color: var(--color-success); }
+.mar-state { margin-block-start: 6px; padding: 6px 10px; border-radius: 8px; font-size: .84rem; font-weight: 600; }
+.mar-state.ok { background: var(--color-success-soft); color: var(--color-success); }
+.mar-state.bad { background: var(--color-danger-soft); color: var(--color-danger); }
+.mar-list { max-block-size: 62vh; overflow: auto; padding-inline-end: 2px; }
+.mar-item { border: 1px solid var(--color-border); border-radius: 10px; padding: 10px; margin-block-end: 8px; }
+.mar-item.due { border-inline-start: 3px solid var(--color-warning); }
+.mar-item .drug { font-weight: 700; }
+.mar-item .dose { font-size: .85rem; }
+.mar-badge { display: inline-block; font-size: .75rem; font-weight: 600; padding: 1px 8px; border-radius: 999px; margin-inline-start: 6px; }
+.mar-badge.due { background: var(--color-warning-soft); color: var(--color-warning); }
+.mar-badge.given { background: var(--color-success-soft); color: var(--color-success); }
+.mar-hist { list-style: none; margin: 6px 0 0; padding: 0; font-size: .8rem; color: var(--color-text-muted); }
+.mar-hist .held, .mar-hist .refused { color: var(--color-warning); }
+.mar-form { margin-block-start: 8px; padding-block-start: 8px; border-block-start: 1px solid var(--color-border); }
+@media (max-width: 900px) { .ward-grid { grid-template-columns: 1fr; } .ward-grid .row3 { grid-template-columns: 1fr; } }
