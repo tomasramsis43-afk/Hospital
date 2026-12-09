@@ -161,6 +161,19 @@ async function upsertAccount(data, user) {
   return { code: r.code, nameAr: r.name_ar, type: r.account_type, active: r.active };
 }
 
+/** Refuses entries dated inside a closed accounting period (no date means today). */
+async function assertPeriodOpen(client, branchId, entryDate) {
+  const { rows } = await client.query(
+    `SELECT period_year, period_month FROM accounting_periods
+      WHERE branch_id = $1 AND status = 'closed'
+        AND period_year = EXTRACT(YEAR FROM COALESCE($2::date, CURRENT_DATE))::int
+        AND period_month = EXTRACT(MONTH FROM COALESCE($2::date, CURRENT_DATE))::int`,
+    [branchId, entryDate || null]);
+  if (rows[0]) {
+    throw new AppError(ErrorCodes.CONFLICT, `الفترة المحاسبية ${rows[0].period_year}/${rows[0].period_month} مقفلة`, 409);
+  }
+}
+
 /**
  * Post balanced multi-line journal inside an existing transaction client.
  * lines: [{ accountCode, debit?, credit?, memo? }]
@@ -189,6 +202,7 @@ async function postBalancedJournal(client, {
     throw new AppError(ErrorCodes.VALIDATION_ERROR,
       `قيد غير متوازن: مدين ${totalDebit} ≠ دائن ${totalCredit}`, 400);
   }
+  await assertPeriodOpen(client, branchId, entryDate);
   try {
     const { rows: je } = await client.query(
       `INSERT INTO journal_entries (entry_number, entry_date, description, reference_type, reference_id, status, branch_id, created_by)
@@ -236,6 +250,7 @@ async function postJournal(data, user) {
   }
 
   return withTransaction(async (client) => {
+    await assertPeriodOpen(client, branchOf(user), entryDate);
     const { rows: je } = await client.query(
       `INSERT INTO journal_entries (entry_number, entry_date, description, reference_type, reference_id, status, branch_id, created_by)
        VALUES ('JV' || lpad(nextval('journal_entry_seq')::text, 8, '0'), COALESCE($1::date, CURRENT_DATE), $2, $3, $4, 'posted', $5, $6)
@@ -436,7 +451,7 @@ const REFERENCE_LABELS = {
   payment: 'تحصيل / استرداد', invoice_issue: 'إصدار فاتورة', invoice_void: 'إلغاء فاتورة', invoice_adjust: 'تعديل فاتورة',
   insurance_claim: 'مطالبة تأمين', pharmacy_sale: 'بيع صيدلية', pharmacy_sale_void: 'إلغاء بيع صيدلية',
   pharmacy_purchase: 'شراء صيدلية', payroll_accrual: 'استحقاق مرتبات', payroll_payment: 'صرف مرتبات',
-  surgery: 'عملية جراحية', other_income: 'إيراد آخر', cash_expense: 'مصروف خزنة', cash_deposit: 'توريد نقدية', shift_variance: 'عجز أو زيادة وردية', manual: 'قيد يدوي'
+  surgery: 'عملية جراحية', other_income: 'إيراد آخر', cash_expense: 'مصروف خزنة', cash_deposit: 'توريد نقدية', shift_variance: 'عجز أو زيادة وردية', team_fee_payment: 'صرف أتعاب فريق طبي', manual: 'قيد يدوي'
 };
 const referenceLabel = (type) => REFERENCE_LABELS[type] || (type ? type : REFERENCE_LABELS.manual);
 
@@ -554,5 +569,5 @@ module.exports = {
   Accounts, accountForMethod, postEntry, postBalancedJournal, getEntriesByReference,
   hasAccrual, postInvoiceAccrual, reverseInvoiceAccrual, adjustInvoiceAccrual,
   listAccounts, upsertAccount, postJournal, getJournal, listJournals, listTransactions, getTransaction,
-  trialBalance, incomeStatement, accountStatement, dashboard
+  trialBalance, incomeStatement, accountStatement, dashboard, assertPeriodOpen
 };

@@ -64,6 +64,26 @@
       .layout{grid-template-columns:1fr}
       .line-row{grid-template-columns:1fr 1fr}
     }
+    .fin-panel{margin-top:var(--space-4)}
+    .fin-tabs{margin-block:4px 12px;flex-wrap:wrap}
+    .fin-filters{display:flex;gap:10px;flex-wrap:wrap;align-items:end}
+    .fin-filters .field{min-inline-size:160px}
+    .fin-report{margin-top:12px}
+    .fin-report table{inline-size:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+    .fin-report th,.fin-report td{padding:7px 10px;border-block-end:1px solid var(--color-border);text-align:start}
+    .fin-report td.num,.fin-report th.num{text-align:end;white-space:nowrap}
+    .fin-report tr.sub td{font-weight:700;background:var(--color-surface-soft)}
+    .fin-report tr.total td{font-weight:800;border-block-start:2px solid var(--color-border-strong)}
+    .fin-report h3{font-size:.95rem;margin:16px 0 6px}
+    .fin-cols{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+    .fin-state{display:inline-block;padding:2px 10px;border-radius:999px;font-size:.8rem;font-weight:600;margin-inline-start:8px}
+    .fin-state.ok{background:var(--color-success-soft);color:var(--color-success)}
+    .fin-state.bad{background:var(--color-danger-soft);color:var(--color-danger)}
+    .tf-row,.p-row{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 0;border-block-end:1px solid var(--color-border)}
+    .tf-row .amt{font-variant-numeric:tabular-nums}
+    .tf-pay{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+    .tf-pay input{inline-size:110px}
+    @media(max-width:960px){.fin-cols{grid-template-columns:1fr}}
   </style>
   <link rel="stylesheet" href="../../assets/css/theme.css" />
   <link rel="stylesheet" href="../../assets/css/shell.css" />
@@ -92,6 +112,7 @@
               <option value="payroll_accrual">استحقاق مرتبات</option>
               <option value="payroll_payment">صرف مرتبات</option>
               <option value="surgery">عملية جراحية</option>
+              <option value="team_fee_payment">صرف أتعاب فريق طبي</option>
               <option value="manual">قيد يدوي</option>
             </select>
           </div>
@@ -173,19 +194,19 @@
           </section>
         </div>
         <div class="stack">
-          <section class="panel">
-            <div class="panel-title">
-              <span>ميزان المراجعة / قائمة الدخل</span>
+          <section class="panel" id="teamFeesPanel">
+            <div class="panel-title"><span>أتعاب الفريق الطبي المستحقة</span><button class="btn" type="button" id="tfRefresh">تحديث</button></div>
+            <p class="list-meta">تُستحق عند إتمام العملية الجراحية (حساب 2400) وتُصرف من هنا بقيد آلي.</p>
+            <div id="tfList"></div>
+          </section>
+          <section class="panel" id="periodsPanel">
+            <div class="panel-title"><span>إقفال الفترات المحاسبية</span></div>
+            <p class="list-meta">الشهر المقفل لا يقبل أي قيد بتاريخه حتى يُعاد فتحه بسبب مكتوب.</p>
+            <div class="field-row" id="periodForm">
+              <div class="field"><label for="pMonth">الشهر</label><input id="pMonth" type="month" /></div>
+              <div class="field"><label>&nbsp;</label><button class="btn btn-primary" type="button" id="pClose">إقفال الشهر</button></div>
             </div>
-            <div class="field-row">
-              <div class="field"><label>من</label><input id="from" type="date" /></div>
-              <div class="field"><label>إلى</label><input id="to" type="date" /></div>
-            </div>
-            <div class="actions">
-              <button class="btn" type="button" id="btnTB">ميزان مراجعة</button>
-              <button class="btn" type="button" id="btnPL">قائمة الدخل</button>
-            </div>
-            <pre id="reportBox" style="font-size:.82rem;white-space:pre-wrap;margin-top:10px"></pre>
+            <div id="pList"></div>
           </section>
           <section class="panel">
             <h2>كشف حساب</h2>
@@ -205,6 +226,24 @@
           </section>
         </div>
       </div>
+      <section class="panel fin-panel" aria-labelledby="finTitle">
+        <div class="panel-title"><span id="finTitle">القوائم المالية</span><button class="btn" type="button" id="finPrint">طباعة</button></div>
+        <nav class="segmented fin-tabs" id="finTabs" role="tablist" aria-label="القوائم المالية">
+          <button type="button" role="tab" data-rep="tb" aria-selected="true">ميزان المراجعة</button>
+          <button type="button" role="tab" data-rep="pl" aria-selected="false">قائمة الدخل</button>
+          <button type="button" role="tab" data-rep="bs" aria-selected="false">الميزانية العمومية</button>
+          <button type="button" role="tab" data-rep="cf" aria-selected="false">التدفقات النقدية</button>
+          <button type="button" role="tab" data-rep="rev" aria-selected="false">الإيرادات حسب الطبيب</button>
+        </nav>
+        <div class="fin-filters">
+          <div class="field" id="fromField"><label for="from">من</label><input id="from" type="date" /></div>
+          <div class="field"><label for="to" id="toLabel">إلى</label><input id="to" type="date" /></div>
+          <div class="field" id="revByField" hidden><label for="revBy">التجميع</label>
+            <select id="revBy" data-no-search><option value="doctor">حسب الطبيب</option><option value="specialty">حسب التخصص</option></select></div>
+          <div class="field"><label>&nbsp;</label><button class="btn btn-primary" type="button" id="finRun">عرض</button></div>
+        </div>
+        <div id="finReport" class="fin-report" data-no-search><p class="list-meta">اختر القائمة والفترة ثم اضغط عرض.</p></div>
+      </section>
     </div>
   </main></div>
   <script src="../../assets/js/i18n.js"></script>
@@ -435,32 +474,190 @@
       }
     }
 
-    $('btnTB').onclick = async () => {
-      try {
-        const q = new URLSearchParams();
-        if ($('from').value) q.set('from', $('from').value);
-        if ($('to').value) q.set('to', $('to').value);
-        const r = await api('/accounting/trial-balance?' + q.toString());
-        $('reportBox').textContent =
-          `ميزان المراجعة ${r.balanced ? '(متوازن)' : '(غير متوازن)'}\n` +
-          r.accounts.map((a) => `${a.code} ${a.nameAr}: مدين ${money(a.debit)} دائن ${money(a.credit)}`).join('\n') +
-          `\nالإجمالي مدين ${money(r.totalDebit)} · دائن ${money(r.totalCredit)}`;
-      } catch (e) { msg(e.message, true); }
+    // ---------- Financial statements ----------
+    let finRep = 'tb';
+    const canManage = (session.user?.roles || []).some((r) => ['super_admin', 'accountant', 'financial_director'].includes(r));
+    function finTable(head, rows, cls = []) {
+      const t = document.createElement('table');
+      t.innerHTML = html`<thead><tr>${raw(head.map((h, i) => html`<th class="${i ? 'num' : ''}">${h}</th>`).join(''))}</tr></thead>`;
+      const tb = document.createElement('tbody');
+      rows.forEach((r, k) => {
+        const tr = document.createElement('tr');
+        if (cls[k]) tr.className = cls[k];
+        r.forEach((c, i) => {
+          const td = document.createElement('td');
+          if (i) td.className = 'num';
+          // [code, name]: separate nodes so the account name is translated on its own.
+          if (Array.isArray(c)) { if (c[0]) td.append(Object.assign(document.createElement('bdi'), { textContent: c[0] }), ' '); td.append(Object.assign(document.createElement('span'), { textContent: c[1] })); }
+          else td.textContent = c;
+          tr.append(td);
+        });
+        tb.append(tr);
+      });
+      t.append(tb);
+      return t;
+    }
+    const acctRows = (list) => list.map((a) => [[a.code, a.nameAr], money(a.amount)]);
+    function finSection(title, list, totalLabel, total) {
+      const box = document.createElement('div');
+      box.append(Object.assign(document.createElement('h3'), { textContent: title }));
+      const rows = [...acctRows(list), [totalLabel, money(total)]];
+      box.append(finTable(['الحساب', 'المبلغ (ج.م)'], rows, rows.map((_, i) => (i === rows.length - 1 ? 'sub' : ''))));
+      return box;
+    }
+    function stateTag(ok, yes, no) { return html`<span class="fin-state ${ok ? 'ok' : 'bad'}">${ok ? yes : no}</span>`; }
+    function setFinTab(rep) {
+      finRep = rep;
+      document.querySelectorAll('#finTabs [role="tab"]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.rep === rep)));
+      $('fromField').hidden = rep === 'bs';
+      $('toLabel').textContent = rep === 'bs' ? 'في تاريخ' : 'إلى';
+      $('revByField').hidden = rep !== 'rev';
+      $('finReport').innerHTML = html`<p class="list-meta">${'اختر القائمة والفترة ثم اضغط عرض.'}</p>`;
+    }
+    async function runFin() {
+      const q = new URLSearchParams();
+      const from = $('from').value; const to = $('to').value;
+      const box = $('finReport');
+      box.replaceChildren(Object.assign(document.createElement('p'), { className: 'list-meta', textContent: '…' }));
+      if (finRep === 'tb') {
+        if (from) q.set('from', from); if (to) q.set('to', to);
+        const r = await api('/accounting/trial-balance?' + q);
+        box.innerHTML = html`<p>${'ميزان المراجعة'} ${raw(stateTag(r.balanced, 'متوازن', 'غير متوازن'))}</p>`;
+        const rows = r.accounts.map((a) => [[a.code, a.nameAr], money(a.debit), money(a.credit), money(a.balanceDebit), money(a.balanceCredit)]);
+        rows.push(['الإجمالي', money(r.totalDebit), money(r.totalCredit), '', '']);
+        box.append(finTable(['الحساب', 'مدين', 'دائن', 'رصيد مدين', 'رصيد دائن'], rows, rows.map((_, i) => (i === rows.length - 1 ? 'total' : ''))));
+      } else if (finRep === 'pl') {
+        if (from) q.set('from', from); if (to) q.set('to', to);
+        const r = await api('/accounting/income-statement?' + q);
+        box.replaceChildren(finSection('الإيرادات', r.revenues, 'إجمالي الإيرادات', r.totalRevenue),
+          finSection('المصروفات', r.expenses, 'إجمالي المصروفات', r.totalExpense),
+          finTable(['', ''], [['صافي النتيجة', money(r.netIncome)]], ['total']));
+      } else if (finRep === 'bs') {
+        if (to) q.set('asOf', to);
+        const r = await api('/accounting/balance-sheet?' + q);
+        box.innerHTML = html`<p>${'الميزانية العمومية في'} <bdi>${r.asOf}</bdi> ${raw(stateTag(r.balanced, 'متوازنة', 'غير متوازنة'))}</p>`;
+        const cols = document.createElement('div');
+        cols.className = 'fin-cols';
+        const left = document.createElement('div');
+        left.append(finSection('الأصول', r.assets, 'إجمالي الأصول', r.totalAssets));
+        const right = document.createElement('div');
+        right.append(finSection('الخصوم', r.liabilities, 'إجمالي الخصوم', r.totalLiabilities),
+          finSection('حقوق الملكية', [...r.equity, { code: '', nameAr: 'أرباح الفترة الجارية', amount: r.currentEarnings }], 'إجمالي حقوق الملكية', r.totalEquity),
+          finTable(['', ''], [['الخصوم وحقوق الملكية', money(r.totalLiabilities + r.totalEquity)]], ['total']));
+        cols.append(left, right);
+        box.append(cols);
+      } else if (finRep === 'cf') {
+        if (!from) throw new Error('اختر تاريخ البداية');
+        q.set('from', from); if (to) q.set('to', to);
+        const r = await api('/accounting/cash-flow?' + q);
+        const sec = (title, s) => {
+          const rows = [['المقبوضات', money(s.inflows)], ['المدفوعات', money(-s.outflows)], ...acctRows(s.accounts), ['صافي ' + title, money(s.net)]];
+          const d = document.createElement('div');
+          d.append(Object.assign(document.createElement('h3'), { textContent: title }), finTable(['البند', 'المبلغ (ج.م)'], rows, rows.map((_, i) => (i === rows.length - 1 ? 'sub' : ''))));
+          return d;
+        };
+        box.replaceChildren(finTable(['', ''], [['رصيد النقدية أول الفترة', money(r.opening)]], ['sub']),
+          sec('الأنشطة التشغيلية', r.operating), sec('الأنشطة التمويلية', r.financing),
+          finTable(['', ''], [['صافي التغير في النقدية', money(r.netChange)], ['رصيد النقدية آخر الفترة', money(r.closing)]], ['sub', 'total']));
+      } else {
+        q.set('by', $('revBy').value); if (from) q.set('from', from); if (to) q.set('to', to);
+        const r = await api('/accounting/revenue-breakdown?' + q);
+        if (!r.items.length) { box.innerHTML = html`<p class="list-meta">${'لا فواتير في هذه الفترة'}</p>`; return; }
+        const rows = r.items.map((i) => [i.name, String(i.invoices), money(i.invoiced), money(i.paid), money(i.companyShare), money(i.outstanding)]);
+        rows.push(['الإجمالي', String(r.items.reduce((s, i) => s + i.invoices, 0)), money(r.totalInvoiced), money(r.items.reduce((s, i) => s + i.paid, 0)), money(r.items.reduce((s, i) => s + i.companyShare, 0)), money(r.items.reduce((s, i) => s + i.outstanding, 0))]);
+        box.replaceChildren(finTable([$('revBy').value === 'doctor' ? 'الطبيب' : 'التخصص', 'الفواتير', 'المفوتر', 'المحصّل', 'حصة الجهات', 'المتبقي'], rows, rows.map((_, i) => (i === rows.length - 1 ? 'total' : ''))));
+      }
+    }
+    $('finTabs').addEventListener('click', (e) => { const b = e.target.closest('[role="tab"]'); if (b) setFinTab(b.dataset.rep); });
+    $('finTabs').addEventListener('keydown', (e) => {
+      if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+      const tabs = [...document.querySelectorAll('#finTabs [role="tab"]')];
+      const i = tabs.findIndex((b) => b.dataset.rep === finRep);
+      const fwd = (e.key === 'ArrowLeft') === (document.dir === 'rtl');
+      const next = tabs[(i + (fwd ? 1 : -1) + tabs.length) % tabs.length];
+      setFinTab(next.dataset.rep); next.focus();
+    });
+    $('finRun').onclick = () => runFin().catch((e) => msg(e.message, true));
+    $('finPrint').onclick = () => {
+      const title = document.querySelector(`#finTabs [data-rep="${finRep}"]`).textContent;
+      HospitalPrint.openPrintWindow(title, `<h2>${HospitalPrint.esc(title)}</h2>${$('finReport').innerHTML}`);
     };
-    $('btnPL').onclick = async () => {
-      try {
-        const q = new URLSearchParams();
-        if ($('from').value) q.set('from', $('from').value);
-        if ($('to').value) q.set('to', $('to').value);
-        const r = await api('/accounting/income-statement?' + q.toString());
-        $('reportBox').textContent =
-          `قائمة الدخل\nالإيرادات:\n` +
-          r.revenues.map((x) => `  ${x.code} ${x.nameAr}: ${money(x.amount)}`).join('\n') +
-          `\nإجمالي الإيراد ${money(r.totalRevenue)}\nالمصروفات:\n` +
-          r.expenses.map((x) => `  ${x.code} ${x.nameAr}: ${money(x.amount)}`).join('\n') +
-          `\nإجمالي المصروف ${money(r.totalExpense)}\nصافي النتيجة ${money(r.netIncome)}`;
-      } catch (e) { msg(e.message, true); }
+
+    // ---------- Medical-team fees ----------
+    async function loadTeamFees() {
+      const list = (await api('/accounting/team-fees')).filter((b) => b.balance > 0 || b.paid > 0);
+      const box = $('tfList');
+      if (!list.length) { box.innerHTML = html`<p class="list-meta">${'لا أتعاب مستحقة للفريق الطبي'}</p>`; return; }
+      box.replaceChildren(...list.map((b) => {
+        const row = document.createElement('div');
+        row.className = 'tf-row';
+        row.innerHTML = html`<div><strong translate="no">${b.fullName}</strong>
+          <div class="list-meta amt">${'المستحق'} ${money(b.owed)} · ${'المصروف'} ${money(b.paid)} · ${'المتبقي'} ${money(b.balance)}</div></div>`;
+        if (canManage && b.balance > 0) {
+          const pay = document.createElement('div');
+          pay.className = 'tf-pay';
+          pay.innerHTML = html`<input type="number" min="0.01" step="0.01" max="${b.balance}" value="${b.balance}" aria-label="${'المبلغ'}" />
+            <select aria-label="${'طريقة الدفع'}" data-no-search><option value="cash">${'نقدي'}</option><option value="bank">${'بنك'}</option></select>
+            <button class="btn btn-primary" type="button">${'صرف'}</button>`;
+          pay.querySelector('button').addEventListener('click', async (e) => {
+            const amount = pay.querySelector('input').value;
+            if (!confirm(i18n.tx(`صرف ${money(amount)} ج.م إلى ${b.fullName}؟`))) return;
+            e.target.disabled = true;
+            try {
+              const r = await api('/accounting/team-fees/pay', { userId: b.userId, amount, method: pay.querySelector('select').value });
+              msg(`تم الصرف بالقيد ${r.journal}. المتبقي ${money(r.remaining)}`);
+              await Promise.all([loadTeamFees(), loadJournals(), loadDash()]);
+            } catch (err) { msg(err.message, true); e.target.disabled = false; }
+          });
+          row.append(pay);
+        }
+        return row;
+      }));
+    }
+    $('tfRefresh').onclick = () => loadTeamFees().catch((e) => msg(e.message, true));
+
+    // ---------- Period closing ----------
+    async function loadPeriods() {
+      const list = await api('/accounting/periods');
+      const box = $('pList');
+      $('periodForm').hidden = !canManage;
+      if (!list.length) { box.innerHTML = html`<p class="list-meta">${'لم تُقفل أي فترة بعد'}</p>`; return; }
+      box.replaceChildren(...list.map((p) => {
+        const row = document.createElement('div');
+        row.className = 'p-row';
+        const label = `${p.year}/${String(p.month).padStart(2, '0')}`;
+        const closed = p.status === 'closed';
+        row.innerHTML = html`<div><strong><bdi>${label}</bdi></strong> <span class="fin-state ${closed ? 'bad' : 'ok'}">${closed ? 'مقفلة' : 'أعيد فتحها'}</span>
+          <div class="list-meta">${closed ? `أقفلها ${p.closedBy || ''}` : `أعاد فتحها ${p.reopenedBy || ''}: ${p.reopenReason || ''}`}</div></div>`;
+        if (canManage) {
+          const b = document.createElement('button');
+          b.type = 'button'; b.className = 'btn';
+          b.textContent = closed ? 'إعادة فتح' : 'إقفال مرة أخرى';
+          b.addEventListener('click', async () => {
+            try {
+              if (closed) {
+                const reason = prompt(i18n.tx('سبب إعادة فتح الفترة:'));
+                if (!reason) return;
+                await api('/accounting/periods/reopen', { year: p.year, month: p.month, reason });
+              } else {
+                await api('/accounting/periods/close', { year: p.year, month: p.month });
+              }
+              await loadPeriods();
+            } catch (err) { msg(err.message, true); }
+          });
+          row.append(b);
+        }
+        return row;
+      }));
+    }
+    $('pClose').onclick = async () => {
+      const v = $('pMonth').value;
+      if (!v) return msg('اختر الشهر', true);
+      const [year, month] = v.split('-').map(Number);
+      if (!confirm(i18n.tx(`إقفال شهر ${v}؟ لن يُقبل أي قيد بتاريخه بعد الإقفال.`))) return;
+      try { await api('/accounting/periods/close', { year, month }); msg(`تم إقفال ${v}`); await loadPeriods(); } catch (e) { msg(e.message, true); }
     };
+
     $('btnStmt').onclick = async () => {
       try {
         const code = $('stCode').value.trim();
@@ -566,10 +763,15 @@
     i18n.ready.then(async () => {
       initTheme(null);
       document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
+      const now = new Date();
+      const ymd = (d) => d.toLocaleDateString('en-CA');
+      if (!$('from').value) $('from').value = ymd(new Date(now.getFullYear(), now.getMonth(), 1));
+      if (!$('to').value) $('to').value = ymd(now);
+      $('pMonth').value = ymd(new Date(now.getFullYear(), now.getMonth() - 1, 1)).slice(0, 7);
       await loadAccounts();
       addLine(); addLine();
       await Promise.all([loadDash(), loadJournals(), loadTransactions()]);
-      await Promise.all([loadIncomeItems(), loadExpenseApprovals()]).catch((e) => msg(e.message, true));
+      await Promise.all([loadIncomeItems(), loadExpenseApprovals(), loadTeamFees(), loadPeriods()]).catch((e) => msg(e.message, true));
     }).catch((e) => msg(e.message, true));
   </script>
 </body>

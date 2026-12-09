@@ -271,7 +271,13 @@ async function createSale(data, user) {
       await billing().resolveDiscount(user, percent, discountReason, approvalUsername, approvalPassword);
     }
     const total = Money.subtract(subtotal, disc);
-    const paid = paymentMethod === 'credit' ? '0.00' : (paidAmount != null ? Money.normalize(paidAmount) : total);
+    let paid;
+    try { paid = paymentMethod === 'credit' ? '0.00' : (paidAmount != null ? Money.normalize(paidAmount) : total); } catch {
+      throw new AppError(ErrorCodes.VALIDATION_ERROR, 'المبلغ المدفوع غير صالح', 400);
+    }
+    if (Money.compare(paid, 0) < 0 || Money.compare(paid, total) > 0) {
+      throw new AppError(ErrorCodes.VALIDATION_ERROR, 'المبلغ المدفوع لا يزيد عن إجمالي الفاتورة', 400);
+    }
     const shiftId = paymentMethod === 'cash' ? await lockPharmacyShift(client, user, 'البيع') : null;
     const { rows: saleRows } = await client.query(
       `INSERT INTO pharmacy_sales

@@ -958,5 +958,22 @@
   "اكتب سبب تأجيل الجرعة أو رفض المريض": "Write why the dose was held or refused",
   "الوصفة ملغاة أو منتهية": "The prescription is cancelled or completed",
   "حالة الإعطاء غير صحيحة": "Invalid administration status",
-  "حدد الإقامة أو المريض": "Choose the admission or patient"
+  "حدد الإقامة أو المريض": "Choose the admission or patient",
+  "الفترة المحاسبية {0}/{1} مقفلة": "Accounting period {0}/{1} is closed",
+  "الفترة المحاسبية مقفلة": "The accounting period is closed",
+  "لا يمكن إقفال شهر لم ينتهِ بعد": "A month cannot be closed before it ends",
+  "الفترة مقفلة بالفعل": "The period is already closed",
+  "سبب إعادة الفتح مطلوب": "A reason for reopening is required",
+  "لا توجد فترة مقفلة بهذا التاريخ": "No closed period for that date",
+  "المبلغ أكبر من المستحق ({0})": "The amount is more than what is due ({0})",
+  "الموظف مطلوب": "Staff member is required",
+  "طريقة الدفع غير صالحة": "Invalid payment method",
+  "مبلغ غير صالح": "Invalid amount",
+  "تاريخ البداية مطلوب": "Start date is required",
+  "تاريخ البداية بعد النهاية": "Start date is after the end date",
+  "التجميع يكون حسب الطبيب أو التخصص": "Group by doctor or specialty",
+  "{0} غير صالح (YYYY-MM-DD)": "{0} is invalid (YYYY-MM-DD)",
+  "صرف أتعاب فريق طبي": "Medical team fee payment",
+  "المبلغ المدفوع غير صالح": "Invalid paid amount",
+  "المبلغ المدفوع لا يزيد عن إجمالي الفاتورة": "The paid amount cannot exceed the invoice total"
 }

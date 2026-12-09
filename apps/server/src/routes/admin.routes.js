@@ -7,6 +7,7 @@ const { authenticate } = require('../middleware/authenticate');
 const { requirePermission, requireAnyPermission } = require('../middleware/rbac');
 const { validate } = require('../middleware/validate');
 const ledger = require('../modules/ledger/ledger.service');
+const finance = require('../modules/ledger/finance.service');
 const hr = require('../modules/hr/hr.service');
 const employeeFiles = require('../modules/hr/employee-files.service');
 const leaves = require('../modules/hr/leaves.service');
@@ -270,6 +271,33 @@ function registerAdminRoutes(r) {
   }));
   r.get('/accounting/accounts/:code/statement', authenticate, requireAnyPermission('report:financial', 'accounting:manage'), wrap(async (req, res) => {
     res.json(await ledger.accountStatement(req.params.code, { from: req.query.from, to: req.query.to }, req.user));
+  }));
+
+  // Finance: balance sheet, cash flow, period closing, team fees, revenue breakdown
+  const finRead = requireAnyPermission('report:financial', 'accounting:manage');
+  r.get('/accounting/balance-sheet', authenticate, finRead, wrap(async (req, res) => {
+    res.json(await finance.balanceSheet({ asOf: req.query.asOf }, req.user));
+  }));
+  r.get('/accounting/cash-flow', authenticate, finRead, wrap(async (req, res) => {
+    res.json(await finance.cashFlow({ from: req.query.from, to: req.query.to }, req.user));
+  }));
+  r.get('/accounting/revenue-breakdown', authenticate, finRead, wrap(async (req, res) => {
+    res.json(await finance.revenueBreakdown({ by: req.query.by, from: req.query.from, to: req.query.to }, req.user));
+  }));
+  r.get('/accounting/periods', authenticate, finRead, wrap(async (req, res) => {
+    res.json(await finance.listPeriods(req.user));
+  }));
+  r.post('/accounting/periods/close', authenticate, requirePermission('accounting:manage'), wrap(async (req, res) => {
+    res.json(await finance.closePeriod(req.body || {}, req.user));
+  }));
+  r.post('/accounting/periods/reopen', authenticate, requirePermission('accounting:manage'), wrap(async (req, res) => {
+    res.json(await finance.reopenPeriod(req.body || {}, req.user));
+  }));
+  r.get('/accounting/team-fees', authenticate, finRead, wrap(async (req, res) => {
+    res.json(await finance.teamFeeBalances(req.user));
+  }));
+  r.post('/accounting/team-fees/pay', authenticate, requirePermission('accounting:manage'), wrap(async (req, res) => {
+    res.status(201).json(await finance.payTeamFee(req.body || {}, req.user));
   }));
 
 // ---------- Pharmacy ----------
