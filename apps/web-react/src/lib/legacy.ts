@@ -30,6 +30,7 @@ declare global {
       notice(opts: { title: string; message: string }): Promise<void>;
       reasonField(label?: string): EditField;
       amountField(label: string, value?: string): EditField;
+      patient(id: number, onSaved: () => unknown): Promise<unknown>;
     };
     Edit?: {
       open<V = Record<string, unknown>>(opts: { title: string; values?: V; fields: EditFormField[]; save(payload: Record<string, unknown>): Promise<unknown> }): Promise<unknown>;
@@ -40,7 +41,7 @@ declare global {
     fmt?: {
       money(n: unknown, o?: { currency?: boolean; always?: boolean }): string; num(n: unknown, digits?: number): string;
       date(v: unknown, opts?: Intl.DateTimeFormatOptions): string; dateTime(v: unknown): string; time(v: unknown): string;
-      relative(v: unknown): string; ago(v: unknown): string; monthYear(y: number, m: number): string;
+      relative(v: unknown): string; ago(v: unknown): string; monthYear(y: number, m: number): string; initials(name: unknown): string;
     };
     ui?: { listNav(box: HTMLElement | null, opts?: { from?: HTMLElement | null }): void };
   }
@@ -103,6 +104,11 @@ export const notice = (title: string, message: string) => dialogs().notice({ tit
 export const editRecord = (opts: Parameters<NonNullable<Window['Edit']>['open']>[0]) => {
   if (!window.Edit) throw new Error('edit.js not loaded');
   return window.Edit.open(opts);
+};
+/** The shared patient edit dialog (HospitalEdit.patient). */
+export const editPatient = (id: number, onSaved: () => unknown) => {
+  if (!window.HospitalEdit) throw new Error('edit-dialog.js not loaded');
+  return window.HospitalEdit.patient(id, onSaved);
 };
 export const patch = (path: string, payload: unknown) => api(path, payload, { method: 'PATCH' });
 export const ask = (opts: Parameters<NonNullable<Window['HospitalEdit']>['ask']>[0]) => {

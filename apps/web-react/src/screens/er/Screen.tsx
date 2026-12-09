@@ -139,7 +139,7 @@ function TicketDetail({ id, services, onChanged, onClosed }: { id: number; servi
           <button className="btn btn-primary" type="button" disabled={busy || !canPay} onClick={() => void payRequest()}>إرسال طلب السداد للخزنة (Enter)</button>
         </div>
         <div className="muted charges">
-          {(ch.data?.charges || []).map((c, i) => <div key={i}>{`${c.serviceName} × ${c.quantity} = ${c.lineTotal}`}{c.invoiceId && <span className="sent"> · أُرسلت للخزنة</span>}</div>)}
+          {(ch.data?.charges || []).map((c, i) => <div key={i}><bdi>{c.serviceName}</bdi>{` × ${c.quantity} = ${c.lineTotal}`}{c.invoiceId && <span className="sent"> · أُرسلت للخزنة</span>}</div>)}
           {ch.data && <strong>{`الإجمالي: ${ch.data.runningTotal}`}</strong>}
         </div>
       </div>
