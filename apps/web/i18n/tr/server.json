@@ -951,5 +951,12 @@
   "دواء حالي": "current medicine",
   "بنسلين": "Penicillin",
   "مشتقات السلفا": "Sulfa drugs",
-  "{0}: الاسم العلمي غير محدد؛ فحص الحساسية والتداخلات محدود": "{0}: generic name not set; allergy and interaction checks are limited"
+  "{0}: الاسم العلمي غير محدد؛ فحص الحساسية والتداخلات محدود": "{0}: generic name not set; allergy and interaction checks are limited",
+  "سوار المريض لا يطابق صاحب الوصفة. توقف وتحقق من هوية المريض": "Wristband does not match the prescription's patient. Stop and verify the patient's identity",
+  "الدواء الممسوح لا يطابق {0}. توقف وتحقق من الدواء": "The scanned medicine does not match {0}. Stop and verify the medicine",
+  "امسح سوار المريض وباركود الدواء، أو اكتب سبب الإعطاء بدون مسح": "Scan the wristband and the medicine barcode, or write why it is given without scanning",
+  "اكتب سبب تأجيل الجرعة أو رفض المريض": "Write why the dose was held or refused",
+  "الوصفة ملغاة أو منتهية": "The prescription is cancelled or completed",
+  "حالة الإعطاء غير صحيحة": "Invalid administration status",
+  "حدد الإقامة أو المريض": "Choose the admission or patient"
 }
