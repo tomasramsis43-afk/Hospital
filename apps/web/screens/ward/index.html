@@ -152,7 +152,8 @@
 
   <script src="../../assets/js/i18n.js"></script>
   <script>document.getElementById('printPageBtn')?.addEventListener('click',()=>window.print());</script>
-  <script src="../../assets/js/api.js"></script><script src="../../assets/js/edit-dialog.js"></script>
+  <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/live.js"></script><script src="../../assets/js/edit-dialog.js"></script>
   <script src="../../assets/js/edit.js"></script>
   <script src="../../assets/js/theme.js"></script>
   <script src="../../assets/js/print.js"></script>
@@ -465,6 +466,8 @@
     $('unitSelect').addEventListener('change', renderBedSelect);
     $('svcSelect').addEventListener('change', suggestChargeType);
     $('refreshBeds').addEventListener('click', (e) => run(e.currentTarget, load));
+    // Live: re-read when another desk changes something this screen shows.
+    live.on(['beds', 'billing'], () => Promise.resolve().then(() => load()).catch(() => {}));
     $('admitBtn').addEventListener('click', (e) => run(e.currentTarget, admit));
     $('dischargeBtn').addEventListener('click', (e) => run(e.currentTarget, discharge));
     $('addChargeBtn').addEventListener('click', (e) => run(e.currentTarget, addCharge));

@@ -1,0 +1,93 @@
+/**
+ * Live updates. A screen says which topics it shows and what to re-load:
+ *   live.on('queue', loadQueue);
+ * The server sends only "topic changed" signals (Server-Sent Events over fetch, so the normal Bearer token is used);
+ * the screen re-reads through the permission-checked API. Signals for one topic are merged over 400 ms.
+ * The stream is closed while the tab is hidden, so background tabs do not hold connections, and every topic is
+ * re-loaded on return or after a dropped connection so nothing missed in between stays stale.
+ */
+window.live = (() => {
+  const handlers = new Map();
+  const timers = new Map();
+  let ctrl = null;
+  let retry = 1000;
+  let retryTimer = null;
+  let connected = false;
+
+  const run = (topic) => {
+    clearTimeout(timers.get(topic));
+    timers.set(topic, setTimeout(() => {
+      for (const fn of handlers.get(topic) || []) { try { fn(); } catch (e) { console.error(e); } }
+    }, 400));
+  };
+  const runAll = () => handlers.forEach((_, topic) => run(topic));
+  const setState = (on) => {
+    connected = on;
+    document.documentElement.dataset.live = on ? 'on' : 'off';
+    document.dispatchEvent(new CustomEvent('live:state', { detail: { connected: on } }));
+  };
+  const handle = (block) => {
+    let event = 'message';
+    let data = '';
+    for (const line of block.split('\n')) {
+      if (line.startsWith('event:')) event = line.slice(6).trim();
+      else if (line.startsWith('data:')) data += line.slice(5).trim();
+    }
+    if (event !== 'change' || !data) return;
+    try { run(JSON.parse(data).topic); } catch (_) { /* malformed line */ }
+  };
+
+  async function connect() {
+    clearTimeout(retryTimer);
+    if (ctrl || document.hidden || !handlers.size) return;
+    const token = sessionStorage.getItem('token');
+    if (!token) return;
+    ctrl = new AbortController();
+    let wasConnected = false;
+    try {
+      const res = await fetch('/api/live', { headers: { Authorization: `Bearer ${token}`, Accept: 'text/event-stream' }, signal: ctrl.signal, cache: 'no-store' });
+      if (!res.ok || !res.body) throw new Error(`live ${res.status}`);
+      wasConnected = true;
+      retry = 1000;
+      setState(true);
+      const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+      let buf = '';
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += value.replace(/\r\n/g, '\n');
+        let i;
+        while ((i = buf.indexOf('\n\n')) >= 0) { handle(buf.slice(0, i)); buf = buf.slice(i + 2); }
+      }
+    } catch (e) {
+      if (e.name === 'AbortError') { ctrl = null; return; }
+    }
+    ctrl = null;
+    setState(false);
+    if (wasConnected) runAll();
+    retryTimer = setTimeout(connect, retry);
+    retry = Math.min(retry * 2, 30000);
+  }
+  function disconnect() {
+    clearTimeout(retryTimer);
+    if (ctrl) { ctrl.abort(); ctrl = null; }
+    setState(false);
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) disconnect();
+    else { connect(); runAll(); }
+  });
+  window.addEventListener('pagehide', disconnect);
+
+  return {
+    on(topics, fn) {
+      for (const t of [].concat(topics)) {
+        if (!handlers.has(t)) handlers.set(t, new Set());
+        handlers.get(t).add(fn);
+      }
+      queueMicrotask(connect);
+      return fn;
+    },
+    get connected() { return connected; }
+  };
+})();

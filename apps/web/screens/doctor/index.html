@@ -148,7 +148,8 @@
   </div>
 
   <script src="../../assets/js/i18n.js"></script>
-  <script src="../../assets/js/api.js"></script><script src="../../assets/js/edit-dialog.js"></script>
+  <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/live.js"></script><script src="../../assets/js/edit-dialog.js"></script>
   <script src="../../assets/js/edit.js"></script>
   <script src="../../assets/js/print.js"></script>
   <script>
@@ -384,6 +385,9 @@
     }
 
     $('refreshVisits').addEventListener('click', (e) => run(e.currentTarget, loadVisits));
+    // Live: re-read when another desk changes something this screen shows.
+    live.on('queue', () => Promise.resolve().then(() => loadVisits()).catch(() => {}));
+    live.on('lab', () => Promise.resolve().then(() => loadCritical()).catch(() => {}));
     $('callNextBtn')?.addEventListener('click', (e) => run(e.currentTarget, async () => {
       const specialty = $('callSpecialty').value || 'عام';
       const v = await api('/visits/queue/call-next', { specialty });

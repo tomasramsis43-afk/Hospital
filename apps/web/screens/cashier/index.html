@@ -232,6 +232,7 @@
 
   <script src="../../assets/js/i18n.js"></script>
   <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/live.js"></script>
   <script src="../../assets/js/toast.js"></script>
   <script src="../../assets/js/ui.js"></script>
   <script src="../../assets/js/edit-dialog.js"></script>
@@ -849,6 +850,8 @@
     }
 
     $('refreshInvoices').addEventListener('click', (e) => run(e.currentTarget, loadInvoices));
+    // Live: re-read when another desk changes something this screen shows.
+    live.on(['billing', 'orders', 'er', 'beds'], () => Promise.resolve().then(() => loadInvoices()).catch(() => {}));
     $('statusFilter').addEventListener('change', () => run(null, loadInvoices));
     $('invoiceSearch')?.addEventListener('input', () => renderInvoiceRows());
     $('invoiceSearch')?.addEventListener('keydown', (e) => {

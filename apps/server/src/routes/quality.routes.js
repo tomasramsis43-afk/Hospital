@@ -10,6 +10,7 @@ const bloodBank = require('../modules/blood-bank/blood-bank.service');
 const equipment = require('../modules/equipment/equipment.service');
 const reports = require('../modules/reports/reports.service');
 const home = require('../modules/reports/home.service');
+const live = require('../modules/live/live.service');
 const { dailyMovementReport } = require('../modules/reports/daily-movement.service');
 const management = require('../modules/reports/management.service');
 const { intParam, wrap, limitOf } = require('./helpers');
@@ -108,6 +109,8 @@ function registerQualityRoutes(r) {
   }));
 
   // Any signed-in user: each section is filtered by permission inside the service.
+  // Live change signals for open screens (topic only; screens re-read through the normal API).
+  r.get('/live', authenticate, (req, res) => live.stream(req, res));
   r.get('/home/workspace', authenticate, wrap(async (req, res) => {
     res.json(await home.workspace(req.user));
   }));

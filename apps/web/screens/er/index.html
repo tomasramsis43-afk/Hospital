@@ -172,6 +172,7 @@
   <script src="../../assets/js/i18n.js"></script>
   <script>document.getElementById('printPageBtn')?.addEventListener('click',()=>window.print());</script>
   <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/live.js"></script>
   <script src="../../assets/js/theme.js"></script>
   <script src="../../assets/js/print.js"></script>
   <script>
@@ -395,6 +396,8 @@
     }
 
     $('refresh').addEventListener('click', (e) => run(e.currentTarget, load));
+    // Live: re-read when another desk changes something this screen shows.
+    live.on(['er', 'billing', 'orders', 'lab', 'radiology'], () => Promise.resolve().then(() => load()).catch(() => {}));
     $('openBtn').addEventListener('click', (e) => run(e.currentTarget, openTicket));
     $('triageBtn').addEventListener('click', (e) => run(e.currentTarget, saveTriage));
     $('startBtn').addEventListener('click', (e) => run(e.currentTarget, startTreatment));

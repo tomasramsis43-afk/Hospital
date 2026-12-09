@@ -91,6 +91,7 @@
 
   <script src="../../assets/js/i18n.js"></script>
   <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/live.js"></script>
   <script src="../../assets/js/edit.js"></script>
   <script src="../../assets/js/print.js"></script>
   <script>
@@ -230,6 +231,8 @@
     }
 
     $('refresh').addEventListener('click', (e) => run(e.currentTarget, load));
+    // Live: re-read when another desk changes something this screen shows.
+    live.on(['radiology', 'billing', 'orders'], () => Promise.resolve().then(() => load()).catch(() => {}));
     $('printRadBtn')?.addEventListener('click', () => {
       const list = window.__radLastReports || [];
       if (!list.length) return notify('لا يوجد تقرير للطباعة', true);

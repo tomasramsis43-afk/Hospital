@@ -53,7 +53,9 @@ async function bootstrap() {
     logger.info('Domain event', { name: event.name, id: event.id });
   });
 
-  if (!isDatabaseMock() && process.env.RUN_WORKER === 'true') outbox.startInProcess();
+  // Relay committed events in this process (event-driven, no polling) unless a separate worker is configured.
+  // Without it, nothing hears domain events in a single-service deployment and live screens never update.
+  if (!isDatabaseMock() && process.env.RUN_WORKER !== 'false') outbox.startInProcess();
   require('./core/audit/seal').startSealer();
   if (!isDatabaseMock()) {
     const expire = () => require('./modules/organization/organization.service').expireDueAssignments()

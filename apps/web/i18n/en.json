@@ -15,6 +15,7 @@
   "nav.dashboard": "Dashboard",
   "nav.cashier": "Cashier",
   "nav.waiting-receipt": "Waiting receipt",
+  "nav.queue-display": "Waiting room display",
   "nav.doctor": "Clinics",
   "nav.lab": "Laboratory",
   "nav.radiology": "Radiology",

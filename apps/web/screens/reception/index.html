@@ -330,6 +330,7 @@
 
   <script src="../../assets/js/i18n.js"></script>
   <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/live.js"></script>
   <script src="../../assets/js/format.js"></script>
   <script src="../../assets/js/toast.js"></script>
   <script src="../../assets/js/ui.js"></script>
@@ -1867,6 +1868,10 @@
     $('refreshInv').addEventListener('click', (e) => run(e.currentTarget, loadInvoices));
     $('refreshAppt').addEventListener('click', (e) => run(e.currentTarget, loadAppts));
     $('refreshOnline').addEventListener('click', (e) => run(e.currentTarget, loadOnline));
+    // Live: re-read when another desk changes something this screen shows.
+    live.on('queue', () => Promise.resolve().then(() => loadQueue()).catch(() => {}));
+    live.on(['billing', 'er'], () => Promise.resolve().then(() => loadInvoices()).catch(() => {}));
+    live.on('appointments', () => Promise.resolve().then(() => loadAppts()).catch(() => {}));
     $('apptDate').addEventListener('change', () => loadAppts().catch(() => {}));
 
     if (!session.token) session.logout();

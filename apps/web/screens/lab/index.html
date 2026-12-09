@@ -156,6 +156,7 @@
 
   <script src="../../assets/js/i18n.js"></script>
   <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/live.js"></script>
   <script src="../../assets/js/print.js"></script>
   <script src="../../assets/js/edit-dialog.js"></script>
   <script src="../../assets/js/code128.js"></script>
@@ -690,6 +691,8 @@
     }
 
     $('refresh').addEventListener('click', (e) => run(e.currentTarget, load));
+    // Live: re-read when another desk changes something this screen shows.
+    live.on(['lab', 'billing', 'orders'], () => Promise.resolve().then(() => { refreshOrders().catch(() => {}); loadAwaiting(); loadCritical(); }).catch(() => {}));
     $('addTest').addEventListener('click', () => addTestRow());
     $('catalogPick').addEventListener('change', addFromCatalog);
     $('catalogNew').addEventListener('click', defineTest);

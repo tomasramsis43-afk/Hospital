@@ -58,6 +58,7 @@
 
   <script src="../../assets/js/i18n.js"></script>
   <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/live.js"></script>
   <script src="../../assets/js/format.js"></script>
   <script src="../../assets/js/theme.js"></script>
   <script>
@@ -247,6 +248,7 @@
       $('today').textContent = fmt.date(new Date(), { weekday: 'long', month: 'long' });
       load();
       setInterval(() => { if (!document.hidden) load(); }, 30000);
+      live.on(['queue', 'billing', 'lab', 'stock', 'er', 'beds', 'appointments'], () => Promise.resolve().then(() => load()).catch(() => {}));
     }).catch((e) => { $('updated').textContent = e.message; });
   </script>
 </body>
