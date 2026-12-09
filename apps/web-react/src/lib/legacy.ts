@@ -37,6 +37,11 @@ declare global {
     };
     HospitalPrint?: Record<string, (...args: any[]) => unknown>; // eslint-disable-line @typescript-eslint/no-explicit-any
     offline?: { enqueue(item: { path: string; body: unknown; label: string }): void };
+    fmt?: {
+      money(n: unknown, o?: { currency?: boolean; always?: boolean }): string; num(n: unknown, digits?: number): string;
+      date(v: unknown, opts?: Intl.DateTimeFormatOptions): string; dateTime(v: unknown): string; time(v: unknown): string;
+      relative(v: unknown): string; ago(v: unknown): string; monthYear(y: number, m: number): string;
+    };
     ui?: { listNav(box: HTMLElement | null, opts?: { from?: HTMLElement | null }): void };
   }
 }
@@ -75,6 +80,12 @@ export function themeToggle(button: HTMLElement | null) {
   button.dataset.ready = '1';
   const init = (window as unknown as { initTheme?: (b: HTMLElement) => void }).initTheme;
   void (i18nObj()?.ready ?? Promise.resolve()).then(() => init?.(button));
+}
+
+/** format.js (add it to the page with new-screen ... format.js). */
+export function fmt(): NonNullable<Window['fmt']> {
+  if (!window.fmt) throw new Error('format.js not loaded');
+  return window.fmt;
 }
 
 export const toast = {
