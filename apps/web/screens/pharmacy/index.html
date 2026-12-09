@@ -29,6 +29,14 @@
     .shift-bar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}
     .shift-bar .actions{display:flex;gap:8px}
     @media(max-width:1000px){.layout{grid-template-columns:1fr}}
+    .rx-queue { display: flex; flex-direction: column; gap: 8px; max-height: 420px; overflow: auto; }
+    .rx-q { border: 1px solid var(--color-border); border-radius: 10px; padding: 10px 12px; }
+    .rx-q-head { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; align-items: baseline; }
+    .rx-q ul { margin: 6px 0; padding-inline-start: 18px; font-size: 14px; }
+    .rx-q .warn { margin-block: 6px; padding: 6px 10px; border-radius: 8px; font-size: 13px; background: var(--color-danger-soft); color: var(--color-danger); }
+    .rx-q .note { margin-block: 6px; padding: 6px 10px; border-radius: 8px; font-size: 13px; background: var(--color-warning-soft); color: var(--color-warning); }
+    .rx-banner { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 12px; margin-block-end: 8px; border-radius: 8px; background: var(--color-accent-soft); color: var(--color-accent); font-weight: 600; }
+    .rx-banner[hidden] { display: none; }
   </style>
   <link rel="stylesheet" href="../../assets/css/theme.css" />
   <link rel="stylesheet" href="../../assets/css/shell.css" />
@@ -63,6 +71,7 @@
             </div>
             <div id="searchResults" style="max-height:220px;overflow:auto"></div>
             <h3 style="margin:14px 0 8px;font-size:.95rem">السلة</h3>
+            <div class="rx-banner" id="rxBanner" role="status" hidden><span id="rxBannerText"></span><button class="btn btn-ghost" type="button" id="rxUnlink">فك الربط بالوصفة</button></div>
             <div id="cart"></div>
             <div class="field-row" style="margin-top:10px">
               <div class="field"><label>اسم العميل</label><input id="customerName" /></div>
@@ -80,6 +89,9 @@
               <button class="btn" type="button" id="clearCart">تفريغ</button>
             </div>
           </section></div><div class="stack"><section class="panel">
+            <div class="panel-title"><span>وصفات بانتظار الصرف <span class="tab-badge" id="rxBadge" hidden></span></span><button class="btn" type="button" id="refreshRx">تحديث</button></div>
+            <div id="rxQueue" class="rx-queue"><div class="list-meta">—</div></div>
+          </section><section class="panel">
             <div class="panel-title"><span>فواتير اليوم</span><button class="btn" type="button" id="refreshSales">تحديث</button></div>
             <div style="max-height:280px;overflow:auto"><table><thead><tr><th>رقم</th><th>الإجمالي</th><th>حالة</th><th></th></tr></thead><tbody id="salesRows"></tbody></table></div>
           </section></div></div></div>
@@ -238,7 +250,9 @@
     </div>
   </main></div>
   <script src="../../assets/js/i18n.js"></script>
-  <script src="../../assets/js/api.js"></script><script src="../../assets/js/edit-dialog.js"></script>
+  <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/live.js"></script>
+  <script src="../../assets/js/edit-dialog.js"></script>
   <script src="../../assets/js/edit.js"></script>
   <script src="../../assets/js/print.js"></script>
   <script>
@@ -286,7 +300,7 @@
     function addToCart(drug) {
       const existing = cart.find((c) => c.itemId === drug.id);
       if (existing) existing.quantity += 1;
-      else cart.push({ itemId: drug.id, sku: drug.sku, name: drug.name, quantity: 1, unitPrice: Number(drug.sellPrice || 0), max: Number(drug.quantity) });
+      else cart.push({ itemId: drug.id, sku: drug.sku, name: drug.name, quantity: drug.rxQuantity || 1, unitPrice: Number(drug.sellPrice || 0), max: Number(drug.quantity), rxItemId: drug.rxItemId });
       renderCart();
     }
     function renderCart() {
@@ -346,13 +360,88 @@
       }
       msg('تم البيع: ' + sale.invoiceNumber);
       try { HospitalPrint.printPharmacyInvoice(sale); } catch (_) {}
+      await recordRxDispense(sale);
       cart = [];
       renderCart();
+      setActiveRx(null);
       $('customerName').value = '';
       $('patientId').value = '';
       $('discount').value = '0';
       await Promise.all([loadDash(), loadSales(), loadShift()]);
     }
+
+    // ---------- Prescriptions waiting at the pharmacy ----------
+    let activeRx = null;
+    const RX_ST = { active: 'جديدة', partially_dispensed: 'صُرفت جزئياً' };
+    function setActiveRx(rx) {
+      activeRx = rx;
+      $('rxBanner').hidden = !rx;
+      $('rxBannerText').textContent = rx ? `صرف الوصفة ${rx.rxNumber} · ${rx.patientName}` : '';
+      if (!rx) cart.forEach((c) => { delete c.rxItemId; });
+    }
+    async function loadRx() {
+      const list = await api('/prescriptions?status=open&limit=50');
+      $('rxBadge').hidden = !list.length;
+      $('rxBadge').textContent = list.length;
+      const box = $('rxQueue');
+      if (!list.length) { box.innerHTML = html`<div class="list-meta">${'لا وصفات بانتظار الصرف'}</div>`; return; }
+      box.replaceChildren(...list.map((rx) => {
+        const el = document.createElement('div');
+        el.className = 'rx-q';
+        const lines = rx.items.map((i) => {
+          const left = i.quantity - i.dispensedQuantity;
+          if (left <= 0) return html`<li class="list-meta"><bdi translate="no">${i.drugName}</bdi> · ${'صُرف بالكامل'}</li>`;
+          return html`<li><bdi translate="no">${i.drugName}</bdi> · ${'المتبقي'} ${left}${raw(i.itemId ? '' : html` <span class="list-meta">(${'غير مسجل بالدليل'})</span>`)}${raw(i.instructions ? html` · <span translate="no">${i.instructions}</span>` : '')}</li>`;
+        }).join('');
+        el.innerHTML = html`
+          <div class="rx-q-head"><strong><bdi>${rx.rxNumber}</bdi> · <span translate="no">${rx.patientName}</span></strong>
+            <span class="list-meta">${RX_ST[rx.status] || rx.status} · ${rx.prescriberName || ''} · ${new Date(rx.createdAt).toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit' })}</span></div>
+          ${raw(rx.allergies.length ? html`<div class="warn">${'حساسية:'} <span translate="no">${rx.allergies.join('، ')}</span></div>` : '')}
+          ${raw(rx.overrideReason ? html`<div class="note">${'تجاوز الطبيب تنبيهات الأمان:'} <span translate="no">${rx.overrideReason}</span></div>` : '')}
+          <ul>${raw(lines)}</ul>
+          ${raw(rx.notes ? html`<div class="list-meta" translate="no">${rx.notes}</div>` : '')}
+          <div class="actions"><button class="btn btn-primary" type="button">${'تحميل في السلة'}</button></div>`;
+        el.querySelector('button').addEventListener('click', () => loadRxIntoCart(rx).catch((e) => msg(e.message, true)));
+        return el;
+      }));
+    }
+    async function loadRxIntoCart(rx) {
+      if (cart.length && !confirm('تفريغ السلة الحالية وتحميل الوصفة؟')) return;
+      cart = [];
+      const missing = [];
+      for (const i of rx.items) {
+        const left = i.quantity - i.dispensedQuantity;
+        if (left <= 0) continue;
+        if (!i.itemId) { missing.push(i.drugName); continue; }
+        const found = (await api('/pharmacy/drugs?includeZero=1&q=' + encodeURIComponent(i.drugName))).find((d) => Number(d.id) === Number(i.itemId));
+        if (!found || Number(found.quantity) <= 0) { missing.push(i.drugName); continue; }
+        addToCart({ ...found, rxItemId: i.id, rxQuantity: Math.min(left, Number(found.quantity)) });
+      }
+      if (!cart.length) { renderCart(); msg(`لا أصناف متاحة للصرف من الوصفة: ${missing.join('، ')}`, true); return; }
+      setActiveRx(rx);
+      $('patientId').value = rx.patientId;
+      $('customerName').value = rx.patientName;
+      renderCart();
+      msg(missing.length ? `حُمّلت الوصفة. غير متوفر أو غير مسجل: ${missing.join('، ')}` : `حُمّلت الوصفة ${rx.rxNumber}`, Boolean(missing.length));
+      $('cart').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+    async function recordRxDispense(sale) {
+      if (!activeRx) return;
+      const items = cart.filter((c) => c.rxItemId).map((c) => {
+        const it = activeRx.items.find((i) => i.id === c.rxItemId);
+        return { prescriptionItemId: c.rxItemId, quantity: Math.min(c.quantity, it.quantity - it.dispensedQuantity) };
+      }).filter((i) => i.quantity > 0);
+      try {
+        if (items.length) await api(`/prescriptions/${activeRx.id}/dispense`, { items, saleId: sale.id });
+      } catch (e) {
+        msg(`تم البيع لكن لم يُسجل الصرف على الوصفة: ${e.message}`, true);
+      }
+      setActiveRx(null);
+      loadRx().catch(() => {});
+    }
+    $('rxUnlink').onclick = () => setActiveRx(null);
+    $('refreshRx').onclick = () => loadRx().catch((e) => msg(e.message, true));
+    live.on('rx', () => loadRx().catch(() => {}));
 
     const SALE_STATUS = { completed: 'مكتملة', voided: 'ملغاة' };
     async function loadSales() {
@@ -510,7 +599,7 @@
       btn.disabled = true; // one sale per click, even on a double click
       try { await checkout(); } catch (e) { msg(e.message, true); } finally { btn.disabled = false; }
     };
-    $('clearCart').onclick = () => { cart = []; renderCart(); };
+    $('clearCart').onclick = () => { cart = []; setActiveRx(null); renderCart(); };
     $('discount').oninput = () => renderCart();
 
     $('drugForm').onsubmit = async (e) => {
@@ -710,7 +799,7 @@
       document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
       renderCart();
       selectTab(location.hash.slice(1));
-      return Promise.all([loadShift().catch((e) => msg(e.message, true)), loadDash(), loadSales(), loadExp(), loadLow(), loadWriteOffs(), runStock(), loadSuppliers(), loadPurchases(), loadScheduled()]);
+      return Promise.all([loadShift().catch((e) => msg(e.message, true)), loadDash(), loadSales(), loadExp(), loadLow(), loadWriteOffs(), runStock(), loadSuppliers(), loadPurchases(), loadScheduled(), loadRx().catch(() => { $('rxQueue').innerHTML = html`<div class="list-meta">${'لا تملك صلاحية عرض الوصفات'}</div>`; })]);
     }).catch((e) => msg(e.message, true));
   </script>
 </body>
