@@ -35,3 +35,4 @@ form .field-row { margin-block-end: var(--space-3); }
 .picker-list li { display: flex; gap: 10px; align-items: baseline; padding: 8px 10px; border-radius: 8px; cursor: pointer; }
 .picker-list li span { color: var(--color-text-muted); font-size: .85rem; }
 .picker-list li[aria-selected="true"] { background: var(--color-accent-soft); }
+.page-header-row { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-4); flex-wrap: wrap; }
