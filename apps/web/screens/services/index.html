@@ -189,6 +189,7 @@
   <script>
     const $ = (id) => document.getElementById(id);
     let specialtyCatalog = [];
+    let providerCosts = [];
     async function loadSpecialtyCatalog() {
       try {
         const list = await api('/specialties/catalog');
@@ -298,7 +299,9 @@
           } catch (e) { tick.checked = !tick.checked; msg(e.message || 'فشل التحديث', true); }
         });
         variable.append(tick, ' قيمة متغيرة');
+        const costs = providerCosts.filter((c) => c.serviceId === x.id);
         tdPrice.append(Object.assign(document.createElement('div'), { textContent: money(x.price) + ' ج.م' }), variable);
+        if (costs.length) tdPrice.append(Object.assign(document.createElement('div'), { className: 'muted', textContent: 'تكلفة: ' + costs.map((c) => `${c.name} ${money(c.cost)}`).join(' · ') }));
         const tdVat = document.createElement('td');
         tdVat.textContent = Number(x.vatRate) > 0 ? Number(x.vatRate) + '%' : 'معفاة';
         const tdShare = document.createElement('td');
@@ -387,7 +390,21 @@
             if (r) { msg('تم تعديل الخدمة'); await load(); }
           } catch (e) { msg(e.message || 'فشل التعديل', true); }
         });
-        actions.append(btnPrice, btnVat, btnShare, btnHist, btnEdit);
+        const btnCost = Object.assign(document.createElement('button'), { type: 'button', className: 'btn', textContent: 'تكلفة الموردين' });
+        btnCost.addEventListener('click', async () => {
+          const current = providerCosts.filter((c) => c.serviceId === x.id).map((c) => `${c.name} | ${c.cost}`).join('\n');
+          const vals = await HospitalEdit.ask({ title: 'تكلفة الموردين · ' + (x.nameAr || ''), saveLabel: 'حفظ',
+            fields: [{ name: 'lines', label: 'كل مورد في سطر: الاسم | التكلفة', type: 'textarea', value: current }] });
+          if (!vals) return;
+          const providers = String(vals.lines || '').split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
+            const [name, cost] = l.split('|').map((s) => s.trim());
+            return { name, cost: String(Number(cost)) };
+          });
+          if (providers.some((p) => !p.name || p.cost === 'NaN')) { msg('اكتب كل سطر بصيغة: الاسم | التكلفة', true); return; }
+          try { await api('/external-costs/services/' + x.id, { providers }, { method: 'PUT' }); msg('تم حفظ التكلفة'); await load(); }
+          catch (e) { msg(e.message || 'فشل الحفظ', true); }
+        });
+        actions.append(btnPrice, btnVat, btnShare, btnCost, btnHist, btnEdit);
         tdAct.append(actions);
         tr.append(tdName, tdSpec, tdCode, tdPrice, tdVat, tdShare, tdAct);
         tbody.append(tr);
@@ -402,6 +419,7 @@
     async function load() {
       msg('');
       allServices = await api('/services');
+      providerCosts = await api('/external-costs/services').catch(() => []);
       if (!Array.isArray(allServices)) allServices = [];
       renderServices();
       renderClinicPrices();

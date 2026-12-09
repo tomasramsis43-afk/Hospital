@@ -38,6 +38,7 @@
       <button class="btn" role="tab" id="tabStmt" aria-selected="true">كشف الحساب</button>
       <button class="btn" role="tab" id="tabShares" aria-selected="false">نسب الطبيب لكل خدمة</button>
       <button class="btn" role="tab" id="tabAll" aria-selected="false">مستحقات كل الأطباء</button>
+      <button class="btn" role="tab" id="tabCost" aria-selected="false">تكلفة الموردين</button>
     </div>
 
     <section class="panel" id="stmtPanel">
@@ -90,6 +91,21 @@
         <tbody id="shRows"></tbody></table></div>
     </section>
 
+    <section class="panel" id="costPanel" hidden>
+      <div class="filters noprint">
+        <label>بحث <input id="costQ" type="search" placeholder="فاتورة أو مريض أو خدمة" /></label>
+        <label><input type="checkbox" id="costPending" /> بانتظار تحديد المورد فقط</label>
+      </div>
+      <h3>موردون</h3>
+      <div class="wrap"><table>
+        <thead><tr><th>المورد</th><th>المستحق</th><th>المدفوع</th><th>المتبقي</th></tr></thead>
+        <tbody id="provRows"></tbody></table></div>
+      <h3>بنود الفواتير</h3>
+      <div class="wrap"><table>
+        <thead><tr><th>الفاتورة</th><th>المريض</th><th>الخدمة</th><th>المورد</th><th>التكلفة</th><th>الطبيب</th><th>نصيبه</th><th></th></tr></thead>
+        <tbody id="costRows"></tbody></table></div>
+    </section>
+
     <section class="panel" id="allPanel" hidden>
       <div class="wrap"><table>
         <thead><tr><th>الطبيب</th><th>التخصص</th><th>الرصيد المستحق</th><th>معلّق</th><th></th></tr></thead>
@@ -99,6 +115,7 @@
 
   <script src="../../assets/js/i18n.js"></script>
   <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/edit-dialog.js"></script>
   <script>
     const $ = (id) => document.getElementById(id);
     const money = (v) => Number(v || 0).toFixed(2);
@@ -109,13 +126,44 @@
     const shareText = (t, v) => (t === 'percent' ? `${Number(v)}%` : t === 'fixed' ? `${money(v)} ج` : '');
 
     function show(tab) {
-      for (const [id, panel] of [['tabStmt', 'stmtPanel'], ['tabShares', 'sharesPanel'], ['tabAll', 'allPanel']]) {
+      for (const [id, panel] of [['tabStmt', 'stmtPanel'], ['tabShares', 'sharesPanel'], ['tabAll', 'allPanel'], ['tabCost', 'costPanel']]) {
         $(id).setAttribute('aria-selected', String(id === tab)); $(panel).hidden = id !== tab;
       }
       if (tab === 'tabShares') loadShares();
       if (tab === 'tabAll') loadAll();
+      if (tab === 'tabCost') loadCosts().catch((e) => msg(e.message, true));
     }
-    for (const id of ['tabStmt', 'tabShares', 'tabAll']) $(id).addEventListener('click', () => show(id));
+
+    async function loadCosts() {
+      const q = encodeURIComponent($('costQ').value.trim());
+      const [providers, items] = await Promise.all([api('/external-costs/providers'),
+        api(`/external-costs/items?all=1&pending=${$('costPending').checked ? 1 : 0}&q=${q}`)]);
+      $('provRows').innerHTML = providers.map((p) => html`<tr><td>${p.name}</td><td class="num">${money(p.due)}</td><td class="num">${money(p.paid)}</td><td class="num">${money(p.remaining)}</td></tr>`).join('');
+      $('costRows').innerHTML = items.map((r) => html`<tr><td>${r.invoiceNumber}</td><td>${r.patientName}</td><td>${r.description}</td>
+        <td>${r.needsProvider ? 'بانتظار التحديد' : r.providerName || ''}</td><td class="num">${r.cost != null ? money(r.cost) : ''}</td>
+        <td>${r.doctorWaived ? 'متنازل' : r.doctorName || ''}</td><td class="num">${r.doctorShare != null ? money(r.doctorShare) : ''}</td>
+        <td class="noprint"><button class="btn" data-item="${r.itemId}">تعديل</button></td></tr>`).join('');
+      $('costRows').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => editItem(items.find((x) => x.itemId === Number(b.dataset.item)))));
+    }
+    async function editItem(r) {
+      const vals = await HospitalEdit.ask({ title: `${r.description} · ${r.invoiceNumber}`, saveLabel: 'حفظ',
+        fields: [
+          { name: 'provider', label: 'المورد', type: 'select', value: r.providerId || '', options: [['', 'بدون تغيير'], ...r.options.map((o) => [o.providerId, `${o.name} · ${money(o.cost)}`])] },
+          { name: 'cost', label: 'تكلفة هذا البند (ج.م)', type: 'number', step: '0.01', min: 0, value: r.cost ?? '' },
+          { name: 'type', label: 'نصيب الطبيب لهذا البند', type: 'select', value: '', options: [['', 'بدون تغيير'], ['percent', 'نسبة %'], ['fixed', 'مبلغ ثابت']] },
+          { name: 'value', label: 'قيمة النصيب', type: 'number', step: '0.01', min: 0, value: '' },
+          HospitalEdit.reasonField('السبب')] });
+      if (!vals) return;
+      const body = { reason: vals.reason };
+      if (vals.provider) body.providerId = Number(vals.provider);
+      if (vals.cost !== '' && Number(vals.cost) !== Number(r.cost)) body.cost = String(vals.cost);
+      if (vals.type) { body.shareType = vals.type; body.shareValue = Number(vals.value || 0); }
+      try { await api(`/external-costs/items/${r.itemId}`, body, { method: 'PUT' }); msg('تم تعديل البند'); await loadCosts(); }
+      catch (e) { msg(e.message, true); }
+    }
+    $('costQ').addEventListener('input', () => loadCosts().catch(() => {}));
+    $('costPending').addEventListener('change', () => loadCosts().catch(() => {}));
+    for (const id of ['tabStmt', 'tabShares', 'tabAll', 'tabCost']) $(id).addEventListener('click', () => show(id));
 
     async function loadDoctors() {
       const docs = await api('/doctor-statement/doctors');
