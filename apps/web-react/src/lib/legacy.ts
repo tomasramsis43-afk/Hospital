@@ -116,3 +116,15 @@ export function print(name: string, ...args: unknown[]): unknown {
   if (!fn) throw new Error(`print.js has no ${name}`);
   return fn(...args);
 }
+
+/** The shared "reason" field for edit dialogs (same as HospitalEdit.reasonField). */
+export const reasonField = (label = 'السبب'): EditField => ({ name: 'reason', label, type: 'textarea', required: true, maxLength: 500 });
+
+/** Downloads rows as a UTF-8 CSV that Excel opens with Arabic intact. */
+export function downloadCsv(filename: string, rows: unknown[][]) {
+  const cell = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const blob = new Blob(['﻿' + rows.map((r) => r.map(cell).join(',')).join('\n')], { type: 'text/csv;charset=utf-8' });
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: filename });
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
