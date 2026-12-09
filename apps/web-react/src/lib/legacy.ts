@@ -60,6 +60,7 @@ export const hasRole = (...roles: string[]): boolean => {
 };
 const i18nObj = (): Window['i18n'] => { try { return legacy<Window['i18n']>('i18n'); } catch { return undefined; } };
 export const lang = (): 'ar' | 'en' => i18nObj()?.lang || (document.documentElement.lang === 'en' ? 'en' : 'ar');
+export const tx = (text: string): string => i18nObj()?.tx(text) ?? text;
 export const newKey = (): string => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}${Math.random().toString(16).slice(2)}`).replace(/[^A-Za-z0-9_-]/g, '');
 
 /** Wires a public page's language button (once per element). */
