@@ -1,0 +1,6 @@
+.page-header-row { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-4); }
+.flow-chart { align-items: stretch; gap: 10px; }
+.flow-col { flex: 1; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.flow-track { height: 170px; display: flex; align-items: flex-end; }
+.flow-track .chart-bar { flex: none; width: 100%; min-height: 4px; }
+.flow-label { text-align: center; font-size: .75rem; color: var(--color-text-muted); }
