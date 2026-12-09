@@ -9,11 +9,10 @@
   <link rel="stylesheet" href="../../assets/css/dashboard.css" />
   <link rel="stylesheet" href="../../assets/css/forms.css" />
   <style>
-    .doctor-grid { display: grid; grid-template-columns: 320px 1fr; gap: var(--space-5); align-items: start; }
+    .doctor-grid { --ld-list: 320px; gap: var(--space-5); }
     .panel { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--card-radius); box-shadow: var(--card-shadow); padding: var(--space-5); margin-bottom: var(--space-4); }
     .panel-title { font-size: 1rem; font-weight: 700; margin-bottom: var(--space-3); padding-bottom: var(--space-3); border-bottom: 1px solid var(--color-border); display: flex; justify-content: space-between; align-items: center; gap: 8px; }
     .visit-row { padding: 10px 8px; border-bottom: 1px solid var(--color-border); cursor: pointer; border-radius: 8px; }
-    .visit-row:hover, .visit-row.active { background: var(--color-bg); }
     .visit-row .name { font-weight: 700; }
     .visit-row .meta { color: var(--color-text-muted); font-size: 0.8rem; }
     .field { margin-bottom: 10px; }
@@ -39,7 +38,7 @@
     .order { display: flex; justify-content: space-between; gap: 10px; align-items: center; border-bottom: 1px solid var(--color-border); padding: 8px 0; }
     .order .items { font-size: 0.9rem; }
     .mini { padding: 4px 10px; font-size: 0.78rem; border-radius: 8px; border: 1px solid var(--color-border); background: var(--color-surface); cursor: pointer; }
-    @media (max-width: 900px) { .doctor-grid { grid-template-columns: 1fr; } .row2 { grid-template-columns: 1fr; } }
+    @media (max-width: 900px) { .row2 { grid-template-columns: 1fr; } }
     #criticalPanel { border-color: var(--color-danger); color: var(--color-danger); margin-bottom: var(--space-4); }
     .rx-lines { display: flex; flex-direction: column; gap: 10px; }
     .rx-line { display: grid; grid-template-columns: minmax(180px, 2fr) minmax(140px, 1.4fr) repeat(4, minmax(70px, .7fr)) minmax(90px, .9fr) auto; gap: 8px; align-items: end;
@@ -68,7 +67,7 @@
       <div class="page-content">
         <p class="message" id="message" role="status"></p>
         <section class="panel" id="criticalPanel" role="alert" hidden></section>
-        <div class="doctor-grid">
+        <div class="ld doctor-grid">
           <section class="panel">
             <div class="panel-title"><span>قائمة الانتظار</span>
               <span style="display:flex;gap:6px">
@@ -177,6 +176,7 @@
   </div>
 
   <script src="../../assets/js/i18n.js"></script>
+  <script src="../../assets/js/ui.js"></script>
   <script src="../../assets/js/api.js"></script>
   <script src="../../assets/js/live.js"></script><script src="../../assets/js/edit-dialog.js"></script>
   <script src="../../assets/js/edit.js"></script>
@@ -236,7 +236,7 @@
         .sort((a, b) => rank(a) - rank(b) || (a.queueNumber || 0) - (b.queueNumber || 0));
       const box = $('visitList');
       box.replaceChildren(...(list.length ? list.map((v) => {
-        const row = el('div', 'visit-row');
+        const row = el('div', 'visit-row ld-row stack');
         if (current?.visit?.id === v.id) row.classList.add('active');
         row.append(el('div', 'name', v.patientName || `مريض #${v.patientId}`));
         const q = v.queueStatus === 'waiting' ? 'بانتظار' : v.queueStatus === 'called' ? 'تم النداء' : (v.queueStatus || '');
@@ -245,6 +245,7 @@
         row.addEventListener('click', () => run(null, () => openEncounter(v.id)));
         return row;
       }) : [el('div', 'muted', 'لا توجد زيارات مفتوحة — بعد تحصيل فاتورة الكشف يظهر المريض هنا')]));
+      ui.listNav(box, { from: $('visitFilter') });
     }
 
     async function openEncounter(visitId) {

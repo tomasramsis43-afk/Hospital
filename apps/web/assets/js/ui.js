@@ -100,12 +100,68 @@
     return Boolean(first);
   }
 
+  /**
+   * Keyboard access for a list-and-details work list. Call after every render of `box`.
+   * Rows are its `.ld-row` children; the open one carries `.active`. Arrow keys, Home and End
+   * move between rows, Enter or Space opens the focused row (its own click handler runs).
+   * opts.from: a search input; ArrowDown in it moves into the list.
+   */
+  function listNav(box, opts = {}) {
+    if (!box) return;
+    const rows = [...box.querySelectorAll('.ld-row')];
+    box.setAttribute('role', 'listbox');
+    const current = rows.find((r) => r.classList.contains('active')) || rows[0];
+    for (const row of rows) {
+      row.setAttribute('role', 'option');
+      row.setAttribute('aria-selected', row.classList.contains('active') ? 'true' : 'false');
+      row.tabIndex = row === current ? 0 : -1;
+    }
+    if (box.dataset.listNav) return;
+    box.dataset.listNav = '1';
+    if (opts.from) {
+      opts.from.addEventListener('keydown', (e) => {
+        if (e.key !== 'ArrowDown') return;
+        const target = box.querySelector('.ld-row[tabindex="0"]');
+        if (target) { e.preventDefault(); target.focus(); }
+      });
+    }
+    box.addEventListener('click', (e) => {
+      const row = e.target.closest('.ld-row');
+      if (!row || !box.contains(row)) return;
+      for (const r of box.querySelectorAll('.ld-row')) {
+        const on = r === row;
+        r.classList.toggle('active', on);
+        r.setAttribute('aria-selected', on ? 'true' : 'false');
+        r.tabIndex = on ? 0 : -1;
+      }
+    });
+    box.addEventListener('keydown', (e) => {
+      const row = e.target.closest('.ld-row');
+      if (!row || !box.contains(row)) return;
+      const all = [...box.querySelectorAll('.ld-row')];
+      const i = all.indexOf(row);
+      let next = null;
+      if (e.key === 'ArrowDown') next = all[i + 1];
+      else if (e.key === 'ArrowUp') next = all[i - 1];
+      else if (e.key === 'Home') next = all[0];
+      else if (e.key === 'End') next = all[all.length - 1];
+      else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); row.click(); return; }
+      else return;
+      e.preventDefault();
+      if (!next) return;
+      row.tabIndex = -1;
+      next.tabIndex = 0;
+      next.focus();
+    });
+  }
+
   window.ui = {
     emptyState,
     confirmDialog,
     renderTable,
     setFieldError,
     clearFormErrors,
-    applyApiErrors
+    applyApiErrors,
+    listNav
   };
 })();

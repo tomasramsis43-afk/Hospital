@@ -22,7 +22,6 @@
     #shiftBox details { margin-top: var(--space-3); border-top: 1px solid var(--color-border); padding-top: var(--space-2); }
     summary { cursor: pointer; color: var(--color-accent); font-size: 0.88rem; padding: 4px 0; }
     .shift-more { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); column-gap: var(--space-8); margin-top: var(--space-2); }
-    .cashier-grid { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: var(--space-4); align-items: start; }
     .list-col { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
     .inbox-tools { display: flex; gap: var(--space-2); margin-bottom: var(--space-2); }
     .inbox-tools select, #invoiceSearch { flex: 1; min-width: 0; width: 100%; }
@@ -30,9 +29,6 @@
     .inbox-tools select, #invoiceSearch, #payFields input, #payFields select, #cbWindow input:not([type="file"]), #cbWindow select { min-height: 36px; padding-inline: 10px; border: 1px solid var(--color-border-strong); border-radius: 8px; font: inherit; color: inherit; }
     #invoicesList { max-height: calc(100vh - 360px); min-height: 220px; overflow-y: auto; }
     .invoice-row { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); padding: var(--space-3); border-bottom: 1px solid var(--color-border); border-radius: 8px; cursor: pointer; }
-    .invoice-row:hover { background: var(--glass-tint); }
-    .invoice-row.active { background: var(--color-accent-soft); }
-    .invoice-row:focus-visible { outline: 3px solid rgba(10, 99, 209, 0.45); outline-offset: -3px; }
     #cancelList .invoice-row { flex-wrap: wrap; cursor: default; }
     .late { color: var(--color-danger); }
     .amount { font-weight: 800; font-size: 1.05rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -42,7 +38,6 @@
     .status-returned { background: var(--color-danger-soft); color: var(--color-danger); }
     .status-paid { background: var(--color-success-soft); color: var(--color-success); }
     .status-voided { background: var(--glass-field); color: var(--color-text-muted); }
-    .detail-col { position: sticky; top: var(--space-4); }
     .invoice-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 340px); gap: var(--space-6); align-items: start; }
     .patient-name { margin: 0; font-size: 1.35rem; }
     .lines { margin: var(--space-4) 0; border-top: 1px solid var(--color-border); }
@@ -59,13 +54,13 @@
     .chips .btn { padding: 4px 12px; min-height: 32px; }
     #approvePayBtn, #payBtn, #waitingReceiptBtn { width: 100%; min-height: 46px; font-size: 1rem; justify-content: center; }
     .invoice-extra { margin-top: var(--space-5); border-top: 1px solid var(--color-border); padding-top: var(--space-3); }
-    .detail-empty { display: none; text-align: center; padding: var(--space-10) var(--space-5); color: var(--color-text-muted); }
+    .detail-empty { display: none; }
     #invoicePanel[hidden] ~ .detail-empty { display: block; }
     .drawer-warning { color: var(--color-warning); font-weight: 700; margin: var(--space-3) 0 0; }
     #cbWindow { display: none; position: fixed; inset: 0; z-index: 1000; background: rgba(0, 0, 0, .45); overflow: auto; padding: 24px 12px; }
     .cb-box { max-width: 520px; margin: auto; background: var(--color-surface); border-radius: var(--card-radius); padding: 8px; }
     @media (max-width: 1100px) { .invoice-body { grid-template-columns: 1fr; } .pay-box { border: 0; padding: 0; } }
-    @media (max-width: 800px) { .cashier-grid { grid-template-columns: 1fr; } .detail-col { position: static; } #invoicesList { max-height: 360px; } .shift-actions { margin: 0; } }
+    @media (max-width: 900px) { #invoicesList { max-height: 360px; } .shift-actions { margin: 0; } }
   </style>
   <link rel="stylesheet" href="../../assets/css/theme.css" />
   <link rel="stylesheet" href="../../assets/css/shell.css" />
@@ -86,7 +81,7 @@
           <div id="shiftBox"></div>
           <p id="drawerWarning" class="drawer-warning" role="status" hidden></p>
         </section>
-        <div class="cashier-grid">
+        <div class="ld">
           <div class="list-col">
             <section class="panel" id="cancelPanel" hidden>
               <div class="panel-title">
@@ -114,7 +109,7 @@
             </section>
           </div>
 
-          <div class="detail-col">
+          <div class="ld-detail">
             <section class="panel" id="invoicePanel" hidden>
               <div class="panel-title"><span>الفاتورة <bdi id="invoiceNumber" class="muted"></bdi></span><span id="invoiceStatus" class="status-badge"></span></div>
               <div class="invoice-body">
@@ -184,7 +179,7 @@
                 </div>
               </div>
             </section>
-            <section class="panel detail-empty">اختر فاتورة من القائمة لعرض تفاصيلها وتحصيلها.</section>
+            <section class="panel detail-empty ld-empty">اختر فاتورة من القائمة لعرض تفاصيلها وتحصيلها.</section>
           </div>
         </div>
             <section class="panel" id="cashboxPanel" hidden>
@@ -533,7 +528,7 @@
         || String(inv.patientId || '').includes(q));
       const rows = list.map((inv) => {
         const row = document.createElement('div');
-        row.className = 'invoice-row';
+        row.className = 'invoice-row ld-row';
         if (selected?.id === inv.id) row.classList.add('active');
         const info = document.createElement('div');
         const title = document.createElement('div');
@@ -558,10 +553,7 @@
         badge.textContent = statusLabel(inv.status);
         right.append(amount, badge);
         row.append(info, right);
-        row.tabIndex = 0;
-        row.setAttribute('role', 'button');
-        row.addEventListener('click', () => openInvoice(inv.id));
-        row.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openInvoice(inv.id); } });
+        row.addEventListener('click', () => run(null, () => openInvoice(inv.id)));
         return row;
       });
       if (!rows.length) {
@@ -571,6 +563,7 @@
         });
       } else {
         $('invoicesList').replaceChildren(...rows);
+        ui.listNav($('invoicesList'), { from: $('invoiceSearch') });
       }
     }
 

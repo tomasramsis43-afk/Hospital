@@ -9,11 +9,11 @@
   <link rel="stylesheet" href="../../assets/css/dashboard.css" />
   <link rel="stylesheet" href="../../assets/css/forms.css" />
   <style>
-    .lab-grid { display: grid; grid-template-columns: 350px 1fr; gap: var(--space-5); align-items: start; }
+    .lab-grid { --ld-list: 350px; gap: var(--space-5); }
     .panel { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--card-radius); box-shadow: var(--card-shadow); padding: var(--space-5); margin-bottom: var(--space-4); }
     .panel-title { font-size: 1rem; font-weight: 700; margin-bottom: var(--space-3); padding-bottom: var(--space-3); border-bottom: 1px solid var(--color-border); display: flex; justify-content: space-between; align-items: center; gap: 8px; }
     .order-row { padding: 10px 8px; border-bottom: 1px solid var(--color-border); cursor: pointer; border-radius: 8px; }
-    .order-row:hover, .order-row.active { background: var(--color-bg); }
+    .order-row:not(.active):hover { background: var(--color-surface-soft); }
     .order-row .name { font-weight: 700; }
     .order-row .meta { color: var(--color-text-muted); font-size: 0.8rem; }
     .field { margin-bottom: 10px; }
@@ -62,7 +62,7 @@
     .trend-chart .dot { fill: var(--color-accent); }
     .trend-chart .dot.out { fill: var(--color-danger); }
     @media (max-width: 900px) { .hist-filters { grid-template-columns: 1fr 1fr; } }
-    @media (max-width: 900px) { .lab-grid { grid-template-columns: 1fr; } .test-row { grid-template-columns: 1fr 1fr; } }
+    @media (max-width: 900px) { .test-row { grid-template-columns: 1fr 1fr; } }
   </style>
   <link rel="stylesheet" href="../../assets/css/theme.css" />
   <link rel="stylesheet" href="../../assets/css/shell.css" />
@@ -77,7 +77,7 @@
           <button class="btn" id="catalogNew" type="button">دليل التحاليل</button>
           <button class="btn" id="panelNew" type="button">الباقات</button>
         </div>
-        <div class="lab-grid">
+        <div class="ld lab-grid">
           <div>
             <section class="panel">
               <div class="panel-title"><span>طلبات المعمل</span><button class="mini" id="refresh" type="button">تحديث</button></div>
@@ -155,6 +155,7 @@
   </div>
 
   <script src="../../assets/js/i18n.js"></script>
+  <script src="../../assets/js/ui.js"></script>
   <script src="../../assets/js/api.js"></script>
   <script src="../../assets/js/live.js"></script>
   <script src="../../assets/js/print.js"></script>
@@ -367,7 +368,7 @@
     function renderOrders() {
       const box = $('orderList');
       box.replaceChildren(...(orders.length ? orders.map((o) => {
-        const row = el('div', 'order-row');
+        const row = el('div', 'order-row ld-row stack');
         if (selected?.id === o.id) row.classList.add('active');
         row.append(el('div', 'name', `${o.patientName || ''} · ${o.mrn || ''}`));
         const names = (o.items || []).map((i) => i.name).filter(Boolean).join('، ');
@@ -377,6 +378,7 @@
         row.addEventListener('click', () => run(null, () => selectOrder(o)));
         return row;
       }) : [el('div', 'muted', 'لا توجد طلبات مدفوعة — بعد تحصيل فاتورة تحاليل من الخزنة تظهر هنا بانتظار المعمل')]));
+      ui.listNav(box);
     }
 
     function renderSamples() {
