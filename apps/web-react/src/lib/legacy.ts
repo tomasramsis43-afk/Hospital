@@ -128,9 +128,14 @@ export const reasonField = (label = 'السبب'): EditField => ({ name: 'reason
 
 /** Downloads rows as a UTF-8 CSV that Excel opens with Arabic intact. */
 export function downloadCsv(filename: string, rows: unknown[][]) {
-  const cell = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const blob = new Blob(['﻿' + rows.map((r) => r.map(cell).join(',')).join('\n')], { type: 'text/csv;charset=utf-8' });
+  const cell = (v: unknown) => {
+    const text = String(v ?? '');
+    // A leading = + - @ would run as a formula in Excel; numbers are left alone.
+    const safe = typeof v === 'string' && /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+    return `"${safe.replace(/"/g, '""')}"`;
+  };
+  const blob = new Blob(['﻿' + rows.map((r) => r.map(cell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
   const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: filename });
   a.click();
-  URL.revokeObjectURL(a.href);
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
