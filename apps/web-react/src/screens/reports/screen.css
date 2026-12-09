@@ -1,0 +1,2 @@
+.subtotal td { font-weight: 700; background: var(--color-surface-soft); }
+.grand-total td { font-weight: 800; border-block-start: 2px solid var(--color-border-strong, var(--color-border)); }

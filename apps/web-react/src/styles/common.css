@@ -27,3 +27,11 @@
 .panel + .panel, .stat-grid + .panel { margin-block-start: var(--space-4); }
 
 .public-root { display: contents; }
+.stat.warn b, .text-danger { color: var(--color-danger); }
+form .field-row { margin-block-end: var(--space-3); }
+.patient-picker { position: relative; }
+.picker-list { position: absolute; inset-inline: 0; top: 100%; z-index: 20; margin: 4px 0 0; padding: 4px; list-style: none; max-height: 280px; overflow-y: auto;
+  background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 10px; box-shadow: var(--card-shadow); }
+.picker-list li { display: flex; gap: 10px; align-items: baseline; padding: 8px 10px; border-radius: 8px; cursor: pointer; }
+.picker-list li span { color: var(--color-text-muted); font-size: .85rem; }
+.picker-list li[aria-selected="true"] { background: var(--color-accent-soft); }
