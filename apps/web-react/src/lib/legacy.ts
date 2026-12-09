@@ -24,7 +24,7 @@ declare global {
     toast?: { success(m: string): void; error(m: string): void; info(m: string): void; warning(m: string): void };
     live?: { on(topics: string | string[], fn: (event?: unknown) => void): unknown; off(topics: string | string[], fn: (event?: unknown) => void): void };
     HospitalEdit?: {
-      ask(opts: { title: string; saveLabel?: string; fields: EditField[] }): Promise<Record<string, string> | null>;
+      ask(opts: { title: string; saveLabel?: string; message?: string; fields: EditField[] }): Promise<Record<string, string> | null>;
       open(opts: { title: string; fields: EditField[]; saveLabel?: string; onSave(values: Record<string, string>): Promise<unknown> | unknown }): Promise<unknown>;
       confirm(opts: { title: string; message: string; confirmLabel?: string }): Promise<boolean>;
       notice(opts: { title: string; message: string }): Promise<void>;
@@ -124,6 +124,8 @@ export function print(name: string, ...args: unknown[]): unknown {
 }
 
 /** The shared "reason" field for edit dialogs (same as HospitalEdit.reasonField). */
+/** The shared money field for edit dialogs (same as HospitalEdit.amountField); its value comes back as `amount`. */
+export const amountField = (label: string, value?: string): EditField => ({ name: 'amount', label, type: 'number', step: '0.01', min: 0, required: true, value });
 export const reasonField = (label = 'السبب'): EditField => ({ name: 'reason', label, type: 'textarea', required: true, maxLength: 500 });
 
 /** Downloads rows as a UTF-8 CSV that Excel opens with Arabic intact. */

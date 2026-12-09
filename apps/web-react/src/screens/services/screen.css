@@ -1,0 +1,26 @@
+.services-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: var(--space-6); align-items: start; }
+.services-layout .stack { display: grid; gap: var(--space-5); }
+.services-layout .check { display: flex; gap: 8px; align-items: center; }
+.services-layout .check input { inline-size: auto; }
+.services-layout .exception { align-items: center; justify-content: space-between; padding-block: 4px; }
+.services-table { inline-size: 100%; border-collapse: collapse; }
+.services-table th, .services-table td { padding: 12px 14px; border-block-end: 1px solid var(--color-border); text-align: start; font-size: .92rem; }
+.services-table th { font-weight: 700; color: var(--color-text-muted); font-size: .78rem; position: sticky; inset-block-start: 0; background: var(--color-surface); }
+.services-table tr:hover td { background: var(--color-surface-soft); }
+.services-table td.spec-unmatched { color: var(--color-warning); background: var(--color-warning-soft); font-weight: 600; }
+.services-layout .groups { display: flex; flex-direction: column; gap: var(--space-4); }
+.price-group { border: 1px solid var(--color-border); border-radius: var(--radius-md); overflow: hidden; }
+.price-group h3 { display: flex; justify-content: space-between; align-items: center; margin: 0; padding: 10px 14px; font-size: 1rem; background: var(--color-surface-soft); border-block-end: 1px solid var(--color-border); }
+.price-group h3 small { font-weight: 700; color: var(--color-text-muted); }
+.price-group .scroll-box { overflow: auto; max-block-size: 360px; }
+.service-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin: 12px 0; }
+.service-filters .field { margin: 0; min-inline-size: 135px; flex: 1 1 140px; }
+.service-filters .field.search { flex: 2 1 240px; }
+.service-filter-meta { min-block-size: 1.2em; margin: 0 0 8px; color: var(--color-text-muted); font-size: .85rem; }
+.price-cell { font-weight: 700; color: var(--color-accent); white-space: nowrap; }
+.price-cell label { display: flex; gap: 6px; align-items: center; font-weight: 400; }
+.price-cell .muted { font-weight: 400; }
+.services-layout .row-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.services-layout .row-actions .btn { padding: 6px 12px; font-size: .8rem; }
+.services-layout .center { text-align: center; }
+@media (max-width: 960px) { .services-layout { grid-template-columns: 1fr; } }
