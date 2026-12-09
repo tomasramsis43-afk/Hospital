@@ -1,6 +1,7 @@
 (() => {
   if (!session.token) return session.logout();
   const navSrc = document.currentScript && document.currentScript.src;
+  if (navSrc) document.head.append(Object.assign(document.createElement('script'), { src: new URL('table-tools.js', navSrc).href }));
 
   const lang = typeof i18n !== 'undefined' ? i18n.lang : 'ar';
   const tr = (ar, en) => (lang === 'en' ? en : ar);
