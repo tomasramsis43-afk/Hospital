@@ -15,6 +15,7 @@ const TOPICS = [
   [/^radiology\./, 'radiology'],
   [/^order\./, 'orders'],
   [/^surgery\./, 'surgery'],
+  [/^prescription\./, 'rx'],
   [/^pharmacy\.|^stock\./, 'stock'],
   [/^patient\./, 'patients']
 ];

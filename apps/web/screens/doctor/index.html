@@ -41,8 +41,25 @@
     .mini { padding: 4px 10px; font-size: 0.78rem; border-radius: 8px; border: 1px solid var(--color-border); background: var(--color-surface); cursor: pointer; }
     @media (max-width: 900px) { .doctor-grid { grid-template-columns: 1fr; } .row2 { grid-template-columns: 1fr; } }
     #criticalPanel { border-color: var(--color-danger); color: var(--color-danger); margin-bottom: var(--space-4); }
+    .rx-lines { display: flex; flex-direction: column; gap: 10px; }
+    .rx-line { display: grid; grid-template-columns: minmax(180px, 2fr) minmax(140px, 1.4fr) repeat(4, minmax(70px, .7fr)) minmax(90px, .9fr) auto; gap: 8px; align-items: end;
+      padding: 10px; border: 1px solid var(--color-border); border-radius: 10px; }
+    .rx-line .field { margin: 0; }
+    .rx-line .field label { font-size: 12px; }
+    .rx-line .wide { grid-column: 1 / -2; }
+    .rx-line .rx-remove { align-self: end; }
+    .rx-alerts { display: flex; flex-direction: column; gap: 6px; margin-block: 10px; }
+    .rx-alerts .flag { border-radius: 8px; padding: 8px 12px; font-size: 14px; line-height: 1.5; }
+    .rx-alerts .sev { font-weight: 700; margin-inline-end: 6px; }
+    .rx-list { margin-block-start: 16px; display: flex; flex-direction: column; gap: 10px; }
+    .rx-card { border: 1px solid var(--color-border); border-radius: 12px; padding: 12px 14px; }
+    .rx-card-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+    .rx-card ul { margin: 8px 0 0; padding-inline-start: 18px; }
+    .rx-card li { margin-block: 2px; }
+    @media (max-width: 1100px) { .rx-line { grid-template-columns: repeat(2, minmax(0, 1fr)); } .rx-line .wide { grid-column: 1 / -1; } }
   </style>
   <link rel="stylesheet" href="../../assets/css/theme.css" />
+  <link rel="stylesheet" href="../../assets/css/kit.css" />
   <link rel="stylesheet" href="../../assets/css/shell.css" />
 </head>
 <body>
@@ -110,7 +127,7 @@
               <div class="panel-title"><span>الطلبات (معمل / أشعة / إجراء)</span></div>
               <div class="row2">
                 <div class="field">
-                  <label for="orderType">النوع</label>
+                  <label for="orderType">نوع الطلب</label>
                   <select id="orderType">
                     <option value="lab">معمل</option>
                     <option value="radiology">أشعة</option>
@@ -132,10 +149,22 @@
               </div>
               <div class="actions">
                 <button class="btn" id="createOrder" type="button">إرسال الطلب</button>
-                <button class="btn" id="checkInteractions" type="button">فحص تداخل الأدوية</button>
               </div>
-              <div id="interactionResult" class="muted" style="margin-top:8px"></div>
               <div id="orderList" style="margin-top:12px"></div>
+            </section>
+
+            <section class="panel" id="rxPanel" hidden>
+              <div class="panel-title"><span>الوصفة الطبية</span><button class="btn" type="button" id="rxAdd">إضافة دواء</button></div>
+              <datalist id="rxFormulary"></datalist>
+              <div id="rxLines" class="rx-lines"></div>
+              <div id="rxAlerts" class="rx-alerts" role="status" aria-live="polite"></div>
+              <div class="field" id="rxOverrideBox" hidden>
+                <label for="rxOverride">سبب تجاوز التنبيهات الخطيرة (يُحفظ في سجل المراجعة)</label>
+                <input id="rxOverride" maxlength="500" />
+              </div>
+              <div class="field"><label for="rxNotes">ملاحظات للصيدلي</label><input id="rxNotes" maxlength="1000" /></div>
+              <div class="actions"><button class="btn btn-primary" type="button" id="rxSave">حفظ الوصفة</button></div>
+              <div id="rxList" class="rx-list"></div>
             </section>
 
             <section class="panel" id="emptyPanel">
@@ -223,8 +252,10 @@
       current = data;
       $('encounterPanel').hidden = false;
       $('ordersPanel').hidden = false;
+      $('rxPanel').hidden = !canPrescribe;
       $('emptyPanel').hidden = true;
       renderEncounter();
+      if (canPrescribe) rxReset().catch((e) => notify(e.message, true));
       await loadHistory(data.patient.id);
       renderVisits();
     }
@@ -406,23 +437,175 @@
       current = null;
       $('encounterPanel').hidden = true;
       $('ordersPanel').hidden = true;
+      $('rxPanel').hidden = true;
       $('emptyPanel').hidden = false;
       await loadVisits();
     }));
     $('visitFilter').addEventListener('input', renderVisits);
     $('saveNote').addEventListener('click', (e) => run(e.currentTarget, saveNote));
     
-    $('checkInteractions')?.addEventListener('click', () => run($('checkInteractions'), async () => {
-      const drugs = ($('orderItems').value || '').split(/[,،]/).map((s) => s.trim()).filter(Boolean);
-      if (drugs.length < 2) throw new Error('أدخل دواءين على الأقل مفصولين بفاصلة');
-      const hits = await api('/emr/drug-interactions', { drugs });
-      const box = $('interactionResult');
-      if (!hits.length) { box.textContent = 'لا تداخلات معروفة في القاعدة المحلية'; box.style.color = 'var(--color-success)'; return; }
-      box.style.color = 'var(--color-danger)';
-      box.textContent = hits.map((h) => `${h.drugA} + ${h.drugB} (${h.severity}): ${h.description}`).join(' | ');
-    }));
 
     $('createOrder').addEventListener('click', (e) => run(e.currentTarget, createOrder));
+
+    // ---------- Electronic prescription with live safety checks ----------
+    const canPrescribe = roles.some((r) => ['super_admin', 'doctor', 'medical_director'].includes(r));
+    const ROUTE_LABEL = { oral: 'بالفم', iv: 'وريدي', im: 'عضلي', sc: 'تحت الجلد', topical: 'موضعي', inhaled: 'استنشاق', rectal: 'شرجي', sublingual: 'تحت اللسان', ophthalmic: 'قطرة عين', otic: 'قطرة أذن', nasal: 'بالأنف', other: 'أخرى' };
+    const SEV = { contraindicated: ['ممنوع', 'danger'], major: ['خطير', 'danger'], moderate: ['متوسط', 'warning'], minor: ['بسيط', 'info'] };
+    const RX_STATUS = { active: ['نشطة', 'info'], partially_dispensed: ['صُرفت جزئياً', 'warning'], dispensed: ['صُرفت', 'success'], cancelled: ['ملغاة', 'danger'], completed: ['منتهية', ''] };
+    let rxFormularyCache = new Map();
+    let rxCheckTimer = null;
+    let rxLastAlerts = [];
+
+    function rxLine(data = {}) {
+      const row = document.createElement('div');
+      row.className = 'rx-line';
+      row.innerHTML = html`
+        <div class="field"><label>الدواء</label><input data-k="drugName" list="rxFormulary" maxlength="200" autocomplete="off" value="${data.drugName || ''}" /></div>
+        <div class="field"><label>الاسم العلمي</label><input data-k="genericName" maxlength="200" value="${data.genericName || ''}" placeholder="مثال: amoxicillin" /></div>
+        <div class="field"><label>التركيز (مجم)</label><input data-k="strengthMg" type="number" min="0" step="0.01" inputmode="decimal" /></div>
+        <div class="field"><label>مرات / يوم</label><input data-k="timesPerDay" type="number" min="0.25" max="24" step="0.25" /></div>
+        <div class="field"><label>المدة (يوم)</label><input data-k="durationDays" type="number" min="1" max="365" step="1" /></div>
+        <div class="field"><label>الكمية</label><input data-k="quantity" type="number" min="1" step="1" /></div>
+        <div class="field"><label>طريقة الإعطاء</label><select data-k="route">${raw(Object.entries(ROUTE_LABEL).map(([v, t]) => html`<option value="${v}">${t}</option>`).join(''))}</select></div>
+        <button class="btn btn-ghost rx-remove" type="button" aria-label="حذف الدواء">حذف</button>
+        <div class="field wide"><label>تعليمات للمريض</label><input data-k="instructions" maxlength="300" placeholder="بعد الأكل" /></div>`;
+      const get = (k) => row.querySelector(`[data-k="${k}"]`);
+      let qtyTouched = false;
+      get('quantity').addEventListener('input', () => { qtyTouched = true; });
+      const autoQty = () => {
+        const t = Number(get('timesPerDay').value); const d = Number(get('durationDays').value);
+        if (!qtyTouched && t > 0 && d > 0) get('quantity').value = Math.ceil(t * d);
+      };
+      get('timesPerDay').addEventListener('input', autoQty);
+      get('durationDays').addEventListener('input', autoQty);
+      get('drugName').addEventListener('input', () => {
+        const v = get('drugName').value.trim();
+        const hit = rxFormularyCache.get(v);
+        if (hit) { row.dataset.itemId = hit.itemId; if (!get('genericName').value) get('genericName').value = hit.genericName || ''; }
+        else delete row.dataset.itemId;
+        rxLookup(v);
+      });
+      row.querySelector('.rx-remove').addEventListener('click', () => { row.remove(); if (!$('rxLines').children.length) $('rxLines').append(rxLine()); rxScheduleCheck(); });
+      row.addEventListener('input', rxScheduleCheck);
+      row.addEventListener('change', rxScheduleCheck);
+      return row;
+    }
+    let rxLookupTimer = null;
+    function rxLookup(q) {
+      clearTimeout(rxLookupTimer);
+      if (q.length < 2) return;
+      rxLookupTimer = setTimeout(async () => {
+        const list = await api('/prescriptions/formulary?q=' + encodeURIComponent(q)).catch(() => []);
+        for (const d of list) rxFormularyCache.set(d.name, d);
+        $('rxFormulary').replaceChildren(...list.map((d) => Object.assign(document.createElement('option'), {
+          value: d.name, label: [d.genericName, d.inStock ? 'متوفر' : 'غير متوفر بالصيدلية'].filter(Boolean).join(' · ')
+        })));
+      }, 250);
+    }
+    function rxItems() {
+      return [...$('rxLines').children].map((row) => {
+        const v = (k) => row.querySelector(`[data-k="${k}"]`).value.trim();
+        return {
+          itemId: row.dataset.itemId ? Number(row.dataset.itemId) : undefined,
+          drugName: v('drugName'), genericName: v('genericName') || undefined,
+          strengthMg: v('strengthMg') || undefined, timesPerDay: v('timesPerDay') || undefined,
+          durationDays: v('durationDays') || undefined, quantity: v('quantity') || undefined,
+          route: v('route'), instructions: v('instructions') || undefined
+        };
+      }).filter((i) => i.drugName);
+    }
+    function rxRenderAlerts(alerts) {
+      rxLastAlerts = alerts || [];
+      $('rxAlerts').replaceChildren(...rxLastAlerts.map((a) => {
+        const [label, cls] = SEV[a.severity] || [a.severity, 'info'];
+        const el = document.createElement('div');
+        el.className = `flag ${cls}`;
+        el.innerHTML = html`<span class="sev">${label}</span><span>${a.message}</span>`;
+        return el;
+      }));
+      $('rxOverrideBox').hidden = !rxLastAlerts.some((a) => a.severity === 'contraindicated' || a.severity === 'major');
+    }
+    function rxScheduleCheck() {
+      clearTimeout(rxCheckTimer);
+      rxCheckTimer = setTimeout(async () => {
+        const items = rxItems();
+        if (!items.length || !current?.patient?.id) return rxRenderAlerts([]);
+        try { rxRenderAlerts(await api('/prescriptions/check', { patientId: current.patient.id, items })); } catch (_) { /* a half-typed line is checked again on the next change */ }
+      }, 500);
+    }
+    async function rxReset() {
+      $('rxLines').replaceChildren(rxLine());
+      $('rxOverride').value = '';
+      $('rxNotes').value = '';
+      rxRenderAlerts([]);
+      await rxLoadList();
+    }
+    async function rxLoadList() {
+      if (!current?.patient?.id) return;
+      const list = await api(`/prescriptions?patientId=${current.patient.id}&limit=10`);
+      $('rxList').replaceChildren(...list.map((rx) => {
+        const card = document.createElement('div');
+        card.className = 'rx-card';
+        const [st, cls] = RX_STATUS[rx.status] || [rx.status, ''];
+        card.innerHTML = html`
+          <div class="rx-card-head">
+            <div><strong><bdi>${rx.rxNumber}</bdi></strong> <span class="muted">${new Date(rx.createdAt).toLocaleString('ar-EG-u-nu-latn')} · ${rx.prescriberName || ''}</span></div>
+            <div><span class="flag ${cls}">${st}</span>${raw(rx.alerts.length ? html` <span class="flag warning">${rx.alerts.length} تنبيه</span>` : '')}</div>
+          </div>
+          <ul>${raw(rx.items.map((i) => html`<li><bdi translate="no">${i.drugName}</bdi>${rxDose(i)}</li>`).join(''))}</ul>
+          <div class="actions" style="margin-top:8px">
+            <button class="btn" type="button" data-act="print">طباعة</button>
+            ${raw(rx.status === 'active' ? '<button class="btn btn-ghost" type="button" data-act="cancel">إلغاء</button>' : '')}
+          </div>`;
+        card.querySelector('[data-act="print"]').addEventListener('click', () => rxPrint(rx));
+        card.querySelector('[data-act="cancel"]')?.addEventListener('click', (e) => run(e.currentTarget, async () => {
+          const reason = prompt('سبب إلغاء الوصفة');
+          if (!reason) return;
+          await api(`/prescriptions/${rx.id}/cancel`, { reason });
+          notify('تم إلغاء الوصفة');
+          await rxLoadList();
+        }));
+        return card;
+      }));
+    }
+    function rxDose(i) {
+      const en = i18n.lang === 'en';
+      return [
+        i.strengthMg ? `${i.strengthMg} ${en ? 'mg' : 'مجم'}` : i.doseText,
+        i.timesPerDay ? (en ? `${i.timesPerDay}× a day` : `${i.timesPerDay} مرات يومياً`) : '',
+        i.durationDays ? (en ? `${i.durationDays} days` : `${i.durationDays} يوم`) : ''
+      ].filter(Boolean).map((x) => ' · ' + x).join('');
+    }
+    function rxPrint(rx) {
+      const esc = HospitalPrint.esc;
+      const rows = rx.items.map((i) => `<tr><td>${esc(i.drugName)}${i.genericName ? `<div class="sub">${esc(i.genericName)}</div>` : ''}</td>
+        <td>${i.strengthMg ? esc(i.strengthMg) + ' مجم' : esc(i.doseText || '')}</td><td>${esc(ROUTE_LABEL[i.route] || i.route)}</td>
+        <td>${i.timesPerDay ? esc(i.timesPerDay) + ' مرات يومياً' : ''}</td><td>${i.durationDays ? esc(i.durationDays) + ' يوم' : ''}</td>
+        <td>${esc(i.quantity)}</td><td>${esc(i.instructions || '')}</td></tr>`).join('');
+      HospitalPrint.openPrintWindow(rx.rxNumber, `
+        <div class="head"><div><div class="brand">وصفة طبية</div><div class="sub">${esc(rx.rxNumber)}</div></div>
+          <div class="meta">${esc(new Date(rx.createdAt).toLocaleString('ar-EG-u-nu-latn'))}<br>${esc(rx.prescriberName || '')}</div></div>
+        <p><strong>${esc(rx.patientName)}</strong> · ${esc(rx.mrn || '')}${rx.allergies.length ? ` · <strong>حساسية: ${esc(rx.allergies.join('، '))}</strong>` : ''}</p>
+        <table><thead><tr><th>الدواء</th><th>الجرعة</th><th>الطريقة</th><th>المرات</th><th>المدة</th><th>الكمية</th><th>تعليمات</th></tr></thead><tbody>${rows}</tbody></table>
+        ${rx.notes ? `<p>${esc(rx.notes)}</p>` : ''}
+        <div class="foot">توقيع الطبيب: ____________________</div>`);
+    }
+    $('rxAdd').addEventListener('click', () => { const row = rxLine(); $('rxLines').append(row); row.querySelector('input').focus(); });
+    $('rxSave').addEventListener('click', (e) => run(e.currentTarget, async () => {
+      const items = rxItems();
+      if (!items.length) throw new Error('أضف دواءً واحدًا على الأقل');
+      try {
+        const rx = await api('/prescriptions', {
+          patientId: current.patient.id, visitId: current.visit.id, items,
+          notes: $('rxNotes').value.trim() || undefined, overrideReason: $('rxOverride').value.trim() || undefined
+        });
+        notify(`تم حفظ الوصفة ${rx.rxNumber}`);
+        await rxReset();
+      } catch (err) {
+        if (err.details?.alerts) { rxRenderAlerts(err.details.alerts); $('rxOverride').focus(); }
+        throw err;
+      }
+    }));
 
     if (!canWrite) $('saveNote').disabled = true;
     if (!canOrder) $('createOrder').disabled = true;

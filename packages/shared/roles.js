@@ -87,6 +87,10 @@ const Permissions = {
   'order:create': 'طلب تحليل/أشعة',
   'lab:result': 'إدخال نتائج معمل',
   'radiology:report': 'كتابة تقرير أشعة',
+  'rx:prescribe': 'كتابة الوصفات الإلكترونية',
+  'rx:read': 'عرض الوصفات',
+  'rx:dispense': 'صرف الوصفات في الصيدلية',
+  'mar:administer': 'تسجيل إعطاء الأدوية للمريض',
 
   // Inpatient
   'bed:read': 'عرض الأسرّة',
@@ -181,6 +185,7 @@ const RolePermissions = {
     'procurement:request', 'procurement:approve', 'procurement:order', 'procurement:receive', 'procurement:inspect', 'procurement:return', 'supplier_invoice:read', 'supplier_invoice:approve', 'supplier_payment:request', 'supplier_payment:approve', 'supplier_report:read', 'supplier_report:export', 'report:schedule', 'report:download_all'
   ],
   [Roles.MEDICAL_DIRECTOR]: [
+    'rx:prescribe', 'rx:read',
     'surgery:read', 'surgery:schedule', 'surgery:checklist', 'surgery:manage', 'cssd:read',
     'patient:read', 'visit:read', 'emr:read', 'emr:write', 'order:create',
     'bed:read', 'bed:manage', 'admission:create', 'admission:read', 'admission:discharge',
@@ -230,12 +235,14 @@ const RolePermissions = {
     'schedule:override', 'schedule:cover_today'
   ],
   [Roles.DOCTOR]: [
+    'rx:prescribe', 'rx:read',
     'surgery:read', 'surgery:schedule', 'surgery:checklist', 'surgery:manage', 'cssd:read',
     'patient:read', 'visit:read', 'emr:read', 'emr:write', 'order:create', 'appointment:read',
     'bed:read', 'admission:create', 'admission:read', 'admission:discharge', 'nursing:read',
     'er:read', 'er:create', 'er:triage', 'er:manage'
   ],
   [Roles.NURSE]: [
+    'rx:read', 'mar:administer',
     'surgery:read', 'surgery:checklist', 'cssd:read', 'cssd:sterilize',
     'patient:create', 'patient:read', 'visit:read', 'emr:read',
     'bed:read', 'bed:manage', 'admission:read', 'nursing:read', 'nursing:write',
@@ -248,6 +255,7 @@ const RolePermissions = {
     'patient:read', 'radiology:report'
   ],
   [Roles.PHARMACIST]: [
+    'rx:read', 'rx:dispense',
     'patient:read', 'inventory:read', 'inventory:manage', 'shift:open', 'blood:read', 'blood:manage', 'supplier:read', 'supplier:create', 'supplier:update', 'procurement:request', 'procurement:receive', 'procurement:inspect', 'supplier_report:read'
   ],
   [Roles.STOREKEEPER]: [
