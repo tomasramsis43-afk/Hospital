@@ -1,0 +1,42 @@
+.settings { display: grid; gap: var(--space-5); }
+.settings .two-col { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.2fr); gap: var(--space-6); align-items: start; }
+.settings .stack { display: grid; gap: var(--space-5); }
+.settings table { inline-size: 100%; border-collapse: collapse; }
+.settings th, .settings td { padding: 10px 8px; border-block-end: 1px solid var(--color-border); text-align: start; font-size: .88rem; vertical-align: top; }
+.settings th { color: var(--color-text-muted); font-size: .75rem; }
+.settings td.center { text-align: center; }
+.settings .row-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.settings .clinic-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; max-block-size: 340px; overflow-y: auto; }
+.settings .clinic-card { padding: 10px; border: 1px solid var(--color-border); border-radius: 12px; }
+.settings .spec-form { align-items: end; }
+.settings .spec-box { max-block-size: 420px; overflow-y: auto; padding-inline-end: 4px; }
+.settings .spec-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 10px; border: 1px solid var(--color-border); border-radius: 12px; margin-block-start: 8px; }
+.settings .spec-row.off { opacity: .6; }
+.settings .spec-name { flex: 1 1 220px; }
+.settings .spec-sort { inline-size: 90px; }
+.settings .spec-alias { inline-size: 140px; }
+.settings .templates { flex-wrap: wrap; gap: 6px; }
+.settings .label, .settings legend { display: block; font-size: .85rem; font-weight: 600; margin-block-end: 6px; }
+.settings fieldset { border: 0; padding: 0; margin: 0 0 var(--space-3); }
+.settings .role-list { display: grid; max-block-size: 360px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--color-border); border-radius: 10px; padding: 2px 8px; }
+.settings .role-list label { display: flex; gap: 10px; align-items: center; font-size: .85rem; padding: 8px 4px; border-block-end: 1px solid var(--color-border); cursor: pointer; }
+.settings .role-list label:last-child { border-block-end: 0; }
+.settings .role-list label:hover { background: var(--color-surface-soft); }
+.settings .role-list input { flex: none; inline-size: 18px; block-size: 18px; margin: 0; }
+.settings .role-hint { margin-block-start: 8px; }
+.settings .settings-box { max-block-size: 480px; overflow-y: auto; padding-inline-end: 4px; }
+.settings .set-card { border-block-end: 1px solid var(--color-border); padding: 10px 0; }
+.settings .set-card:last-child { border-block-end: 0; }
+.settings .set-card h3 { margin: 0 0 8px; font-size: .95rem; }
+.settings .set-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
+.settings .set-field { display: flex; flex-direction: column; gap: 4px; font-size: .82rem; }
+.settings .set-field input { inline-size: 100%; }
+.settings .set-field.toggle { flex-direction: row; align-items: center; gap: 10px; cursor: pointer; padding: 6px 0; }
+.settings .set-field.toggle input { inline-size: 18px; block-size: 18px; flex: none; }
+.settings .set-actions { display: flex; gap: 10px; align-items: center; margin-block-start: 10px; }
+.settings .badge { display: inline-block; margin: 1px; }
+.settings .badge.off { opacity: .5; text-decoration: line-through; }
+.settings .filters { display: flex; flex-wrap: wrap; gap: 8px; margin-block-end: 12px; align-items: end; }
+.settings .filters .field { margin: 0; min-inline-size: 140px; }
+.settings .users-scroll { overflow: auto; max-block-size: 640px; }
+@media (max-width: 960px) { .settings .two-col { grid-template-columns: 1fr; } }
