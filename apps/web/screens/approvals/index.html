@@ -17,7 +17,7 @@
   <section class="approval-grid"><article class="approval-card"><h2>مسارات الاعتماد</h2><div id="workflows" class="approval-list"><div>جارٍ التحميل…</div></div></article><article class="approval-card"><h2>الطلبات قيد المراجعة</h2><div id="requests" class="approval-list"><div>جارٍ التحميل…</div></div></article></section>
   </div>
 </main></div>
-<script src="../../assets/js/i18n.js"></script><script src="../../assets/js/api.js"></script><script src="../../assets/js/edit-dialog.js"></script><script src="../../assets/js/nav.js"></script>
+<script src="../../assets/js/i18n.js"></script><script src="../../assets/js/api.js"></script><script src="../../assets/js/offline.js"></script><script src="../../assets/js/edit-dialog.js"></script><script src="../../assets/js/nav.js"></script>
 <script>
   const $ = (id) => document.getElementById(id); const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const say = (text, kind='success') => { $('message').className=kind; $('message').textContent=text; setTimeout(()=>{$('message').textContent='';},4000); };

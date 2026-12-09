@@ -79,3 +79,19 @@ test('reception sees the visit and appointment but no clinical content', async (
   assert.ok(r.body.events.some((e) => e.type === 'visit'));
   assert.ok(r.body.header.nextAppointment);
 });
+
+test('a registration resent from the offline queue with the same key creates one patient', async () => {
+  const key = `offline-${suffix}-${Date.now()}`;
+  const send = () => fetch(base + '/api/patients', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${reception}`, 'Idempotency-Key': key },
+    body: JSON.stringify({ fullName: 'مريض الطابور بدون اتصال', phone: '011' + String(parseInt(suffix, 16)).padStart(8, '0').slice(-8) })
+  }).then(async (r) => ({ status: r.status, body: await r.json() }));
+  const first = await send();
+  assert.strictEqual(first.status, 201, JSON.stringify(first.body));
+  const again = await send();
+  assert.strictEqual(again.status, 201, JSON.stringify(again.body));
+  assert.strictEqual(again.body.id, first.body.id);
+  const n = await getPool().query("SELECT COUNT(*)::int AS n FROM patients WHERE full_name = 'مريض الطابور بدون اتصال' AND phone = $1", [first.body.phone]);
+  assert.strictEqual(n.rows[0].n, 1);
+});

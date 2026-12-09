@@ -4,6 +4,7 @@
 const { authenticate } = require('../middleware/authenticate');
 const { requirePermission, requireAnyPermission } = require('../middleware/rbac');
 const { validate } = require('../middleware/validate');
+const { idempotent } = require('../middleware/idempotency');
 const patients = require('../modules/patients/patients.service');
 const visits = require('../modules/visits/visits.service');
 const contracts = require('../modules/contracts/contracts.service');
@@ -13,9 +14,13 @@ const lab = require('../modules/lab/lab.service');
 const radiology = require('../modules/radiology/radiology.service');
 const { intParam, wrap } = require('./helpers');
 
+// A registration sent again from the offline queue carries the key it was first sent with,
+// so a reply lost on the way back cannot create the same patient twice. Online forms may omit it.
+const idempotentIfKeyed = (req, res, next) => (req.headers['idempotency-key'] ? idempotent(req, res, next) : next());
+
 function registerPatientsRoutes(r) {
   // ---------- Patients ----------
-  r.post('/patients', authenticate, requirePermission('patient:create'), validate('patient'), wrap(async (req, res) => {
+  r.post('/patients', authenticate, requirePermission('patient:create'), validate('patient'), idempotentIfKeyed, wrap(async (req, res) => {
     res.status(201).json(await patients.registerPatient(req.body, req.user));
   }));
   r.get('/patients', authenticate, requirePermission('patient:read'), wrap(async (req, res) => {

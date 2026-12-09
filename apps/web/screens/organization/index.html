@@ -36,7 +36,7 @@
     <section class="org-card" style="margin-top:16px"><h2>إضافة تكليف قسم</h2><form id="assignmentForm" class="org-form"><label>معرف المستخدم<input name="userId" type="number" min="1" required /></label><label>معرف القسم<input name="departmentId" type="number" min="1" required /></label><label>يبدأ في<input name="startsAt" type="date" /></label><label>ينتهي في<input name="endsAt" type="date" /></label><label class="checkbox"><input name="isPrimary" type="checkbox" /> القسم الأساسي</label><button class="btn btn-primary">حفظ التكليف</button></form></section>
     </div>
   </main></div>
-  <script src="../../assets/js/i18n.js"></script><script src="../../assets/js/api.js"></script><script src="../../assets/js/edit-dialog.js"></script><script src="../../assets/js/edit.js"></script><script src="../../assets/js/nav.js"></script>
+  <script src="../../assets/js/i18n.js"></script><script src="../../assets/js/api.js"></script><script src="../../assets/js/offline.js"></script><script src="../../assets/js/edit-dialog.js"></script><script src="../../assets/js/edit.js"></script><script src="../../assets/js/nav.js"></script>
   <script>
     const $ = (id) => document.getElementById(id);
     const message = (text, kind = 'success') => { $('message').className = kind; $('message').textContent = text; setTimeout(() => { $('message').textContent = ''; }, 4500); };

@@ -330,6 +330,7 @@
 
   <script src="../../assets/js/i18n.js"></script>
   <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/offline.js"></script>
   <script src="../../assets/js/live.js"></script>
   <script src="../../assets/js/format.js"></script>
   <script src="../../assets/js/toast.js"></script>
@@ -1733,6 +1734,14 @@
       let p;
       try { p = await api('/patients', data); }
       catch (err) {
+        if (err.offline && window.offline) {
+          // No server: keep the registration and send it by itself when the connection returns.
+          // The file number (MRN) and the duplicate check come from the server, so they arrive then.
+          window.offline.enqueue({ path: '/patients', body: data, label: `تسجيل مريض: ${data.fullName}` });
+          closeNewPatient();
+          toast.warning(`لا يوجد اتصال. حُفظ تسجيل ${data.fullName} وسيُرسل تلقائياً عند عودة الاتصال، ويظهر رقم الملف بعدها.`);
+          return;
+        }
         const similar = err.details?.possibleDuplicates;
         if (similar) { showDuplicates(err.message, similar, true); return; }
         if (err.details?.existingId) { showDuplicates(err.message, [{ id: err.details.existingId, mrn: err.details.existingMRN }], false); return; }

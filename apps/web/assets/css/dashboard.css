@@ -1500,3 +1500,18 @@ h1, h2, h3, h4, th, strong, b { font-weight: 800; }
   .ld { grid-template-columns: 1fr; }
   .ld-detail { position: static; }
 }
+
+/* Offline bar (offline.js): above everything, one line when only the connection is down,
+   a short list when something waits to be sent. */
+.offline-bar {
+  position: sticky; inset-block-start: 0; z-index: 900;
+  padding: 10px var(--space-5); font-size: 14px;
+  background: var(--color-warning-soft); color: var(--color-warning);
+  border-block-end: 1px solid var(--color-border);
+}
+.offline-bar[hidden] { display: none; }
+.offline-list { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; color: var(--color-text-primary); }
+.offline-list li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.offline-wait { color: var(--color-text-muted); font-size: 13px; }
+.offline-error { color: var(--color-danger); font-size: 13px; }
+.offline-list .btn { min-block-size: 32px; padding: 2px 10px; }

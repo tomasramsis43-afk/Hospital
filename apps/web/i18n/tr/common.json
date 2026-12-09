@@ -316,5 +316,14 @@
  "وردية": "Shift",
  "وردية {0}": "Shift {0}",
  "يوم": "day",
- "الجنس": "Gender"
+ "الجنس": "Gender",
+ "عاد الاتصال، جاري إرسال ما كان في الانتظار.": "Connection is back. Sending what was waiting.",
+ "لا يوجد اتصال بالخادم. الشاشات التي فُتحت من قبل تعمل للعرض، وتسجيل المرضى الجدد يُحفظ ويُرسل تلقائياً عند عودة الاتصال.": "No connection to the server. Screens opened before still open for viewing, and new patient registrations are kept and sent automatically when the connection returns.",
+ "في انتظار الإرسال": "Waiting to send",
+ "رفض الخادم": "Rejected by the server",
+ "إعادة المحاولة": "Retry",
+ "تم الإرسال": "Sent",
+ "حذف هذا التسجيل من قائمة الانتظار؟ لن يُرسل للخادم.": "Remove this registration from the waiting list? It will not be sent to the server.",
+ "تسجيل مريض: {0}": "Patient registration: {0}",
+ "لا يوجد اتصال. حُفظ تسجيل {0} وسيُرسل تلقائياً عند عودة الاتصال، ويظهر رقم الملف بعدها.": "No connection. The registration of {0} is kept and will be sent automatically when the connection returns; the file number appears then."
 }
