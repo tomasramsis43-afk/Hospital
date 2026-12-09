@@ -678,7 +678,11 @@ test('invoice, payment, refund and shift close: money rules hold end to end', as
   assert.strictEqual((await callMoney(`/api/invoices/${id}/refund`, refundBody, cash, newKey())).status, 403);
   assert.strictEqual((await callMoney(`/api/invoices/${id}/refund`, { ...refundBody, amount: '999' }, fin, newKey())).status, 409);
   assert.strictEqual((await callMoney(`/api/invoices/${id}/refund`, refundBody, fin, newKey(), { 'If-Match': '1' })).status, 412);
-  const refund = await callMoney(`/api/invoices/${id}/refund`, refundBody, fin, newKey());
+  // Cash comes out of a drawer: without an open shift finance cannot pay it out; a card refund needs no drawer.
+  const noDrawer = await callMoney(`/api/invoices/${id}/refund`, refundBody, fin, newKey());
+  assert.strictEqual(noDrawer.status, 409);
+  assert.strictEqual(noDrawer.body.error.code, 'FINANCIAL_LOCK');
+  const refund = await callMoney(`/api/invoices/${id}/refund`, { ...refundBody, method: 'card' }, fin, newKey());
   assert.strictEqual(refund.status, 200);
   assert.strictEqual(refund.body.invoice.paidAmount, '130.80');
   assert.strictEqual(refund.body.invoice.status, 'partial');
@@ -698,7 +702,7 @@ test('invoice, payment, refund and shift close: money rules hold end to end', as
   assert.strictEqual((await callMoney(`/api/shifts/${shift.body.id}/close`, { closingBalance: '250.80' }, cash, newKey())).status, 403);
   const close = await callMoney(`/api/shifts/${shift.body.id}/close`, { closingBalance: '250.00', varianceReason: 'فرق اختبار' }, sup, newKey());
   assert.strictEqual(close.status, 200);
-  assert.strictEqual(close.body.expectedBalance, '250.80'); // 100 opening + 150.80 cash taken (finance refund is on finance's own drawer)
+  assert.strictEqual(close.body.expectedBalance, '250.80'); // 100 opening + 150.80 cash taken (the refund went back by card)
   assert.strictEqual(close.body.variance, '-0.80');
   assert.strictEqual((await callMoney(`/api/shifts/${shift.body.id}/close`, { closingBalance: '1' }, sup, newKey())).status, 409);
 });
@@ -780,7 +784,7 @@ test('cancelling: reception asks, the treasury decides, no approval means no can
   // approval is blocked while money is still on the invoice (treasury must refund first)
   assert.strictEqual((await decide(askE, 'approve', {})).status, 409, 'refund required before approval');
   assert.strictEqual((await decide(askE, 'approve', { refundMethod: 'cash' })).status, 400, 'original receipt must be back');
-  const refund = await callMoney(`/api/invoices/${e.body.id}/refund`, { amount: '10', method: 'cash', reason: 'إلغاء بعد الدفع' }, fin, newKey());
+  const refund = await callMoney(`/api/invoices/${e.body.id}/refund`, { amount: '10', method: 'card', reason: 'إلغاء بعد الدفع' }, fin, newKey()); // finance has no drawer: card
   assert.strictEqual(refund.status, 200);
   const approvedAfterRefund = await decide(askE, 'approve', { note: 'تم الاسترداد ثم الإلغاء' });
   assert.strictEqual(approvedAfterRefund.status, 200);

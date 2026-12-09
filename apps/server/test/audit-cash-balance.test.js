@@ -55,5 +55,5 @@ test('a cash payment moves cash_before to cash_after by its amount and names the
   const last = rows[rows.length - 1];
   assert.ok(last, 'the payment wrote an audit row');
   assert.equal(last.actor_name, 'au cash');
-  assert.equal(Number(last.cash_after) - Number(last.cash_before), 250);
+  assert.equal(Math.round((Number(last.cash_after) - Number(last.cash_before)) * 100) / 100, 250);
 });

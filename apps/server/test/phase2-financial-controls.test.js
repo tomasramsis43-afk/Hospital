@@ -184,3 +184,54 @@ test('idempotency: an unfinished stale claim is not run again', async () => {
   const after = await getPool().query('SELECT COUNT(*)::int n FROM pharmacy_sales');
   assert.strictEqual(after.rows[0].n, before.rows[0].n, 'nothing sold');
 });
+
+test('doctor share on a fully covered invoice is earned on approval and reversed on void', async () => {
+  const patientId = await newPatient();
+  const serviceId = await newService();
+  const inv = await call('/api/invoices', { patientId, specialty: 'عام', items: [{ serviceId, quantity: 1 }] }, tok.rec);
+  assert.ok([200, 201].includes(inv.status), JSON.stringify(inv.body));
+  await getPool().query('UPDATE invoices SET company_share = total, patient_share = 0 WHERE id = $1', [inv.body.id]);
+  const { rows: [emp] } = await getPool().query(
+    `INSERT INTO employees (employee_code, full_name, branch_id) VALUES ($1, 'طبيب مرحلة 2', 1) RETURNING id`, [`D-${sfx}`]);
+  const { rows: [item] } = await getPool().query('SELECT id FROM invoice_items WHERE invoice_id = $1 LIMIT 1', [inv.body.id]);
+  await getPool().query(
+    `INSERT INTO doctor_share_lines (employee_id, invoice_id, invoice_item_id, service_id, patient_id, description,
+       base_amount, share_type, share_value, share_amount, branch_id)
+     VALUES ($1,$2,$3,$4,$5,'كشف',200,'percent',25,50,1)`, [emp.id, inv.body.id, item.id, serviceId, patientId]);
+
+  const appr = await call(`/api/invoices/${inv.body.id}/approve`, {}, tok.cash);
+  assert.strictEqual(appr.body.status, 'paid');
+  const released = async () => Number((await getPool().query(
+    'SELECT released_amount FROM doctor_share_lines WHERE invoice_id = $1', [inv.body.id])).rows[0].released_amount);
+  assert.strictEqual(await released(), 50, 'doctor earns the full share without waiting for the claim');
+
+  const voided = await call(`/api/invoices/${inv.body.id}/void`, { reason: 'إلغاء اختبار' }, tok.admin);
+  assert.strictEqual(voided.status, 200, JSON.stringify(voided.body));
+  assert.strictEqual(await released(), 0, 'voiding reverses the released share');
+});
+
+test('treasury officer refunds: cash needs an open shift, card does not', async () => {
+  const u = await auth.createUser({ username: `p2_tsup_${sfx}`, password, fullName: 'P2 Treasury', roles: ['cashier_supervisor'] });
+  const tsTok = (await call('/api/auth/login', { username: `p2_tsup_${sfx}`, password }, null, { key: false })).body.token;
+  assert.ok(u.id);
+  const patientId = await newPatient();
+  const serviceId = await newService();
+  const inv = await call('/api/invoices', { patientId, specialty: 'عام', items: [{ serviceId, quantity: 1 }] }, tok.rec);
+  await call('/api/shifts/open', { openingBalance: 0, varianceReason: 'اختبار' }, tok.cash);
+  assert.strictEqual((await call(`/api/invoices/${inv.body.id}/approve`, {}, tok.cash)).status, 200);
+  const paid = await call(`/api/invoices/${inv.body.id}/pay`, { amount: 200, method: 'cash', bookReceiptNumber: `B-${sfx}` }, tok.cash);
+  assert.strictEqual(paid.status, 200, JSON.stringify(paid.body));
+
+  const cashNoShift = await call(`/api/invoices/${inv.body.id}/refund`, { amount: 50, method: 'cash', reason: 'اختبار' }, tsTok);
+  assert.strictEqual(cashNoShift.status, 409, JSON.stringify(cashNoShift.body));
+  const card = await call(`/api/invoices/${inv.body.id}/refund`, { amount: 50, method: 'card', reason: 'اختبار' }, tsTok);
+  assert.strictEqual(card.status, 200, JSON.stringify(card.body));
+
+  const opened = await call('/api/shifts/open', { openingBalance: 0, varianceReason: 'اختبار' }, tsTok);
+  assert.ok([200, 201].includes(opened.status), JSON.stringify(opened.body));
+  const cash = await call(`/api/invoices/${inv.body.id}/refund`, { amount: 50, method: 'cash', reason: 'اختبار' }, tsTok);
+  assert.strictEqual(cash.status, 200, JSON.stringify(cash.body));
+  const { rows } = await getPool().query(
+    "SELECT shift_id FROM payments WHERE invoice_id = $1 AND kind = 'refund' AND method = 'cash'", [inv.body.id]);
+  assert.ok(rows[0].shift_id, 'cash refund recorded on the drawer');
+});

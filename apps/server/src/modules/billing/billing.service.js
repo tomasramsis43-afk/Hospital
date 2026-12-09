@@ -674,7 +674,7 @@ async function voidInvoice(invoiceId, reason, user, ifMatch) {
        WHERE id = $1 RETURNING *, total - paid_amount AS remaining`, [invoiceId, reason, userId(user)]);
     await ledger.reverseInvoiceAccrual(client, {
       invoiceId, invoiceNumber: inv.invoice_number, total: inv.total, vatTotal: inv.vat_total, branchId: inv.branch_id, createdBy: userId(user) });
-    await releaseVoidedInvoice(client, inv);
+    await releaseVoidedInvoice(client, inv, user);
     await audit.record(client, { user, action: 'invoice.void', entity: 'invoice', entityId: invoiceId,
       before: { status: inv.status }, after: { status: 'voided', reason } });
     await outbox.enqueue(client, DomainEvents.INVOICE_VOIDED, {
@@ -692,6 +692,10 @@ async function refund(invoiceId, { amount, method, reason }, user, ifMatch) {
     const shift = await lockOpenShift(client, user.id);
     const inv = await lockInvoice(client, invoiceId, user, ifMatch);
     if (inv.status === 'voided') throw new AppError(ErrorCodes.CONFLICT, 'الفاتورة ملغاة', 409);
+    // Cash refunds are paid out of the treasury officer's drawer, so it must be open to show the cash leaving.
+    if (method === 'cash' && !shift) {
+      throw new AppError(ErrorCodes.FINANCIAL_LOCK, 'افتح وردية أولاً قبل رد أي مبلغ نقدي', 409);
+    }
     const over = await client.query('SELECT $1::numeric > $2::numeric AS over', [amount, inv.paid_amount]);
     if (over.rows[0].over) {
       throw new AppError(ErrorCodes.CONFLICT, 'مبلغ الاسترداد أكبر من المدفوع', 409, { paidAmount: inv.paid_amount });
@@ -739,6 +743,8 @@ async function approve(invoiceId, user, ifMatch) {
       before: { status: 'sent' }, after: { status: rows[0].status, total: inv.total } });
     await outbox.enqueue(client, DomainEvents.INVOICE_APPROVED, {
       invoiceId, invoiceNumber: inv.invoice_number, total: inv.total, patientId: inv.patient_id, visitId: inv.visit_id });
+    // Settled on approval: the doctor's share and provider costs are earned now, not when the company pays its claim.
+    if (nothingDue) await doctorStatement.releaseForInvoice(client, rows[0], user);
     const out = rowToInvoice(rows[0]);
     if (nothingDue && inv.visit_id) {
       out.routing = await routeAfterPayment(client, {
@@ -772,7 +778,9 @@ async function returnInvoice(invoiceId, reason, user, ifMatch) {
 }
 
 /** Undo what an invoice set in motion, so nothing is served or stuck after it is voided. */
-async function releaseVoidedInvoice(client, inv) {
+async function releaseVoidedInvoice(client, inv, user = null) {
+  // Reverse any doctor share / provider cost released for it (an invoice settled with nothing due has some).
+  await doctorStatement.releaseForInvoice(client, { ...inv, status: 'voided' }, user);
   const note = `auto from invoice:${inv.id}`;
   const started = await client.query(
     "SELECT 1 FROM clinical_orders WHERE visit_id = $1 AND notes = $2 AND status NOT IN ('pending','paid','cancelled')",
@@ -883,7 +891,7 @@ async function decideCancellation(requestId, { approve, note = null, refundMetho
           invoiceId: inv.id, invoiceNumber: inv.invoice_number, receiptNumber: refundPayment.receipt_number,
           amount: inv.paid_amount, reason: req.reason });
       }
-      await releaseVoidedInvoice(client, inv);
+      await releaseVoidedInvoice(client, inv, user);
       const upd = await client.query(
         `UPDATE invoices SET status = 'voided', voided_at = NOW(), void_reason = $2, voided_by = $3, version = version + 1
          WHERE id = $1 RETURNING *, total - paid_amount AS remaining`, [inv.id, req.reason, userId(user)]);

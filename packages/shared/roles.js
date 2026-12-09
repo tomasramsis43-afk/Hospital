@@ -209,7 +209,7 @@ const RolePermissions = {
     'discount:request', 'cashbox:collect', 'cashbox:expense_request'
   ],
   [Roles.CASHIER_SUPERVISOR]: [
-    'patient:read', 'invoice:read', 'invoice:approve', 'invoice:cancel_decide', 'invoice:pay', 'invoice:void',
+    'patient:read', 'invoice:read', 'invoice:approve', 'invoice:cancel_decide', 'invoice:pay', 'invoice:void', 'invoice:refund',
     'shift:open', 'shift:close', 'discount:request', 'discount:approve', 'cashbox:collect', 'cashbox:expense_request'
   ],
   [Roles.RECEPTION]: [

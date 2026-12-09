@@ -241,7 +241,7 @@
     const $ = (id) => document.getElementById(id);
     const money = (v) => Number(v || 0).toFixed(2);
     const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : `idem-${Date.now()}-${Math.random()}`);
-    const canRefund = (session.user?.roles || []).some((r) => ['super_admin', 'financial_director'].includes(r));
+    const canRefund = (session.user?.roles || []).some((r) => ['super_admin', 'financial_director', 'cashier_supervisor'].includes(r));
     const canVoid = (session.user?.roles || []).some((r) => ['super_admin', 'cashier_supervisor', 'financial_director'].includes(r));
     const canCloseShift = (session.user?.roles || []).some((r) => ['super_admin', 'cashier_supervisor', 'financial_director', 'accountant'].includes(r));
     let shift = null;
