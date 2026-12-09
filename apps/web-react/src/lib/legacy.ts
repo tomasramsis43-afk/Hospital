@@ -25,7 +25,7 @@ declare global {
     live?: { on(topics: string | string[], fn: (event?: unknown) => void): unknown; off(topics: string | string[], fn: (event?: unknown) => void): void };
     HospitalEdit?: {
       ask(opts: { title: string; saveLabel?: string; message?: string; fields: EditField[] }): Promise<Record<string, string> | null>;
-      open(opts: { title: string; fields: EditField[]; saveLabel?: string; onSave(values: Record<string, string>): Promise<unknown> | unknown }): Promise<unknown>;
+      open(opts: { title: string; fields: EditField[]; saveLabel?: string; message?: string; onSave(values: Record<string, string>): Promise<unknown> | unknown }): Promise<unknown>;
       confirm(opts: { title: string; message: string; confirmLabel?: string }): Promise<boolean>;
       notice(opts: { title: string; message: string }): Promise<void>;
       reasonField(label?: string): EditField;
@@ -99,6 +99,8 @@ const dialogs = () => {
   if (!window.HospitalEdit) throw new Error('edit-dialog.js not loaded');
   return window.HospitalEdit;
 };
+/** A form dialog that stays open until onSave succeeds (HospitalEdit.open). */
+export const formDialog = (opts: Parameters<NonNullable<Window['HospitalEdit']>['open']>[0] & { message?: string }) => dialogs().open(opts);
 export const confirmDialog = (title: string, message: string, confirmLabel?: string) => dialogs().confirm({ title, message, confirmLabel });
 export const notice = (title: string, message: string) => dialogs().notice({ title, message });
 export const editRecord = (opts: Parameters<NonNullable<Window['Edit']>['open']>[0]) => {
