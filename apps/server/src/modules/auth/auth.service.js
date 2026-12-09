@@ -3,7 +3,7 @@
  * Phase 0.4 - Authentication & Authorization foundation
  */
 
-const { hasPermission, Roles } = require('../../../../../packages/shared/roles');
+const { hasPermission, Roles, RolePermissions } = require('../../../../../packages/shared/roles');
 const { AppError, ErrorCodes } = require('../../core/errors/AppError');
 const { logger } = require('../../core/logger/logger');
 const { isDatabaseMock, getPool, withTransaction } = require('../../core/db/pool');
@@ -182,6 +182,43 @@ async function ensureDoctorEmployee(client, userRow, specialties, actor) {
   });
 }
 
+const isSuperAdmin = (actor) => (actor?.roles || []).includes(Roles.SUPER_ADMIN);
+const PRIVILEGED_ROLES = [Roles.SUPER_ADMIN, 'it_admin'];
+
+/**
+ * The same grant rules as organization.assignUserRole, for every path that
+ * writes users.roles: no self-grant, no system-admin roles unless super_admin,
+ * and never a role whose permissions exceed the grantor's own. Only roles
+ * being added are checked, so editing a user's name keeps their roles.
+ * actor null = internal/bootstrap call.
+ */
+function assertCanGrantRoles(actor, newRoles = [], currentRoles = [], targetId = null) {
+  if (!actor || isSuperAdmin(actor)) return;
+  const added = newRoles.filter((r) => !currentRoles.includes(r));
+  if (!added.length) return;
+  if (targetId != null && Number(targetId) === Number(actor.id)) {
+    throw new AppError(ErrorCodes.FORBIDDEN, 'لا يمكنك منح نفسك أدواراً', 403);
+  }
+  if (added.some((r) => PRIVILEGED_ROLES.includes(r))) {
+    throw new AppError(ErrorCodes.INSUFFICIENT_PERMISSION, 'لا يمكنك منح دور مسؤول النظام', 403);
+  }
+  for (const role of added) {
+    const missing = (RolePermissions[role] || []).filter((perm) => !hasPermission(actor.roles || [], perm));
+    if (missing.length) throw new AppError(ErrorCodes.FORBIDDEN, 'لا يمكن منح دور يتجاوز صلاحيات مانحه', 403);
+  }
+}
+
+/** A non-super_admin may only manage accounts in their own branch that are not super_admin accounts. */
+function assertCanManageTarget(actor, targetRow) {
+  if (!actor || isSuperAdmin(actor)) return;
+  if (Number(targetRow.branch_id || 1) !== Number(actor.branchId || 1)) {
+    throw new AppError(ErrorCodes.NOT_FOUND, 'المستخدم غير موجود', 404);
+  }
+  if ((targetRow.roles || []).some((r) => PRIVILEGED_ROLES.includes(r)) && Number(targetRow.id) !== Number(actor.id)) {
+    throw new AppError(ErrorCodes.INSUFFICIENT_PERMISSION, 'لا يمكنك تعديل حساب مسؤول النظام', 403);
+  }
+}
+
 async function createUser(data, actor, { skipDoctorEmployee = false } = {}) {
   if (isDatabaseMock()) return createUserMem(data);
   const { username, password, fullName, roles = [], branchId = 1, specialties = [] } = data;
@@ -191,8 +228,9 @@ async function createUser(data, actor, { skipDoctorEmployee = false } = {}) {
   if (roles.some((r) => !Object.values(Roles).includes(r))) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'دور غير معروف', 400);
   }
-  if (actor && roles.includes(Roles.SUPER_ADMIN) && !actor.roles.includes(Roles.SUPER_ADMIN)) {
-    throw new AppError(ErrorCodes.INSUFFICIENT_PERMISSION, 'لا يمكنك منح هذا الدور', 403);
+  assertCanGrantRoles(actor, roles);
+  if (actor && !isSuperAdmin(actor) && Number(branchId) !== Number(actor.branchId || 1)) {
+    throw new AppError(ErrorCodes.INSUFFICIENT_PERMISSION, 'لا يمكنك إنشاء مستخدم في فرع آخر', 403);
   }
   const passwordHash = await hashPassword(password);
   const specs = Array.isArray(specialties) ? specialties.filter(Boolean) : [];
@@ -259,12 +297,14 @@ async function updateUser(id, data, actor) {
   if (roles && roles.some((r) => !Object.values(Roles).includes(r))) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'دور غير معروف', 400);
   }
-  if (roles && roles.includes(Roles.SUPER_ADMIN) && actor && !actor.roles.includes(Roles.SUPER_ADMIN)) {
-    throw new AppError(ErrorCodes.INSUFFICIENT_PERMISSION, 'لا يمكنك منح هذا الدور', 403);
-  }
   return withTransaction(async (client) => {
     const { rows: existing } = await client.query('SELECT * FROM users WHERE id = $1 FOR UPDATE', [id]);
     if (!existing[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'المستخدم غير موجود', 404);
+    assertCanManageTarget(actor, existing[0]);
+    if (roles) assertCanGrantRoles(actor, roles, existing[0].roles || [], id);
+    if (branchId != null && actor && !isSuperAdmin(actor) && Number(branchId) !== Number(actor.branchId || 1)) {
+      throw new AppError(ErrorCodes.INSUFFICIENT_PERMISSION, 'لا يمكنك نقل المستخدم لفرع آخر', 403);
+    }
     const sets = [];
     const params = [];
     if (fullName != null) { params.push(String(fullName).trim()); sets.push(`full_name = $${params.length}`); }
@@ -303,6 +343,9 @@ async function setUserActive(id, isActive, actor) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'لا يمكنك تعطيل حسابك الحالي', 400);
   }
   return withTransaction(async (client) => {
+    const { rows: target } = await client.query('SELECT * FROM users WHERE id = $1 FOR UPDATE', [id]);
+    if (!target[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'المستخدم غير موجود', 404);
+    assertCanManageTarget(actor, target[0]);
     const { rows } = await client.query(
       `UPDATE users SET is_active = $2, token_version = CASE WHEN $2 = false THEN token_version + 1 ELSE token_version END
        WHERE id = $1 RETURNING *`, [id, !!isActive]);
@@ -491,27 +534,43 @@ async function regenerateBackupCodes(user, code) {
 }
 
 /**
- * Re-authenticate another user for a sensitive action (discount approval).
- * Does not issue a session and does not touch login lockout counters.
+ * Re-authenticate another user for a sensitive action (discount/price approval).
+ * Does not issue a session. It shares the login lockout: wrong passwords count
+ * toward MAX_FAILED and a locked account cannot approve. A wrong password and a
+ * user without the permission get the same 401, so this cannot be used to test
+ * whether a password is right.
  */
 async function verifyCredentials(username, password, permission) {
   if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'الاعتماد يحتاج قاعدة بيانات', 503);
+  const denied = new AppError(ErrorCodes.UNAUTHORIZED,
+    'بيانات اعتماد المشرف غير صحيحة أو لا يملك صلاحية الاعتماد', 401);
   const pool = getPool();
-  const { rows } = await pool.query('SELECT * FROM users WHERE username = $1', [normalize(username)]);
+  const { rows } = await pool.query(
+    'SELECT *, locked_until > NOW() AS locked FROM users WHERE username = $1', [normalize(username)]);
   const row = rows[0];
   dummyHash = dummyHash || await hashPassword('not-a-real-password');
   const ok = await verifyPassword(String(password || ''), row ? row.password_hash : dummyHash);
-  if (!row || !row.is_active || !ok) {
-    throw new AppError(ErrorCodes.UNAUTHORIZED, 'بيانات اعتماد المشرف غير صحيحة', 401);
+  if (!row || !row.is_active || row.locked) throw denied;
+  if (!ok) {
+    await pool.query(
+      `UPDATE users SET
+         locked_until = CASE WHEN failed_attempts + 1 >= $2 THEN NOW() + make_interval(mins => $3) ELSE locked_until END,
+         failed_attempts = CASE WHEN failed_attempts + 1 >= $2 THEN 0 ELSE failed_attempts + 1 END
+       WHERE id = $1`, [row.id, MAX_FAILED, LOCK_MINUTES]);
+    await audit.record(pool, { user: { id: row.id, branchId: row.branch_id }, action: 'auth.approval_failed',
+      entity: 'user', entityId: row.id });
+    throw denied;
   }
-  if (permission && !hasPermission(row.roles || [], permission)) {
-    throw new AppError(ErrorCodes.FORBIDDEN, 'هذا المستخدم لا يملك صلاحية الاعتماد', 403);
-  }
+  if (permission && !hasPermission(row.roles || [], permission)) throw denied;
+  if (row.failed_attempts) await pool.query('UPDATE users SET failed_attempts = 0 WHERE id = $1', [row.id]);
   return mapUser(row);
 }
 
 async function setMfaRequired(userId, required, actor) {
   if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'التحقق بخطوتين يحتاج قاعدة بيانات', 503);
+  const { rows: target } = await getPool().query('SELECT id, roles, branch_id FROM users WHERE id = $1', [userId]);
+  if (!target[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'المستخدم غير موجود', 404);
+  assertCanManageTarget(actor, target[0]);
   const { rows } = await getPool().query(
     'UPDATE users SET mfa_required = $2 WHERE id = $1 RETURNING id, username, roles, mfa_required', [userId, Boolean(required)]);
   if (!rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'المستخدم غير موجود', 404);

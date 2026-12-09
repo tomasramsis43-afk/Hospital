@@ -23,7 +23,11 @@ let recToken;
 async function call(path, body, tok, method) {
   const res = await fetch(base + path, {
     method: method || (body ? 'POST' : 'GET'),
-    headers: { 'Content-Type': 'application/json', ...(tok && { Authorization: `Bearer ${tok}` }) },
+    headers: {
+      'Content-Type': 'application/json',
+      ...(tok && { Authorization: `Bearer ${tok}` }),
+      ...(body && { 'Idempotency-Key': require('node:crypto').randomUUID() })
+    },
     body: body && JSON.stringify(body)
   });
   return { status: res.status, body: await res.json().catch(() => ({})) };

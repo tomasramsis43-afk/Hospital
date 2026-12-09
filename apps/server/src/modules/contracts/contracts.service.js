@@ -93,19 +93,21 @@ function calculateCoverage(contract, totalAmount) {
     if (companyShare > max) companyShare = max;
   }
   // Hospital share on the same total base (after staff discount), then patient gets remainder
-  let hospitalShare = total * (hospitalPct / 100);
-  // If company was capped by maxCoverageAmount, keep hospital fixed; patient absorbs remainder
-  let patientShare = Math.max(0, total - companyShare - hospitalShare);
-  // Rounding fix: assign residual cents to patient
-  const sum = parseFloat(Money.normalize(companyShare)) + parseFloat(Money.normalize(hospitalShare)) + parseFloat(Money.normalize(patientShare));
-  if (Math.abs(sum - total) > 0.001) {
-    patientShare = Math.max(0, total - parseFloat(Money.normalize(companyShare)) - parseFloat(Money.normalize(hospitalShare)));
-  }
+  const hospitalShare = total * (hospitalPct / 100);
+  // Round each payer share to the piaster, then give the patient the exact
+  // remainder so company + hospital + patient always equals the total.
+  const totalStr = Money.normalize(total);
+  let companyStr = Money.normalize(companyShare);
+  let hospitalStr = Money.normalize(hospitalShare);
+  if (Money.compare(companyStr, totalStr) > 0) companyStr = totalStr;
+  if (Money.compare(Money.add(companyStr, hospitalStr), totalStr) > 0) hospitalStr = Money.subtract(totalStr, companyStr);
+  const patientStr = Money.subtract(Money.subtract(totalStr, companyStr), hospitalStr);
+  companyShare = parseFloat(companyStr);
   return {
-    total: Money.normalize(total),
-    companyShare: Money.normalize(companyShare),
-    hospitalShare: Money.normalize(hospitalShare),
-    patientShare: Money.normalize(patientShare),
+    total: totalStr,
+    companyShare: companyStr,
+    hospitalShare: hospitalStr,
+    patientShare: patientStr,
     coveragePercent: companyPct,
     hospitalSharePercent: hospitalPct,
     patientSharePercent: patientPct,

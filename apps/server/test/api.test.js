@@ -331,9 +331,9 @@ test('patient records cannot be read across branches', async () => {
   assert.strictEqual((await call('/api/blood/issue', {
     unitId: bloodUnit.body.id, patientId: created.body.id
   }, branch1PharmacistToken)).status, 404);
-  const crossBranchPharmacySale = await call('/api/pharmacy/sales', {
+  const crossBranchPharmacySale = await callMoney('/api/pharmacy/sales', {
     patientId: created.body.id, items: [{ itemId: 999999, quantity: 1 }]
-  }, branch1PharmacistToken);
+  }, branch1PharmacistToken, crypto.randomUUID());
   assert.strictEqual(crossBranchPharmacySale.status, 404);
 
   await auth.createUser({

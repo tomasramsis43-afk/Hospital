@@ -1004,5 +1004,5 @@ async function listCollections({ from, to, method, kind, q, limit = 100 } = {}, 
   });
 }
 
-module.exports = { createInvoice, getInvoice, listInvoices, approve, returnInvoice, editReturned, resendReturned, pay, voidInvoice, refund, listCollections,
+module.exports = { resolveDiscount, createInvoice, getInvoice, listInvoices, approve, returnInvoice, editReturned, resendReturned, pay, voidInvoice, refund, listCollections,
   requestCancellation, listCancelRequests, decideCancellation };

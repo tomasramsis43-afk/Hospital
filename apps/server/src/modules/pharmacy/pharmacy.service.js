@@ -8,6 +8,10 @@ const { Money } = require('../../core/money/Money');
 const { isDatabaseMock, getPool, withTransaction } = require('../../core/db/pool');
 const audit = require('../../core/audit/audit');
 const ledger = require('../ledger/ledger.service');
+const { hasPermission } = require('../../../../../packages/shared/roles');
+
+// Loaded lazily: billing pulls in many modules and pharmacy is required early.
+const billing = () => require('../billing/billing.service');
 
 const branchOf = (user) => user?.branchId || 1;
 function requireDb() {
@@ -164,9 +168,11 @@ async function createSale(data, user) {
   requireDb();
   const {
     items = [], patientId = null, customerName = null,
-    discount = 0, paymentMethod = 'cash', paidAmount = null, notes = null
+    discount = 0, paymentMethod = 'cash', paidAmount = null, notes = null,
+    discountReason = null, approvalUsername = null, approvalPassword = null
   } = data;
   if (!items.length) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'أضف صنفاً واحداً على الأقل', 400);
+  const canSetPrice = hasPermission(user?.roles || [], 'price:approve');
 
   return withTransaction(async (client) => {
     if (patientId) {
@@ -176,11 +182,12 @@ async function createSale(data, user) {
       if (!patient.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'المريض غير موجود', 404);
     }
     const lineRows = [];
-    let subtotal = 0;
+    const movementIds = [];
+    let subtotal = '0.00';
     for (const line of items) {
       const qty = Number(line.quantity);
       if (!line.itemId && !line.sku) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'صنف غير محدد', 400);
-      if (!(qty > 0)) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'كمية غير صالحة', 400);
+      if (!(qty > 0) || Math.round(qty * 1000) !== qty * 1000) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'كمية غير صالحة', 400);
       const { rows } = await client.query(
         line.itemId
           ? `SELECT * FROM inventory_items WHERE id = $1 AND branch_id = $2 AND is_active = true FOR UPDATE`
@@ -191,21 +198,37 @@ async function createSale(data, user) {
       if (Number(item.quantity) < qty) {
         throw new AppError(ErrorCodes.CONFLICT, `الكمية غير كافية: ${item.name}`, 409);
       }
-      const unitPrice = line.unitPrice != null ? Money.normalize(line.unitPrice) : Money.normalize(item.sell_price || item.unit_cost);
+      // The catalogue sell price wins. A different price needs price:approve;
+      // an item with no sell price must be priced explicitly.
+      const listPrice = Money.normalize(item.sell_price || 0);
+      let unitPrice = Money.isPositive(listPrice) ? listPrice : Money.normalize(item.unit_cost || 0);
+      if (line.unitPrice != null && line.unitPrice !== '') {
+        let asked;
+        try { asked = Money.normalize(String(line.unitPrice)); } catch {
+          throw new AppError(ErrorCodes.VALIDATION_ERROR, 'سعر غير صالح', 400, { fields: ['unitPrice'] });
+        }
+        if (Money.compare(asked, 0) < 0) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'سعر غير صالح', 400, { fields: ['unitPrice'] });
+        if (!Money.equals(asked, unitPrice) && Money.isPositive(listPrice) && !canSetPrice) {
+          throw new AppError(ErrorCodes.INSUFFICIENT_PERMISSION,
+            `سعر ${item.name} في القائمة ${listPrice}، وتغييره يحتاج صلاحية اعتماد السعر`, 403);
+        }
+        unitPrice = asked;
+      }
       const allocs = await allocateFefo(client, item.id, qty);
       for (const a of allocs) {
-        const lineTotal = Money.normalize(Number(unitPrice) * a.quantity);
-        subtotal = Money.normalize(Number(subtotal) + Number(lineTotal));
+        const lineTotal = Money.normalize(Number(unitPrice) * Number(a.quantity));
+        subtotal = Money.add(subtotal, lineTotal);
         await client.query(
           `UPDATE inventory_lots SET quantity = quantity - $1 WHERE id = $2`,
           [a.quantity, a.lot.id]);
         const { rows: afterItem } = await client.query(
           `UPDATE inventory_items SET quantity = quantity - $1, updated_at = NOW() WHERE id = $2 RETURNING quantity`,
           [a.quantity, item.id]);
-        await client.query(
+        const { rows: mv } = await client.query(
           `INSERT INTO inventory_movements (item_id, lot_id, movement_type, quantity, balance_after, reason, reference_type, branch_id, created_by)
-           VALUES ($1,$2,'out',$3,$4,$5,'pharmacy_sale',$6,$7)`,
+           VALUES ($1,$2,'out',$3,$4,$5,'pharmacy_sale',$6,$7) RETURNING id`,
           [item.id, a.lot.id, a.quantity, afterItem[0].quantity, `بيع ${item.name}`, branchOf(user), user?.id ?? null]);
+        movementIds.push(mv[0].id);
         lineRows.push({
           itemId: item.id, name: item.name, lotId: a.lot.id, lotNumber: a.lot.lot_number,
           expiryDate: a.lot.expiry_date, quantity: a.quantity,
@@ -213,8 +236,19 @@ async function createSale(data, user) {
         });
       }
     }
-    const disc = Money.normalize(discount || 0);
-    const total = Money.normalize(Math.max(0, Number(subtotal) - Number(disc)));
+    let disc;
+    try { disc = Money.normalize(String(discount || 0)); } catch {
+      throw new AppError(ErrorCodes.VALIDATION_ERROR, 'خصم غير صالح', 400, { fields: ['discount'] });
+    }
+    if (Money.compare(disc, 0) < 0 || Money.compare(disc, subtotal) > 0) {
+      throw new AppError(ErrorCodes.VALIDATION_ERROR, 'الخصم لا يكون سالباً ولا أكبر من الإجمالي', 400, { fields: ['discount'] });
+    }
+    if (Money.isPositive(disc)) {
+      // Same discount policy as invoices: a percentage above the seller's limit needs a supervisor.
+      const percent = Math.ceil((Number(disc) / Number(subtotal)) * 10000) / 100;
+      await billing().resolveDiscount(user, percent, discountReason, approvalUsername, approvalPassword);
+    }
+    const total = Money.subtract(subtotal, disc);
     const paid = paidAmount != null ? Money.normalize(paidAmount) : total;
     const { rows: saleRows } = await client.query(
       `INSERT INTO pharmacy_sales
@@ -232,10 +266,8 @@ async function createSale(data, user) {
     }
     // Link movements to sale
     await client.query(
-      `UPDATE inventory_movements SET reference_id = $1
-        WHERE reference_type = 'pharmacy_sale' AND reference_id IS NULL AND created_by IS NOT DISTINCT FROM $2
-          AND created_at > NOW() - INTERVAL '1 minute'`,
-      [String(sale.id), user?.id ?? null]).catch(() => {});
+      `UPDATE inventory_movements SET reference_id = $1 WHERE id = ANY($2::bigint[])`,
+      [String(sale.id), movementIds]);
 
     // Accounting: cash/bank + revenue, COGS + inventory
     const cashAccount = paymentMethod === 'cash' ? ledger.Accounts.CASH : ledger.Accounts.BANK;
@@ -314,15 +346,16 @@ async function listSales({ from, to, limit = 50 } = {}, user) {
 async function voidSale(id, reason, user) {
   requireDb();
   return withTransaction(async (client) => {
-    const sale = await getSale(id, user, client);
-    if (sale.status !== 'completed') throw new AppError(ErrorCodes.CONFLICT, 'لا يمكن إلغاء هذه الفاتورة', 409);
-    for (const ln of sale.items) {
-      if (!ln.lotNumber) continue;
-      const { rows: lots } = await client.query(
-        `SELECT l.* FROM inventory_lots l WHERE l.id = $1 FOR UPDATE`, [ln.itemId && null]);
-      // restore by lot_id from sale items
+    // Lock the sale row first so two concurrent voids cannot both restore stock.
+    const { rows: locked } = await client.query(
+      'SELECT id, status, created_by FROM pharmacy_sales WHERE id = $1 AND branch_id = $2 FOR UPDATE', [id, branchOf(user)]);
+    if (!locked[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'فاتورة الصيدلية غير موجودة', 404);
+    if (locked[0].status !== 'completed') throw new AppError(ErrorCodes.CONFLICT, 'لا يمكن إلغاء هذه الفاتورة', 409);
+    if (locked[0].created_by != null && Number(locked[0].created_by) === Number(user?.id)
+        && !(user?.roles || []).includes('super_admin')) {
+      throw new AppError(ErrorCodes.FORBIDDEN, 'لا يمكن إلغاء فاتورة بعتها بنفسك؛ يلغيها زميل أو مشرف', 403);
     }
-    // Proper restore
+    const sale = await getSale(id, user, client);
     const { rows: rawItems } = await client.query(
       `SELECT * FROM pharmacy_sale_items WHERE sale_id = $1`, [id]);
     for (const ln of rawItems) {
@@ -337,7 +370,7 @@ async function voidSale(id, reason, user) {
          String(id), branchOf(user), user?.id ?? null]);
     }
     await client.query(
-      `UPDATE pharmacy_sales SET status = 'voided', notes = COALESCE(notes,'') || $2 WHERE id = $1`,
+      `UPDATE pharmacy_sales SET status = 'voided', notes = COALESCE(notes,'') || $2 WHERE id = $1 AND status = 'completed'`,
       [id, reason ? `\nإلغاء: ${reason}` : '\nملغاة']);
     // Reverse accounting
     const payMethod = sale.paymentMethod || 'cash';

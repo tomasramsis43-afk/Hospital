@@ -5,8 +5,21 @@
  */
 const PATTERN = /^-?\d{1,12}(\.\d{1,2})?$/;
 
+function numberToCents(n) {
+  if (!Number.isFinite(n)) throw new Error('Invalid money amount');
+  // Computed amounts (shares, percentages, sums) arrive as JS numbers and may
+  // carry float noise or sub-piaster fractions (100.50 * 15% = 15.075). Round
+  // half away from zero to the piaster; toPrecision strips binary noise first
+  // so 1.005 rounds to 1.01. Strings stay strict: they are user input.
+  const scaled = Number((Math.abs(n) * 100).toPrecision(12));
+  const cents = BigInt(Math.round(scaled));
+  return n < 0 && cents !== 0n ? -cents : cents;
+}
+
 function toCents(amount) {
-  const s = typeof amount === 'number' ? String(amount) : String(amount ?? '').trim();
+  if (typeof amount === 'number') return numberToCents(amount);
+  if (typeof amount === 'bigint') return amount * 100n;
+  const s = String(amount ?? '').trim();
   if (s === '') return 0n;
   if (!PATTERN.test(s)) throw new Error('Invalid money amount');
   const neg = s.startsWith('-');

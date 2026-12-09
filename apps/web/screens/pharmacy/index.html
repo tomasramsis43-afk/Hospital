@@ -311,7 +311,29 @@
         customerName: $('customerName').value.trim() || undefined,
         patientId: $('patientId').value ? Number($('patientId').value) : undefined
       };
-      const sale = await api('/pharmacy/sales', payload);
+      const key = crypto.randomUUID();
+      if (payload.discount > 0) {
+        const r = await HospitalEdit.ask({ title: 'سبب الخصم', saveLabel: 'متابعة', fields: [HospitalEdit.reasonField('سبب الخصم')] });
+        if (!r) return;
+        payload.discountReason = r.reason;
+      }
+      let sale;
+      try {
+        sale = await api('/pharmacy/sales', payload, { idempotencyKey: key });
+      } catch (e) {
+        if (!(e.status === 403 && e.details?.requiresApproval)) throw e;
+        const sup = await HospitalEdit.ask({
+          title: 'موافقة مشرف على الخصم', saveLabel: 'اعتماد وإتمام البيع',
+          message: e.message,
+          fields: [
+            { name: 'username', label: 'اسم مستخدم المشرف', required: true, maxLength: 50 },
+            { name: 'password', label: 'كلمة مرور المشرف', type: 'password', required: true, maxLength: 200 }
+          ]
+        });
+        if (!sup) return;
+        sale = await api('/pharmacy/sales', { ...payload, approvalUsername: sup.username, approvalPassword: sup.password },
+          { idempotencyKey: crypto.randomUUID() });
+      }
       msg('تم البيع: ' + sale.invoiceNumber);
       try { HospitalPrint.printPharmacyInvoice(sale); } catch (_) {}
       cart = [];
@@ -343,7 +365,7 @@
           const vals = await HospitalEdit.ask({ title: 'إلغاء الفاتورة', message: 'سيتم إرجاع المخزون.', saveLabel: 'إلغاء الفاتورة', fields: [HospitalEdit.reasonField('سبب الإلغاء')] });
           if (!vals) return;
           const reason = vals.reason;
-          await api('/pharmacy/sales/' + s.id + '/void', { reason });
+          await api('/pharmacy/sales/' + s.id + '/void', { reason }, { idempotencyKey: crypto.randomUUID() });
           msg('تم الإلغاء');
           await Promise.all([loadDash(), loadSales(), loadExp(), loadLow(), runStock()]);
         };
@@ -471,7 +493,12 @@
     $('searchQ').addEventListener('keydown', (e) => {
       if (e.key === 'Enter') { e.preventDefault(); search().catch((err) => msg(err.message, true)); }
     });
-    $('checkoutBtn').onclick = () => checkout().catch((e) => msg(e.message, true));
+    $('checkoutBtn').onclick = async () => {
+      const btn = $('checkoutBtn');
+      if (btn.disabled) return;
+      btn.disabled = true; // one sale per click, even on a double click
+      try { await checkout(); } catch (e) { msg(e.message, true); } finally { btn.disabled = false; }
+    };
     $('clearCart').onclick = () => { cart = []; renderCart(); };
     $('discount').oninput = () => renderCart();
 
