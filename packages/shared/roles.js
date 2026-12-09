@@ -134,6 +134,11 @@ const Permissions = {
   'supplier_payment:request': 'طلب دفع مورد',
   'supplier_payment:approve': 'اعتماد دفع مورد',
   'supplier_report:read': 'تقارير الموردين',
+  'supplier_report:export': 'تصدير تقارير الموردين',
+  'report:export_operational': 'تصدير التقارير التشغيلية',
+  'report:export_financial': 'تصدير التقارير المالية',
+  'report:schedule': 'جدولة التقارير',
+  'report:download_all': 'تنزيل كل التصديرات',
 
   // Contracts & Insurance (Phase 9)
   'contracts:read': 'عرض العقود والتعاقدات',
@@ -173,7 +178,7 @@ const RolePermissions = {
     'hr:read', 'hr:manage', 'approval:request', 'approval:act', 'approval:manage',
     'appointment:read', 'schedule:manage', 'schedule:override',
     'supplier:read', 'supplier:create', 'supplier:update', 'supplier:approve', 'supplier:manage_documents', 'supplier:manage_bank', 'supplier:suspend', 'supplier:evaluate',
-    'procurement:request', 'procurement:approve', 'procurement:order', 'procurement:receive', 'procurement:inspect', 'procurement:return', 'supplier_invoice:read', 'supplier_invoice:approve', 'supplier_payment:request', 'supplier_payment:approve', 'supplier_report:read'
+    'procurement:request', 'procurement:approve', 'procurement:order', 'procurement:receive', 'procurement:inspect', 'procurement:return', 'supplier_invoice:read', 'supplier_invoice:approve', 'supplier_payment:request', 'supplier_payment:approve', 'supplier_report:read', 'supplier_report:export', 'report:schedule', 'report:download_all'
   ],
   [Roles.MEDICAL_DIRECTOR]: [
     'surgery:read', 'surgery:schedule', 'surgery:checklist', 'surgery:manage', 'cssd:read',
@@ -191,13 +196,13 @@ const RolePermissions = {
     'shift:close', 'report:financial', 'audit:read', 'settings:prices',
     'contracts:read', 'contracts:manage', 'inventory:read',
     'hr:read', 'approval:request', 'approval:act', 'approval:manage',
-    'supplier:read', 'supplier:approve', 'supplier:manage_bank', 'supplier:suspend', 'supplier_report:read', 'supplier_invoice:read', 'supplier_invoice:approve', 'supplier_payment:approve', 'procurement:approve', 'procurement:order'
+    'supplier:read', 'supplier:approve', 'supplier:manage_bank', 'supplier:suspend', 'supplier_report:read', 'supplier_report:export', 'report:schedule', 'supplier_invoice:read', 'supplier_invoice:approve', 'supplier_payment:approve', 'procurement:approve', 'procurement:order'
   ],
   [Roles.ACCOUNTANT]: [
     'accounting:manage', 'cashbox:expense_approve', 'doctor_statement:read', 'doctor_statement:manage',
     'report:financial', 'invoice:read', 'invoice:pay',
     'discount:approve', 'audit:read', 'contracts:read', 'patient:read',
-    'hr:read', 'approval:request', 'approval:act', 'supplier:read', 'supplier_report:read', 'supplier_invoice:read', 'supplier_invoice:approve', 'supplier_payment:approve', 'procurement:approve'
+    'hr:read', 'approval:request', 'approval:act', 'supplier:read', 'supplier_report:read', 'supplier_report:export', 'supplier_invoice:read', 'supplier_invoice:approve', 'supplier_payment:approve', 'procurement:approve'
   ],
   [Roles.CASHIER]: [
     'patient:read', 'invoice:read', 'invoice:approve', 'invoice:cancel_decide', 'invoice:pay', 'shift:open',

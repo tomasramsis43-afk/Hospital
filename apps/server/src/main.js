@@ -14,6 +14,7 @@ const outbox = require('./jobs/outbox-relay');
 const { ensureBootstrapAdmin } = require('./modules/auth/auth.service');
 const { initCache, closeCache } = require('./core/cache/cache');
 const { initRealtime, closeRealtime } = require('./realtime/gateway');
+const reportScheduler = require('./jobs/report-scheduler');
 
 async function bootstrap() {
   logger.info('Hospital System starting', {
@@ -59,6 +60,7 @@ async function bootstrap() {
       .catch((e) => console.error('assignment expiry failed', e.message));
     expire();
     setInterval(expire, 15 * 60 * 1000).unref();
+    reportScheduler.start();
   }
 
   logger.info('System ready');
@@ -75,6 +77,7 @@ async function bootstrap() {
       await closeRealtime();
       await closeCache();
       if (!isDatabaseMock()) {
+        reportScheduler.stop();
         await outbox.drain();
         await getPool().end();
       }
