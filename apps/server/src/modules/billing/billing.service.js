@@ -432,7 +432,7 @@ async function createInvoice({ visitId = null, patientId = null, specialty = nul
       priceApproval: { username: priceApprovalUsername, password: priceApprovalPassword } }, user);
     await ledger.postInvoiceAccrual(client, {
       invoiceId, invoiceNumber: inv.invoice_number, total: inv.total, vatTotal: inv.vat_total,
-      branchId: visit.branch_id, createdBy: userId(user) });
+      hospitalShare: inv.hospital_share || 0, branchId: visit.branch_id, createdBy: userId(user) });
     await audit.record(client, { user, action: 'invoice.send', entity: 'invoice', entityId: invoiceId,
       after: { invoiceNumber: inv.invoice_number, subtotal: inv.subtotal,
         discount: inv.discount, total: inv.total, visitId,
@@ -975,7 +975,8 @@ async function editReturned(invoiceId, { items, discountPercent = 0, discountRea
       invoiceId, branchId: inv.branch_id, items, discountPercent: discount.percent, contract,
       priceApproval: { username: priceApprovalUsername, password: priceApprovalPassword } }, user);
     await ledger.adjustInvoiceAccrual(client, {
-      invoiceId, invoiceNumber: inv.invoice_number, oldTotal: inv.total, newTotal: updated.total, oldVat: inv.vat_total, newVat: updated.vat_total,
+      invoiceId, invoiceNumber: inv.invoice_number, newTotal: updated.total, newVat: updated.vat_total,
+      newHospitalShare: updated.hospital_share || 0,
       branchId: inv.branch_id, createdBy: userId(user) });
     await audit.record(client, { user, action: 'invoice.edit', entity: 'invoice', entityId: invoiceId,
       before: { items: before.rows, discountPercent: inv.discount_percent, total: inv.total },

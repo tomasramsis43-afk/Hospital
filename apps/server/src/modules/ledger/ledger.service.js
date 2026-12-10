@@ -9,7 +9,7 @@ const { isDatabaseMock, getPool, withTransaction } = require('../../core/db/pool
 const audit = require('../../core/audit/audit');
 const { businessToday } = require('../../core/time/businessDay');
 
-const Accounts = { VAT: '2200', CASH: '1100', BANK: '1200', REVENUE: '4100', AR: '1300', AP: '2100', INV: '1400', PHARM_REV: '4200', CLAIM_SHORTFALL: '4150' };
+const Accounts = { VAT: '2200', CASH: '1100', BANK: '1200', REVENUE: '4100', AR: '1300', AP: '2100', INV: '1400', PHARM_REV: '4200', CLAIM_SHORTFALL: '4150', HOSPITAL_SHARE: '4160' };
 const LEGACY_MAP = { cash: '1100', bank: '1200', revenue: '4100' };
 
 const branchOf = (user) => user?.branchId || 1;
@@ -61,55 +61,72 @@ async function hasAccrual(client, invoiceId) {
   return rows.length > 0;
 }
 
-async function postInvoiceAccrual(client, { invoiceId, invoiceNumber, total, vatTotal = 0, branchId, createdBy }) {
+/**
+ * The accrual of an invoice: the patient and the company owe total - hospitalShare (1300), the
+ * hospital carries hospitalShare (4160, contra-revenue, F-INS-01), revenue is total net of VAT.
+ */
+function accrualLines({ total, vatTotal = 0, hospitalShare = 0 }) {
+  const hosp = Money.normalize(hospitalShare || 0);
+  return [
+    { accountCode: Accounts.AR, amount: Money.subtract(total, hosp) },
+    { accountCode: Accounts.HOSPITAL_SHARE, amount: hosp },
+    { accountCode: Accounts.REVENUE, amount: Money.subtract('0', Money.subtract(total, vatTotal || 0)) },
+    { accountCode: Accounts.VAT, amount: Money.subtract('0', Money.normalize(vatTotal || 0)) }
+  ]; // amount = debit - credit
+}
+
+/** Net (debit - credit) per account of what the issue and later adjustments of an invoice posted. */
+async function postedAccrualNet(client, invoiceId) {
+  const { rows } = await client.query(
+    `SELECT jl.account_code, SUM(jl.debit - jl.credit)::text AS net
+       FROM journal_lines jl JOIN journal_entries je ON je.id = jl.entry_id
+      WHERE je.reference_type IN ('invoice_issue', 'invoice_adjust') AND je.reference_id = $1 AND je.status = 'posted'
+      GROUP BY jl.account_code`, [String(invoiceId)]);
+  return new Map(rows.map((r) => [r.account_code, Money.normalize(r.net)]));
+}
+
+/** Journal lines from net amounts (debit - credit) per account; zero amounts are dropped. */
+function linesFromNet(entries, memo) {
+  return entries
+    .filter(([, amt]) => Money.compare(amt, 0) !== 0)
+    .map(([accountCode, amt]) => (Money.compare(amt, 0) > 0
+      ? { accountCode, debit: amt, memo }
+      : { accountCode, credit: Money.subtract('0', amt), memo }));
+}
+
+async function postInvoiceAccrual(client, { invoiceId, invoiceNumber, total, vatTotal = 0, hospitalShare = 0, branchId, createdBy }) {
   if (await hasAccrual(client, invoiceId)) return null;
-  const lines = [
-    { accountCode: Accounts.AR, debit: total, memo: `ذمم فاتورة ${invoiceNumber}` },
-    { accountCode: Accounts.REVENUE, credit: Money.subtract(total, vatTotal), memo: `إيراد فاتورة ${invoiceNumber}` }
-  ];
-  if (Number(vatTotal) > 0) lines.push({ accountCode: Accounts.VAT, credit: vatTotal, memo: `ضريبة قيمة مضافة ${invoiceNumber}` });
   return postBalancedJournal(client, {
     description: `استحقاق فاتورة ${invoiceNumber}`,
-    referenceType: 'invoice_issue', referenceId: invoiceId, branchId, createdBy, lines
+    referenceType: 'invoice_issue', referenceId: invoiceId, branchId, createdBy,
+    lines: linesFromNet(accrualLines({ total, vatTotal, hospitalShare }).map((l) => [l.accountCode, l.amount]), `فاتورة ${invoiceNumber}`)
   });
 }
 
-async function reverseInvoiceAccrual(client, { invoiceId, invoiceNumber, total, vatTotal = 0, branchId, createdBy }) {
+/** Reverses exactly what the invoice's issue and adjustments posted, whatever method they used. */
+async function reverseInvoiceAccrual(client, { invoiceId, invoiceNumber, branchId, createdBy }) {
   if (!(await hasAccrual(client, invoiceId))) return null;
   const { rows } = await client.query(
     `SELECT 1 FROM journal_entries WHERE reference_type = 'invoice_void' AND reference_id = $1 AND status = 'posted' LIMIT 1`,
     [String(invoiceId)]);
   if (rows.length) return null;
+  const net = await postedAccrualNet(client, invoiceId);
   return postBalancedJournal(client, {
     description: `عكس استحقاق فاتورة ملغاة ${invoiceNumber}`,
     referenceType: 'invoice_void', referenceId: invoiceId, branchId, createdBy,
-    lines: [
-      { accountCode: Accounts.REVENUE, debit: Money.subtract(total, vatTotal), memo: `عكس إيراد ${invoiceNumber}` },
-      ...(Number(vatTotal) > 0 ? [{ accountCode: Accounts.VAT, debit: vatTotal, memo: `عكس ضريبة ${invoiceNumber}` }] : []),
-      { accountCode: Accounts.AR, credit: total, memo: `عكس ذمم ${invoiceNumber}` }
-    ]
+    lines: linesFromNet([...net].map(([code, amt]) => [code, Money.subtract('0', amt)]), `عكس ${invoiceNumber}`)
   });
 }
 
-async function adjustInvoiceAccrual(client, { invoiceId, invoiceNumber, oldTotal, newTotal, oldVat = 0, newVat = 0, branchId, createdBy }) {
+/** Brings the posted accrual of an edited invoice to its new totals (difference only). */
+async function adjustInvoiceAccrual(client, { invoiceId, invoiceNumber, newTotal, newVat = 0, newHospitalShare = 0, branchId, createdBy }) {
   if (!(await hasAccrual(client, invoiceId))) return null;
-  const totalDelta = Money.subtract(newTotal, oldTotal);
-  const vatDelta = Money.subtract(newVat, oldVat);
-  const revenueDelta = Money.subtract(totalDelta, vatDelta);
-  const abs = (v) => v.replace('-', '');
-  const lines = [];
-  // receivable is a debit-side account; revenue and VAT are credit-side
-  if (Number(totalDelta) !== 0) {
-    lines.push(Number(totalDelta) > 0
-      ? { accountCode: Accounts.AR, debit: abs(totalDelta), memo: `تعديل ${invoiceNumber}` }
-      : { accountCode: Accounts.AR, credit: abs(totalDelta), memo: `تعديل ${invoiceNumber}` });
-  }
-  for (const [code, delta] of [[Accounts.REVENUE, revenueDelta], [Accounts.VAT, vatDelta]]) {
-    if (Number(delta) === 0) continue;
-    lines.push(Number(delta) > 0
-      ? { accountCode: code, credit: abs(delta), memo: `تعديل ${invoiceNumber}` }
-      : { accountCode: code, debit: abs(delta), memo: `تعديل ${invoiceNumber}` });
-  }
+  const net = await postedAccrualNet(client, invoiceId);
+  const target = accrualLines({ total: newTotal, vatTotal: newVat, hospitalShare: newHospitalShare });
+  const codes = new Set([...net.keys(), ...target.map((l) => l.accountCode)]);
+  const delta = [...codes].map((code) => [code,
+    Money.subtract(target.find((l) => l.accountCode === code)?.amount || '0.00', net.get(code) || '0.00')]);
+  const lines = linesFromNet(delta, `تعديل ${invoiceNumber}`);
   if (!lines.length) return null;
   return postBalancedJournal(client, {
     description: `تسوية تعديل فاتورة ${invoiceNumber}`,

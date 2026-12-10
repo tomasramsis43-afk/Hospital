@@ -181,16 +181,18 @@ test('S04 insurance 80% company / 20% patient: claim settles the receivable exac
 test('S04b [F-INS-01] hospital-borne share (10%) is never written off: receivable stays forever', async () => {
   await openTreasury();
   const c = await mkContract(70, 10);
-  const before = await glSnapshot(['1300', '4100']);
+  const before = await glSnapshot(['1300', '4100', '4160']);
   const inv = await approvedInvoice(1000, { contractId: c.id });
   assert.strictEqual(Number(inv.hospitalShare), 100);
   await billing.pay(inv.id, { amount: '200', method: 'cash', bookReceiptNumber: uniq('BK') }, U.cashier);
   const now = new Date();
   const claim = await contracts.generateMonthlyClaim(c.id, now.getUTCFullYear(), now.getUTCMonth() + 1, U.admin);
   await contracts.updateClaimStatus(claim.id, 'paid', U.admin, { receivedAmount: String(claim.totalCompanyShare) });
-  const d = delta(await glSnapshot(['1300', '4100']), before);
+  const d = delta(await glSnapshot(['1300', '4100', '4160']), before);
   assert.strictEqual(d[1300], 0, `everything is settled, receivable must be 0 (left: ${d[1300]})`);
-  assert.strictEqual(d[4100], -900, `net revenue is 900 after the hospital's 10% (booked: ${-d[4100]})`);
+  // Net revenue: 4100 less the hospital-borne share, which may sit in its own contra account (4160).
+  const net = Math.round((d[4100] + (d[4160] || 0)) * 100) / 100;
+  assert.strictEqual(net, -900, `net revenue is 900 after the hospital's 10% (booked: ${-net})`);
 });
 
 test('S04c [F-INS-02] a claim cannot be settled for less than billed: "paid" books the whole company share to bank', async () => {

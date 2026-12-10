@@ -98,3 +98,21 @@ test('an invoice in a submitted or paid claim cannot be voided; a stale draft ca
   const { rows: [inv] } = await pool.query('SELECT status FROM invoices WHERE id = $1', [a.id]);
   assert.notEqual(inv.status, 'voided');
 });
+
+test('the hospital-borne share leaves receivables at issue and comes back on void (F-INS-01)', async (t) => {
+  if (isDatabaseMock()) { t.skip('requires a real PostgreSQL database'); return; }
+  const c = await contracts.createContract({ companyName: uniq('شركة '), contractNumber: uniq('IC'), startDate: day(-30), endDate: day(300),
+    coveragePercent: 70, hospitalSharePercent: 10, requiresApprovalAbove: 0 }, U.admin);
+  const inv = await invoiceFor(c.id, 1000);
+  assert.equal(Number(inv.hospitalShare), 100);
+  const net = async (type) => Object.fromEntries((await pool.query(
+    `SELECT jl.account_code, SUM(jl.debit - jl.credit)::numeric(14,2)::text AS v
+       FROM journal_lines jl JOIN journal_entries je ON je.id = jl.entry_id
+      WHERE je.reference_id = $1 AND je.reference_type = ANY($2::text[]) GROUP BY jl.account_code`,
+    [String(inv.id), type])).rows.map((r) => [r.account_code, r.v]));
+  assert.deepEqual(await net(['invoice_issue']), { 1300: '900.00', 4100: '-1000.00', 4160: '100.00' });
+
+  await billing.voidInvoice(inv.id, 'خطأ', U.supervisor);
+  const all = await net(['invoice_issue', 'invoice_void']);
+  assert.ok(Object.values(all).every((v) => v === '0.00'), `void reverses exactly what issue posted: ${JSON.stringify(all)}`);
+});
