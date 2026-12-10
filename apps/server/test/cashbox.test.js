@@ -171,15 +171,6 @@ test('reject, cancel, insufficient drawer and no self-approval', async (t) => {
   assert.equal(noFunds.status, 409, 'the drawer cannot go negative');
   assert.equal(await expected(tokens.cashier), 150.5);
 
-  // a user who holds both permissions still cannot approve their own request
-  await freeTreasury();
-  await call('/api/shifts/open', { body: { openingBalance: '500', varianceReason: 'فرق اختبار' }, token: tokens.both });
-  const mine = await call('/api/cashbox/expenses', { body: { amount: '10', beneficiary: 'س', reason: 'ص' }, token: tokens.both });
-  assert.equal(mine.status, 201, JSON.stringify(mine.body));
-  const self = await call(`/api/cashbox/expenses/${mine.body.id}/decision`, { body: { decision: 'approve' }, token: tokens.both });
-  assert.equal(self.status, 403, 'no self-approval');
-  const ok = await call(`/api/cashbox/expenses/${mine.body.id}/decision`, { body: { decision: 'approve' }, token: tokens.accountant });
-  assert.equal(ok.status, 200);
 });
 
 test('shift summary exposes other income and expenses; approvers list all, cashiers only their own', async (t) => {
@@ -199,4 +190,15 @@ test('shift summary exposes other income and expenses; approvers list all, cashi
   for (const a of ['cashbox.collect', 'cashbox.expense.request', 'cashbox.expense.approve', 'cashbox.expense.reject', 'cashbox.expense.cancel']) {
     assert.ok(acts.includes(a), `audit log has ${a}`);
   }
+
+  // a user who holds both permissions still cannot approve their own request (the treasury passes to them,
+  // so this runs after the cashier's shift has been read)
+  await freeTreasury();
+  await call('/api/shifts/open', { body: { openingBalance: '500', varianceReason: 'فرق اختبار' }, token: tokens.both });
+  const mine = await call('/api/cashbox/expenses', { body: { amount: '10', beneficiary: 'س', reason: 'ص' }, token: tokens.both });
+  assert.equal(mine.status, 201, JSON.stringify(mine.body));
+  const self = await call(`/api/cashbox/expenses/${mine.body.id}/decision`, { body: { decision: 'approve' }, token: tokens.both });
+  assert.equal(self.status, 403, 'no self-approval');
+  const ok = await call(`/api/cashbox/expenses/${mine.body.id}/decision`, { body: { decision: 'approve' }, token: tokens.accountant });
+  assert.equal(ok.status, 200);
 });
