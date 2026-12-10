@@ -1,7 +1,5 @@
 .services-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: var(--space-6); align-items: start; }
 .services-layout .stack { display: grid; gap: var(--space-5); }
-.services-layout .check { display: flex; gap: 8px; align-items: center; }
-.services-layout .check input { inline-size: auto; }
 .services-layout .exception { align-items: center; justify-content: space-between; padding-block: 4px; }
 .services-table { inline-size: 100%; border-collapse: collapse; }
 .services-table th, .services-table td { padding: 12px 14px; border-block-end: 1px solid var(--color-border); text-align: start; font-size: .92rem; }
