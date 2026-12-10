@@ -12,12 +12,12 @@
 </head>
 <body data-page="queue-display">
   <div id="root" data-react-root></div>
-  <script src="/assets/js/i18n.js" vite-ignore></script>
-  <script src="/assets/js/api.js" vite-ignore></script>
-  <script src="/assets/js/offline.js" vite-ignore></script>
-  <script src="/assets/js/live.js" vite-ignore></script>
-  <script src="/assets/js/format.js" vite-ignore></script>
-  <script src="/assets/js/theme.js" vite-ignore></script>
+  <script type="module" src="/src/runtime/i18n.ts"></script>
+  <script type="module" src="/src/runtime/api.ts"></script>
+  <script type="module" src="/src/runtime/offline.ts"></script>
+  <script type="module" src="/src/runtime/live.ts"></script>
+  <script type="module" src="/src/runtime/format.ts"></script>
+  <script type="module" src="/src/runtime/theme.ts"></script>
   <script type="module" src="/src/screens/queue-display/main.tsx"></script>
 </body>
 </html>

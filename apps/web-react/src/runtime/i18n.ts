@@ -1,23 +1,26 @@
-const i18n = window.i18n = (() => {
+/* eslint-disable @typescript-eslint/no-explicit-any -- moved from the plain page scripts */
+// Moved from apps/web/assets/js/i18n.js.
+const global = (typeof window !== 'undefined' ? window : globalThis) as any;
+global.i18n = (() => {
   const lang = localStorage.getItem('lang') === 'en' ? 'en' : 'ar';
   const root = document.documentElement;
   root.lang = lang;
   root.dir = lang === 'ar' ? 'rtl' : 'ltr';
-  let messages = {};
+  let messages: any = {};
 
-  const t = (key, vars = {}) =>
-    (messages[key] || key).replace(/\{(\w+)\}/g, (_, name) => vars[name] ?? '');
-  const has = (key) => key in messages;
+  const t = (key: any, vars: any = {}) =>
+    (messages[key] || key).replace(/\{(\w+)\}/g, (_: any, name: any) => vars[name] ?? '');
+  const has = (key: any) => key in messages;
 
   function apply() {
-    document.querySelectorAll('[data-i18n]').forEach((el) => { el.textContent = t(el.dataset.i18n); });
-    document.querySelectorAll('[data-i18n-placeholder]').forEach((el) => {
+    document.querySelectorAll<any>('[data-i18n]').forEach((el) => { el.textContent = t(el.dataset.i18n); });
+    document.querySelectorAll<any>('[data-i18n-placeholder]').forEach((el) => {
       el.placeholder = t(el.dataset.i18nPlaceholder);
       el.setAttribute('aria-label', el.placeholder);
     });
   }
 
-  function initToggle(button) {
+  function initToggle(button: any) {
     button.textContent = lang === 'ar' ? 'English' : 'العربية';
     button.lang = lang === 'ar' ? 'en' : 'ar';
     button.addEventListener('click', () => {
@@ -26,25 +29,25 @@ const i18n = window.i18n = (() => {
     });
   }
 
-  const base = new URL('../../i18n/', document.currentScript?.src || location.href);
+  const base = new URL('/i18n/', location.href);
   const screen = (location.pathname.match(/screens\/([^/]+)/) || [])[1] || '';
-  const loadJson = (name) => fetch(new URL(name, base)).then((res) => (res.ok ? res.json() : {})).catch(() => ({}));
+  const loadJson = (name: any) => fetch(new URL(name, base)).then((res) => (res.ok ? res.json() : {})).catch(() => ({}));
 
   // Screens written in Arabic are translated in English mode by source text
   // (gettext style), so the screens' logic never changes for translation.
-  const source = new Map();
-  const patterns = [];
+  const source: any = new Map();
+  const patterns: any[] = [];
   const ARABIC = /[\u0600-\u06FF]/;
-  const norm = (s) => s.replace(/\s+/g, ' ').trim();
-  const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const norm = (s: any) => s.replace(/\s+/g, ' ').trim();
+  const escapeRe = (s: any) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-  function addSource(entries) {
+  function addSource(entries: any) {
     for (const [key, value] of Object.entries(entries)) {
       if (!value) continue;
       if (/\{\d+\}/.test(key)) {
         const literal = norm(key).split(/\{\d+\}/);
         // A placeholder never starts or ends inside an Arabic word.
-        const re = new RegExp(`^${literal.map((part, i) => {
+        const re = new RegExp(`^${literal.map((part: any, i: any) => {
           if (i === 0) return escapeRe(part);
           const before = /[؀-ۿ]$/.test(literal[i - 1]) ? '(?![\\u0600-\\u06FF])' : '';
           const after = /^[؀-ۿ]/.test(part) ? '(?<![\\u0600-\\u06FF])' : '';
@@ -62,12 +65,12 @@ const i18n = window.i18n = (() => {
   const SEPARATORS = /( · | • | — | – | - |: |:|، |, |\(|\)| \/ |«|»)/;
   const WORDS = /[\u0600-\u06FF]+(?:[ \u0600-\u06FF]*[\u0600-\u06FF])?/g;
 
-  function single(text) {
+  function single(text: any) {
     if (source.has(text)) return source.get(text);
     for (const p of patterns) {
       const m = p.re.exec(text);
       if (m) {
-        return p.value.replace(/\{(\d+)\}/g, (_, i) => {
+        return p.value.replace(/\{(\d+)\}/g, (_: any, i: any) => {
           const captured = (m[p.order.indexOf(Number(i)) + 1] ?? '').trim();
           return ARABIC.test(captured) ? (lookup(captured) ?? captured) : captured;
         });
@@ -76,13 +79,13 @@ const i18n = window.i18n = (() => {
     return null;
   }
 
-  function lookup(text) {
+  function lookup(text: any) {
     const hit = single(text);
     if (hit != null) return hit;
     const parts = text.split(SEPARATORS);
     if (parts.length > 1) {
-      let changed = false;
-      const out = parts.map((part) => {
+      let changed: any = false;
+      const out = parts.map((part: any) => {
         const core = norm(part);
         if (!core || !ARABIC.test(core)) return part === '،' ? ',' : part.replace('، ', ', ');
         const t = single(core) ?? words(core);
@@ -96,21 +99,21 @@ const i18n = window.i18n = (() => {
   }
 
   // Mixed text such as "Filter الكود" or "خميس 0": every Arabic run must be known.
-  function words(text) {
+  function words(text: any) {
     const runs = text.match(WORDS);
     if (!runs || runs.length > 3) return null;
-    const hits = runs.map((r) => source.get(r));
-    if (hits.some((h) => h == null)) return null;
-    let i = 0;
+    const hits = runs.map((r: any) => source.get(r));
+    if (hits.some((h: any) => h == null)) return null;
+    let i: any = 0;
     return text.replace(WORDS, () => hits[i++]);
   }
 
-  function translate(text) {
+  function translate(text: any) {
     if (!text || !ARABIC.test(text)) return null;
     if (/\n\s*\S/.test(text.trim())) {
       const lines = text.split('\n');
-      const out = lines.map((line) => translate(line) ?? line);
-      return out.some((line, i) => line !== lines[i]) ? out.join('\n') : null;
+      const out = lines.map((line: any) => translate(line) ?? line);
+      return out.some((line: any, i: any) => line !== lines[i]) ? out.join('\n') : null;
     }
     const core = norm(text);
     const hit = lookup(core);
@@ -118,11 +121,11 @@ const i18n = window.i18n = (() => {
     return text.match(/^\s*/)[0] + hit + text.match(/\s*$/)[0];
   }
 
-  const tx = (text) => translate(String(text ?? '')) ?? text;
+  const tx = (text: any) => translate(String(text ?? '')) ?? text;
   const SKIP = new Set(['SCRIPT', 'STYLE', 'TEXTAREA', 'NOSCRIPT']);
   const ATTRS = ['placeholder', 'title', 'aria-label', 'alt', 'data-tooltip'];
 
-  function translateNode(node) {
+  function translateNode(node: any) {
     if (node.nodeType === Node.TEXT_NODE) {
       const parent = node.parentElement;
       if (!parent || SKIP.has(parent.tagName) || parent.closest('[translate="no"]')) return;
@@ -137,7 +140,7 @@ const i18n = window.i18n = (() => {
     for (let n = walker.nextNode(); n; n = walker.nextNode()) translateNode(n);
   }
 
-  function translateAttrs(el) {
+  function translateAttrs(el: any) {
     for (const name of ATTRS) {
       const value = el.getAttribute(name);
       const out = value && translate(value);
@@ -163,30 +166,30 @@ const i18n = window.i18n = (() => {
       subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS
     });
     for (const name of ['alert', 'confirm', 'prompt']) {
-      const native = window[name].bind(window);
-      window[name] = (message, ...rest) => native(message == null ? message : String(message).split('\n').map(tx).join('\n'), ...rest);
+      const native = (window as any)[name].bind(window);
+      (window as any)[name] = (message: any, ...rest: any[]) => native(message == null ? message : String(message).split('\n').map(tx).join('\n'), ...rest);
     }
   }
 
   // Dates and numbers formatted with an Arabic locale read in English here.
   function englishLocales() {
-    const fix = (loc) => (typeof loc === 'string' && loc.startsWith('ar') ? 'en-GB' : loc);
-    for (const [proto, names] of [[Date.prototype, ['toLocaleString', 'toLocaleDateString', 'toLocaleTimeString']], [Number.prototype, ['toLocaleString']]]) {
+    const fix = (loc: any) => (typeof loc === 'string' && loc.startsWith('ar') ? 'en-GB' : loc);
+    for (const [proto, names] of <[any, string[]][]>[[Date.prototype, ['toLocaleString', 'toLocaleDateString', 'toLocaleTimeString']], [Number.prototype, ['toLocaleString']]]) {
       for (const name of names) {
         const native = proto[name];
-        proto[name] = function (loc, opts) { return native.call(this, fix(loc), opts); };
+        proto[name] = function (loc: any, opts: any) { return native.call(this, fix(loc), opts); };
       }
     }
     for (const name of ['DateTimeFormat', 'NumberFormat']) {
-      const Native = Intl[name];
-      const Wrapped = function (loc, opts) { return new Native(fix(loc), opts); };
+      const Native = (Intl as any)[name];
+      const Wrapped: any = function (loc: any, opts: any) { return new Native(fix(loc), opts); };
       Wrapped.prototype = Native.prototype;
       Wrapped.supportedLocalesOf = Native.supportedLocalesOf;
-      Intl[name] = Wrapped;
+      (Intl as any)[name] = Wrapped;
     }
   }
 
-  let ready;
+  let ready: any;
   if (lang === 'en') {
     englishLocales();
     const hide = document.createElement('style');
@@ -210,7 +213,7 @@ const i18n = window.i18n = (() => {
 
   // Creator credit, pinned to the bottom-left corner of every screen.
   const addCredit = () => {
-    if (document.querySelector('.app-credit')) return;
+    if (document.querySelector<any>('.app-credit')) return;
     const credit = document.createElement('div');
     credit.className = 'app-credit';
     credit.setAttribute('translate', 'no');
@@ -222,3 +225,4 @@ const i18n = window.i18n = (() => {
 
   return { lang, t, tx, has, ready, initToggle };
 })();
+export {};

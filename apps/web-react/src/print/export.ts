@@ -419,5 +419,5 @@ function pdf(spec: any) {
 
 export const HospitalExport = { excel, pdf, fromTable, fromContainer, titleFor, buildXlsx, parseNumber, reportHtml };
 
-// The plain scripts that are left (table-tools.js, treasury.js) call it from window.
+// src/runtime/table-tools.ts and treasury.ts call it from window.
 global.HospitalExport = HospitalExport;

@@ -1,13 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
+import { runtimeSource } from './runtime-source';
 
-// api.js must mark a write both when it starts and when the server answers, so a slow save
+// api.ts must mark a write both when it starts and when the server answers, so a slow save
 // does not let the live signal for the user's own change ring the alert sound.
-const source = readFileSync(fileURLToPath(new URL('../../web/assets/js/api.js', import.meta.url)), 'utf8');
+const source = runtimeSource('api');
 
-describe('api.js and sound', () => {
+describe('api.ts and sound', () => {
   it('notes the write before and after a slow save, never for reads', async () => {
     const marks: string[] = [];
     let phase = 'before';

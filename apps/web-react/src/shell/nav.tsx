@@ -8,6 +8,7 @@ import { createRoot } from 'react-dom/client';
 import { createPortal } from 'react-dom';
 import { api, lang, session } from '../lib/legacy';
 import { toast } from '../components/Toaster';
+import { startTableTools } from '../runtime/table-tools';
 import { SCREENS, GROUPS, PINNED, ACTIONS, ROLE_NAMES, ICONS, type ScreenRow } from './nav-data';
 
 const isEn = lang() === 'en';
@@ -364,8 +365,8 @@ function start() {
   document.documentElement.dataset.theme = localStorage.getItem('theme') || 'light';
   const s = session();
   if (!s.token) { s.logout(); return; }
-  // Search and column filters on every table (still a plain script).
-  document.head.append(Object.assign(document.createElement('script'), { src: '/assets/js/table-tools.js' }));
+  // Search and column filters on every table.
+  startTableTools();
 
   const roles = s.user?.roles || [];
   const isAdmin = roles.includes('super_admin');
