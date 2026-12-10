@@ -21,6 +21,7 @@ const CORE = [
   '/assets/js/offline.js',
   '/assets/js/theme.js',
   '/assets/js/ui.js',
+  '/assets/js/sound.js',
   '/assets/js/live.js',
   '/assets/js/format.js',
   '/i18n/ar.json',

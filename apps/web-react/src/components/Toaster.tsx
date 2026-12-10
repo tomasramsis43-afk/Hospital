@@ -7,7 +7,8 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 
 export type ToastType = 'success' | 'error' | 'info' | 'warning';
-export type ToastOptions = { duration?: number };
+/** duration in ms (receipt numbers deserve longer); silent skips the sound (sound.js). */
+export type ToastOptions = { duration?: number; silent?: boolean };
 type Item = { id: number; type: ToastType; message: string; duration: number };
 
 let items: Item[] = [];
@@ -73,6 +74,7 @@ export function showToast(type: ToastType, message: unknown, opts: ToastOptions 
   const item: Item = { id: nextId++, type, message: String(message ?? ''), duration: opts.duration ?? (type === 'error' ? 5500 : 3200) };
   items = [...items, item];
   emit();
+  if (!opts.silent) window.sound?.play(type);
   return { close: () => remove(item.id) };
 }
 
