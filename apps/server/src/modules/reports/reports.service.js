@@ -173,7 +173,7 @@ async function kpis(user) {
     unpaidInvoices,
     lowStock
   ] = await Promise.all([
-    pool.query(`SELECT COUNT(*)::int AS n FROM er_tickets WHERE branch_id = $1 AND status IN ('open','in_treatment','triaged')`, [branchId]).catch(() => ({ rows: [{ n: 0 }] })),
+    pool.query(`SELECT COUNT(*)::int AS n FROM er_tickets WHERE branch_id = $1 AND status IN ('waiting','triaged','in_treatment')`, [branchId]).catch(() => ({ rows: [{ n: 0 }] })),
     pool.query(`SELECT COUNT(*)::int AS n FROM surgeries WHERE branch_id = $1 AND ${DAY('scheduled_at')} = $2::date AND status NOT IN ('cancelled')`, [branchId, today]).catch(() => ({ rows: [{ n: 0 }] })),
     // F-RPT-01: the same receivable the books carry in 1300 (issued invoices, patient and company shares,
     // less credit notes). The old query counted unissued 'sent' invoices, a 'pending' status that does not
@@ -204,6 +204,116 @@ async function kpis(user) {
 }
 
 const BLOOD_LOW_UNITS = 3;
+const REVENUE_STATUSES = "('approved', 'partial', 'paid')";
+const OPEN_ER = "('waiting', 'triaged', 'in_treatment')";
+
+/**
+ * Dashboard periods, all in Cairo local time. Each one is compared with the window `span` days
+ * earlier, cut at the same time of day so a half-finished day is never set against a full one:
+ * today against the same weekday last week, the last 7 days against the 7 before, the last 30
+ * against the 30 before. `offset` is how many days before today the window starts.
+ */
+const PERIODS = {
+  day: { unit: '1 hour', buckets: 24, offset: 0, span: 7 },
+  week: { unit: '1 day', buckets: 7, offset: 6, span: 7 },
+  month: { unit: '1 day', buckets: 30, offset: 29, span: 30 }
+};
+const LOCAL_TODAY = "(NOW() AT TIME ZONE 'Africa/Cairo')::date";
+
+/** Period totals with their comparison, the revenue/visits series, clinic waiting, ER triage and ward beds. */
+async function periodWidgets(pool, branchId, period) {
+  const p = PERIODS[period];
+  const start = `((${LOCAL_TODAY} - $2::int)::timestamp AT TIME ZONE 'Africa/Cairo')`;
+  const prevStart = `((${LOCAL_TODAY} - $2::int - $3::int)::timestamp AT TIME ZONE 'Africa/Cairo')`;
+  const prevEnd = `(NOW() - make_interval(days => $3::int))`;
+  const win = [branchId, p.offset, p.span];
+
+  // Buckets are generated in local time and converted, so days stay whole across a DST change.
+  const series = (shift) => pool.query(
+    `WITH b AS (
+       SELECT (t.i - 1)::int AS i, (t.l AT TIME ZONE 'Africa/Cairo') AS s, ((t.l + $4::interval) AT TIME ZONE 'Africa/Cairo') AS e
+         FROM generate_series((${LOCAL_TODAY} - $2::int - $3::int)::timestamp,
+                              (${LOCAL_TODAY} - $2::int - $3::int)::timestamp + ($5::int - 1) * $4::interval, $4::interval) WITH ORDINALITY t(l, i)
+     ), inv AS (
+       SELECT created_at, total FROM invoices
+        WHERE branch_id = $1 AND status IN ${REVENUE_STATUSES} AND created_at >= (SELECT MIN(s) FROM b) AND created_at < (SELECT MAX(e) FROM b)
+     ), vis AS (
+       SELECT opened_at FROM visits
+        WHERE branch_id = $1 AND opened_at >= (SELECT MIN(s) FROM b) AND opened_at < (SELECT MAX(e) FROM b)
+     )
+     SELECT b.i, b.s,
+            (SELECT COALESCE(SUM(total), 0) FROM inv WHERE created_at >= b.s AND created_at < b.e) AS revenue,
+            (SELECT COUNT(*) FROM vis WHERE opened_at >= b.s AND opened_at < b.e)::int AS visits
+       FROM b ORDER BY b.i`, [branchId, p.offset, shift, p.unit, p.buckets]);
+
+  const [now, prev, totals, waiting, er, wards] = await Promise.all([
+    series(0),
+    series(p.span),
+    pool.query(
+      `SELECT
+         (SELECT COUNT(*) FROM patients WHERE branch_id = $1 AND created_at >= ${start})::int AS patients,
+         (SELECT COUNT(*) FROM patients WHERE branch_id = $1 AND created_at >= ${prevStart} AND created_at < ${prevEnd})::int AS patients_prev,
+         (SELECT COUNT(*) FROM visits WHERE branch_id = $1 AND opened_at >= ${start})::int AS visits,
+         (SELECT COUNT(*) FROM visits WHERE branch_id = $1 AND opened_at >= ${prevStart} AND opened_at < ${prevEnd})::int AS visits_prev,
+         (SELECT COALESCE(SUM(total), 0) FROM invoices WHERE branch_id = $1 AND status IN ${REVENUE_STATUSES} AND created_at >= ${start}) AS revenue,
+         (SELECT COALESCE(SUM(total), 0) FROM invoices WHERE branch_id = $1 AND status IN ${REVENUE_STATUSES} AND created_at >= ${prevStart} AND created_at < ${prevEnd}) AS revenue_prev`, win),
+    safe(pool.query(
+      `SELECT
+         (SELECT COUNT(*) FROM visits WHERE branch_id = $1 AND queue_status = 'waiting' AND status <> 'cancelled' AND ${DAY('opened_at')} = ${LOCAL_TODAY})::int AS waiting_now,
+         (SELECT ROUND(EXTRACT(EPOCH FROM NOW() - MIN(opened_at)) / 60)::int FROM visits
+           WHERE branch_id = $1 AND queue_status = 'waiting' AND status <> 'cancelled' AND ${DAY('opened_at')} = ${LOCAL_TODAY}) AS longest_now,
+         (SELECT ROUND(AVG(EXTRACT(EPOCH FROM called_at - opened_at)) / 60)::int FROM visits
+           WHERE branch_id = $1 AND called_at >= opened_at AND opened_at >= ${start}) AS avg_wait,
+         (SELECT ROUND(AVG(EXTRACT(EPOCH FROM called_at - opened_at)) / 60)::int FROM visits
+           WHERE branch_id = $1 AND called_at >= opened_at AND opened_at >= ${prevStart} AND opened_at < ${prevEnd}) AS avg_wait_prev,
+         (SELECT COUNT(*) FROM visits WHERE branch_id = $1 AND called_at >= opened_at AND opened_at >= ${start})::int AS called`, win), 'waiting'),
+    safe(pool.query(
+      `SELECT triage_level AS level, COUNT(*)::int AS n,
+              ROUND(EXTRACT(EPOCH FROM NOW() - MIN(created_at)) / 60)::int AS longest
+         FROM er_tickets WHERE branch_id = $1 AND status IN ${OPEN_ER}
+        GROUP BY triage_level ORDER BY triage_level NULLS LAST`, [branchId]), 'er'),
+    safe(pool.query(
+      `SELECT ward, COUNT(*)::int AS total,
+              COUNT(*) FILTER (WHERE status = 'occupied')::int AS occupied,
+              COUNT(*) FILTER (WHERE status = 'available')::int AS available
+         FROM beds WHERE branch_id = $1 GROUP BY ward ORDER BY ward`, [branchId]), 'wards')
+  ]);
+
+  const t = totals.rows[0];
+  const w = waiting.rows[0] || {};
+  const pair = (a, b) => ({ now: a, prev: b, change: changePct(a, b) });
+  return {
+    period,
+    unit: p.unit === '1 hour' ? 'hour' : 'day',
+    summary: {
+      newPatients: pair(t.patients, t.patients_prev),
+      visits: pair(t.visits, t.visits_prev),
+      revenue: pair(t.revenue, t.revenue_prev)
+    },
+    series: now.rows.map((r, i) => ({
+      at: r.s,
+      revenue: Number(r.revenue),
+      visits: r.visits,
+      prevRevenue: Number(prev.rows[i]?.revenue || 0),
+      prevVisits: prev.rows[i]?.visits || 0
+    })),
+    waiting: {
+      now: w.waiting_now ?? 0,
+      longestMinutes: w.longest_now ?? null,
+      avgMinutes: w.avg_wait ?? null,
+      prevAvgMinutes: w.avg_wait_prev ?? null,
+      seen: w.called ?? 0
+    },
+    er: er.rows.map((r) => ({ level: r.level, count: r.n, longestMinutes: r.longest })),
+    wards: wards.rows
+  };
+}
+
+function changePct(now, prev) {
+  const n = Number(now), p = Number(prev);
+  if (!p) return null;
+  return Math.round(((n - p) / p) * 100);
+}
 const safe = (promise, name) => promise.catch((e) => {
   logger.warn({ message: 'dashboard widget failed', widget: name, error: e.message });
   return { rows: [] };
@@ -213,13 +323,15 @@ const safe = (promise, name) => promise.catch((e) => {
  * Dashboard widgets: week-over-week trends, 7-day patient flow,
  * today's revenue by hour, live alerts and pending approvals.
  */
-async function dashboard(user) {
+async function dashboard(user, period = 'day') {
   requireDb();
   const branchId = branchOf(user);
   const pool = getPool();
+
   const week = (col, from, to) => `${DAY(col)} >= CURRENT_DATE - ${from} AND ${DAY(col)} < CURRENT_DATE - ${to}`;
 
-  const [flow, hourly, trendRows, lowBlood, criticalLabs, lowStock, equipment, cancels, discounts] = await Promise.all([
+  const [extra, flow, hourly, trendRows, lowBlood, criticalLabs, lowStock, equipment, cancels, discounts] = await Promise.all([
+    periodWidgets(pool, branchId, PERIODS[period] ? period : 'day'),
     pool.query(
       `SELECT to_char(d::date, 'YYYY-MM-DD') AS day, COALESCE(c.n, 0)::int AS visits
          FROM generate_series(CURRENT_DATE - 6, CURRENT_DATE, '1 day') d
@@ -284,6 +396,7 @@ async function dashboard(user) {
   ];
 
   return {
+    ...extra,
     trends: {
       newPatients: pct(t.patients_now, t.patients_prev),
       visits: pct(t.visits_now, t.visits_prev),
