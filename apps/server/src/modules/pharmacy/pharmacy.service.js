@@ -7,6 +7,7 @@ const { logger } = require('../../core/logger/logger');
 const { Money } = require('../../core/money/Money');
 const { isDatabaseMock, getPool, withTransaction } = require('../../core/db/pool');
 const audit = require('../../core/audit/audit');
+const { businessToday } = require('../../core/time/businessDay');
 const ledger = require('../ledger/ledger.service');
 const { hasPermission } = require('../../../../../packages/shared/roles');
 
@@ -445,7 +446,7 @@ async function dashboard(user) {
   requireDb();
   const branchId = branchOf(user);
   const pool = getPool();
-  const today = new Date().toLocaleDateString('en-CA');
+  const today = businessToday();
   const [salesToday, lowStock, expiring, stockValue] = await Promise.all([
     pool.query(
       `SELECT COUNT(*)::int AS n, COALESCE(SUM(total),0) AS amount, COALESCE(SUM(total - (
@@ -721,7 +722,7 @@ async function taxReport({ from, to } = {}, user) {
   requireDb();
   const branchId = branchOf(user);
   const fromD = from || new Date().toISOString().slice(0, 7) + '-01';
-  const toD = to || new Date().toLocaleDateString('en-CA');
+  const toD = to || businessToday();
   const pool = getPool();
   const [sales, purchases] = await Promise.all([
     pool.query(

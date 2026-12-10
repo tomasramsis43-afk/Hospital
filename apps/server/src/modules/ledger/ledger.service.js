@@ -7,6 +7,7 @@ const { AppError, ErrorCodes } = require('../../core/errors/AppError');
 const { Money } = require('../../core/money/Money');
 const { isDatabaseMock, getPool, withTransaction } = require('../../core/db/pool');
 const audit = require('../../core/audit/audit');
+const { businessToday } = require('../../core/time/businessDay');
 
 const Accounts = { VAT: '2200', CASH: '1100', BANK: '1200', REVENUE: '4100', AR: '1300', AP: '2100', INV: '1400', PHARM_REV: '4200', CLAIM_SHORTFALL: '4150' };
 const LEGACY_MAP = { cash: '1100', bank: '1200', revenue: '4100' };
@@ -243,7 +244,7 @@ async function postJournal(data, user) {
       || parsed.toISOString().slice(0, 10) !== String(entryDate)) {
       throw new AppError(ErrorCodes.VALIDATION_ERROR, 'تاريخ القيد غير صحيح', 400);
     }
-    const cairoToday = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
+    const cairoToday = businessToday();
     if (String(entryDate) > cairoToday) {
       throw new AppError(ErrorCodes.VALIDATION_ERROR, 'لا يمكن ترحيل قيد بتاريخ مستقبلي', 400);
     }
@@ -448,7 +449,7 @@ async function accountStatement(accountCode, { from, to } = {}, user) {
 
 async function dashboard(user) {
   requireDb();
-  const today = new Date().toLocaleDateString('en-CA');
+  const today = businessToday();
   const monthStart = today.slice(0, 8) + '01';
   const [tb, pnl, journalsToday] = await Promise.all([
     trialBalance({}, user),

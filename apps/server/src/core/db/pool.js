@@ -5,6 +5,7 @@
  */
 
 const { logger } = require('../logger/logger');
+const { BUSINESS_TIME_ZONE } = require('../time/businessDay');
 
 let pool = null;
 let isMock = true;
@@ -55,6 +56,10 @@ async function createPool(config) {
 
   const realPool = new pg.Pool(poolConfig);
   realPool.on('error', (err) => logger.error('Idle database client error', { message: err.message }));
+  // Every session works in the hospital's business time zone (F-TZ-01); migration 0085 sets the same database default.
+  realPool.on('connect', (client) => {
+    client.query(`SET TIME ZONE '${BUSINESS_TIME_ZONE}'`).catch((err) => logger.error('Cannot set session time zone', { message: err.message }));
+  });
 
   try {
     const client = await realPool.connect();

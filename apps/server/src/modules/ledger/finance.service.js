@@ -9,6 +9,7 @@ const { AppError, ErrorCodes } = require('../../core/errors/AppError');
 const { Money } = require('../../core/money/Money');
 const { isDatabaseMock, withTransaction, withUserContext } = require('../../core/db/pool');
 const audit = require('../../core/audit/audit');
+const { businessToday } = require('../../core/time/businessDay');
 const ledger = require('./ledger.service');
 
 const branchOf = (user) => user?.branchId || 1;
@@ -27,7 +28,7 @@ function validDate(value, label) {
   if (!DATE.test(String(value)) || Number.isNaN(Date.parse(value))) throw bad(`${label} غير صالح (YYYY-MM-DD)`);
   return String(value);
 }
-const today = () => new Date().toLocaleDateString('en-CA');
+const today = () => businessToday();
 
 // ---------------------------------------------------------------- balance sheet
 
