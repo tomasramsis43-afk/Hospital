@@ -390,6 +390,17 @@ async function voidSale(id, reason, user) {
       'SELECT id, status, created_by, payment_method FROM pharmacy_sales WHERE id = $1 AND branch_id = $2 FOR UPDATE', [id, branchOf(user)]);
     if (!locked[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'فاتورة الصيدلية غير موجودة', 404);
     if (locked[0].status !== 'completed') throw new AppError(ErrorCodes.CONFLICT, 'لا يمكن إلغاء هذه الفاتورة', 409);
+    // A credit sale already partly collected cannot be voided whole: the void reverses the full
+    // receivable, and the collected money would stay booked against nothing.
+    const { rows: [collected] } = await client.query(
+      'SELECT COALESCE(SUM(amount), 0)::numeric(14,2)::text AS v FROM pharmacy_sale_payments WHERE sale_id = $1', [id]);
+    if (Money.isPositive(collected.v)) {
+      throw new AppError(ErrorCodes.CONFLICT, `حُصّل من هذا البيع الآجل ${collected.v}؛ لا يُلغى بعد التحصيل`, 409);
+    }
+    if (locked[0].created_by != null && Number(locked[0].created_by) === Number(user?.id)
+        && !(user?.roles || []).includes('super_admin')) {
+      throw new AppError(ErrorCodes.FORBIDDEN, 'لا يمكن إلغاء فاتورة بعتها بنفسك؛ يلغيها زميل أو مشرف', 403);
+    }
     // Cash handed back comes out of the voider's drawer.
     const voidShiftId = locked[0].payment_method === 'cash' ? await lockPharmacyShift(client, user, 'رد المبلغ') : null;
     const sale = await getSale(id, user, client);
@@ -437,6 +448,74 @@ async function voidSale(id, reason, user) {
     await audit.record(client, { user, action: 'pharmacy.void', entity: 'pharmacy_sale', entityId: id, after: { reason } });
     return getSale(id, user, client);
   }, user);
+}
+
+/**
+ * Collect a pharmacy credit sale, in full or in part (F-PH-03): Dr cash (the collector's pharmacy
+ * drawer) or bank / Cr receivables 1300, and the sale's paid amount rises. Never above what is owed.
+ */
+async function collectCreditSale(id, data, user) {
+  requireDb();
+  const method = data?.method || 'cash';
+  if (!['cash', 'card', 'transfer'].includes(method)) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'طريقة الدفع غير صالحة', 400, { fields: ['method'] });
+  let amount;
+  try { amount = Money.normalize(String(data?.amount ?? '')); } catch {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'المبلغ غير صالح', 400, { fields: ['amount'] });
+  }
+  if (!Money.isPositive(amount)) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'المبلغ غير صالح', 400, { fields: ['amount'] });
+  return withTransaction(async (client) => {
+    const { rows: [sale] } = await client.query(
+      'SELECT * FROM pharmacy_sales WHERE id = $1 AND branch_id = $2 FOR UPDATE', [id, branchOf(user)]);
+    if (!sale) throw new AppError(ErrorCodes.NOT_FOUND, 'فاتورة الصيدلية غير موجودة', 404);
+    if (sale.payment_method !== 'credit' || sale.status !== 'completed') {
+      throw new AppError(ErrorCodes.CONFLICT, 'التحصيل لفواتير البيع الآجل القائمة فقط', 409);
+    }
+    const owed = Money.subtract(sale.total, sale.paid_amount);
+    if (Money.compare(amount, owed) > 0) throw new AppError(ErrorCodes.CONFLICT, `المتبقي على الفاتورة ${owed} فقط`, 409);
+    const shiftId = method === 'cash' ? await lockPharmacyShift(client, user, 'التحصيل') : null;
+    const { rows: [rec] } = await client.query(
+      `INSERT INTO pharmacy_sale_payments (receipt_number, sale_id, amount, method, shift_id, notes, received_by, branch_id)
+       VALUES ('PC' || lpad(nextval('pharmacy_sale_payment_seq')::text, 8, '0'), $1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+      [sale.id, amount, method, shiftId, data?.notes ? String(data.notes).slice(0, 1000) : null, user?.id ?? null, branchOf(user)]);
+    const paid = Money.add(sale.paid_amount, amount);
+    await client.query('UPDATE pharmacy_sales SET paid_amount = $1 WHERE id = $2', [paid, sale.id]);
+    await ledger.postBalancedJournal(client, {
+      description: `تحصيل بيع صيدلية آجل ${sale.invoice_number} ${rec.receipt_number}`,
+      lines: [
+        { accountCode: saleAccount(method), debit: amount, memo: 'تحصيل بيع آجل' },
+        { accountCode: ledger.Accounts.AR, credit: amount, memo: 'ذمم عملاء الصيدلية' }
+      ],
+      branchId: branchOf(user), createdBy: user?.id, referenceType: 'pharmacy_credit_collection', referenceId: rec.id
+    });
+    await audit.record(client, { user, action: 'pharmacy.credit_collect', entity: 'pharmacy_sale', entityId: sale.id,
+      after: { receiptNumber: rec.receipt_number, amount, method } });
+    return {
+      id: Number(rec.id), receiptNumber: rec.receipt_number, saleId: Number(sale.id), invoiceNumber: sale.invoice_number,
+      amount: Number(amount), method, paid: Number(paid), remaining: Number(Money.subtract(sale.total, paid))
+    };
+  }, user);
+}
+
+/** Open pharmacy credit sales: who owes what, oldest first. */
+async function listCreditSales({ q } = {}, user) {
+  requireDb();
+  const params = [branchOf(user)];
+  let filter = '';
+  if (q && String(q).trim()) {
+    params.push(`%${String(q).trim()}%`);
+    filter = `AND (s.invoice_number ILIKE $2 OR COALESCE(p.full_name, s.customer_name, '') ILIKE $2 OR COALESCE(p.mrn, '') ILIKE $2)`;
+  }
+  const { rows } = await getPool().query(
+    `SELECT s.id, s.invoice_number, s.created_at, s.total, s.paid_amount, (s.total - s.paid_amount) AS remaining,
+            s.patient_id, p.mrn, COALESCE(p.full_name, s.customer_name) AS customer
+       FROM pharmacy_sales s LEFT JOIN patients p ON p.id = s.patient_id
+      WHERE s.branch_id = $1 AND s.payment_method = 'credit' AND s.status = 'completed' AND s.total > s.paid_amount ${filter}
+      ORDER BY s.created_at ASC LIMIT 500`, params);
+  const items = rows.map((r) => ({
+    id: Number(r.id), invoiceNumber: r.invoice_number, createdAt: r.created_at, customer: r.customer, mrn: r.mrn,
+    patientId: r.patient_id, total: Number(r.total), paid: Number(r.paid_amount), remaining: Number(r.remaining)
+  }));
+  return { items, total: Number(rows.reduce((s, r) => Money.add(s, r.remaining), '0.00')) };
 }
 
 async function dashboard(user) {
@@ -933,6 +1012,7 @@ async function itemMovements(itemId, { limit = 100 } = {}, user) {
 }
 
 module.exports = {
+  collectCreditSale, listCreditSales,
   searchDrugs, upsertDrug, receiveStock, createSale, getSale, listSales, voidSale,
   dashboard, listLots, expiringReport,
   upsertSupplier, listSuppliers, createPurchase, listPurchases,

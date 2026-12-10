@@ -571,7 +571,7 @@ test('S17 [F-REC-03] patient receivable (1300) reconciles to open invoices (pati
       WHERE i.branch_id = 1 AND i.status <> 'voided'
         AND EXISTS (SELECT 1 FROM journal_entries je WHERE je.reference_type = 'invoice_issue' AND je.reference_id = i.id::text)`);
   const pharmacyCredit = await pool.query(
-    `SELECT COALESCE(SUM(total),0)::numeric AS v FROM pharmacy_sales WHERE branch_id = 1 AND payment_method = 'credit' AND status = 'completed'`);
+    `SELECT COALESCE(SUM(total - paid_amount),0)::numeric AS v FROM pharmacy_sales WHERE branch_id = 1 AND payment_method = 'credit' AND status = 'completed'`);
   const expected = Number(v) + Number(pharmacyCredit.rows[0].v);
   const book = await gl('1300');
   assert.strictEqual(Math.round(book * 100), Math.round(expected * 100), `GL 1300 = ${book}, documents = ${expected}`);

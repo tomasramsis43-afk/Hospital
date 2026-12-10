@@ -33,6 +33,13 @@ function registerPharmacyRoutes(r) {
   r.post('/pharmacy/sales/:id/void', authenticate, requirePermission('inventory:manage'), intParam, idempotent, validate('pharmacyVoid'), wrap(async (req, res) => {
     res.json(await pharmacy.voidSale(req.params.id, req.body?.reason, req.user));
   }));
+  // Credit sales (آجل): who owes what, and collecting it (F-PH-03).
+  r.get('/pharmacy/credit-sales', authenticate, requirePermission('inventory:read'), wrap(async (req, res) => {
+    res.json(await pharmacy.listCreditSales({ q: req.query.q }, req.user));
+  }));
+  r.post('/pharmacy/sales/:id/collect', authenticate, requirePermission('inventory:manage'), intParam, idempotent, validate('pharmacyCollect'), wrap(async (req, res) => {
+    res.status(201).json(await pharmacy.collectCreditSale(req.params.id, req.body, req.user));
+  }));
   r.get('/pharmacy/expiring', authenticate, requirePermission('inventory:read'), wrap(async (req, res) => {
     res.json(await pharmacy.expiringReport(req.query.days, req.user));
   }));

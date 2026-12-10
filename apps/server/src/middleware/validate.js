@@ -66,6 +66,11 @@ const schemas = {
     notes: optional(text(500))
   }),
   pharmacyVoid: z.object({ reason: text(500) }),
+  pharmacyCollect: z.object({
+    amount: z.preprocess((v) => (typeof v === 'number' ? String(v) : v), z.string().regex(/^\d{1,12}(\.\d{1,2})?$/)),
+    method: z.enum(['cash', 'card', 'transfer']).default('cash'),
+    notes: optional(text(1000))
+  }),
   user: z.object({
     username: text(50),
     password: z.string().min(12).max(200),

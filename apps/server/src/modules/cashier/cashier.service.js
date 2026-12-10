@@ -62,7 +62,8 @@ const DRAWER_SQL = (shiftRef) => `
                WHERE e.paid_shift_id = ${shiftRef} AND e.status = 'approved'), 0)
   - COALESCE((SELECT SUM(d.amount) FROM cash_deposits d WHERE d.shift_id = ${shiftRef}), 0)
   + COALESCE((SELECT SUM(ps.total) FROM pharmacy_sales ps WHERE ps.shift_id = ${shiftRef} AND ps.payment_method = 'cash'), 0)
-  - COALESCE((SELECT SUM(ps.total) FROM pharmacy_sales ps WHERE ps.void_shift_id = ${shiftRef} AND ps.payment_method = 'cash'), 0)`;
+  - COALESCE((SELECT SUM(ps.total) FROM pharmacy_sales ps WHERE ps.void_shift_id = ${shiftRef} AND ps.payment_method = 'cash'), 0)
+  + COALESCE((SELECT SUM(pp.amount) FROM pharmacy_sale_payments pp WHERE pp.shift_id = ${shiftRef} AND pp.method = 'cash'), 0)`;
 const EXPECTED_SQL = `SELECT ${DRAWER_SQL('s.id')} AS expected FROM shifts s WHERE s.id = $1`;
 // Branch cash balance: first counted float plus every cash movement across all shifts.
 // Opening balances of later shifts are handovers, not new money, so they are not added again.
@@ -83,7 +84,9 @@ const BRANCH_CASH_SQL = `
   + COALESCE((SELECT SUM(ps.total) FROM pharmacy_sales ps
                WHERE ps.branch_id = $1 AND ps.payment_method = 'cash' AND ps.shift_id IS NOT NULL), 0)
   - COALESCE((SELECT SUM(ps.total) FROM pharmacy_sales ps
-               WHERE ps.branch_id = $1 AND ps.payment_method = 'cash' AND ps.void_shift_id IS NOT NULL), 0)`;
+               WHERE ps.branch_id = $1 AND ps.payment_method = 'cash' AND ps.void_shift_id IS NOT NULL), 0)
+  + COALESCE((SELECT SUM(pp.amount) FROM pharmacy_sale_payments pp
+               WHERE pp.branch_id = $1 AND pp.method = 'cash' AND pp.shift_id IS NOT NULL), 0)`;
 
 // One drawer's cash across its whole history ($1 branch, $2 drawer): its first counted float plus every cash
 // movement and every counted difference of all its shifts. For the treasury, which runs one shift at a time,
@@ -103,7 +106,9 @@ const DRAWER_CASH_SQL = `
   + COALESCE((SELECT SUM(ps.total) FROM pharmacy_sales ps JOIN shifts s ON s.id = ps.shift_id
               WHERE s.branch_id = $1 AND s.drawer = $2 AND ps.payment_method = 'cash'), 0)
   - COALESCE((SELECT SUM(ps.total) FROM pharmacy_sales ps JOIN shifts s ON s.id = ps.void_shift_id
-              WHERE s.branch_id = $1 AND s.drawer = $2 AND ps.payment_method = 'cash'), 0)`;
+              WHERE s.branch_id = $1 AND s.drawer = $2 AND ps.payment_method = 'cash'), 0)
+  + COALESCE((SELECT SUM(pp.amount) FROM pharmacy_sale_payments pp JOIN shifts s ON s.id = pp.shift_id
+              WHERE s.branch_id = $1 AND s.drawer = $2 AND pp.method = 'cash'), 0)`;
 
 async function getBranchCashBalance(user) {
   requireDb();
@@ -282,11 +287,12 @@ async function getCurrentShift(user) {
   const { rows: [ph] } = await getPool().query(
     `SELECT COALESCE(SUM(total) FILTER (WHERE shift_id = $1 AND payment_method = 'cash'), 0) AS cash,
             COUNT(*) FILTER (WHERE shift_id = $1)::int AS n,
-            COALESCE(SUM(total) FILTER (WHERE void_shift_id = $1 AND payment_method = 'cash'), 0) AS voided
+            COALESCE(SUM(total) FILTER (WHERE void_shift_id = $1 AND payment_method = 'cash'), 0) AS voided,
+            (SELECT COALESCE(SUM(amount), 0) FROM pharmacy_sale_payments WHERE shift_id = $1 AND method = 'cash') AS credit_collected
        FROM pharmacy_sales WHERE shift_id = $1 OR void_shift_id = $1`, [shiftId]);
   return {
     ...rowToShift({ ...rows[0], handover_from_user_name: handover?.user_name }),
-    pharmacySales: { cash: Number(ph.cash).toFixed(2), count: ph.n, voidedCash: Number(ph.voided).toFixed(2) },
+    pharmacySales: { cash: Number(ph.cash).toFixed(2), count: ph.n, voidedCash: Number(ph.voided).toFixed(2), creditCollectedCash: Number(ph.credit_collected).toFixed(2) },
     expectedBalance: expected,
     drawerMax: (await treasurySettings()).drawerMax,
     branchCashBalance: branchCash,
