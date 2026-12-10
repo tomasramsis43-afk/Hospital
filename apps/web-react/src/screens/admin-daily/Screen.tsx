@@ -1,0 +1,227 @@
+import { useEffect, useRef, useState } from 'react';
+import { api, exportFromContainer, user } from '../../lib/legacy';
+import { useLoad } from '../../lib/hooks';
+import { ExportButtons } from '../../components/ExportButtons';
+import { SCREENS } from '../../shell/nav-data';
+
+type Shift = { id: number; name: string; start: string; end: string; started: boolean; assigned: number; present: number; absent: number; onLeave: number; shortage: number };
+type Report = {
+  date: string; isToday: boolean; liveOnly: string[]; generatedAt: string;
+  summary: { activeStaff: number; attendancePct: number | null; shortage: number; bedsAvailable: number; faults: number; incidents: number; urgentPending: number };
+  staff: { active: number; shifts: Shift[]; absentees: Array<{ name: string; department: string; shift: string; recorded: boolean }> };
+  faults: Array<{ code: string; name: string; location: string; reason: 'maintenance' | 'overdue'; since: string | null }>;
+  beds: { total: number; byStatus: Record<string, number>; byWard: Array<{ ward: string; available: number; total: number }> };
+  incidents: { items: Array<{ id: number; title: string; category: string; severity: string; status: string; createdAt: string }>; byCategory: Record<string, number>; complaints: number };
+  pending: {
+    purchase: Array<{ number: string; priority: string; status: string; department: string; requiredBy: string | null; since: string }>;
+    expenses: Array<{ number: string; amount: number; beneficiary: string; since: string }>;
+    supplierPayments: Array<{ id: number; supplier: string; amount: number; since: string }>;
+    approvals: Array<{ id: number; workflow: string; entityType: string; amount: number | null; since: string }>;
+  };
+};
+
+const CATEGORY: Record<string, string> = { clinical: 'سريري', medication: 'دوائي', fall: 'سقوط', infection: 'عدوى', complaint: 'شكوى', other: 'أخرى' };
+const SEVERITY: Record<string, string> = { sentinel: 'جسيم', major: 'كبير', moderate: 'متوسط', minor: 'بسيط' };
+const STATUS: Record<string, string> = { open: 'مفتوح', investigating: 'قيد التحقيق', resolved: 'تم الحل', closed: 'مغلق' };
+const BED: Array<[string, string]> = [['available', 'متاح'], ['occupied', 'مشغول'], ['reserved', 'محجوز'], ['cleaning', 'تنظيف'], ['maintenance', 'صيانة']];
+const PRIORITY: Record<string, string> = { urgent: 'عاجل', high: 'عالي' };
+
+const n0 = (n: unknown) => Number(n || 0).toLocaleString('ar-EG-u-nu-latn', { maximumFractionDigits: 0 });
+const egp = (n: unknown) => `${n0(n)} ج.م`;
+const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('ar-EG-u-nu-latn', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—');
+const day = (iso: string | null) => (iso ? String(iso).slice(0, 10) : '—');
+const cairoToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date());
+
+/** A link to a screen, shown only when this user may open it. */
+function Open({ to }: { to: string }) {
+  const roles = user()?.roles || [];
+  const row = SCREENS.find((r) => r[0] === to);
+  const ok = !!row && (roles.includes('super_admin') || row[3] === '*' || row[3].some((r) => roles.includes(r)));
+  return ok ? <a className="open-link" href={`../${to}/`}>فتح</a> : null;
+}
+
+function Section({ id, title, live, open, children }: { id: string; title: string; live?: boolean; open?: string; children: React.ReactNode }) {
+  return (
+    <section className="panel ad-section" aria-labelledby={`h-${id}`}>
+      <div className="h2-row">
+        <h2 id={`h-${id}`}>{title}{live && <span className="live-tag">الوضع الحالي</span>}</h2>
+        {open && <Open to={open} />}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+const Empty = ({ text }: { text: string }) => <p className="muted empty">{text}</p>;
+
+export function Screen() {
+  const [date, setDate] = useState(cairoToday);
+  const ref = useRef<HTMLDivElement>(null);
+  const { data, error, loading, reload } = useLoad(() => api<Report>(`/reports/admin-daily?date=${date}`), date);
+
+  // Today's report refreshes itself every 5 minutes.
+  useEffect(() => {
+    if (!data?.isToday) return undefined;
+    const t = window.setInterval(() => { void reload(); }, 5 * 60 * 1000);
+    return () => window.clearInterval(t);
+  }, [data?.isToday, reload]);
+
+  const d = data;
+  const live = (k: string) => !!d?.liveOnly.includes(k);
+  const pendingCount = d ? d.pending.purchase.length + d.pending.expenses.length + d.pending.supplierPayments.length + d.pending.approvals.length : 0;
+
+  return (
+    <div className="admin-daily">
+      <div className="page-header">
+        <h1 className="page-title">التقرير الإداري اليومي</h1>
+        <p className="page-subtitle">الحضور وعجز الورديات، والأعطال، والأسرة الجاهزة، والشكاوى والأحداث، والطلبات العاجلة المعلقة.</p>
+      </div>
+      <div className="toolbar">
+        <div className="row-actions">
+          <label className="date-field">
+            <span>التاريخ</span>
+            <input type="date" value={date} max={cairoToday()} onChange={(e) => e.target.value && setDate(e.target.value)} />
+          </label>
+          <button className="btn" type="button" onClick={() => void reload()} disabled={loading}>تحديث</button>
+        </div>
+        {d && <span className="muted">{`آخر تحديث ${when(d.generatedAt)}`}</span>}
+        {d && <ExportButtons title="التقرير الإداري اليومي" subtitle={d.date} source={() => exportFromContainer(ref.current)} />}
+      </div>
+
+      {error && <p className="message error" role="alert">{error.status === 403 ? 'هذا التقرير متاح للمدير الإداري والمدير العام فقط.' : error.message}</p>}
+
+      {d && (
+        <div ref={ref}>
+          <section className="kpis" aria-label="ملخص اليوم">
+            {([
+              ['نسبة الحضور', d.summary.attendancePct == null ? '—' : `${d.summary.attendancePct}%`, ''],
+              ['عجز الورديات', n0(d.summary.shortage), d.summary.shortage ? 'warn' : ''],
+              ['أسرّة جاهزة', n0(d.summary.bedsAvailable), ''],
+              ['أعطال الأجهزة', n0(d.summary.faults), d.summary.faults ? 'warn' : ''],
+              ['الشكاوى والأحداث', n0(d.summary.incidents), ''],
+              ['طلبات معلقة', n0(d.summary.urgentPending), d.summary.urgentPending ? 'warn' : '']
+            ] as Array<[string, string, string]>).map(([l, v, c]) => (
+              <div className={`panel kpi ${c}`} key={l}><div className="label">{l}</div><div className="value">{v}</div></div>
+            ))}
+          </section>
+
+          <Section id="staff" title="الحضور والغياب وعجز الورديات" open="hr">
+            <p className="muted">{`الموظفون النشطون: ${n0(d.staff.active)}`}</p>
+            {d.staff.shifts.length ? (
+              <div className="scroll"><table>
+                <thead><tr><th>الوردية</th><th>الوقت</th><th className="n">الموزعون</th><th className="n">حاضر</th><th className="n">غائب</th><th className="n">إجازة</th><th className="n">العجز</th></tr></thead>
+                <tbody>{d.staff.shifts.map((s) => (
+                  <tr key={s.id}>
+                    <td>{s.name}{!s.started && <span className="muted"> (لم تبدأ)</span>}</td>
+                    <td><bdi>{`${s.start}–${s.end}`}</bdi></td>
+                    <td className="n">{n0(s.assigned)}</td><td className="n">{n0(s.present)}</td><td className="n">{n0(s.absent)}</td>
+                    <td className="n">{n0(s.onLeave)}</td><td className={`n ${s.shortage ? 'bad' : ''}`}>{n0(s.shortage)}</td>
+                  </tr>
+                ))}</tbody>
+              </table></div>
+            ) : <Empty text="لا يوجد توزيع على الورديات لهذا اليوم." />}
+            <h3>الغائبون</h3>
+            {d.staff.absentees.length ? (
+              <div className="scroll"><table>
+                <thead><tr><th>الموظف</th><th>القسم</th><th>الوردية</th><th>الحالة</th></tr></thead>
+                <tbody>{d.staff.absentees.map((a, i) => (
+                  <tr key={i}><td>{a.name}</td><td>{a.department}</td><td>{a.shift}</td><td>{a.recorded ? 'مسجل غائب' : 'لم يسجل حضوراً'}</td></tr>
+                ))}</tbody>
+              </table></div>
+            ) : <Empty text="لا يوجد غياب." />}
+          </Section>
+
+          <div className="cols">
+            <Section id="faults" title="أعطال الأجهزة" live={live('faults')} open="equipment">
+              <p className="muted">الأجهزة المسجلة في شاشة صيانة الأجهزة فقط؛ أعطال المرافق ليست مسجلة في النظام بعد.</p>
+              {d.faults.length ? (
+                <div className="scroll"><table>
+                  <thead><tr><th>الكود</th><th>الجهاز</th><th>المكان</th><th>الحالة</th><th>منذ</th></tr></thead>
+                  <tbody>{d.faults.map((f) => (
+                    <tr key={f.code}><td><bdi>{f.code}</bdi></td><td>{f.name}</td><td>{f.location || '—'}</td>
+                      <td className={f.reason === 'maintenance' ? 'bad' : 'warn'}>{f.reason === 'maintenance' ? 'في الصيانة' : 'فات موعد الصيانة'}</td>
+                      <td>{f.reason === 'maintenance' ? when(f.since) : day(f.since)}</td></tr>
+                  ))}</tbody>
+                </table></div>
+              ) : <Empty text="لا توجد أعطال أجهزة قائمة." />}
+            </Section>
+
+            <Section id="beds" title="الغرف والأسرّة الجاهزة للتسكين" live={live('beds')} open="ward">
+              {d.beds.total ? (
+                <>
+                  <div className="bed-strip">{BED.map(([k, l]) => (
+                    <div key={k} className={k}><b>{n0(d.beds.byStatus[k])}</b>{l}</div>
+                  ))}</div>
+                  <div className="scroll"><table>
+                    <thead><tr><th>الجناح</th><th className="n">جاهز</th><th className="n">الإجمالي</th></tr></thead>
+                    <tbody>{d.beds.byWard.map((w) => (
+                      <tr key={w.ward}><td>{w.ward}</td><td className="n">{n0(w.available)}</td><td className="n">{n0(w.total)}</td></tr>
+                    ))}</tbody>
+                  </table></div>
+                </>
+              ) : <Empty text="لا توجد أسرّة مسجلة." />}
+            </Section>
+          </div>
+
+          <Section id="incidents" title={d.isToday ? 'الشكاوى والأحداث — آخر 24 ساعة' : 'الشكاوى والأحداث'} open="quality">
+            <p className="muted">{`الشكاوى: ${n0(d.incidents.complaints)} · تظهر أيضاً البلاغات الجسيمة والكبيرة التي ما زالت مفتوحة.`}</p>
+            {d.incidents.items.length ? (
+              <div className="scroll"><table>
+                <thead><tr><th>البلاغ</th><th>النوع</th><th>الخطورة</th><th>الحالة</th><th>الوقت</th></tr></thead>
+                <tbody>{d.incidents.items.map((i) => (
+                  <tr key={i.id}><td>{i.title}</td><td>{CATEGORY[i.category] || i.category}</td>
+                    <td className={i.severity === 'sentinel' || i.severity === 'major' ? 'bad' : ''}>{SEVERITY[i.severity] || i.severity}</td>
+                    <td>{STATUS[i.status] || i.status}</td><td>{when(i.createdAt)}</td></tr>
+                ))}</tbody>
+              </table></div>
+            ) : <Empty text="لا توجد شكاوى أو أحداث." />}
+          </Section>
+
+          <Section id="pending" title="طلبات الشراء والصرف العاجلة المعلقة للاعتماد" open="suppliers">
+            {pendingCount ? (
+              <>
+                {!!d.pending.purchase.length && (<>
+                  <h3>طلبات الشراء العاجلة</h3>
+                  <div className="scroll"><table>
+                    <thead><tr><th>الطلب</th><th>الأولوية</th><th>القسم</th><th>مطلوب قبل</th><th>منذ</th></tr></thead>
+                    <tbody>{d.pending.purchase.map((p) => (
+                      <tr key={p.number}><td><bdi>{p.number}</bdi></td><td className={p.priority === 'urgent' ? 'bad' : 'warn'}>{PRIORITY[p.priority] || p.priority}</td>
+                        <td>{p.department || '—'}</td><td>{day(p.requiredBy)}</td><td>{when(p.since)}</td></tr>
+                    ))}</tbody>
+                  </table></div>
+                </>)}
+                {!!d.pending.expenses.length && (<>
+                  <h3>طلبات صرف من الخزنة</h3>
+                  <div className="scroll"><table>
+                    <thead><tr><th>الطلب</th><th>المستفيد</th><th className="n">المبلغ</th><th>منذ</th></tr></thead>
+                    <tbody>{d.pending.expenses.map((x) => (
+                      <tr key={x.number}><td><bdi>{x.number}</bdi></td><td>{x.beneficiary}</td><td className="n">{egp(x.amount)}</td><td>{when(x.since)}</td></tr>
+                    ))}</tbody>
+                  </table></div>
+                </>)}
+                {!!d.pending.supplierPayments.length && (<>
+                  <h3>طلبات دفع للموردين</h3>
+                  <div className="scroll"><table>
+                    <thead><tr><th>المورد</th><th className="n">المبلغ</th><th>منذ</th></tr></thead>
+                    <tbody>{d.pending.supplierPayments.map((x) => (
+                      <tr key={x.id}><td>{x.supplier}</td><td className="n">{egp(x.amount)}</td><td>{when(x.since)}</td></tr>
+                    ))}</tbody>
+                  </table></div>
+                </>)}
+                {!!d.pending.approvals.length && (<>
+                  <h3>اعتمادات معلقة</h3>
+                  <div className="scroll"><table>
+                    <thead><tr><th>نوع الاعتماد</th><th className="n">المبلغ</th><th>منذ</th></tr></thead>
+                    <tbody>{d.pending.approvals.map((x) => (
+                      <tr key={x.id}><td>{x.workflow}</td><td className="n">{x.amount == null ? '—' : egp(x.amount)}</td><td>{when(x.since)}</td></tr>
+                    ))}</tbody>
+                  </table></div>
+                </>)}
+              </>
+            ) : <Empty text="لا توجد طلبات عاجلة معلقة." />}
+          </Section>
+        </div>
+      )}
+    </div>
+  );
+}

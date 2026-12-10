@@ -15,17 +15,17 @@ export const SCREENS: ScreenRow[] = [
   ['lab', 'المعمل', 'Laboratory', ['lab_tech', 'medical_director', 'doctor']],
   ['radiology', 'الأشعة', 'Radiology', ['radiology_tech', 'medical_director', 'doctor']],
   ['er', 'الطوارئ', 'Emergency', ['doctor', 'nurse', 'reception', 'reception_supervisor', 'medical_director', 'er_physician']],
-  ['ward', 'الداخلي', 'Inpatient', ['nurse', 'doctor', 'medical_director', 'ward_clerk']],
+  ['ward', 'الداخلي', 'Inpatient', ['nurse', 'doctor', 'medical_director', 'ward_clerk', 'admin_director']],
   ['or', 'العمليات', 'Operating Rooms', ['doctor', 'medical_director', 'nurse', 'or_nurse']],
   ['inventory', 'المخازن', 'Inventory', ['pharmacist', 'storekeeper', 'general_manager']],
-  ['suppliers', 'الموردون والمشتريات', 'Suppliers & Procurement', ['pharmacist', 'storekeeper', 'accountant', 'financial_director', 'general_manager']],
+  ['suppliers', 'الموردون والمشتريات', 'Suppliers & Procurement', ['pharmacist', 'storekeeper', 'accountant', 'financial_director', 'general_manager', 'admin_director']],
   ['supplier-reports', 'تقارير الموردين', 'Supplier reports', ['storekeeper', 'accountant', 'financial_director', 'general_manager']],
   ['pharmacy', 'الصيدلية', 'Pharmacy', ['pharmacist', 'storekeeper']],
-  ['equipment', 'صيانة الأجهزة', 'Equipment', ['biomedical', 'it_admin', 'general_manager']],
+  ['equipment', 'صيانة الأجهزة', 'Equipment', ['biomedical', 'it_admin', 'general_manager', 'admin_director']],
   ['contracts', 'التعاقدات', 'Contracts', ['financial_director', 'accountant', 'contracts_officer', 'general_manager']],
   ['blood-bank', 'بنك الدم', 'Blood Bank', ['lab_tech', 'blood_bank', 'medical_director', 'nurse']],
-  ['quality', 'الجودة', 'Quality', ['quality', 'medical_director', 'general_manager']],
-  ['hr', 'الموارد البشرية', 'HR', ['general_manager', 'it_admin']],
+  ['quality', 'الجودة', 'Quality', ['quality', 'medical_director', 'general_manager', 'admin_director']],
+  ['hr', 'الموارد البشرية', 'HR', ['general_manager', 'it_admin', 'admin_director']],
   ['organization', 'الهيكل والتكليفات', 'Organization & assignments', ['general_manager', 'it_admin', 'medical_director', 'reception_supervisor']],
   ['approvals', 'الاعتمادات', 'Approvals', ['general_manager', 'medical_director', 'financial_director', 'accountant', 'internal_auditor']],
   ['accounting', 'المحاسبة', 'Accounting', ['accountant', 'financial_director', 'general_manager']],
@@ -34,7 +34,8 @@ export const SCREENS: ScreenRow[] = [
   ['management', 'لوحة الإدارة', 'Management', ['general_manager', 'medical_director', 'financial_director', 'accountant']],
   ['reports', 'التقارير', 'Reports', ['general_manager', 'medical_director', 'financial_director', 'accountant', 'quality']],
   ['services', 'إدارة الخدمات والأسعار', 'Services & pricing', ['financial_director', 'general_manager']],
-  ['settings', 'الإعدادات والموظفين', 'Settings & HR', ['general_manager', 'it_admin']]
+  ['settings', 'الإعدادات والموظفين', 'Settings & HR', ['general_manager', 'it_admin']],
+  ['admin-daily', 'التقرير الإداري اليومي', 'Administrative daily report', ['admin_director', 'general_manager']]
 ];
 
 export const GROUPS: Array<[string, string, string[]]> = [
@@ -43,7 +44,7 @@ export const GROUPS: Array<[string, string, string[]]> = [
   ['العيادات والخدمات الطبية', 'Clinical services', ['doctor', 'lab', 'radiology', 'pharmacy', 'blood-bank']],
   ['الطوارئ والتنويم والعمليات', 'Acute care', ['er', 'ward', 'or']],
   ['المالية', 'Finance', ['cashier', 'cash-statement', 'accounting', 'doctor-statement', 'contracts', 'services']],
-  ['الإدارة والدعم', 'Operations', ['inventory', 'suppliers', 'supplier-reports', 'equipment', 'quality', 'hr', 'reports', 'settings']]
+  ['الإدارة والدعم', 'Operations', ['admin-daily', 'inventory', 'suppliers', 'supplier-reports', 'equipment', 'quality', 'hr', 'reports', 'settings']]
 ];
 
 /** The dock shows the first four of these that the user may open. */
@@ -80,7 +81,8 @@ export const ROLE_NAMES: Record<string, [string, string]> = {
   quality: ['الجودة', 'Quality'],
   data_protection_officer: ['حماية البيانات', 'Data Protection'],
   internal_auditor: ['مراجع داخلي', 'Internal Auditor'],
-  it_admin: ['مسؤول تقنية المعلومات', 'IT Admin']
+  it_admin: ['مسؤول تقنية المعلومات', 'IT Admin'],
+  admin_director: ['مدير إداري', 'Administrative Director']
 };
 
 /** SVG content (24×24 viewBox) per screen. */
@@ -114,6 +116,7 @@ export const ICONS: Record<string, string> = {
   'cash-statement': '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h10M7 13h6M7 17h8"/><circle cx="17" cy="17" r="2"/>',
   accounting: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 8h10M7 12h6M7 16h8"/>',
   management: '<rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/>',
+  'admin-daily': '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 3v3h8V3"/><path d="M8 12l2 2 4-4M8 17h8"/>',
   reports: '<path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/><path d="M22 20H2"/>',
   services: '<path d="M12 2v4M12 18v4M2 12h4M18 12h4"/><circle cx="12" cy="12" r="4"/><path d="M19.1 4.9l-2.8 2.8M7.7 16.3l-2.8 2.8M19.1 19.1l-2.8-2.8M7.7 7.7L4.9 4.9"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="M12 1v2M12 21v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M1 12h2M21 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4"/>'

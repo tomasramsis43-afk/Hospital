@@ -23,7 +23,8 @@ const Roles = {
   QUALITY: 'quality',
   DATA_PROTECTION_OFFICER: 'data_protection_officer',
   INTERNAL_AUDITOR: 'internal_auditor',
-  IT_ADMIN: 'it_admin'
+  IT_ADMIN: 'it_admin',
+  ADMIN_DIRECTOR: 'admin_director'
 };
 
 /**
@@ -162,6 +163,7 @@ const Permissions = {
   'settings:prices': 'تعديل الأسعار والنسب',
   'audit:read': 'عرض سجل التدقيق',
   'report:financial': 'التقارير المالية',
+  'report:admin_daily': 'التقرير الإداري اليومي',
   'accounting:manage': 'إدارة القيود ودليل الحسابات',
   // Segregation of duties (forensic audit P3)
   'pharmacy:sell': 'البيع والتحصيل في الصيدلية',
@@ -186,7 +188,8 @@ const RolePermissions = {
     'hr:read', 'hr:manage', 'payroll:approve', 'approval:request', 'approval:act', 'approval:manage',
     'appointment:read', 'schedule:manage', 'schedule:override',
     'supplier:read', 'supplier:create', 'supplier:update', 'supplier:approve', 'supplier:manage_documents', 'supplier:manage_bank', 'supplier:suspend', 'supplier:evaluate',
-    'procurement:request', 'procurement:approve', 'procurement:order', 'procurement:receive', 'procurement:inspect', 'procurement:return', 'supplier_invoice:read', 'supplier_invoice:approve', 'supplier_payment:request', 'supplier_payment:approve', 'supplier_report:read', 'supplier_report:export', 'report:schedule', 'report:download_all'
+    'procurement:request', 'procurement:approve', 'procurement:order', 'procurement:receive', 'procurement:inspect', 'procurement:return', 'supplier_invoice:read', 'supplier_invoice:approve', 'supplier_payment:request', 'supplier_payment:approve', 'supplier_report:read', 'supplier_report:export', 'report:schedule', 'report:download_all',
+    'report:admin_daily'
   ],
   [Roles.MEDICAL_DIRECTOR]: [
     'rx:prescribe', 'rx:read',
@@ -276,6 +279,12 @@ const RolePermissions = {
   ],
   [Roles.INTERNAL_AUDITOR]: [
     'audit:read', 'report:financial', 'patient:read', 'invoice:read'
+  ],
+  // Administrative director: the daily administrative report and read access to the screens it links to.
+  // No financial reports and no approval powers.
+  [Roles.ADMIN_DIRECTOR]: [
+    'report:admin_daily', 'report:operational', 'hr:read', 'quality:read', 'quality:record',
+    'bed:read', 'admission:read', 'inventory:read', 'supplier:read', 'supplier_report:read'
   ]
 };
 

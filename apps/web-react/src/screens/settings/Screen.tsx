@@ -17,7 +17,8 @@ const ROLES: Array<[string, string, string]> = [
   ['doctor', 'طبيب', 'عيادات وملف طبي وطلبات'], ['nurse', 'تمريض', 'تمريض وأسرّة وطوارئ'], ['lab_tech', 'فني معمل', 'نتائج المعمل'],
   ['radiology_tech', 'فني أشعة', 'تقارير الأشعة'], ['pharmacist', 'صيدلي', 'بيع وصرف الصيدلية وتحصيلها'], ['storekeeper', 'أمين مخزن', 'مخازن ومشتريات الصيدلية وجردها وتسوياتها'],
   ['quality', 'جودة', 'مؤشرات وحوادث'], ['data_protection_officer', 'حماية بيانات', 'حماية بيانات وتدقيق'],
-  ['internal_auditor', 'مراجع داخلي', 'مراجعة داخلية'], ['it_admin', 'تقنية معلومات', 'إدارة المستخدمين']
+  ['internal_auditor', 'مراجع داخلي', 'مراجعة داخلية'], ['it_admin', 'تقنية معلومات', 'إدارة المستخدمين'],
+  ['admin_director', 'مدير إداري', 'التقرير الإداري والمتابعة']
 ];
 const LABEL = Object.fromEntries(ROLES.map(([k, l]) => [k, l]));
 const DESC = Object.fromEntries(ROLES.map(([k, , d]) => [k, d]));
