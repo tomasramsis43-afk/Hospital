@@ -107,3 +107,36 @@ test('a line cannot be added to an entry dated in a closed period', async (t) =>
     await lines(c, id, [['1100', 5, 0], ['4100', 0, 5]]);
   }), (err) => /مقفلة/.test(err.message));
 });
+
+test('a manual journal cannot claim a system document reference or a future date (F-GL-08)', async (t) => {
+  if (!real(t)) return;
+  const entry = await ledger.postJournal({
+    entryDate: '2019-06-14', description: 'forged reference',
+    referenceType: 'invoice_void', referenceId: '999999',
+    lines: [{ accountCode: '1100', debit: 5 }, { accountCode: '4100', credit: 5 }]
+  }, user);
+  const { rows } = await pool.query('SELECT reference_type, reference_id FROM journal_entries WHERE id = $1', [entry.id]);
+  assert.equal(rows[0].reference_type, null);
+  assert.equal(rows[0].reference_id, null);
+
+  const tomorrow = new Date(Date.now() + 2 * 86400000).toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
+  await assert.rejects(ledger.postJournal({ entryDate: tomorrow, lines: [
+    { accountCode: '1100', debit: 5 }, { accountCode: '4100', credit: 5 }] }, user),
+  (err) => err.statusCode === 400 && /مستقبلي/.test(err.message));
+  await assert.rejects(ledger.postJournal({ entryDate: '2019-02-30', lines: [
+    { accountCode: '1100', debit: 5 }, { accountCode: '4100', credit: 5 }] }, user),
+  (err) => err.statusCode === 400);
+});
+
+test('the manual journal route validates its body and drops reference fields', () => {
+  const { validate } = require('../src/middleware/validate');
+  const run = (body) => { const req = { body }; let error; validate('manualJournal')(req, {}, (e) => { error = e; }); return { req, error }; };
+  const ok = run({ description: 'x', referenceType: 'invoice_issue', referenceId: '1',
+    lines: [{ accountCode: '1100', debit: 10, credit: 0 }, { accountCode: '4100', credit: '10' }] });
+  assert.equal(ok.error, undefined);
+  assert.equal(ok.req.body.referenceType, undefined);
+  assert.equal(ok.req.body.referenceId, undefined);
+  assert.equal(run({ lines: [{ accountCode: '1100', debit: 10 }] }).error.statusCode, 400);
+  assert.equal(run({ lines: [{ accountCode: '1100', debit: -10 }, { accountCode: '4100', credit: 10 }] }).error.statusCode, 400);
+  assert.equal(run({ lines: [{ accountCode: '1100', debit: '1.234' }, { accountCode: '4100', credit: 1 }] }).error.statusCode, 400);
+});

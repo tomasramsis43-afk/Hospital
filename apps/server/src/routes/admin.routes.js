@@ -261,7 +261,7 @@ function registerAdminRoutes(r) {
   r.post('/accounting/accounts', authenticate, requirePermission('accounting:manage'), wrap(async (req, res) => {
     res.status(201).json(await ledger.upsertAccount(req.body, req.user));
   }));
-  r.post('/accounting/journals', authenticate, requirePermission('accounting:manage'), wrap(async (req, res) => {
+  r.post('/accounting/journals', authenticate, requirePermission('accounting:manage'), validate('manualJournal'), wrap(async (req, res) => {
     res.status(201).json(await ledger.postJournal(req.body, req.user));
   }));
   r.get('/accounting/journals', authenticate, requireAnyPermission('report:financial', 'accounting:manage'), wrap(async (req, res) => {

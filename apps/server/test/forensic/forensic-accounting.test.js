@@ -410,7 +410,7 @@ test('S08b [F-GL-04] the same accountant can reopen a closed month, back-post an
 });
 
 test('S08c [F-GL-05] posted journal lines can be edited and deleted in the database', async () => {
-  const j = await ledger.postJournal({ entryDate: '2030-01-05', description: 'تدقيق ثبات', lines: [{ accountCode: '5200', debit: '10' }, { accountCode: '1110', credit: '10' }] }, U.accountant);
+  const j = await ledger.postJournal({ entryDate: '2018-01-05', description: 'تدقيق ثبات', lines: [{ accountCode: '5200', debit: '10' }, { accountCode: '1110', credit: '10' }] }, U.accountant);
   let changed = true;
   try { await pool.query('UPDATE journal_lines SET debit = 999 WHERE entry_id = $1 AND debit > 0', [j.id]); } catch { changed = false; }
   let removed = true;
@@ -420,7 +420,7 @@ test('S08c [F-GL-05] posted journal lines can be edited and deleted in the datab
 
 test('S08d [F-GL-06] an entry moved INTO a closed month by UPDATE is not stopped', async () => {
   await finance.closePeriod({ year: 2025, month: 5 }, U.accountant).catch(() => {});
-  const j = await ledger.postJournal({ entryDate: '2030-01-06', description: 'تدقيق', lines: [{ accountCode: '5200', debit: '10' }, { accountCode: '1110', credit: '10' }] }, U.accountant);
+  const j = await ledger.postJournal({ entryDate: '2018-01-06', description: 'تدقيق', lines: [{ accountCode: '5200', debit: '10' }, { accountCode: '1110', credit: '10' }] }, U.accountant);
   let moved = true;
   try { await pool.query("UPDATE journal_entries SET entry_date = '2025-05-20' WHERE id = $1", [j.id]); } catch { moved = false; }
   assert.strictEqual(moved, false);
@@ -474,7 +474,7 @@ test('S10b [F-GL-07] there is no way to reverse a posted manual journal', async 
 test('S11 [F-GL-01] a manual journal to a header (non-postable) account is accepted and drops out of the trial balance', async () => {
   let accepted = true;
   try {
-    await ledger.postJournal({ entryDate: '2030-02-01', description: 'تدقيق حساب تجميعي', lines: [{ accountCode: '1000', debit: '77' }, { accountCode: '4300', credit: '77' }] }, U.accountant);
+    await ledger.postJournal({ entryDate: '2018-02-01', description: 'تدقيق حساب تجميعي', lines: [{ accountCode: '1000', debit: '77' }, { accountCode: '4300', credit: '77' }] }, U.accountant);
   } catch { accepted = false; }
   const tb = await ledger.trialBalance({}, U.accountant);
   assert.ok(!accepted, 'posting to a header account must be refused');
@@ -483,7 +483,7 @@ test('S11 [F-GL-01] a manual journal to a header (non-postable) account is accep
 
 test('S12 [F-GL-02] deactivating an account that holds a balance makes the trial balance disagree with the journal', async () => {
   await ledger.upsertAccount({ code: '5299', nameAr: 'حساب تدقيق', type: 'expense' }, U.accountant);
-  await ledger.postJournal({ entryDate: '2030-02-02', description: 'تدقيق', lines: [{ accountCode: '5299', debit: '55' }, { accountCode: '1110', credit: '55' }] }, U.accountant);
+  await ledger.postJournal({ entryDate: '2018-02-02', description: 'تدقيق', lines: [{ accountCode: '5299', debit: '55' }, { accountCode: '1110', credit: '55' }] }, U.accountant);
   let refused = false;
   try { await ledger.upsertAccount({ code: '5299', nameAr: 'حساب تدقيق', type: 'expense', active: false }, U.accountant); } catch { refused = true; }
   const tb = await ledger.trialBalance({}, U.accountant);
@@ -492,7 +492,7 @@ test('S12 [F-GL-02] deactivating an account that holds a balance makes the trial
 
 test('S12b [F-GL-03] an account that has postings can change type (revenue -> liability)', async () => {
   await ledger.upsertAccount({ code: '4399', nameAr: 'إيراد تدقيق', type: 'revenue' }, U.accountant);
-  await ledger.postJournal({ entryDate: '2030-02-03', description: 'تدقيق', lines: [{ accountCode: '1110', debit: '20' }, { accountCode: '4399', credit: '20' }] }, U.accountant);
+  await ledger.postJournal({ entryDate: '2018-02-03', description: 'تدقيق', lines: [{ accountCode: '1110', debit: '20' }, { accountCode: '4399', credit: '20' }] }, U.accountant);
   let refused = false;
   try { await ledger.upsertAccount({ code: '4399', nameAr: 'إيراد تدقيق', type: 'liability' }, U.accountant); } catch { refused = true; }
   assert.ok(refused, 'changing the type of an account with postings must be refused');

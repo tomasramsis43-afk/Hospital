@@ -53,16 +53,11 @@ async function postEntry(client, { referenceType, referenceId, debitAccount, cre
  * invoices issued before this feature on the old cash-basis path (no negative receivables).
  */
 async function hasAccrual(client, invoiceId) {
-  try {
-    const { rows } = await client.query(
-      `SELECT 1 FROM journal_entries
-        WHERE reference_type = 'invoice_issue' AND reference_id = $1 AND status = 'posted' LIMIT 1`,
-      [String(invoiceId)]);
-    return rows.length > 0;
-  } catch (err) {
-    if (err.code === '42P01') return false;
-    throw err;
-  }
+  const { rows } = await client.query(
+    `SELECT 1 FROM journal_entries
+      WHERE reference_type = 'invoice_issue' AND reference_id = $1 AND status = 'posted' LIMIT 1`,
+    [String(invoiceId)]);
+  return rows.length > 0;
 }
 
 async function postInvoiceAccrual(client, { invoiceId, invoiceNumber, total, vatTotal = 0, branchId, createdBy }) {
@@ -217,7 +212,8 @@ async function postBalancedJournal(client, {
       `قيد غير متوازن: مدين ${totalDebit} ≠ دائن ${totalCredit}`, 400);
   }
   await assertPeriodOpen(client, branchId, entryDate);
-  try {
+  // No missing-table tolerance: a financial operation must never complete without its entry (F-GL-09).
+  {
     const { rows: je } = await client.query(
       `INSERT INTO journal_entries (entry_number, entry_date, description, reference_type, reference_id, status, branch_id, created_by)
        VALUES ('JV' || lpad(nextval('journal_entry_seq')::text, 8, '0'), COALESCE($1::date, CURRENT_DATE), $2, $3, $4, 'posted', $5, $6)
@@ -231,16 +227,27 @@ async function postBalancedJournal(client, {
         [je[0].id, ln.accountCode, Money.normalize(ln.debit), Money.normalize(ln.credit), ln.memo]);
     }
     return { id: je[0].id, entryNumber: je[0].entry_number };
-  } catch (err) {
-    // Chart/journal not migrated yet
-    if (err.code === '42P01') return null;
-    throw err;
   }
 }
 
 async function postJournal(data, user) {
   requireDb();
-  const { entryDate = null, description = '', lines = [], referenceType = null, referenceId = null } = data;
+  // A manual journal never carries a document reference: only the system posts entries such as
+  // invoice_issue or invoice_void, whose presence other code reads as fact (F-GL-08).
+  const { entryDate = null, description = '', lines = [] } = data;
+  const referenceType = null;
+  const referenceId = null;
+  if (entryDate != null) {
+    const parsed = new Date(`${entryDate}T00:00:00Z`);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(entryDate)) || Number.isNaN(parsed.getTime())
+      || parsed.toISOString().slice(0, 10) !== String(entryDate)) {
+      throw new AppError(ErrorCodes.VALIDATION_ERROR, 'تاريخ القيد غير صحيح', 400);
+    }
+    const cairoToday = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
+    if (String(entryDate) > cairoToday) {
+      throw new AppError(ErrorCodes.VALIDATION_ERROR, 'لا يمكن ترحيل قيد بتاريخ مستقبلي', 400);
+    }
+  }
   if (!lines.length || lines.length < 2) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'القيد يحتاج سطرين على الأقل', 400);
   }

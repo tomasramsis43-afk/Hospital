@@ -243,6 +243,17 @@ const schemas = {
   loanDisburse: z.object({ method: z.enum(['cash', 'bank']) }),
   serviceVat: z.object({ vatRate: z.number().min(0).max(100), reason: text(300) }),
   payment: z.object({ amount: money, method, bookReceiptNumber: text(60) }),
+  // Manual journal: unknown keys (referenceType, referenceId) are dropped, see ledger.postJournal.
+  manualJournal: z.object({
+    description: optional(text(500)),
+    entryDate: optional(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)),
+    lines: z.array(z.object({
+      accountCode: z.string().trim().min(1).max(20),
+      debit: optional(moneyOrZero),
+      credit: optional(moneyOrZero),
+      memo: optional(text(300))
+    })).min(2).max(100)
+  }),
   voidInvoice: z.object({ reason: text(500) }),
   returnInvoice: z.object({ reason: text(500) }),
   cancelRequest: z.object({ reason: text(500) }),
@@ -527,6 +538,7 @@ const schemas = {
 };
 
 const labels = {
+  entryDate: 'تاريخ القيد', lines: 'سطور القيد', description: 'البيان',
   preferredAt: 'الموعد المفضل', notes: 'ملاحظات',
   roomId: 'غرفة العمليات', surgeonId: 'الجراح', procedureName: 'اسم العملية', team: 'الفريق', validDays: 'مدة صلاحية التعقيم', code: 'الكود',
   username: 'اسم المستخدم', password: 'كلمة المرور (12 حرفاً على الأقل)', fullName: 'الاسم الكامل',
