@@ -13,6 +13,16 @@ export type ApiError = Error & { status?: number; details?: { fields?: string[];
 
 export type SessionUser = { id: number; username: string; fullName?: string; roles: string[]; permissions?: string[]; branchId?: number; [k: string]: unknown };
 
+/** A report for export.js: Excel (HospitalExport.excel) or the print-to-PDF window (HospitalExport.pdf). */
+export type ExportColumn = { label: string; type?: 'text' | 'number' | 'money'; total?: boolean };
+export type ExportSpec = {
+  title: string; subtitle?: string; filename?: string;
+  meta?: Array<[string, unknown]>;
+  columns: Array<string | ExportColumn>;
+  rows: unknown[][];
+  foot?: unknown[][];
+};
+
 /** Field for Edit.open (edit.js): options are [value, label] pairs. */
 export type EditFormField = {
   key: string; label: string; type?: string; required?: boolean; maxLength?: number; wide?: boolean; options?: Array<[string, string]>; min?: number; max?: number; step?: number | string; hint?: string; placeholder?: string;
@@ -43,6 +53,7 @@ declare global {
       patch(path: string, payload: unknown): Promise<unknown>;
     };
     HospitalPrint?: Record<string, (...args: any[]) => unknown>; // eslint-disable-line @typescript-eslint/no-explicit-any
+    HospitalExport?: { excel(spec: ExportSpec): void; pdf(spec: ExportSpec): unknown };
     offline?: { enqueue(item: { path: string; body: unknown; label: string }): void };
     fmt?: {
       money(n: unknown, o?: { currency?: boolean; always?: boolean }): string; num(n: unknown, digits?: number): string;

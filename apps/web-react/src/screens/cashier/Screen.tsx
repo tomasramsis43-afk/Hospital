@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { amountField, api, ask, confirmDialog, formDialog, hasRole, newKey, print, reasonField, toast, user } from '../../lib/legacy';
 import { useAction, useListNav, useLive, useLoad } from '../../lib/hooks';
 import { Segmented } from '../../components/Segmented';
+import { ExportButtons } from '../../components/ExportButtons';
+import { dateTime } from '../../lib/format';
 
 type TreasuryApi = { printShiftReport(id: number): Promise<void>; readAttachment(f?: File): Promise<unknown>; openAttachment(id: number): Promise<void> };
 const treasury = () => (window as unknown as { Treasury: TreasuryApi }).Treasury;
@@ -155,7 +157,12 @@ function CancelRequests({ list, onDone }: { list: CancelReq[]; onDone(invoiceId:
   if (!list.length) return null;
   return (
     <section className="panel">
-      <div className="panel-title"><span>طلبات إلغاء من الاستقبال <span className="status-badge status-returned">{list.length}</span></span></div>
+      <div className="panel-title"><span>طلبات إلغاء من الاستقبال <span className="status-badge status-returned">{list.length}</span></span>
+        <ExportButtons title="طلبات إلغاء من الاستقبال" rows={list} columns={[
+          { label: 'الفاتورة', value: (r) => r.invoiceNumber }, { label: 'المريض', value: (r) => r.patientName },
+          { label: 'السبب', value: (r) => r.reason }, { label: 'طلب بواسطة', value: (r) => r.requestedByName },
+          { label: 'الإجمالي', type: 'money', total: true, value: (r) => r.total }, { label: 'المدفوع', type: 'money', total: true, value: (r) => r.paidAmount }
+        ]} /></div>
       <p className="muted">الفاتورة لا تُلغى إلا باعتمادك. لو لم تعتمد أو رفضت، تبقى كما هي.</p>
       {list.map((r) => {
         const paid = Number(r.paidAmount) > 0;
@@ -427,7 +434,11 @@ function Cashbox({ hasShift, onChanged, onClose }: { hasShift: boolean; onChange
             <div className="field"><label htmlFor="cb-method">طريقة الدفع</label><select id="cb-method" data-no-search value={inc.method} onChange={(e) => setInc({ ...inc, method: e.target.value })}>{Object.entries(METHOD).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>
             <div className="field"><label htmlFor="cb-notes">ملاحظات</label><input id="cb-notes" maxLength={500} autoComplete="off" value={inc.notes} onChange={(e) => setInc({ ...inc, notes: e.target.value })} /></div>
             <div className="actions"><button className="btn btn-primary" type="button" disabled={busy} onClick={collect}>تحصيل وإصدار إيصال</button></div>
-            <div className="muted sub">إيصالات هذه الوردية</div>
+            <div className="muted sub row-end"><span>إيصالات هذه الوردية</span>{!!receipts.data?.length && <ExportButtons title="إيصالات الإيرادات الأخرى — الوردية الحالية" rows={receipts.data} columns={[
+              { label: 'رقم الإيصال', value: (r) => r.receiptNumber }, { label: 'البند', value: (r) => r.itemName }, { label: 'الدافع', value: (r) => r.payerName },
+              { label: 'الوقت', value: (r) => dateTime(r.createdAt) }, { label: 'طريقة الدفع', tr: true, value: (r) => METHOD[r.method] || r.method },
+              { label: 'المبلغ', type: 'money', total: true, value: (r) => r.amount }
+            ]} />}</div>
             {!hasShift ? <div className="muted">افتح وردية لتظهر الإيصالات</div> : receipts.data && !receipts.data.length ? <div className="muted">لا إيصالات بعد</div> : receipts.data?.map((r) => (
               <div className="kv cb-row" key={r.id}><div><div>{`${r.itemName} · ${r.payerName}`}</div><div className="muted"><bdi>{r.receiptNumber}</bdi>{` · ${new Date(r.createdAt).toLocaleTimeString('ar-EG-u-nu-latn')} · ${METHOD[r.method] || r.method}`}</div></div><div className="amount">{money(r.amount)}</div></div>
             ))}
@@ -445,7 +456,11 @@ function Cashbox({ hasShift, onChanged, onClose }: { hasShift: boolean; onChange
             <div className="field"><label htmlFor="cb-reason">سبب الصرف</label><input id="cb-reason" maxLength={500} autoComplete="off" value={exp.reason} onChange={(e) => setExp({ ...exp, reason: e.target.value })} /></div>
             <div className="field"><label htmlFor="cb-file">مرفق (صورة الفاتورة أو PDF)</label><input id="cb-file" ref={fileRef} type="file" accept="image/jpeg,image/png,application/pdf" /></div>
             <div className="actions"><button className="btn btn-primary" type="button" disabled={busy} onClick={request}>إرسال للمحاسب للاعتماد</button></div>
-            <div className="muted sub">طلباتي</div>
+            <div className="muted sub row-end"><span>طلباتي</span>{!!mine.data?.length && <ExportButtons title="طلبات صرف الخزنة" rows={mine.data} columns={[
+              { label: 'رقم الطلب', value: (e) => e.requestNumber }, { label: 'المستفيد', value: (e) => e.beneficiary }, { label: 'السبب', value: (e) => e.reason },
+              { label: 'الحالة', tr: true, value: (e) => EXP_ST[e.status]?.[0] || e.status }, { label: 'ملاحظة القرار', value: (e) => e.decisionNote },
+              { label: 'المبلغ', type: 'money', total: true, value: (e) => e.amount }
+            ]} />}</div>
             {mine.data && !mine.data.length && <div className="muted">لا طلبات صرف</div>}
             {mine.data?.slice(0, 30).map((e) => (
               <div className="kv cb-row" key={e.id}>
@@ -527,7 +542,14 @@ export function Screen() {
         <div className="list-col">
           <CancelRequests list={cancels.data || []} onDone={async (id) => { await changed(); if (sel === id) setRev((r) => r + 1); }} />
           <section className="panel">
-            <div className="panel-title"><span>فواتير الاستقبال</span>{!!invoices.data?.waiting && <span className="status-badge status-sent">{`${invoices.data.waiting} بانتظار الاعتماد`}</span>}</div>
+            <div className="panel-title"><span>فواتير الاستقبال</span>{!!invoices.data?.waiting && <span className="status-badge status-sent">{`${invoices.data.waiting} بانتظار الاعتماد`}</span>}
+              <ExportButtons title="فواتير الاستقبال" subtitle={FILTERS.find(([k]) => k === status)?.[1]} meta={term ? [['بحث', q]] : []} rows={rows} columns={[
+                { label: 'الفاتورة', value: (i) => i.invoiceNumber }, { label: 'المريض', value: (i) => i.patientName || `#${i.patientId}` },
+                { label: 'الرقم الطبي', value: (i) => i.patientMrn }, { label: 'الوقت', value: (i) => dateTime(i.sentAt || i.createdAt) },
+                { label: 'الحالة', tr: true, value: (i) => STATUS[i.status] || i.status },
+                { label: 'الإجمالي', type: 'money', total: true, value: (i) => i.total },
+                { label: 'المتبقي', type: 'money', total: true, value: (i) => (i.status === 'paid' ? 0 : i.remaining ?? i.total) }
+              ]} /></div>
             <div className="inbox-tools">
               <select aria-label="حالة الفواتير" data-no-search value={status} onChange={(e) => setStatus(e.target.value)}>{FILTERS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
               <button className="btn" type="button" onClick={() => void invoices.reload()}>تحديث</button>

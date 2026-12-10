@@ -15,12 +15,12 @@
 
   // Prints through a hidden iframe: works after an async fetch (no popup blocker)
   // and on mobile. Falls back to a popup only if the iframe cannot print.
-  function openPrintWindow(title, bodyHtml, { slip = false } = {}) {
-    const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
+  function openPrintWindow(title, bodyHtml, { slip = false, landscape = false, lang = 'ar' } = {}) {
+    const html = `<!doctype html><html lang="${lang === 'en' ? 'en' : 'ar'}" dir="${lang === 'en' ? 'ltr' : 'rtl'}"><head><meta charset="utf-8">
 <title>${esc(title)}</title>
 ${slip ? '' : '<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">'}
 <style>
-  @page { size: ${slip ? '80mm auto' : 'A4'}; margin: ${slip ? '0' : '12mm'}; }
+  @page { size: ${slip ? '80mm auto' : landscape ? 'A4 landscape' : 'A4'}; margin: ${slip ? '0' : '12mm'}; }
   * { box-sizing: border-box; }
   body { font-family: 'IBM Plex Sans Arabic', -apple-system, Tahoma, sans-serif; color: #1a1a1a; background: #fff; margin: 0; padding: 16px; }
   .sheet { max-width: ${slip ? '72mm' : '180mm'}; margin: 0 auto; }
@@ -128,6 +128,8 @@ ${slip ? '' : '<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+San
   .bar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; border: 1px solid #9FB8DA; }
   .bar i { display: block; height: 100%; }
   .bar-co { background: #0A63D1; }
+  .rep th, .rep td { font-size: 11.5px; padding: 5px 7px; }
+  .rep tfoot td { background: #EEF4FC; border-top: 1.5px solid #9FB8DA; }
   .bar-ho { background: #6FA3E6; }
   .bar-pa { background: #EEF4FC; }
   .legend { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 14px; margin-top: 5px; font-size: 11.5px; }
@@ -187,7 +189,7 @@ ${slip ? '' : '<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+San
   .rc .qr svg { width: 44px; height: 44px; flex: none; }
   ${slip ? '' : '@page { @bottom-center { content: "صفحة " counter(page) " من " counter(pages); font-size: 9pt; color: #55555A; } }'}
 </style></head><body class="${slip ? 'slip' : 'a4'}">
-<div class="sheet">${bodyHtml}</div>
+<div class="sheet"${landscape ? ' style="max-width:273mm"' : ''}>${bodyHtml}</div>
 </body></html>`;
     const frame = document.createElement('iframe');
     frame.setAttribute('aria-hidden', 'true');
