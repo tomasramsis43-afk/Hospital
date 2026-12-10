@@ -24,7 +24,10 @@ const Roles = {
   DATA_PROTECTION_OFFICER: 'data_protection_officer',
   INTERNAL_AUDITOR: 'internal_auditor',
   IT_ADMIN: 'it_admin',
-  ADMIN_DIRECTOR: 'admin_director'
+  ADMIN_DIRECTOR: 'admin_director',
+  FACILITY_ENGINEER: 'facility_engineer',
+  SERVICES_SUPERVISOR: 'services_supervisor',
+  SECURITY_OFFICER: 'security_officer'
 };
 
 /**
@@ -168,6 +171,24 @@ const Permissions = {
   // Segregation of duties (forensic audit P3)
   'pharmacy:sell': 'البيع والتحصيل في الصيدلية',
   'payroll:approve': 'اعتماد مسير الرواتب',
+
+  // Administrative operations (admin director checklist)
+  'admin_ops:read': 'عرض العمليات الإدارية وتقاريرها',
+  'workorder:create': 'الإبلاغ عن عطل',
+  'workorder:manage': 'إدارة أوامر الشغل والصيانة الوقائية',
+  'complaint:create': 'تسجيل شكوى أو مقترح',
+  'complaint:manage': 'متابعة الشكاوى وحلها',
+  'security:manage': 'سجل الزوار والبلاغات الأمنية',
+  'compliance:manage': 'التراخيص والعقود والتفتيش',
+  'hotel:manage': 'المطبخ والمغسلة والنظافة والنفايات',
+  'fleet:manage': 'السيارات والإسعاف',
+  'utility:manage': 'استهلاك المرافق',
+  'asset:manage': 'سجل الأصول الثابتة والعهد',
+  'asset:dispose': 'استبعاد وتكهين الأصول الثابتة',
+  'pettycash:use': 'تسجيل مصروفات العهدة النثرية',
+  'pettycash:manage': 'صرف وتسوية العهد النثرية',
+  'supply:issue': 'صرف مستلزمات للأقسام',
+  'transaction:create': 'إنشاء وتحويل المعاملات بين الأقسام',
   'period:reopen': 'إعادة فتح فترة محاسبية مقفلة',
 };
 
@@ -189,7 +210,8 @@ const RolePermissions = {
     'appointment:read', 'schedule:manage', 'schedule:override',
     'supplier:read', 'supplier:create', 'supplier:update', 'supplier:approve', 'supplier:manage_documents', 'supplier:manage_bank', 'supplier:suspend', 'supplier:evaluate',
     'procurement:request', 'procurement:approve', 'procurement:order', 'procurement:receive', 'procurement:inspect', 'procurement:return', 'supplier_invoice:read', 'supplier_invoice:approve', 'supplier_payment:request', 'supplier_payment:approve', 'supplier_report:read', 'supplier_report:export', 'report:schedule', 'report:download_all',
-    'report:admin_daily'
+    'report:admin_daily',
+    'workorder:create', 'transaction:create', 'admin_ops:read', 'workorder:manage', 'complaint:create', 'complaint:manage', 'compliance:manage', 'asset:manage', 'asset:dispose', 'supply:issue'
   ],
   [Roles.MEDICAL_DIRECTOR]: [
     'rx:prescribe', 'rx:read',
@@ -200,7 +222,8 @@ const RolePermissions = {
     'er:read', 'er:create', 'er:triage', 'er:manage',
     'quality:read', 'quality:record', 'blood:read', 'blood:manage', 'report:operational',
     'employee:read', 'employee:manage', 'department:manage', 'approval:request', 'approval:act',
-    'appointment:read', 'schedule:manage', 'schedule:override'
+    'appointment:read', 'schedule:manage', 'schedule:override',
+    'workorder:create', 'transaction:create', 'complaint:create'
   ],
   [Roles.FINANCIAL_DIRECTOR]: [
     'accounting:manage', 'period:reopen', 'payroll:approve', 'cashbox:expense_approve', 'doctor_statement:read', 'doctor_statement:manage',
@@ -208,28 +231,33 @@ const RolePermissions = {
     'shift:close', 'report:financial', 'audit:read', 'settings:prices',
     'contracts:read', 'contracts:manage', 'inventory:read',
     'hr:read', 'approval:request', 'approval:act', 'approval:manage',
-    'supplier:read', 'supplier:approve', 'supplier:manage_bank', 'supplier:suspend', 'supplier_report:read', 'supplier_report:export', 'report:schedule', 'supplier_invoice:read', 'supplier_invoice:approve', 'supplier_payment:approve', 'procurement:approve', 'procurement:order'
+    'supplier:read', 'supplier:approve', 'supplier:manage_bank', 'supplier:suspend', 'supplier_report:read', 'supplier_report:export', 'report:schedule', 'supplier_invoice:read', 'supplier_invoice:approve', 'supplier_payment:approve', 'procurement:approve', 'procurement:order',
+    'workorder:create', 'transaction:create', 'admin_ops:read', 'asset:dispose', 'pettycash:manage'
   ],
   [Roles.ACCOUNTANT]: [
     'accounting:manage', 'cashbox:expense_approve', 'doctor_statement:read', 'doctor_statement:manage',
     'report:financial', 'invoice:read',
     'discount:approve', 'audit:read', 'contracts:read', 'patient:read',
-    'hr:read', 'approval:request', 'approval:act', 'supplier:read', 'supplier_report:read', 'supplier_report:export', 'supplier_invoice:read', 'supplier_invoice:approve', 'supplier_payment:approve', 'procurement:approve'
+    'hr:read', 'approval:request', 'approval:act', 'supplier:read', 'supplier_report:read', 'supplier_report:export', 'supplier_invoice:read', 'supplier_invoice:approve', 'supplier_payment:approve', 'procurement:approve',
+    'workorder:create', 'transaction:create', 'pettycash:manage'
   ],
   [Roles.CASHIER]: [
     'patient:read', 'invoice:read', 'invoice:approve', 'invoice:cancel_decide', 'invoice:pay', 'shift:open',
-    'discount:request', 'cashbox:collect', 'cashbox:expense_request'
+    'discount:request', 'cashbox:collect', 'cashbox:expense_request',
+    'workorder:create', 'transaction:create'
   ],
   [Roles.CASHIER_SUPERVISOR]: [
     'patient:read', 'invoice:read', 'invoice:approve', 'invoice:cancel_decide', 'invoice:pay', 'invoice:void', 'invoice:refund',
-    'shift:open', 'shift:close', 'discount:request', 'discount:approve', 'cashbox:collect', 'cashbox:expense_request'
+    'shift:open', 'shift:close', 'discount:request', 'discount:approve', 'cashbox:collect', 'cashbox:expense_request',
+    'workorder:create', 'transaction:create'
   ],
   [Roles.RECEPTION]: [
     'contracts:link',
     'patient:create', 'patient:read', 'patient:update', 'visit:create',
     'visit:read', 'queue:manage', 'appointment:create', 'appointment:read', 'appointment:manage',
     'invoice:create', 'invoice:read', 'invoice:cancel_request', 'discount:request',
-    'er:create', 'er:read', 'schedule:cover_today'
+    'er:create', 'er:read', 'schedule:cover_today',
+    'workorder:create', 'transaction:create', 'complaint:create'
   ],
   [Roles.RECEPTION_SUPERVISOR]: [
     'contracts:link',
@@ -239,52 +267,78 @@ const RolePermissions = {
     'invoice:create', 'invoice:read', 'invoice:cancel_request', 'discount:request', 'discount:approve', 'price:approve',
     'bed:read', 'admission:read',
     'er:create', 'er:read', 'employee:read', 'employee:manage', 'department:manage', 'approval:request',
-    'schedule:override', 'schedule:cover_today'
+    'schedule:override', 'schedule:cover_today',
+    'workorder:create', 'transaction:create', 'complaint:create'
   ],
   [Roles.DOCTOR]: [
     'rx:prescribe', 'rx:read',
     'surgery:read', 'surgery:schedule', 'surgery:checklist', 'surgery:manage', 'cssd:read',
     'patient:read', 'visit:read', 'emr:read', 'emr:write', 'order:create', 'appointment:read',
     'bed:read', 'admission:create', 'admission:read', 'admission:discharge', 'nursing:read',
-    'er:read', 'er:create', 'er:triage', 'er:manage'
+    'er:read', 'er:create', 'er:triage', 'er:manage',
+    'workorder:create', 'transaction:create'
   ],
   [Roles.NURSE]: [
     'rx:read', 'mar:administer',
     'surgery:read', 'surgery:checklist', 'cssd:read', 'cssd:sterilize',
     'patient:create', 'patient:read', 'visit:read', 'emr:read',
     'bed:read', 'bed:manage', 'admission:read', 'nursing:read', 'nursing:write',
-    'er:read', 'er:create', 'er:triage'
+    'er:read', 'er:create', 'er:triage',
+    'workorder:create', 'transaction:create', 'complaint:create'
   ],
   [Roles.LAB_TECH]: [
-    'patient:read', 'lab:result'
+    'patient:read', 'lab:result',
+    'workorder:create', 'transaction:create'
   ],
   [Roles.RADIOLOGY_TECH]: [
-    'patient:read', 'radiology:report'
+    'patient:read', 'radiology:report',
+    'workorder:create', 'transaction:create'
   ],
   [Roles.PHARMACIST]: [
     'rx:read', 'rx:dispense',
-    'patient:read', 'inventory:read', 'pharmacy:sell', 'shift:open', 'blood:read', 'blood:manage', 'supplier:read', 'supplier:create', 'supplier:update', 'procurement:request', 'procurement:receive', 'procurement:inspect', 'supplier_report:read'
+    'patient:read', 'inventory:read', 'pharmacy:sell', 'shift:open', 'blood:read', 'blood:manage', 'supplier:read', 'supplier:create', 'supplier:update', 'procurement:request', 'procurement:receive', 'procurement:inspect', 'supplier_report:read',
+    'workorder:create', 'transaction:create'
   ],
   [Roles.STOREKEEPER]: [
-    'patient:read', 'inventory:read', 'inventory:manage', 'stock:adjust', 'blood:read', 'blood:manage', 'supplier:read', 'procurement:request', 'procurement:receive', 'procurement:inspect', 'procurement:return', 'supplier_report:read'
+    'patient:read', 'inventory:read', 'inventory:manage', 'stock:adjust', 'blood:read', 'blood:manage', 'supplier:read', 'procurement:request', 'procurement:receive', 'procurement:inspect', 'procurement:return', 'supplier_report:read',
+    'workorder:create', 'transaction:create', 'supply:issue', 'asset:manage'
   ],
   [Roles.QUALITY]: [
-    'patient:read', 'quality:read', 'quality:record', 'report:operational', 'blood:read'
+    'patient:read', 'quality:read', 'quality:record', 'report:operational', 'blood:read',
+    'workorder:create', 'transaction:create', 'complaint:create', 'complaint:manage', 'compliance:manage'
   ],
   [Roles.IT_ADMIN]: [
-    'user:manage', 'role:assign', 'audit:read', 'hr:read'
+    'user:manage', 'role:assign', 'audit:read', 'hr:read',
+    'workorder:create', 'transaction:create', 'workorder:manage'
   ],
   [Roles.DATA_PROTECTION_OFFICER]: [
-    'patient:read', 'patient:export', 'audit:read', 'report:operational'
+    'patient:read', 'patient:export', 'audit:read', 'report:operational',
+    'workorder:create', 'transaction:create'
   ],
   [Roles.INTERNAL_AUDITOR]: [
-    'audit:read', 'report:financial', 'patient:read', 'invoice:read'
+    'audit:read', 'report:financial', 'patient:read', 'invoice:read',
+    'workorder:create', 'transaction:create'
   ],
   // Administrative director: the daily administrative report and read access to the screens it links to.
   // No financial reports and no approval powers.
   [Roles.ADMIN_DIRECTOR]: [
     'report:admin_daily', 'report:operational', 'hr:read', 'quality:read', 'quality:record',
-    'bed:read', 'admission:read', 'inventory:read', 'supplier:read', 'supplier_report:read'
+    'bed:read', 'admission:read', 'inventory:read', 'supplier:read', 'supplier_report:read',
+    'admin_ops:read', 'workorder:create', 'workorder:manage', 'complaint:create', 'complaint:manage',
+    'security:manage', 'compliance:manage', 'hotel:manage', 'fleet:manage', 'utility:manage',
+    'asset:manage', 'pettycash:use', 'supply:issue', 'transaction:create'
+  ],
+  // Maintenance and facilities engineer: work orders, preventive maintenance, utilities, equipment.
+  [Roles.FACILITY_ENGINEER]: [
+    'workorder:create', 'workorder:manage', 'utility:manage', 'inventory:read', 'transaction:create', 'pettycash:use'
+  ],
+  // Hotel services and transport supervisor: kitchen, laundry, cleaning, pest control, waste, fleet.
+  [Roles.SERVICES_SUPERVISOR]: [
+    'hotel:manage', 'fleet:manage', 'workorder:create', 'complaint:create', 'transaction:create', 'pettycash:use', 'inventory:read'
+  ],
+  // Security officer: visitor log and security incidents.
+  [Roles.SECURITY_OFFICER]: [
+    'security:manage', 'workorder:create', 'complaint:create', 'transaction:create'
   ]
 };
 
