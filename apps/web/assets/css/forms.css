@@ -479,7 +479,7 @@ html[dir="rtl"] .list-item [dir="auto"] {
   color-scheme: dark;
 }
 
-/* Shared edit dialog (assets/js/edit-dialog.js) */
+/* Shared form dialog (apps/web-react/src/components/dialogs.tsx) */
 .edit-dialog {
   position: fixed;
   inset: 0;

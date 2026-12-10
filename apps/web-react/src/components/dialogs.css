@@ -1,0 +1,34 @@
+/* The "تعديل" dialog (dialogs.tsx openEdit) and its multi-select. Moved from edit.js. */
+.ed-back{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;display:flex;align-items:center;justify-content:center;padding:12px}
+.ed-box{background:var(--color-surface);color:var(--color-text-primary);border:1px solid var(--color-border);border-radius:16px;width:min(560px,100%);max-height:92vh;overflow:auto;padding:16px 18px;font-family:inherit}
+.ed-box h3{margin:0 0 12px;font-size:1.05rem}
+.ed-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media(max-width:520px){.ed-grid{grid-template-columns:1fr}}
+.ed-f{display:flex;flex-direction:column;gap:4px;min-width:0}
+.ed-f.wide{grid-column:1/-1}
+.ed-f label{font-size:.82rem;color:var(--color-text-muted)}
+.ed-f input,.ed-f select,.ed-f textarea{font:inherit;padding:9px 10px;border:1px solid var(--color-border);border-radius:10px;background:var(--color-surface);color:inherit;width:100%}
+.ed-f .hint{font-size:.74rem;color:var(--color-text-muted)}
+.ed-chk{flex-direction:row;align-items:center;gap:8px}
+.ed-chk input{width:auto}
+.ed-err{color:var(--color-danger);font-size:.85rem;min-height:1.2em;margin-top:8px}
+.ed-act{display:flex;gap:8px;justify-content:flex-start;margin-top:12px}
+.ed-act button{font:inherit;padding:9px 18px;border-radius:10px;border:1px solid var(--color-border,#d5ddd1);background:var(--color-surface,#fff);color:inherit;cursor:pointer}
+.ed-act .ed-save{background:var(--color-accent);color:#fff;border-color:transparent}
+.ed-act button:disabled{opacity:.55;cursor:wait}
+.ms{position:relative;display:flex;flex-direction:column;gap:6px;min-width:0}
+.ms-btn{font:inherit;display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:40px;padding:6px 10px;border:1px solid var(--color-border-strong,#b8c0cc);border-radius:10px;background:var(--color-surface,#fff);color:inherit;cursor:pointer;text-align:start}
+.ms-btn:hover,.ms-btn[aria-expanded=true]{border-color:var(--color-accent,#0a63d1)}
+.ms-chips{display:flex;flex-wrap:wrap;gap:4px;flex:1;min-width:0}
+.ms-ph{color:var(--color-text-muted,#66756b)}
+.ms-chip{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;background:var(--color-accent-soft,#e6f0fd);font-size:.8rem}
+.ms-chip b{cursor:pointer;font-weight: 700;opacity:.7}
+.ms-chip b:hover{opacity:1}
+.ms-panel{border:1px solid var(--color-border-strong,#b8c0cc);border-radius:10px;background:var(--color-surface,#fff);padding:6px}
+.ms-panel[hidden]{display:none}
+.ms-search{margin-bottom:4px}
+.ms-list{max-height:200px;overflow-y:auto;overscroll-behavior:contain}
+.ms-opt{display:flex;align-items:center;gap:8px;padding:6px 6px;border-radius:6px;cursor:pointer;font-size:.9rem}
+.ms-opt:hover{background:var(--color-surface-soft,#f5f5f7)}
+.ms-opt input{width:auto;margin:0}
+.ms-empty{padding:8px;color:var(--color-text-muted,#66756b);font-size:.85rem}

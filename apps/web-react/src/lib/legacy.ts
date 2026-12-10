@@ -1,6 +1,6 @@
 /**
  * The React screens run inside the same page shell as the legacy screens: i18n.js, api.js,
- * offline.js, live.js, print.js and the edit dialogs are loaded as plain scripts
+ * offline.js, live.js and print.js are loaded as plain scripts
  * (see screens/<name>/index.html). This module gives them types, so a React screen and a legacy
  * screen share one session, one API client (with the offline bar), one translation pass and one
  * sidebar, and behave the same.
@@ -8,6 +8,7 @@
 
 export type ApiOptions = { method?: string; idempotencyKey?: string; ifMatch?: string | number; headers?: Record<string, string> };
 import { toast, type ToastOptions } from '../components/Toaster';
+import * as dialogs from '../components/dialogs';
 export type { ToastOptions };
 /** sound.js: short interface tones; settings are per device. */
 export type SoundKind = 'success' | 'error' | 'warning' | 'info' | 'alert' | 'confirm' | 'click';
@@ -34,14 +35,7 @@ export function exportFromContainer(el: Element | null): Pick<ExportSpec, 'colum
   return x.fromContainer(el);
 }
 
-/** Field for Edit.open (edit.js): options are [value, label] pairs. */
-export type EditFormField = {
-  key: string; label: string; type?: string; required?: boolean; maxLength?: number; wide?: boolean; options?: Array<[string, string]>; min?: number; max?: number; step?: number | string; hint?: string; placeholder?: string;
-  /** A select whose options follow another field of the same dialog. */
-  dependsOn?: string; optionsFor?(value: string): Array<[string, string]>;
-};
-
-export type EditField = { name: string; label: string; type?: string; required?: boolean; value?: unknown; maxLength?: number; options?: Array<[string, string]>; [k: string]: unknown };
+export type { EditField, EditFormField } from '../components/dialogs';
 
 declare global {
   interface Window {
@@ -51,19 +45,6 @@ declare global {
     toast?: { success(m: string, o?: ToastOptions): void; error(m: string, o?: ToastOptions): void; info(m: string, o?: ToastOptions): void; warning(m: string, o?: ToastOptions): void };
     sound?: { play(kind: SoundKind, opts?: { force?: boolean }): boolean; alert(): boolean; noteWrite(): void; unlock(): void; onChange(fn: () => void): void; enabled: boolean; volume: number; clicks: boolean };
     live?: { on(topics: string | string[], fn: (event?: unknown) => void): unknown; off(topics: string | string[], fn: (event?: unknown) => void): void };
-    HospitalEdit?: {
-      ask(opts: { title: string; saveLabel?: string; message?: string; fields: EditField[] }): Promise<Record<string, string> | null>;
-      open(opts: { title: string; fields: EditField[]; saveLabel?: string; message?: string; onSave(values: Record<string, string>): Promise<unknown> | unknown }): Promise<unknown>;
-      confirm(opts: { title: string; message: string; confirmLabel?: string }): Promise<boolean>;
-      notice(opts: { title: string; message: string }): Promise<void>;
-      reasonField(label?: string): EditField;
-      amountField(label: string, value?: string): EditField;
-      patient(id: number, onSaved: () => unknown): Promise<unknown>;
-    };
-    Edit?: {
-      open<V = Record<string, unknown>>(opts: { title: string; values?: V; fields: EditFormField[]; sendAll?: boolean; save(payload: Record<string, unknown>): Promise<unknown> }): Promise<unknown>;
-      patch(path: string, payload: unknown): Promise<unknown>;
-    };
     HospitalPrint?: Record<string, (...args: any[]) => unknown>; // eslint-disable-line @typescript-eslint/no-explicit-any
     HospitalExport?: {
       excel(spec: ExportSpec): void; pdf(spec: ExportSpec): unknown;
@@ -124,28 +105,16 @@ export function fmt(): NonNullable<Window['fmt']> {
 
 /** Toast notifications (src/components/Toaster.tsx, also on window.toast for the plain scripts). */
 export { toast };
-const dialogs = () => {
-  if (!window.HospitalEdit) throw new Error('edit-dialog.js not loaded');
-  return window.HospitalEdit;
-};
-/** A form dialog that stays open until onSave succeeds (HospitalEdit.open). */
-export const formDialog = (opts: Parameters<NonNullable<Window['HospitalEdit']>['open']>[0] & { message?: string }) => dialogs().open(opts);
-export const confirmDialog = (title: string, message: string, confirmLabel?: string) => dialogs().confirm({ title, message, confirmLabel });
-export const notice = (title: string, message: string) => dialogs().notice({ title, message });
-export const editRecord = (opts: Parameters<NonNullable<Window['Edit']>['open']>[0]) => {
-  if (!window.Edit) throw new Error('edit.js not loaded');
-  return window.Edit.open(opts);
-};
-/** The shared patient edit dialog (HospitalEdit.patient). */
-export const editPatient = (id: number, onSaved: () => unknown) => {
-  if (!window.HospitalEdit) throw new Error('edit-dialog.js not loaded');
-  return window.HospitalEdit.patient(id, onSaved);
-};
+/** A form dialog that stays open until onSave succeeds (src/components/dialogs.tsx). */
+export const formDialog = (opts: Parameters<typeof dialogs.openFormDialog>[0]): Promise<unknown> => Promise.resolve(dialogs.openFormDialog(opts));
+export const confirmDialog = (title: string, message: string, confirmLabel?: string) => dialogs.confirm({ title, message, confirmLabel });
+export const notice = (title: string, message: string) => dialogs.notice({ title, message });
+/** The "تعديل" dialog: sends only what changed. */
+export const editRecord = dialogs.openEdit;
+/** The shared patient edit dialog. */
+export const editPatient = dialogs.editPatient;
 export const patch = (path: string, payload: unknown) => api(path, payload, { method: 'PATCH' });
-export const ask = (opts: Parameters<NonNullable<Window['HospitalEdit']>['ask']>[0]) => {
-  if (!window.HospitalEdit) throw new Error('edit-dialog.js not loaded');
-  return window.HospitalEdit.ask(opts);
-};
+export const ask = dialogs.ask;
 
 /** Print helpers from print.js (HospitalPrint.printWaitingReceipt, printInvoice, ...). */
 export function print(name: string, ...args: unknown[]): unknown {
@@ -154,10 +123,7 @@ export function print(name: string, ...args: unknown[]): unknown {
   return fn(...args);
 }
 
-/** The shared "reason" field for edit dialogs (same as HospitalEdit.reasonField). */
-/** The shared money field for edit dialogs (same as HospitalEdit.amountField); its value comes back as `amount`. */
-export const amountField = (label: string, value?: string): EditField => ({ name: 'amount', label, type: 'number', step: '0.01', min: 0, required: true, value });
-export const reasonField = (label = 'السبب'): EditField => ({ name: 'reason', label, type: 'textarea', required: true, maxLength: 500 });
+export const { amountField, reasonField } = dialogs;
 
 /** Downloads rows as a UTF-8 CSV that Excel opens with Arabic intact. */
 export function downloadCsv(filename: string, rows: unknown[][]) {
