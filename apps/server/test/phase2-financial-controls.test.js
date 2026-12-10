@@ -8,6 +8,7 @@
  * Needs a migrated database in DATABASE_URL.
  */
 const test = require('node:test');
+const { freeTreasury } = require('./helpers/drawers');
 const assert = require('node:assert');
 const crypto = require('crypto');
 
@@ -217,6 +218,7 @@ test('treasury officer refunds: cash needs an open shift, card does not', async 
   const patientId = await newPatient();
   const serviceId = await newService();
   const inv = await call('/api/invoices', { patientId, specialty: 'عام', items: [{ serviceId, quantity: 1 }] }, tok.rec);
+  await freeTreasury();
   await call('/api/shifts/open', { openingBalance: 0, varianceReason: 'اختبار' }, tok.cash);
   assert.strictEqual((await call(`/api/invoices/${inv.body.id}/approve`, {}, tok.cash)).status, 200);
   const paid = await call(`/api/invoices/${inv.body.id}/pay`, { amount: 200, method: 'cash', bookReceiptNumber: `B-${sfx}` }, tok.cash);
@@ -227,6 +229,7 @@ test('treasury officer refunds: cash needs an open shift, card does not', async 
   const card = await call(`/api/invoices/${inv.body.id}/refund`, { amount: 50, method: 'card', reason: 'اختبار' }, tsTok);
   assert.strictEqual(card.status, 200, JSON.stringify(card.body));
 
+  await freeTreasury();
   const opened = await call('/api/shifts/open', { openingBalance: 0, varianceReason: 'اختبار' }, tsTok);
   assert.ok([200, 201].includes(opened.status), JSON.stringify(opened.body));
   const cash = await call(`/api/invoices/${inv.body.id}/refund`, { amount: 50, method: 'cash', reason: 'اختبار' }, tsTok);
@@ -252,6 +255,7 @@ test('pharmacy drawer: cash sale needs a pharmacy shift, counts in it, and a cas
 
   // The pharmacist cannot open the treasury drawer, only the pharmacy one.
   assert.strictEqual((await call('/api/shifts/open', { countedBalance: '0', drawer: 'treasury' }, tok.ph)).status, 403);
+  await freeTreasury();
   const opened = await call('/api/shifts/open', { countedBalance: '100', varianceReason: 'أول تشغيل' }, tok.ph);
   assert.strictEqual(opened.status, 201, JSON.stringify(opened.body));
   assert.strictEqual(opened.body.drawer, 'pharmacy', 'a pharmacist opens the pharmacy drawer by default');

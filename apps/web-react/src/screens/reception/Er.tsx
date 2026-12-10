@@ -6,10 +6,10 @@ import { ER_STATUS, money, type DraftLine, type Patient, type Service } from './
 type Ticket = { id: number; ticketNumber: string; patientName?: string; status: string };
 type Charges = { charges: Array<{ id: number; serviceName: string; quantity: number; lineTotal: string | number; invoiceId?: number | null }>; runningTotal: string | number };
 
-function addCharge(services: Service[], ticketId: number, serviceId: number, quantity: number, price: number | string | null, doctorWaived = false) {
+function addCharge(services: Service[], ticketId: number, serviceId: number, quantity: number, price: number | string | null) {
   const category = services.find((x) => x.id === serviceId)?.category;
   return api(`/er/tickets/${ticketId}/charges`, {
-    serviceId, quantity, chargeType: category === 'lab' || category === 'radiology' ? category : 'service', doctorWaived,
+    serviceId, quantity, chargeType: category === 'lab' || category === 'radiology' ? category : 'service',
     ...(price ? { unitPrice: String(price) } : {})
   });
 }
@@ -45,7 +45,7 @@ export function ErForm({ children, active, patient, draft, services, onDone }: F
     let failedTicketId: number | undefined;
     if (draft.length) {
       try {
-        for (const d of draft) await addCharge(services, t.id, d.serviceId, d.quantity, d.variable ? d.price : null, Boolean(d.doctorWaived));
+        for (const d of draft) await addCharge(services, t.id, d.serviceId, d.quantity, d.variable ? d.price : null);
         const inv = await api<{ invoiceNumber: string; total: number }>(`/er/tickets/${t.id}/payment-request`, {});
         sent = ` · أُرسلت للخزنة ${inv.invoiceNumber} · ${money(inv.total)}`;
       } catch (e) {

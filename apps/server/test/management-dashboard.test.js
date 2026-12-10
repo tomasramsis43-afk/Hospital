@@ -3,6 +3,7 @@
  * and ages unpaid insurance shares. Requires a migrated DATABASE_URL (skips on the mock DB).
  */
 const test = require('node:test');
+const { freeTreasury } = require('./helpers/drawers');
 const assert = require('node:assert');
 const crypto = require('crypto');
 
@@ -85,6 +86,7 @@ test('management dashboard: revenue, collection, department, doctor and aging', 
   const inv = await call('/api/invoices', { token: tokens.reception,
     body: { patientId, specialty: 'باطنة', doctorEmployeeId: doctorId, items: [{ serviceId, quantity: 1 }] } });
   assert.equal(inv.status, 201, JSON.stringify(inv.body));
+  await freeTreasury();
   assert.equal((await call('/api/shifts/open', { body: { openingBalance: 0, varianceReason: 'فرق اختبار' }, token: tokens.cashier })).status, 201);
   assert.equal((await call(`/api/invoices/${inv.body.id}/approve`, { body: {}, token: tokens.cashier })).status, 200);
   assert.equal((await call(`/api/invoices/${inv.body.id}/pay`, { token: tokens.cashier,

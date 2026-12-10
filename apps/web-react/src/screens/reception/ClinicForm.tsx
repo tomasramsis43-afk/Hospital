@@ -24,6 +24,7 @@ export const ClinicForm = forwardRef<ClinicHandle, Props>(function ClinicForm({ 
   const [doctor, setDoctorState] = useState('');
   const [date, setDate] = useState('');
   const [kind, setKind] = useState('exam');
+  const [waived, setWaived] = useState(false);
   const [hint, setHint] = useState<string | null>(null);
   const [days, setDays] = useState<ClinicDay[]>([]);
   const [picked, setPicked] = useState<{ key: string; slot: Slot } | null>(null);
@@ -200,10 +201,10 @@ export const ClinicForm = forwardRef<ClinicHandle, Props>(function ClinicForm({ 
     if (!doctor) throw new Error('اختر الطبيب');
     if (!service) throw new Error('لا يوجد سعر لهذا التخصص ونوع الخدمة، أضفه من إدارة الخدمات والأسعار');
     const inv = await api<{ invoiceNumber: string; total: number }>('/invoices', {
-      patientId: patient.id, ...providerBody(doctor), specialty: spec, items: [{ serviceId: service.id, quantity: 1 }]
+      patientId: patient.id, ...providerBody(doctor), specialty: spec, items: [{ serviceId: service.id, quantity: 1, ...(waived ? { doctorWaived: true } : {}) }]
     }, { idempotencyKey: newKey() });
-    toast.success(`تم إرسال ${inv.invoiceNumber} للخزنة · ${patient.fullName} · ${money(inv.total)}`);
-    setDoctor(''); setKind('exam'); setHint(null);
+    toast.success(`تم إرسال ${inv.invoiceNumber} للخزنة · ${patient.fullName} · ${money(inv.total)}${waived ? ' · تنازل الطبيب عن نصيبه' : ''}`);
+    setDoctor(''); setKind('exam'); setHint(null); setWaived(false);
     await onSent();
     document.getElementById('searchQ')?.focus();
   }
@@ -228,7 +229,8 @@ export const ClinicForm = forwardRef<ClinicHandle, Props>(function ClinicForm({ 
         summary.push([`حصة جهة التعاقد (${Number(contract.coveragePercent || 0)}%)`, '−' + money(sh.company)]);
         if (sh.hospital) summary.push([`حصة المستشفى (${Number(contract.hospitalSharePercent || 0)}%)`, '−' + money(sh.hospital)]);
       }
-      summary.push(['المستحق على المريض', money(sh ? sh.patient : price), 'tot']);
+      if (waived && mode === 'now') summary.push(['تنازل الطبيب', 'يُخصم نصيبه عند الإرسال']);
+      summary.push([waived && mode === 'now' ? 'المستحق قبل خصم نصيب الطبيب' : 'المستحق على المريض', money(sh ? sh.patient : price), 'tot']);
     }
   }
 
@@ -274,6 +276,12 @@ export const ClinicForm = forwardRef<ClinicHandle, Props>(function ClinicForm({ 
           <input id="visitPrice" readOnly value={service ? money(service.price) : ''} placeholder={spec && !service ? 'لا يوجد سعر — أضِفه من إدارة الخدمات' : ''} />
         </div>
       </div>
+      {mode === 'now' && (
+        <label className="waiver-check">
+          <input id="visitWaiver" type="checkbox" checked={waived} onChange={(e) => setWaived(e.target.checked)} />
+          <span>تنازل الطبيب عن نصيبه في الكشف <span className="muted">(يدفع المريض نصيب المستشفى فقط)</span></span>
+        </label>
+      )}
       {spec && days.some((d) => d.clinics.length) && (
         <div className="cdays" aria-label="أطباء العيادة اليوم والأيام القادمة">
           {days.map((day, i) => {

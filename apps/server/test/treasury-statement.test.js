@@ -1,5 +1,6 @@
 /** Treasury statement, variances, deposits and approval limits. Needs a migrated DATABASE_URL. */
 const test = require('node:test');
+const { freeTreasury } = require('./helpers/drawers');
 const assert = require('node:assert');
 const crypto = require('crypto');
 
@@ -54,12 +55,15 @@ test('opening: denominations must add up and a handover difference needs a reaso
   const { rows: [prev] } = await pool.query(
     "SELECT closing_balance FROM shifts WHERE branch_id = 1 AND status = 'closed' AND closing_balance IS NOT NULL ORDER BY closed_at DESC, id DESC LIMIT 1");
   const counted = (Number(prev?.closing_balance || 0) + 1000).toFixed(2);
+  await freeTreasury();
   const wrongSum = await call('/api/shifts/open', { body: { countedBalance: counted, counts: { 200: 1 }, varianceReason: 'x' }, token: tokens.cashier });
   assert.equal(wrongSum.status, 400);
   if (prev) {
+    await freeTreasury();
     const noReason = await call('/api/shifts/open', { body: { countedBalance: counted }, token: tokens.cashier });
     assert.equal(noReason.status, 400);
   }
+  await freeTreasury();
   const opened = await call('/api/shifts/open', { body: { countedBalance: counted, varianceReason: 'عهدة إضافية' }, token: tokens.cashier });
   assert.equal(opened.status, 201, JSON.stringify(opened.body));
   shiftId = opened.body.id;

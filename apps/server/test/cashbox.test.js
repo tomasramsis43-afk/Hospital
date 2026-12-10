@@ -3,6 +3,7 @@
  * Requires a migrated DATABASE_URL (skips on the mock DB).
  */
 const test = require('node:test');
+const { freeTreasury } = require('./helpers/drawers');
 const assert = require('node:assert');
 const crypto = require('crypto');
 
@@ -91,6 +92,7 @@ test('collect other revenue: needs an open shift, posts a journal, moves the dra
   const noPerm = await call('/api/cashbox/receipts', { body: { itemId, amount: '100', payerName: 'د. أحمد' }, token: tokens.reception });
   assert.equal(noPerm.status, 403);
 
+  await freeTreasury();
   const open = await call('/api/shifts/open', { body: { openingBalance: '100', varianceReason: 'فرق اختبار' }, token: tokens.cashier });
   assert.equal(open.status, 201, JSON.stringify(open.body));
 
@@ -170,6 +172,7 @@ test('reject, cancel, insufficient drawer and no self-approval', async (t) => {
   assert.equal(await expected(tokens.cashier), 150.5);
 
   // a user who holds both permissions still cannot approve their own request
+  await freeTreasury();
   await call('/api/shifts/open', { body: { openingBalance: '500', varianceReason: 'فرق اختبار' }, token: tokens.both });
   const mine = await call('/api/cashbox/expenses', { body: { amount: '10', beneficiary: 'س', reason: 'ص' }, token: tokens.both });
   assert.equal(mine.status, 201, JSON.stringify(mine.body));

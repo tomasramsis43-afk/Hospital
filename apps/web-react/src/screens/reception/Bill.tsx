@@ -116,7 +116,6 @@ export function Bill({ title, category, er, services, contract, unitPrice, draft
               <div dir="auto">
                 {d.nameAr}
                 {d.open && <div className="muted">سعر الطبيب: <bdi>{money(d.price)}</bdi> · <span translate="no">{d.priceDoctorName || ''}</span> · {d.priceNote || ''}</div>}
-                <label className="muted"><input type="checkbox" className="inline-check" checked={Boolean(d.doctorWaived)} onChange={(e) => update(d.key, { doctorWaived: e.target.checked })} /> تنازل الطبيب</label>
               </div>
               <div className="step">
                 <button type="button" aria-label="إنقاص" onClick={() => (d.quantity <= 1 ? remove(d.key) : update(d.key, { quantity: d.quantity - 1 }))}>−</button>

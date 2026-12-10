@@ -3,6 +3,7 @@
  * Requires migrated DATABASE_URL (skips if mock).
  */
 const test = require('node:test');
+const { freeTreasury } = require('./helpers/drawers');
 const assert = require('node:assert');
 const crypto = require('crypto');
 
@@ -110,6 +111,7 @@ test('financial path: create patient, invoice 1000, pay 400 then 600', async (t)
   const arr = Array.isArray(list.body) ? list.body : (list.body?.data || []);
   assert.ok(arr.some((x) => x.id === invoice.id) || found, 'invoice must appear in cashier sent list');
 
+  await freeTreasury();
   const shift = await call('/api/shifts/open', { body: { openingBalance: 0, varianceReason: 'فرق اختبار' }, token: cTok, key: crypto.randomUUID() });
   assert.ok([200, 201, 409].includes(shift.status), JSON.stringify(shift.body)); // 409 = shift already open
 
@@ -230,6 +232,7 @@ test('reject collection above remaining balance', async (t) => {
     key: crypto.randomUUID()
   });
   assert.ok([200, 201].includes(inv.status));
+  await freeTreasury();
   await call('/api/shifts/open', { body: { openingBalance: 0, varianceReason: 'فرق اختبار' }, token: cTok, key: crypto.randomUUID() }).catch(() => {});
   await call(`/api/invoices/${inv.body.id}/approve`, { body: {}, token: cTok, key: crypto.randomUUID() });
   const total = Number(inv.body.total);

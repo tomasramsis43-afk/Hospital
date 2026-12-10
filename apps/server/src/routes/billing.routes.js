@@ -76,7 +76,9 @@ function registerBillingRoutes(r) {
   }));
   r.get('/shifts/current', authenticate, requirePermission('shift:open'), wrap(async (req, res) => {
     const shift = await cashier.getCurrentShift(req.user);
-    res.json({ shift, cashBalance: shift?.cashBalance ?? await cashier.getBranchCashBalance(req.user) });
+    const drawer = shift ? null : await cashier.drawerBalance(req.user, req.query.drawer || null);
+    res.json({ shift, cashBalance: shift?.cashBalance ?? await cashier.getBranchCashBalance(req.user),
+      drawerBalance: shift ? shift.expectedBalance : drawer.balance, drawerHolder: drawer?.holder || null });
   }));
   r.get('/shifts/handovers', authenticate, requirePermission('shift:open'), wrap(async (req, res) => {
     res.json(await cashier.listPendingHandovers(req.user));

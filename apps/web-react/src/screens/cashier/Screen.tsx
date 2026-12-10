@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { amountField, api, ask, confirmDialog, hasRole, newKey, print, reasonField, toast, user } from '../../lib/legacy';
+import { amountField, api, ask, confirmDialog, formDialog, hasRole, newKey, print, reasonField, toast, user } from '../../lib/legacy';
 import { useAction, useListNav, useLive, useLoad } from '../../lib/hooks';
 import { Segmented } from '../../components/Segmented';
 
-type Counted = { total: string; counts?: Record<string, number>; varianceReason?: string };
-type TreasuryApi = { countCash(o: { title: string; saveLabel: string; onSave(v: Counted): Promise<void> }): void; printShiftReport(id: number): Promise<void>; readAttachment(f?: File): Promise<unknown>; openAttachment(id: number): Promise<void> };
+type TreasuryApi = { printShiftReport(id: number): Promise<void>; readAttachment(f?: File): Promise<unknown>; openAttachment(id: number): Promise<void> };
 const treasury = () => (window as unknown as { Treasury: TreasuryApi }).Treasury;
 type Shift = {
   id: number; drawer?: string; expectedBalance: number; drawerMax?: number; handoverExpectedBalance?: number; openingBalance?: number; handoverFromShiftId?: number; openingVariance?: number; handoverFromUserName?: string;
@@ -12,6 +11,7 @@ type Shift = {
   otherIncome?: { total: number; count: number }; expenses?: { approved: number; pendingCount: number; pendingTotal: number };
 };
 type OpenShift = { id: number; drawer: string; userName: string; expectedBalance: number };
+type Handover = { id: number; mine: boolean; userName: string; expectedBalance?: number; declaredBalance?: number };
 type InvRow = { id: number; invoiceNumber: string; patientId: number; patientName?: string; patientMrn?: string; status: string; total: number; remaining?: number; sentAt?: string; createdAt: string };
 type Payment = { receiptNumber: string; bookReceiptNumber?: string };
 type Invoice = InvRow & {
@@ -37,24 +37,33 @@ function useInterval(fn: () => void, ms: number) {
 const Stat = ({ label, value, main }: { label: string; value: unknown; main?: boolean }) => <div className={`stat${main ? ' main' : ''}`}><span>{label}</span><strong>{money(value)}</strong></div>;
 const KV = ({ k, v, cls }: { k: string; v: string; cls?: string }) => <div className={`kv${cls ? ` ${cls}` : ''}`}><span className="muted">{k}</span><span>{v}</span></div>;
 
-async function reviewClose(shiftId: number, counted: string) {
-  const r = await api<{ expected?: number; expectedBalance?: number }>(`/shifts/${shiftId}/report`);
-  const expected = Number(r.expected ?? r.expectedBalance);
-  const diff = Math.round((Number(counted) - expected) * 100) / 100;
-  const ok = await confirmDialog('مراجعة قبل الإقفال', `المفروض: ${money(expected)} · المعدود: ${money(counted)} · ${diff < 0 ? `عجز ${money(-diff)}` : diff > 0 ? `زيادة ${money(diff)}` : 'مطابق'}`, 'إقفال الوردية');
-  if (!ok) throw new Error('لم يتم الإقفال. راجع العد.');
+/**
+ * Handover, receipt, opening and closing all confirm one number: the treasury balance the system holds
+ * (every earlier shift included). OK confirms it as is; a different amount is a shortage or surplus and needs a reason.
+ */
+function confirmBalance({ title, balance, note, saveLabel, onSave }: { title: string; balance: number; note?: string; saveLabel: string; onSave(amount: string, reason?: string): Promise<void> }) {
+  return formDialog({
+    title, saveLabel,
+    message: `رصيد الخزنة على السيستم: ${money(balance)} ج.م (يشمل كل الورديات السابقة).${note ? ` ${note}` : ''} اضغط ${saveLabel} لو المبلغ مطابق، ولو فيه عجز أو زيادة اكتب المبلغ الفعلي والسبب.`,
+    fields: [amountField('المبلغ الفعلي (ج.م)', money(balance)), { name: 'reason', label: 'سبب العجز أو الزيادة', type: 'textarea', maxLength: 500 }],
+    onSave: async ({ amount, reason }) => {
+      if (!AMOUNT_RE.test(String(amount || ''))) throw new Error('اكتب المبلغ بالجنيه (حتى قرشين)');
+      const diff = Math.round((Number(amount) - Number(balance)) * 100) / 100;
+      if (diff && !String(reason || '').trim()) throw new Error(`${diff < 0 ? 'عجز' : 'زيادة'} ${money(Math.abs(diff))} ج.م، اكتب السبب`);
+      await onSave(money(amount), diff ? String(reason).trim() : undefined);
+    }
+  });
 }
-function closeShift(id: number, title: string, done: (variance: number) => Promise<void>) {
-  treasury().countCash({ title, saveLabel: 'مراجعة الإقفال', onSave: async ({ total, counts, varianceReason }) => {
-    await reviewClose(id, total);
-    const closed = await api<{ variance: number }>(`/shifts/${id}/close`, { closingBalance: total, counts, varianceReason }, { idempotencyKey: newKey() });
+function closeShift(id: number, balance: number, title: string, done: (variance: number) => Promise<void>) {
+  return confirmBalance({ title, balance, saveLabel: 'إقفال الوردية', onSave: async (amount, varianceReason) => {
+    const closed = await api<{ variance: number }>(`/shifts/${id}/close`, { closingBalance: amount, varianceReason }, { idempotencyKey: newKey() });
     treasury().printShiftReport(id).catch((e: Error) => toast.error(e.message));
     await done(closed.variance);
   } });
 }
 
-function ShiftPanel({ data, canClose, reload }: { data: { shift: Shift | null; cashBalance: number; handovers: Array<{ id: number; mine: boolean; userName: string }>; open: OpenShift[] }; canClose: boolean; reload(): Promise<void> }) {
-  const { shift, cashBalance, handovers, open } = data;
+function ShiftPanel({ data, canClose, reload }: { data: { shift: Shift | null; cashBalance: number; drawerBalance?: number; drawerHolder?: string | null; handovers: Handover[]; open: OpenShift[] }; canClose: boolean; reload(): Promise<void> }) {
+  const { shift, cashBalance, drawerBalance, drawerHolder, handovers, open } = data;
   const [more, setMore] = useState(false);
   const others = open.filter((s) => !shift || s.id !== shift.id);
   const over = shift && Number(shift.drawerMax) > 0 && Number(shift.expectedBalance) > Number(shift.drawerMax);
@@ -64,27 +73,38 @@ function ShiftPanel({ data, canClose, reload }: { data: { shift: Shift | null; c
       <div className="muted">ورديات مفتوحة أخرى</div>
       {others.map((s) => (
         <div className="kv" key={s.id}><span>{`${s.drawer === 'pharmacy' ? 'درج الصيدلية' : 'الخزنة'} · ${s.userName} · ${money(s.expectedBalance)} ج.م`}</span>
-          <button className="btn btn-sm" type="button" onClick={() => closeShift(s.id, `إقفال وردية ${s.userName}`, (v) => ok(`تم إقفال وردية ${s.userName}. الفرق: ${money(v)} ج.م`))}>إقفال</button></div>
+          <button className="btn btn-sm" type="button" onClick={() => closeShift(s.id, s.expectedBalance, `إقفال وردية ${s.userName}`, (v) => ok(`تم إقفال وردية ${s.userName}. الفرق: ${money(v)} ج.م`))}>إقفال</button></div>
       ))}
     </div>
   );
   if (!shift) {
-    const openNew = () => treasury().countCash({ title: 'استلام العهدة', saveLabel: 'تأكيد الاستلام وفتح الوردية', onSave: async ({ total, counts, varianceReason }) => {
-      const o = await api<{ openingVariance?: number; handoverFromUserName?: string }>('/shifts/open', { countedBalance: total, counts, varianceReason }, { idempotencyKey: newKey() });
+    const openNew = () => confirmBalance({ title: 'استلام الخزنة وفتح وردية', balance: Number(drawerBalance ?? 0), saveLabel: 'استلام وفتح الوردية', onSave: async (amount, varianceReason) => {
+      const o = await api<{ openingVariance?: number; handoverFromUserName?: string }>('/shifts/open', { countedBalance: amount, varianceReason }, { idempotencyKey: newKey() });
       const v = Number(o.openingVariance || 0);
-      await ok(v < 0 ? `تم فتح الوردية. عجز التسليم ${money(-v)} ج.م على عهدة ${o.handoverFromUserName || 'مسؤول الوردية السابقة'}` : v > 0 ? `تم فتح الوردية. زيادة التسليم ${money(v)} ج.م` : 'تم فتح الوردية واستلام العهدة كاملة');
+      await ok(v < 0 ? `تم فتح الوردية. عجز ${money(-v)} ج.م على عهدة ${o.handoverFromUserName || 'مسؤول الوردية السابقة'}` : v > 0 ? `تم فتح الوردية. زيادة ${money(v)} ج.م` : 'تم فتح الوردية واستلام الخزنة كاملة');
     } });
-    const take = (h: { id: number; userName: string }) => treasury().countCash({ title: 'عد النقدية المستلمة', saveLabel: 'تأكيد الاستلام وفتح ورديتي', onSave: async ({ total, counts, varianceReason }) => {
-      const r = await api<{ variance: number }>(`/shifts/${h.id}/receive`, { countedBalance: total, counts, varianceReason }, { idempotencyKey: newKey() });
-      await ok(`تم الاستلام وفتح ورديتك. الفرق على الوردية السابقة: ${money(r.variance)} ج.م`);
-    } });
+    const take = (h: Handover) => {
+      const expected = Number(h.expectedBalance ?? 0);
+      const declared = h.declaredBalance == null ? expected : Number(h.declaredBalance);
+      const gap = Math.round((declared - expected) * 100) / 100;
+      return confirmBalance({
+        title: `استلام الخزنة من ${h.userName}`, balance: declared, saveLabel: 'استلام وفتح ورديتي',
+        note: gap ? `سلّمها ${h.userName} بمبلغ ${money(declared)} ج.م والسيستم ${money(expected)} ج.م (${gap < 0 ? 'عجز' : 'زيادة'} ${money(Math.abs(gap))} مسجل باسمه).` : undefined,
+        onSave: async (amount, varianceReason) => {
+          const r = await api<{ variance: number }>(`/shifts/${h.id}/receive`, { countedBalance: amount, varianceReason }, { idempotencyKey: newKey() });
+          await ok(Number(r.variance) ? `تم الاستلام وفتح ورديتك. الفرق على الوردية السابقة: ${money(r.variance)} ج.م` : 'تم الاستلام وفتح ورديتك. الرصيد مطابق');
+        }
+      });
+    };
     return (
       <section className="panel">
         <div className="shift-stats">
-          <Stat label="رصيد الخزنة والوردية مغلقة (ج.م)" value={cashBalance} main />
+          <Stat label="رصيد الخزنة على السيستم (ج.م)" value={drawerBalance ?? cashBalance} main />
           <div className="shift-actions">
-            <button className="btn btn-primary" type="button" disabled={handovers.length > 0} onClick={openNew}>عد النقدية وفتح وردية</button>
-            {handovers.map((h) => (h.mine ? <span className="muted" key={h.id}>ورديتك في انتظار الاستلام</span> : <button key={h.id} className="btn btn-primary" type="button" onClick={() => take(h)}>{`استلام وردية ${h.userName}`}</button>))}
+            {drawerHolder
+              ? <span className="muted" role="status">{`الخزنة مفتوحة باسم ${drawerHolder}. استلمها منه عندما يسلّم ورديته.`}</span>
+              : <button className="btn btn-primary" type="button" disabled={handovers.length > 0} onClick={() => void openNew()}>استلام الخزنة وفتح وردية</button>}
+            {handovers.map((h) => (h.mine ? <span className="muted" key={h.id}>ورديتك في انتظار الاستلام</span> : <button key={h.id} className="btn btn-primary" type="button" onClick={() => void take(h)}>{`استلام وردية ${h.userName}`}</button>))}
           </div>
         </div>
         {otherShifts}
@@ -93,19 +113,19 @@ function ShiftPanel({ data, canClose, reload }: { data: { shift: Shift | null; c
   }
   const c = shift.collected;
   const ov = Number(shift.openingVariance);
-  const handover = () => treasury().countCash({ title: 'تسليم الوردية (يتوقف التحصيل بعدها)', saveLabel: 'تأكيد التسليم', onSave: async ({ total, counts }) => {
-    await api('/shifts/handover', { countedBalance: total, counts }, { idempotencyKey: newKey() });
+  const handover = () => confirmBalance({ title: 'تسليم الخزنة (يتوقف التحصيل بعدها)', balance: Number(shift.expectedBalance), saveLabel: 'تسليم الخزنة', onSave: async (amount, varianceReason) => {
+    await api('/shifts/handover', { countedBalance: amount, varianceReason }, { idempotencyKey: newKey() });
     await ok('تم التسليم. في انتظار استلام الكاشير التالي');
   } });
   return (
     <section className="panel">
       <div className="shift-stats">
-        <Stat label="المفروض في الدرج (ج.م)" value={shift.expectedBalance} main />
+        <Stat label="رصيد الخزنة على السيستم (ج.م)" value={shift.expectedBalance} main />
         <Stat label="نقدي" value={c?.cash} /><Stat label="بطاقة" value={c?.card} /><Stat label="تحويل" value={c?.transfer} />
         <Stat label={`إجمالي المحصل (${c?.paymentsCount || 0} عملية)`} value={c?.total} />
         <div className="shift-actions">
-          <button className="btn" type="button" disabled={!canClose} title={canClose ? undefined : 'يقفل الوردية مشرف الخزينة (فصل مهام)'} onClick={() => closeShift(shift.id, 'إقفال الوردية', (v) => ok(`تم إقفال الوردية. الفرق: ${money(v)} ج.م`))}>إقفال الوردية</button>
-          <button className="btn btn-primary" type="button" onClick={handover}>تسليم الوردية</button>
+          <button className="btn" type="button" disabled={!canClose} title={canClose ? undefined : 'يقفل الوردية مشرف الخزينة (فصل مهام)'} onClick={() => void closeShift(shift.id, Number(shift.expectedBalance), 'إقفال الوردية', (v) => ok(`تم إقفال الوردية. الفرق: ${money(v)} ج.م`))}>إقفال الوردية</button>
+          <button className="btn btn-primary" type="button" onClick={() => void handover()}>تسليم الخزنة</button>
         </div>
       </div>
       {over && <p className="drawer-warning" role="status">{`نقدية الدرج ${money(shift.expectedBalance)} ج.م تجاوزت الحد ${money(shift.drawerMax)} ج.م. سجّل توريداً.`}</p>}
@@ -441,7 +461,7 @@ export function Screen() {
   const listRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const shift = useLoad(async () => {
-    const [cur, handovers, open] = await Promise.all([api<{ shift: Shift | null; cashBalance: number }>('/shifts/current'), api<Array<{ id: number; mine: boolean; userName: string }>>('/shifts/handovers').catch(() => []), canClose ? api<OpenShift[]>('/shifts').catch(() => []) : Promise.resolve([])]);
+    const [cur, handovers, open] = await Promise.all([api<{ shift: Shift | null; cashBalance: number; drawerBalance?: number; drawerHolder?: string | null }>('/shifts/current'), api<Handover[]>('/shifts/handovers').catch(() => []), canClose ? api<OpenShift[]>('/shifts').catch(() => []) : Promise.resolve([])]);
     return { ...cur, handovers, open };
   });
   const day = useLoad(() => api<{ openingBalance: number; totalIn: number; totalOut: number; closingBalance: number }>('/cashbox/today'));
@@ -481,7 +501,7 @@ export function Screen() {
           {canCashbox && <button className="btn" type="button" onClick={() => setCb(true)}>إيرادات ومصروفات وتوريد</button>}
         </div>
       </header>
-      {d && <section className="panel"><div className="shift-stats"><Stat label="رصيد أول اليوم (ج.م)" value={d.openingBalance} /><Stat label="إجمالي الوارد (ج.م)" value={d.totalIn} /><Stat label="إجمالي الصادر (ج.م)" value={d.totalOut} /><Stat label="رصيد نهاية المدة (ج.م)" value={d.closingBalance} main /></div></section>}
+      {d && <section className="panel"><div className="shift-stats"><Stat label="رصيد أول اليوم (ج.م)" value={d.openingBalance} /><Stat label="إجمالي الوارد (ج.م)" value={d.totalIn} /><Stat label="إجمالي الصادر (ج.م)" value={d.totalOut} /><Stat label="كل النقدية بالدفاتر — الخزنة ودرج الصيدلية (ج.م)" value={d.closingBalance} /></div></section>}
       {shift.data ? <ShiftPanel data={shift.data} canClose={canClose} reload={async () => { await Promise.all([shift.reload(), day.reload()]); setRev((r) => r + 1); }} /> : <section className="panel"><p className="muted">…</p></section>}
       <div className="ld">
         <div className="list-col">

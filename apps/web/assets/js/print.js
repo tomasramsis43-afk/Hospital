@@ -19,7 +19,7 @@
     const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
 <title>${esc(title)}</title>
 <style>
-  @page { size: ${slip ? '80mm auto' : 'A4'}; margin: ${slip ? '4mm' : '12mm'}; }
+  @page { size: ${slip ? '80mm auto' : 'A4'}; margin: ${slip ? '0' : '12mm'}; }
   * { box-sizing: border-box; }
   body { font-family: 'IBM Plex Sans Arabic', -apple-system, Tahoma, sans-serif; color: #1a1a1a; background: #fff; margin: 0; padding: 16px; }
   .sheet { max-width: ${slip ? '72mm' : '180mm'}; margin: 0 auto; }
@@ -44,7 +44,20 @@
     .actions-print { display: none !important; }
     body { padding: 0; }
   }
-</style></head><body>
+  body.slip { padding: 2mm 3mm; font-size: 11px; line-height: 1.35; }
+  .slip .sheet { width: 74mm; max-width: 74mm; }
+  .slip .brand { font-size: 13px; }
+  .slip .sub { font-size: 10px; margin-top: 1px; }
+  .slip .big { font-size: 26px; margin: 2px 0; }
+  .slip table { margin: 3px 0; border-top: 1px dashed #999; }
+  .slip th, .slip td { padding: 1.5px 0; font-size: 10.5px; border-bottom: 0; background: none; color: #111; vertical-align: top; }
+  .slip th { font-weight: 600; padding-inline-end: 6px; }
+  .slip td { text-align: left; font-variant-numeric: tabular-nums; }
+  .slip .items th, .slip .items td { text-align: right; }
+  .slip .items td.num, .slip .items th.num { text-align: left; }
+  .slip .strong td, .slip .strong th { font-weight: 700; font-size: 12px; }
+  .slip .foot { margin-top: 4px; padding-top: 3px; font-size: 9.5px; }
+</style></head><body${slip ? ' class="slip"' : ''}>
 <div class="sheet">${bodyHtml}</div>
 </body></html>`;
     const frame = document.createElement('iframe');
@@ -155,50 +168,41 @@
     return openPrintWindow(inv.invoiceNumber || 'فاتورة', body);
   }
 
+  /** 80mm payment receipt for the patient: compact thermal slip, no browser header or footer. */
   function printPaymentReceipt(inv, payment) {
-    const row = (label, value) => (value || value === 0) && value !== '—'
-      ? `<tr><th>${label}</th><td>${esc(value)}</td></tr>` : '';
+    const amount = (v) => `${money(v)} ج.م`;
+    const tr = ([k, v], cls) => (v || v === 0) && v !== '—' ? `<tr${cls ? ` class="${cls}"` : ''}><th>${esc(k)}</th><td>${esc(v)}</td></tr>` : '';
+    const when = (payment.createdAt ? new Date(payment.createdAt) : new Date())
+      .toLocaleString('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo', dateStyle: 'short', timeStyle: 'short' });
     const items = (inv.items || []).map((it) => {
       const line = Number(it.lineTotal ?? (Number(it.amount) * Number(it.quantity || 1)));
-      return `<tr><td>${esc(it.description || '')}</td><td>${esc(it.quantity ?? 1)}</td><td>${money(line)}</td></tr>`;
+      const qty = Number(it.quantity || 1) > 1 ? ` ×${esc(it.quantity)}` : '';
+      return `<tr><td>${esc(it.description || '')}${qty}</td><td class="num">${money(line)}</td></tr>`;
     }).join('');
     const body = `
-      <div class="head">
-        <div>
-          <div class="brand">المستشفى التخصصي</div>
-          <div class="sub">إيصال سداد</div>
-        </div>
-        <div class="meta">
-          <div><strong>${esc(payment.receiptNumber || payment.id || '')}</strong></div>
-          <div>${esc((payment.createdAt || '').toString().slice(0, 19).replace('T', ' '))}</div>
-        </div>
-      </div>
+      <div class="center"><div class="brand">المستشفى التخصصي</div><div class="sub">إيصال سداد · ${esc(when)}</div></div>
       <table>
-        <tr><th>رقم السند الدفتري</th><td><strong>${esc(payment.bookReceiptNumber || '—')}</strong></td></tr>
-        <tr><th>الفاتورة</th><td>${esc(inv.invoiceNumber || '')}</td></tr>
-        <tr><th>المريض</th><td>${esc(inv.patientName || '')} — ${esc(inv.patientMrn || '')}</td></tr>
-        ${row('الطبيب', inv.doctorName)}
-        ${row('العيادة', inv.specialty)}
-        ${row('رقم الزيارة', inv.visitNumber)}
-        ${row('رقم الدور', inv.queueNumber)}
+        ${tr(['رقم الإيصال', payment.receiptNumber || payment.id])}
+        ${tr(['السند الدفتري', payment.bookReceiptNumber])}
+        ${tr(['الفاتورة', inv.invoiceNumber])}
+        ${tr(['المريض', inv.patientName])}
+        ${tr(['رقم الملف', inv.patientMrn])}
+        ${tr(['الطبيب', inv.doctorName])}
+        ${tr(['العيادة', inv.specialty])}
+        ${tr(['رقم الدور', inv.queueNumber])}
       </table>
-      ${items ? `<table>
-        <thead><tr><th>الخدمة</th><th>الكمية</th><th>الإجمالي</th></tr></thead>
-        <tbody>${items}</tbody>
-      </table>` : ''}
+      ${items ? `<table class="items"><thead><tr><th>الخدمة</th><th class="num">القيمة</th></tr></thead><tbody>${items}</tbody></table>` : ''}
       <table>
-        <tr><th>إجمالي الفاتورة</th><td>${money(inv.total)} ج.م</td></tr>
-        <tr><th>المبلغ المسدد الآن</th><td><strong>${money(payment.amount)} ج.م</strong></td></tr>
-        <tr><th>الطريقة</th><td>${esc({ cash: 'نقدي', card: 'بطاقة', transfer: 'تحويل' }[payment.method] || payment.method || '')}</td></tr>
-        <tr><th>إجمالي المدفوع</th><td>${money(inv.paidAmount)} ج.م</td></tr>
-        <tr><th>المتبقي على الفاتورة</th><td>${money(inv.remaining)} ج.م</td></tr>
-        ${row('أمين الخزنة', payment.cashierName)}
+        ${tr(['الإجمالي', amount(inv.total)])}
+        ${tr(['المسدد الآن', amount(payment.amount)], 'strong')}
+        ${tr(['الطريقة', { cash: 'نقدي', card: 'بطاقة', transfer: 'تحويل' }[payment.method] || payment.method])}
+        ${tr(['المتبقي', amount(inv.remaining)])}
+        ${tr(['المحصّل', payment.cashierName])}
       </table>
-      <div class="foot">شكراً لزيارتكم</div>`;
-    return openPrintWindow(payment.receiptNumber || 'إيصال', body);
+      <div class="foot center">شكراً لزيارتكم</div>`;
+    return openPrintWindow(payment.receiptNumber || 'إيصال', body, { slip: true });
   }
 
-  
   function printPatientFile(timeline) {
     const p = timeline.patient || {};
     const events = timeline.events || [];

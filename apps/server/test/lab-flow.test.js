@@ -1,5 +1,6 @@
 // Lab end to end: linked catalogue, auto flags, correction versions, verified-only report. Needs a migrated database.
 const test = require('node:test');
+const { freeTreasury } = require('./helpers/drawers');
 const assert = require('node:assert');
 const crypto = require('crypto');
 
@@ -59,6 +60,7 @@ test('lab flow: linked test, correction, verified-only print, history, add-on an
   assert.equal(patient.status, 201, JSON.stringify(patient.body));
   const invoice = await call('/invoices', { token: reception, key: crypto.randomUUID(), body: { patientId: patient.body.id, items: [{ serviceId: service.id, quantity: 1 }] } });
   assert.equal(invoice.status, 201, JSON.stringify(invoice.body));
+  await freeTreasury();
   await call('/shifts/open', { token: cashier, key: crypto.randomUUID(), body: { openingBalance: 0, countedBalance: 0, varianceReason: 'test' } });
   const approve = (id) => call(`/invoices/${id}/approve`, { token: cashier, key: crypto.randomUUID(), body: {} });
   await approve(invoice.body.id);

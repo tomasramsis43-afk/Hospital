@@ -1,5 +1,6 @@
 /** Audit rows carry the actor name and the branch cash balance before and after the movement. */
 const test = require('node:test');
+const { freeTreasury } = require('./helpers/drawers');
 const assert = require('node:assert');
 const crypto = require('crypto');
 
@@ -44,6 +45,7 @@ test.after(() => server.close());
 
 test('a cash payment moves cash_before to cash_after by its amount and names the cashier', async () => {
   const svc = await call('/api/services', 'admin', { code: `AU-${sfx}`, nameAr: `خدمة تدقيق ${sfx}`, category: 'procedure', price: '250' });
+  await freeTreasury();
   await call('/api/shifts/open', 'cash', { countedBalance: '0', varianceReason: 'اختبار' });
   const patient = await call('/api/patients', 'rec', { fullName: `مريض تدقيق ${sfx}`, phone: `013${sfx}4`, confirmNotDuplicate: true });
   const inv = await call('/api/invoices', 'rec', { patientId: patient.id, items: [{ serviceId: svc.id }] });

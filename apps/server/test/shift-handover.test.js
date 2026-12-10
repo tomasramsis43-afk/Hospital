@@ -3,6 +3,7 @@
  * Requires a migrated DATABASE_URL (skips on the mock DB).
  */
 const test = require('node:test');
+const { freeTreasury } = require('./helpers/drawers');
 const assert = require('node:assert');
 const crypto = require('crypto');
 
@@ -52,16 +53,20 @@ test.after(async () => {
   }
 });
 
-test('handover: submit, blind receive with shortage, new shift opens', async (t) => {
+test('handover: the receiver confirms the system balance, a shortage needs a reason, new shift opens', async (t) => {
   if (isDatabaseMock()) return t.skip('needs PostgreSQL');
   const a = tokens.cashier, b = tokens.accountant;
+  await freeTreasury();
   const opened = await call('/api/shifts/open', { token: a, body: { countedBalance: 100, varianceReason: 'test' } });
   assert.equal(opened.status, 201, JSON.stringify(opened.body));
   const id = opened.body.id;
   assert.equal((await call('/api/shifts/handover', { token: a, body: { countedBalance: 100 } })).status, 200);
   assert.equal((await call('/api/shifts/current', { token: a })).body.shift, null);
   const list = (await call('/api/shifts/handovers', { token: b })).body;
-  assert.ok(list.some((h) => h.id === id && !('declaredBalance' in h)));
+  const pending = list.find((h) => h.id === id);
+  assert.ok(pending);
+  assert.equal(Number(pending.expectedBalance), 100);
+  assert.equal(Number(pending.declaredBalance), 100);
   assert.equal((await call(`/api/shifts/${id}/receive`, { token: a, body: { countedBalance: 100 } })).status, 403);
   assert.equal((await call('/api/shifts/open', { token: b, body: { countedBalance: 100 } })).status, 409);
   assert.equal((await call(`/api/shifts/${id}/receive`, { token: b, body: { countedBalance: 90 } })).status, 400);
@@ -74,4 +79,28 @@ test('handover: submit, blind receive with shortage, new shift opens', async (t)
   assert.equal(old.status, 'closed');
   assert.equal(Number(old.variance), -10);
   assert.equal((await call(`/api/shifts/${id}/receive`, { token: b, body: { countedBalance: 90 } })).status, 409);
+});
+
+test('one treasury chain: a second cashier cannot open beside an open shift, and the balance never doubles', async (t) => {
+  if (isDatabaseMock()) return t.skip('needs PostgreSQL');
+  const a = tokens.cashier, b = tokens.accountant;
+  await freeTreasury();
+  const opened = await call('/api/shifts/open', { token: a, body: { countedBalance: 300, varianceReason: 'test' } });
+  assert.equal(opened.status, 201, JSON.stringify(opened.body));
+  const id = opened.body.id;
+  const second = await call('/api/shifts/open', { token: b, body: { countedBalance: 300, varianceReason: 'test' } });
+  assert.equal(second.status, 409, 'the same cash cannot be opened twice');
+
+  assert.equal((await call('/api/shifts/handover', { token: a, body: { countedBalance: 280 } })).status, 400, 'a shortage needs a reason');
+  assert.equal((await call('/api/shifts/handover', { token: a, body: { countedBalance: 280, varianceReason: 'short 20' } })).status, 200);
+  const got = await call(`/api/shifts/${id}/receive`, { token: b, body: { countedBalance: 280 } });
+  assert.equal(got.status, 201, 'confirming the declared amount needs no second reason');
+  assert.equal(Number(got.body.shift.openingBalance), 280);
+  const { rows: [old] } = await pool.query('SELECT variance, closing_variance_reason FROM shifts WHERE id = $1', [id]);
+  assert.equal(Number(old.variance), -20);
+  assert.equal(old.closing_variance_reason, 'short 20');
+  const { rows } = await pool.query(`SELECT COUNT(*)::int AS n FROM shifts WHERE drawer = 'treasury' AND status <> 'closed' AND branch_id = 1`);
+  assert.equal(rows[0].n, 1, 'exactly one treasury shift holds the cash');
+  const cur = (await call('/api/shifts/current', { token: b })).body;
+  assert.equal(Number(cur.drawerBalance), 280);
 });
