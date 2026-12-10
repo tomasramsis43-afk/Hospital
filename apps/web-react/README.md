@@ -1,8 +1,8 @@
 # web-react — the React screens
 
 Vite **multi-page** app: every `screens/<name>/index.html` is an entry and is built to `dist/screens/<name>/index.html`,
-the same URL as the legacy screen. The server serves `dist` before `apps/web`, so a built screen replaces the
-legacy one; `LEGACY_UI=true` serves only the legacy screens. All 35 screens are ported
+the URL `/screens/<name>/`. The server serves `dist` before `apps/web` (which now holds only the shared page
+shell: assets, i18n, sw.js). All 35 screens are ported; the old HTML screens are archived in `archive/legacy-screens/`
 (see `docs/react-vite-migration-plan.md`, section 0).
 
 ```bash
