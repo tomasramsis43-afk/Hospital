@@ -33,7 +33,7 @@
     ['inventory', 'المخازن', 'Inventory', ['pharmacist', 'storekeeper', 'general_manager']],
     ['suppliers', 'الموردون والمشتريات', 'Suppliers & Procurement', ['pharmacist', 'storekeeper', 'accountant', 'financial_director', 'general_manager']],
     ['supplier-reports', 'تقارير الموردين', 'Supplier reports', ['storekeeper', 'accountant', 'financial_director', 'general_manager']],
-    ['pharmacy', 'الصيدلية', 'Pharmacy', ['pharmacist', 'pharmacy_manager']],
+    ['pharmacy', 'الصيدلية', 'Pharmacy', ['pharmacist', 'storekeeper']],
     ['equipment', 'صيانة الأجهزة', 'Equipment', ['biomedical', 'it_admin', 'general_manager']],
     ['contracts', 'التعاقدات', 'Contracts', ['financial_director', 'accountant', 'contracts_officer', 'general_manager']],
     ['blood-bank', 'بنك الدم', 'Blood Bank', ['lab_tech', 'blood_bank', 'medical_director', 'nurse']],

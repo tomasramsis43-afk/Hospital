@@ -245,7 +245,7 @@ function registerAdminRoutes(r) {
   r.post('/hr/payroll/generate', authenticate, requirePermission('hr:manage'), wrap(async (req, res) => {
     res.status(201).json(await hr.generatePayroll(req.body, req.user));
   }));
-  r.post('/hr/payroll/:id/approve', authenticate, requirePermission('hr:manage'), intParam, wrap(async (req, res) => {
+  r.post('/hr/payroll/:id/approve', authenticate, requirePermission('payroll:approve'), intParam, wrap(async (req, res) => {
     res.json(await hr.approvePayroll(req.params.id, req.user));
   }));
   r.post('/hr/payroll/:id/pay', authenticate, requirePermission('accounting:manage'), intParam, wrap(async (req, res) => {
@@ -303,7 +303,7 @@ function registerAdminRoutes(r) {
   r.post('/accounting/periods/close', authenticate, requirePermission('accounting:manage'), wrap(async (req, res) => {
     res.json(await finance.closePeriod(req.body || {}, req.user));
   }));
-  r.post('/accounting/periods/reopen', authenticate, requirePermission('accounting:manage'), wrap(async (req, res) => {
+  r.post('/accounting/periods/reopen', authenticate, requirePermission('period:reopen'), wrap(async (req, res) => {
     res.json(await finance.reopenPeriod(req.body || {}, req.user));
   }));
   r.get('/accounting/team-fees', authenticate, finRead, wrap(async (req, res) => {

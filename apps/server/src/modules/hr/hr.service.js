@@ -4,6 +4,7 @@
 const { AppError, ErrorCodes } = require('../../core/errors/AppError');
 const { isDatabaseMock, getPool, withTransaction, withUserContext } = require('../../core/db/pool');
 const audit = require('../../core/audit/audit');
+const { hasPermission } = require('../../../../../packages/shared/roles');
 const auth = require('../auth/auth.service');
 const ledger = require('../ledger/ledger.service');
 const egyptPayroll = require('../../core/egypt/payrollRules');
@@ -721,6 +722,10 @@ async function approvePayroll(id, user) {
     const run = rows[0];
     if (!run || run.status !== 'draft') {
       throw new AppError(ErrorCodes.CONFLICT, 'لا يمكن اعتماد هذا المسير', 409);
+    }
+    // Payroll is approved by finance management, never by IT or by whoever only manages HR data (F-HR-01).
+    if (!hasPermission(user?.roles || [], 'payroll:approve') && !(user?.tempPermissions || []).includes('payroll:approve')) {
+      throw new AppError(ErrorCodes.INSUFFICIENT_PERMISSION, 'اعتماد مسير الرواتب للمدير المالي أو المدير العام', 403);
     }
     // Segregation of duties: the person who generated the run does not approve it.
     if (run.created_by != null && Number(run.created_by) === Number(user?.id)

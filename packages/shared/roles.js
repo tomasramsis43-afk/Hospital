@@ -163,6 +163,10 @@ const Permissions = {
   'audit:read': 'عرض سجل التدقيق',
   'report:financial': 'التقارير المالية',
   'accounting:manage': 'إدارة القيود ودليل الحسابات',
+  // Segregation of duties (forensic audit P3)
+  'pharmacy:sell': 'البيع والتحصيل في الصيدلية',
+  'payroll:approve': 'اعتماد مسير الرواتب',
+  'period:reopen': 'إعادة فتح فترة محاسبية مقفلة',
 };
 
 /**
@@ -179,7 +183,7 @@ const RolePermissions = {
     'er:read', 'er:create', 'er:triage', 'er:manage',
     'inventory:read', 'contracts:read', 'contracts:manage',
     'quality:read', 'quality:record', 'blood:read', 'report:operational',
-    'hr:read', 'hr:manage', 'approval:request', 'approval:act', 'approval:manage',
+    'hr:read', 'hr:manage', 'payroll:approve', 'approval:request', 'approval:act', 'approval:manage',
     'appointment:read', 'schedule:manage', 'schedule:override',
     'supplier:read', 'supplier:create', 'supplier:update', 'supplier:approve', 'supplier:manage_documents', 'supplier:manage_bank', 'supplier:suspend', 'supplier:evaluate',
     'procurement:request', 'procurement:approve', 'procurement:order', 'procurement:receive', 'procurement:inspect', 'procurement:return', 'supplier_invoice:read', 'supplier_invoice:approve', 'supplier_payment:request', 'supplier_payment:approve', 'supplier_report:read', 'supplier_report:export', 'report:schedule', 'report:download_all'
@@ -196,7 +200,7 @@ const RolePermissions = {
     'appointment:read', 'schedule:manage', 'schedule:override'
   ],
   [Roles.FINANCIAL_DIRECTOR]: [
-    'accounting:manage', 'cashbox:expense_approve', 'doctor_statement:read', 'doctor_statement:manage',
+    'accounting:manage', 'period:reopen', 'payroll:approve', 'cashbox:expense_approve', 'doctor_statement:read', 'doctor_statement:manage',
     'invoice:read', 'invoice:cancel_decide', 'invoice:pay', 'invoice:void', 'invoice:refund', 'discount:approve', 'price:approve',
     'shift:close', 'report:financial', 'audit:read', 'settings:prices',
     'contracts:read', 'contracts:manage', 'inventory:read',
@@ -205,7 +209,7 @@ const RolePermissions = {
   ],
   [Roles.ACCOUNTANT]: [
     'accounting:manage', 'cashbox:expense_approve', 'doctor_statement:read', 'doctor_statement:manage',
-    'report:financial', 'invoice:read', 'invoice:pay',
+    'report:financial', 'invoice:read',
     'discount:approve', 'audit:read', 'contracts:read', 'patient:read',
     'hr:read', 'approval:request', 'approval:act', 'supplier:read', 'supplier_report:read', 'supplier_report:export', 'supplier_invoice:read', 'supplier_invoice:approve', 'supplier_payment:approve', 'procurement:approve'
   ],
@@ -256,7 +260,7 @@ const RolePermissions = {
   ],
   [Roles.PHARMACIST]: [
     'rx:read', 'rx:dispense',
-    'patient:read', 'inventory:read', 'inventory:manage', 'shift:open', 'blood:read', 'blood:manage', 'supplier:read', 'supplier:create', 'supplier:update', 'procurement:request', 'procurement:receive', 'procurement:inspect', 'supplier_report:read'
+    'patient:read', 'inventory:read', 'pharmacy:sell', 'shift:open', 'blood:read', 'blood:manage', 'supplier:read', 'supplier:create', 'supplier:update', 'procurement:request', 'procurement:receive', 'procurement:inspect', 'supplier_report:read'
   ],
   [Roles.STOREKEEPER]: [
     'patient:read', 'inventory:read', 'inventory:manage', 'stock:adjust', 'blood:read', 'blood:manage', 'supplier:read', 'procurement:request', 'procurement:receive', 'procurement:inspect', 'procurement:return', 'supplier_report:read'
@@ -265,13 +269,13 @@ const RolePermissions = {
     'patient:read', 'quality:read', 'quality:record', 'report:operational', 'blood:read'
   ],
   [Roles.IT_ADMIN]: [
-    'user:manage', 'role:assign', 'audit:read', 'hr:read', 'hr:manage'
+    'user:manage', 'role:assign', 'audit:read', 'hr:read'
   ],
   [Roles.DATA_PROTECTION_OFFICER]: [
     'patient:read', 'patient:export', 'audit:read', 'report:operational'
   ],
   [Roles.INTERNAL_AUDITOR]: [
-    'audit:read', 'report:financial', 'patient:read', 'invoice:read', 'invoice:pay'
+    'audit:read', 'report:financial', 'patient:read', 'invoice:read'
   ]
 };
 

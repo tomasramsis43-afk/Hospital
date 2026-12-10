@@ -10,6 +10,7 @@ const { Money } = require('../../core/money/Money');
 const { isDatabaseMock, withTransaction, withUserContext } = require('../../core/db/pool');
 const audit = require('../../core/audit/audit');
 const { businessToday } = require('../../core/time/businessDay');
+const { hasPermission } = require('../../../../../packages/shared/roles');
 const ledger = require('./ledger.service');
 
 const branchOf = (user) => user?.branchId || 1;
@@ -163,7 +164,19 @@ async function reopenPeriod(data, user) {
   const { y, m } = parsePeriod(data);
   const reason = String(data.reason || '').trim().slice(0, 500);
   if (reason.length < 3) throw bad('سبب إعادة الفتح مطلوب');
+  // A closed month is reopened by the financial director, and not by whoever closed it (F-GL-04):
+  // otherwise one accountant can close, reopen, back-post and close again with no second eye.
+  if (!hasPermission(user?.roles || [], 'period:reopen') && !(user?.tempPermissions || []).includes('period:reopen')) {
+    throw new AppError(ErrorCodes.INSUFFICIENT_PERMISSION, 'إعادة فتح فترة مقفلة للمدير المالي فقط', 403);
+  }
   return withTransaction(async (client) => {
+    const { rows: [period] } = await client.query(
+      'SELECT closed_by FROM accounting_periods WHERE branch_id = $1 AND period_year = $2 AND period_month = $3 FOR UPDATE',
+      [branchOf(user), y, m]);
+    if (period && period.closed_by != null && Number(period.closed_by) === Number(user?.id)
+        && !(user?.roles || []).includes('super_admin')) {
+      throw new AppError(ErrorCodes.FORBIDDEN, 'لا يعيد فتح الفترة من أقفلها؛ يعيد فتحها مسؤول آخر', 403);
+    }
     const { rows } = await client.query(
       `UPDATE accounting_periods SET status = 'open', reopened_by = $4, reopened_at = NOW(), reopen_reason = $5
         WHERE branch_id = $1 AND period_year = $2 AND period_month = $3 AND status = 'closed'
