@@ -22,7 +22,7 @@ type Group = { totals: { revenue: number; cash: number; invoices: number; newPat
 type Period = 'day' | 'week' | 'month';
 
 const CATEGORY: Record<string, string> = {
-  clinic: 'العيادات', lab: 'المعمل', radiology: 'الأشعة', pharmacy: 'الصيدلية', emergency: 'الطوارئ',
+  clinic: 'العيادات', dental: 'الأسنان', lab: 'المعمل', radiology: 'الأشعة', pharmacy: 'الصيدلية', emergency: 'الطوارئ',
   inpatient: 'الداخلي', intermediate: 'الوسيط', icu: 'العناية المركزة', nursery: 'الحضانة', dialysis: 'الغسيل الكلوي',
   procedure: 'الإجراءات', room: 'الإقامة', nursing: 'التمريض', other: 'أخرى'
 };

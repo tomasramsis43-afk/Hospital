@@ -1,12 +1,49 @@
-import { useState, type FormEvent } from 'react';
+import { Fragment, useState, type FormEvent } from 'react';
 import { api, editRecord, patch, toast } from '../../lib/legacy';
 import { useAction, useLoad } from '../../lib/hooks';
 import { date, money, SERVICE_CATEGORIES } from '../../lib/format';
 import { PatientPicker, type PatientHit } from '../../components/PatientPicker';
 import { ContractStatement } from './Statement';
 
-type CategoryRate = { category: string; coveragePercent: number; hospitalSharePercent: number };
-type Contract = { id: number; companyName: string; contractNumber: string; startDate: string; endDate: string; coveragePercent?: number; hospitalSharePercent?: number; patientSharePercent?: number; maxCoverageAmount?: string; requiresApprovalAbove?: string; active: boolean; categoryRates?: CategoryRate[] };
+type CapBasis = 'company_share' | 'covered_amount';
+type CapScope = 'invoice' | 'visit' | 'year';
+type CategoryRate = { category: string; coveragePercent: number; hospitalSharePercent: number; maxAmount?: number | null; capBasis?: CapBasis | null; capScope?: CapScope | null };
+type Contract = { id: number; companyName: string; contractNumber: string; startDate: string; endDate: string; coveragePercent?: number; hospitalSharePercent?: number; patientSharePercent?: number; maxCoverageAmount?: string | number | null; capBasis?: CapBasis; capScope?: CapScope; requiresApprovalAbove?: string; active: boolean; categoryRates?: CategoryRate[] };
+
+/** How a ceiling is read. */
+const CAP_BASIS: Array<[CapBasis, string]> = [['company_share', 'حد لما تدفعه الشركة'], ['covered_amount', 'حد للمبلغ المغطّى']];
+/** Over what a ceiling accumulates. */
+const CAP_SCOPE: Array<[CapScope, string]> = [['invoice', 'لكل فاتورة'], ['visit', 'لكل زيارة'], ['year', 'لكل مريض في سنة التعاقد']];
+const basisLabel = (b?: string | null) => CAP_BASIS.find(([k]) => k === b)?.[1] || CAP_BASIS[0][1];
+const scopeLabel = (s?: string | null) => CAP_SCOPE.find(([k]) => k === s)?.[1] || CAP_SCOPE[0][1];
+const fmtN = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 2 });
+
+/**
+ * A worked example of one ceiling, on a bill twice the ceiling so it bites: "a bill of 10,000: the company
+ * pays 1,000 and the patient 9,000". Empty when there is no ceiling.
+ */
+function capExample(percent: number, max: number | null, basis: CapBasis) {
+  if (max == null || !(max > 0) || !(percent > 0)) return '';
+  const bill = max * 2;
+  const company = basis === 'covered_amount' ? (Math.min(bill, max) * percent) / 100 : Math.min((bill * percent) / 100, max);
+  const rule = basis === 'covered_amount' ? `${percent}% على أول ${fmtN(max)} فقط` : `${percent}% من الفاتورة بحد أقصى ${fmtN(max)}`;
+  return `مثال: فاتورة ${fmtN(bill)} — ${rule}: الشركة ${fmtN(company)} والمريض ${fmtN(bill - company)}`;
+}
+
+function CapSelects({ prefix, basis, scope, onBasis, onScope }: { prefix: string; basis: string; scope: string; onBasis(v: string): void; onScope(v: string): void }) {
+  return (
+    <>
+      <div className="field"><label htmlFor={`${prefix}-basis`}>طريقة حساب السقف</label>
+        <select id={`${prefix}-basis`} value={basis} onChange={(e) => onBasis(e.target.value)}>
+          {CAP_BASIS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+        </select></div>
+      <div className="field"><label htmlFor={`${prefix}-scope`}>السقف يُحسب</label>
+        <select id={`${prefix}-scope`} value={scope} onChange={(e) => onScope(e.target.value)}>
+          {CAP_SCOPE.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+        </select></div>
+    </>
+  );
+}
 type Claim = { id: number; companyName: string; year: number; month: number; totalInvoices: number; totalCompanyShare: string; status: string };
 type Service = { id: number; name: string; price?: string };
 
@@ -24,17 +61,28 @@ function ContractSelect({ id, name, list }: { id: string; name: string; list: Co
   );
 }
 
-type RateRow = { company: string; hospital: string };
+type RateRow = { company: string; hospital: string; max: string; basis: string; scope: string };
+const EMPTY_ROW: RateRow = { company: '', hospital: '', max: '', basis: '', scope: '' };
 type RunFn = (fn: () => Promise<void>) => Promise<unknown>;
 
 const savedRows = (c: Contract): Record<string, RateRow> =>
-  Object.fromEntries((c.categoryRates || []).map((r) => [r.category, { company: String(r.coveragePercent), hospital: String(r.hospitalSharePercent) }]));
+  Object.fromEntries((c.categoryRates || []).map((r) => [r.category, {
+    company: String(r.coveragePercent), hospital: String(r.hospitalSharePercent),
+    max: r.maxAmount != null ? String(r.maxAmount) : '', basis: r.capBasis || '', scope: r.capScope || ''
+  }]));
 
 /** The editable table for one contract; it is remounted (key) when the contract or its saved rates change. */
 function RatesTable({ contract, busy, run, reload }: { contract: Contract; busy: boolean; run: RunFn; reload(): Promise<unknown> }) {
   const [rows, setRows] = useState<Record<string, RateRow>>(() => savedRows(contract));
+  const clean: Record<keyof RateRow, (v: string) => string> = {
+    company: (v) => v.replace(/[^0-9]/g, '').slice(0, 3), hospital: (v) => v.replace(/[^0-9]/g, '').slice(0, 3),
+    max: (v) => v.replace(/[^0-9.]/g, '').slice(0, 12), basis: (v) => v, scope: (v) => v
+  };
   const set = (cat: string, k: keyof RateRow, value: string) =>
-    setRows((r) => ({ ...r, [cat]: { ...(r[cat] || { company: '', hospital: '' }), [k]: value.replace(/[^0-9]/g, '').slice(0, 3) } }));
+    setRows((r) => ({ ...r, [cat]: { ...(r[cat] || EMPTY_ROW), [k]: clean[k](value) } }));
+  const blank = (r?: RateRow) => !r || Object.values(r).every((v) => v === '');
+  const contractBasis = contract.capBasis || 'company_share';
+  const contractScope = contract.capScope || 'invoice';
   const generalCompany = Number(contract.coveragePercent || 0);
   const generalHospital = Number(contract.hospitalSharePercent || 0);
 
@@ -42,11 +90,13 @@ function RatesTable({ contract, busy, run, reload }: { contract: Contract; busy:
     const rates: CategoryRate[] = [];
     for (const [cat, label] of SERVICE_CATEGORIES) {
       const r = rows[cat];
-      if (!r || (r.company === '' && r.hospital === '')) continue;
+      if (blank(r)) continue;
       const company = r.company === '' ? generalCompany : Number(r.company);
       const hospital = r.hospital === '' ? generalHospital : Number(r.hospital);
       if (company > 100 || hospital > 100 || company + hospital > 100) throw new Error(`${label}: الشركة + المستشفى يجب ألا تزيد عن 100%`);
-      rates.push({ category: cat, coveragePercent: company, hospitalSharePercent: hospital });
+      if (r.max !== '' && !(Number(r.max) >= 0)) throw new Error(`${label}: السقف غير صحيح`);
+      rates.push({ category: cat, coveragePercent: company, hospitalSharePercent: hospital,
+        maxAmount: r.max === '' ? null : Number(r.max), capBasis: (r.basis || null) as CapBasis | null, capScope: (r.scope || null) as CapScope | null });
     }
     await api('/contracts/' + contract.id + '/category-rates', { rates }, { method: 'PUT' });
     toast.success(rates.length ? `تم حفظ نسب ${rates.length} قسم` : 'كل الأقسام على النسبة العامة للعقد');
@@ -55,22 +105,36 @@ function RatesTable({ contract, busy, run, reload }: { contract: Contract; busy:
 
   return (
     <>
-      <p className="hint">{`القسم المتروك فارغاً يأخذ النسبة العامة للعقد: الشركة ${generalCompany}% · المستشفى ${generalHospital}%`}</p>
+      <p className="hint">{`القسم المتروك فارغاً يأخذ النسبة العامة للعقد: الشركة ${generalCompany}% · المستشفى ${generalHospital}%. سقف القسم اختياري، ويُطبَّق سقف العقد العام فوقه على الفاتورة كلها.`}</p>
+      <p className="hint">{`سقف القسم بلا إعداد خاص يتبع العقد: ${basisLabel(contractBasis)} · ${scopeLabel(contractScope)}`}</p>
       <div className="table-wrap"><table className="plain-table rates-table" data-no-search data-no-export>
-        <thead><tr><th>القسم</th><th>تحمل الشركة %</th><th>تحمل المستشفى %</th><th>تحمل المريض %</th></tr></thead>
+        <thead><tr><th>القسم</th><th>تحمل الشركة %</th><th>تحمل المستشفى %</th><th>تحمل المريض %</th><th>سقف القسم</th><th>طريقة السقف</th><th>يُحسب</th></tr></thead>
         <tbody>{SERVICE_CATEGORIES.map(([cat, label]) => {
-          const r = rows[cat] || { company: '', hospital: '' };
-          const own = r.company !== '' || r.hospital !== '';
+          const r = rows[cat] || EMPTY_ROW;
+          const own = !blank(r);
           const c = r.company === '' ? generalCompany : Number(r.company);
           const h = r.hospital === '' ? generalHospital : Number(r.hospital);
           const patient = 100 - c - h;
+          const example = capExample(c, r.max === '' ? null : Number(r.max), (r.basis || contractBasis) as CapBasis);
           return (
-            <tr key={cat}>
+            <Fragment key={cat}>
+            <tr className={example ? 'has-example' : undefined}>
               <td>{label}</td>
               <td><input className="rate-input num" inputMode="numeric" aria-label={`${label}: تحمل الشركة %`} placeholder={String(generalCompany)} value={r.company} onChange={(e) => set(cat, 'company', e.target.value)} /></td>
               <td><input className="rate-input num" inputMode="numeric" aria-label={`${label}: تحمل المستشفى %`} placeholder={String(generalHospital)} value={r.hospital} onChange={(e) => set(cat, 'hospital', e.target.value)} /></td>
               <td className={`num${patient < 0 ? ' text-danger' : own ? '' : ' muted'}`}>{patient < 0 ? 'أكثر من 100%' : `${patient}%`}</td>
+              <td><input className="cap-input num" inputMode="decimal" aria-label={`${label}: سقف القسم`} placeholder="بلا سقف" value={r.max} onChange={(e) => set(cat, 'max', e.target.value)} /></td>
+              <td><select aria-label={`${label}: طريقة السقف`} value={r.basis} disabled={r.max === ''} onChange={(e) => set(cat, 'basis', e.target.value)}>
+                <option value="">مثل العقد</option>
+                {CAP_BASIS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              </select></td>
+              <td><select aria-label={`${label}: السقف يُحسب`} value={r.scope} disabled={r.max === ''} onChange={(e) => set(cat, 'scope', e.target.value)}>
+                <option value="">مثل العقد</option>
+                {CAP_SCOPE.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              </select></td>
             </tr>
+            {example && <tr className="cap-example-row"><td colSpan={7} className="cap-example">{example}</td></tr>}
+            </Fragment>
           );
         })}</tbody>
       </table></div>
@@ -90,16 +154,16 @@ function DepartmentRates({ contracts, busy, run, reload }: { contracts: Contract
   const [id, setId] = useState('');
   const contract = contracts.find((c) => String(c.id) === id) || null;
   return (
-    <section className="panel">
-      <div className="panel-title"><span>نسب الأقسام</span></div>
+    <section className="panel rates-panel">
+      <div className="panel-title"><span>نسب وسقوف الأقسام</span></div>
       <div className="field"><label htmlFor="r-contract">العقد</label>
         <select id="r-contract" value={id} onChange={(e) => setId(e.target.value)}>
           <option value="">اختر العقد</option>
           {contracts.map((c) => <option key={c.id} value={c.id}>{`${c.companyName} — ${c.contractNumber}`}</option>)}
         </select></div>
       {contract
-        ? <RatesTable key={`${contract.id}:${JSON.stringify(contract.categoryRates || [])}:${contract.coveragePercent}:${contract.hospitalSharePercent}`} contract={contract} busy={busy} run={run} reload={reload} />
-        : <p className="hint">اختر العقد لتحديد نسبة خاصة لكل قسم، مثلاً الكشوفات 25% والمعمل 30% والأشعة 40%.</p>}
+        ? <RatesTable key={`${contract.id}:${JSON.stringify(contract.categoryRates || [])}:${contract.coveragePercent}:${contract.hospitalSharePercent}:${contract.capBasis}:${contract.capScope}`} contract={contract} busy={busy} run={run} reload={reload} />
+        : <p className="hint">اختر العقد لتحديد نسبة وسقف خاص لكل قسم، مثلاً الأسنان 20% على أول 5,000 والمعمل 30% والأشعة 40%.</p>}
     </section>
   );
 }
@@ -114,6 +178,9 @@ export function Screen() {
   const [contracts, claims, services] = data || [[], [], []];
   const [cov, setCov] = useState(70);
   const [hosp, setHosp] = useState(10);
+  const [max, setMax] = useState('');
+  const [basis, setBasis] = useState<CapBasis>('company_share');
+  const [scope, setScope] = useState<CapScope>('invoice');
   const [patient, setPatient] = useState<PatientHit | null>(null);
   const active = contracts.filter((c) => c.active);
 
@@ -136,6 +203,8 @@ export function Screen() {
         { key: 'coveragePercent', label: 'تحمل الشركة %', type: 'number', min: 0, max: 100 },
         { key: 'hospitalSharePercent', label: 'تحمل المستشفى %', type: 'number', min: 0, max: 100 },
         { key: 'maxCoverageAmount', label: 'سقف التغطية', type: 'number', min: 0 },
+        { key: 'capBasis', label: 'طريقة حساب السقف', type: 'select', options: CAP_BASIS },
+        { key: 'capScope', label: 'السقف يُحسب', type: 'select', options: CAP_SCOPE },
         { key: 'requiresApprovalAbove', label: 'يحتاج موافقة فوق مبلغ', type: 'number', min: 0 },
         { key: 'active', label: 'العقد نشط', type: 'checkbox', wide: true }
       ],
@@ -175,8 +244,8 @@ export function Screen() {
           <section className="panel">
             <div className="panel-title"><span>عقد جديد</span></div>
             <form onSubmit={submit(async (f) => {
-              await api('/contracts', { companyName: v(f, 'companyName'), contractNumber: v(f, 'contractNumber'), startDate: v(f, 'startDate'), endDate: v(f, 'endDate'), coveragePercent: cov, hospitalSharePercent: hosp, maxCoverageAmount: v(f, 'maxCoverageAmount') || undefined });
-              setCov(70); setHosp(10);
+              await api('/contracts', { companyName: v(f, 'companyName'), contractNumber: v(f, 'contractNumber'), startDate: v(f, 'startDate'), endDate: v(f, 'endDate'), coveragePercent: cov, hospitalSharePercent: hosp, maxCoverageAmount: max || undefined, capBasis: basis, capScope: scope });
+              setCov(70); setHosp(10); setMax(''); setBasis('company_share'); setScope('invoice');
               return 'تم الحفظ';
             })}>
               <div className="field-row">
@@ -192,7 +261,11 @@ export function Screen() {
                 <div className="field"><label htmlFor="c-hosp">تحمل المستشفى %</label><input id="c-hosp" type="number" min={0} max={100} value={hosp} onChange={(e) => setHosp(Number(e.target.value || 0))} /></div>
                 <div className="field"><label htmlFor="c-pat">تحمل المريض % (تلقائي)</label><input id="c-pat" type="number" value={Math.max(0, 100 - cov - hosp)} readOnly /></div>
               </div>
-              <div className="field"><label htmlFor="c-max">حد أقصى لتحمل الشركة</label><input id="c-max" name="maxCoverageAmount" inputMode="decimal" /></div>
+              <div className="field-row">
+                <div className="field"><label htmlFor="c-max">سقف التغطية (اختياري)</label><input id="c-max" inputMode="decimal" placeholder="بلا سقف" value={max} onChange={(e) => setMax(e.target.value.replace(/[^0-9.]/g, ''))} /></div>
+                <CapSelects prefix="c" basis={basis} scope={scope} onBasis={(b) => setBasis(b as CapBasis)} onScope={(x) => setScope(x as CapScope)} />
+              </div>
+              {capExample(cov, max === '' ? null : Number(max), basis) && <p className="hint cap-example">{capExample(cov, max === '' ? null : Number(max), basis)}</p>}
               <div className="actions"><button className="btn btn-primary" type="submit" disabled={busy}>حفظ</button></div>
             </form>
           </section>
@@ -216,8 +289,6 @@ export function Screen() {
               <div className="actions"><button className="btn btn-primary" type="submit" disabled={busy}>ربط</button></div>
             </form>
           </section>
-
-          <DepartmentRates contracts={contracts} busy={busy} run={run} reload={reload} />
 
           <section className="panel">
             <div className="panel-title"><span>سعر خدمة للعقد</span></div>
@@ -261,7 +332,8 @@ export function Screen() {
                   <td>{c.companyName}</td><td className="num">{c.contractNumber}</td>
                   <td className="num">{`${date(c.startDate)} → ${date(c.endDate)}`}</td>
                   <td className="num">{`${c.coveragePercent || 0}% / ${c.hospitalSharePercent || 0}% / ${c.patientSharePercent ?? '—'}%`}
-                    {c.categoryRates?.length ? <><br /><small className="muted">{`+ نسب خاصة لـ ${c.categoryRates.length} قسم`}</small></> : null}</td>
+                    {c.categoryRates?.length ? <><br /><small className="muted">{`+ نسب خاصة لـ ${c.categoryRates.length} قسم`}</small></> : null}
+                    {c.maxCoverageAmount != null && <><br /><small className="muted">{`سقف ${fmtN(Number(c.maxCoverageAmount))} · ${basisLabel(c.capBasis)} · ${scopeLabel(c.capScope)}`}</small></>}</td>
                   <td><span className={`badge${c.active ? ' active' : ''}`}>{c.active ? 'نشط' : 'موقوف'}</span></td>
                   <td><button className="btn btn-sm" type="button" onClick={() => void edit(c)}>تعديل</button></td>
                 </tr>
@@ -283,6 +355,7 @@ export function Screen() {
           </section>
         </div>
       </div>
+      <DepartmentRates contracts={contracts} busy={busy} run={run} reload={reload} />
       <ContractStatement contracts={contracts} />
     </>
   );
