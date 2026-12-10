@@ -129,3 +129,41 @@ kbd { border: 1px solid currentColor; border-radius: 5px; padding: 0 6px; font-s
 .waiver-check { display: flex; align-items: center; gap: var(--space-2); margin-block: var(--space-2); font-size: 14px; cursor: pointer; min-block-size: 32px; }
 .waiver-check input { inline-size: 18px; block-size: 18px; margin: 0; accent-color: var(--color-accent); }
 .pane-tools .export-buttons { margin-inline-start: 0; }
+
+/* ---- Procedures grouped by specialty, one performing doctor per group ---- */
+.tag.info { background: var(--color-accent-soft); color: var(--color-accent); }
+.proc-group { border: 1px solid var(--color-border); border-radius: 12px; padding: var(--space-3); margin-block: var(--space-3); background: var(--color-surface-soft); }
+.proc-group.needs-doctor { border-color: var(--color-warning); }
+.proc-head { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: flex-end; justify-content: space-between; margin-block-end: var(--space-2); }
+.proc-head .doctor-pick { flex: 1 1 240px; max-inline-size: 360px; margin: 0; }
+.doctor-pick select[aria-invalid="true"] { border-color: var(--color-warning); }
+.warn-text { color: var(--color-warning); }
+.warn-box { border: 1px solid var(--color-warning); background: var(--color-warning-soft); color: var(--color-warning); border-radius: 8px; padding: 8px 12px; margin-block: var(--space-3); }
+
+/* Check before sending: patient, doctors and the amount due, beside the send button */
+.send-check { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; padding-block-end: 8px; border-block-end: 1px solid var(--color-border); margin-block-end: 4px; }
+.send-check .muted { margin-inline-end: 4px; }
+
+/* Ready bundles */
+.bundles { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-block-end: var(--space-3); }
+.bundle { display: inline-flex; align-items: center; }
+.bundle-x { border: 0; background: none; color: var(--color-text-secondary); cursor: pointer; padding: 2px 6px; border-radius: var(--radius-sm); }
+.bundle-x:hover, .bundle-x:focus-visible { color: var(--color-danger); background: var(--color-danger-soft); }
+
+/* Today at a glance */
+.today-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-block-end: var(--space-4); }
+.today-cell { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--color-border); background: var(--color-surface-soft); font: inherit; text-align: start; color: inherit; }
+.today-cell .muted { font-size: 11px; }
+.today-cell b { font-variant-numeric: tabular-nums; }
+.today-cell.warn { border-color: var(--color-warning); background: var(--color-warning-soft); color: var(--color-warning); cursor: pointer; }
+
+/* Waiting by doctor */
+.pane-tools { flex-wrap: wrap; }
+.segmented.small { display: inline-flex; margin: 0; margin-inline-end: auto; }
+.side .segmented.small button { flex: 0 0 auto; padding: 2px 10px; font-size: 12px; white-space: nowrap; }
+.bydoc { display: flex; flex-direction: column; gap: 6px; }
+.bydoc-row { display: flex; justify-content: space-between; gap: 8px; padding: 8px 10px; border: 1px solid var(--color-border); border-radius: 10px; }
+.bydoc-row.late { border-color: var(--color-warning); }
+.bydoc-num { text-align: end; font-size: 13px; }
+.bydoc-num b { font-size: 18px; font-variant-numeric: tabular-nums; }
+.svc-tab kbd { font-size: 10px; }

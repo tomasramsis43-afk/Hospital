@@ -1,6 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { useAction, useLoad } from '../../lib/hooks';
 import { api, ask, newKey, toast, user } from '../../lib/legacy';
+import { printQueueTicket } from './Side';
 import {
   cairoNow, clinicDoctor, clock, dayTitle, loadVisitDoctors, localDay, money, providerBody, shareLabel, splitShares, todayLocal,
   type Clinic, type ClinicDay, type ClinicDoc, type Contract, type Doctor, type OpenVisit, type Patient, type Service, type Slot
@@ -28,6 +29,8 @@ export const ClinicForm = forwardRef<ClinicHandle, Props>(function ClinicForm({ 
   const [hint, setHint] = useState<string | null>(null);
   const [days, setDays] = useState<ClinicDay[]>([]);
   const [picked, setPicked] = useState<{ key: string; slot: Slot } | null>(null);
+  const [slip, setSlipState] = useState(() => localStorage.getItem('hms.reception.printSlip') !== '0');
+  const setSlip = (v: boolean) => { setSlipState(v); localStorage.setItem('hms.reception.printSlip', v ? '1' : '0'); };
   const act = useAction();
   const latest = useRef({ mode, doctor, active, spec });
   useEffect(() => { latest.current = { mode, doctor, active, spec }; });
@@ -54,6 +57,11 @@ export const ClinicForm = forwardRef<ClinicHandle, Props>(function ClinicForm({ 
   specDocs.sort((x, y) => (Number(working.has(y.key)) - Number(working.has(x.key))) || x.fullName.localeCompare(y.fullName, 'ar'));
   const placeholder = !spec ? '— اختر التخصص أولاً —' : specDocs.length ? '— اختر الطبيب —' : 'لا أطباء في هذا التخصص';
   const doctorObj = doctors.find((d) => d.key === doctor);
+  // Same patient already has an open visit today with this doctor: a second one is usually a mistake
+  const sameDoctorVisit = patient && doctor ? visits.find((v) => {
+    const [type, id] = doctor.split(':');
+    return v.patientId === patient.id && localDay(v.openedAt) === localDay(Date.now()) && (type === 'user' ? v.doctorId : v.doctorEmployeeId) === Number(id);
+  }) : undefined;
 
   // ---- price ----
   function visitService() {
@@ -200,10 +208,21 @@ export const ClinicForm = forwardRef<ClinicHandle, Props>(function ClinicForm({ 
     if (!patient) throw new Error('اختر المريض أولاً');
     if (!doctor) throw new Error('اختر الطبيب');
     if (!service) throw new Error('لا يوجد سعر لهذا التخصص ونوع الخدمة، أضفه من إدارة الخدمات والأسعار');
-    const inv = await api<{ invoiceNumber: string; total: number }>('/invoices', {
+    if (sameDoctorVisit) {
+      const ok = await ask({ title: 'زيارة مفتوحة بالفعل', saveLabel: 'إرسال فاتورة جديدة على نفس الزيارة', fields: [],
+        message: `${patient.fullName} له زيارة مفتوحة اليوم مع ${doctorObj?.fullName || 'نفس الطبيب'}${sameDoctorVisit.queueNumber ? ` (دور ${sameDoctorVisit.queueNumber})` : ''}. هل تريد إرسال فاتورة أخرى؟` });
+      if (!ok) return;
+    }
+    const clinic = working.get(doctor);
+    const inv = await api<{ id: number; invoiceNumber: string; total: number }>('/invoices', {
       patientId: patient.id, ...providerBody(doctor), specialty: spec, contractId: contract?.id ?? null, items: [{ serviceId: service.id, quantity: 1, ...(waived ? { doctorWaived: true } : {}) }]
     }, { idempotencyKey: newKey() });
-    toast.success(`تم إرسال ${inv.invoiceNumber} للخزنة · ${patient.fullName} · ${money(inv.total)}${waived ? ' · تنازل الطبيب عن نصيبه' : ''}`);
+    toast.success(`تم إرسال ${inv.invoiceNumber} للخزنة · ${patient.fullName} · ${doctorObj?.fullName || ''} · ${money(inv.total)}${waived ? ' · تنازل الطبيب عن نصيبه' : ''}`);
+    if (slip && inv.id) {
+      const full = await api<{ queueNumber?: number; visitNumber?: string; doctorName?: string; specialty?: string }>(`/invoices/${inv.id}`).catch(() => null);
+      if (full) printQueueTicket({ patientName: patient.fullName, patientMrn: patient.mrn, specialty: full.specialty || spec, doctorName: full.doctorName || doctorObj?.fullName,
+        queueNumber: full.queueNumber, visitNumber: full.visitNumber, room: clinic?.room || null, hours: clinic ? `${clinic.startTime}–${clinic.endTime}` : null });
+    }
     setDoctor(''); setKind('exam'); setHint(null); setWaived(false);
     await onSent();
     document.getElementById('searchQ')?.focus();
@@ -221,6 +240,8 @@ export const ClinicForm = forwardRef<ClinicHandle, Props>(function ClinicForm({ 
   // ---- summary ----
   const summary: Array<[string, string, string?]> = [];
   if (patient && doctorObj) {
+    summary.push(['المريض', patient.fullName]);
+    summary.push(['الطبيب', `${doctorObj.fullName}${spec ? ' · ' + spec : ''}${working.get(doctor)?.room ? ' · ' + working.get(doctor)!.room : ''}`]);
     if (mode === 'book') summary.push(['الموعد', slot ? `${date} · ${clock(slot.startsAt)}` : 'لم يُحدد بعد']);
     if (service) {
       const price = unitPrice(service) * (1 + Number(service.vatRate || 0) / 100);
@@ -276,6 +297,17 @@ export const ClinicForm = forwardRef<ClinicHandle, Props>(function ClinicForm({ 
           <input id="visitPrice" readOnly value={service ? money(service.price) : ''} placeholder={spec && !service ? 'لا يوجد سعر — أضِفه من إدارة الخدمات' : ''} />
         </div>
       </div>
+      {sameDoctorVisit && mode === 'now' && (
+        <div className="warn-box" role="status">
+          {sameDoctorVisit.queueNumber ? `للمريض زيارة مفتوحة اليوم مع نفس الطبيب (دور ${sameDoctorVisit.queueNumber}). تأكد قبل الإرسال.` : 'للمريض زيارة مفتوحة اليوم مع نفس الطبيب. تأكد قبل الإرسال.'}
+        </div>
+      )}
+      {mode === 'now' && (
+        <label className="waiver-check">
+          <input id="visitSlip" type="checkbox" checked={slip} onChange={(e) => setSlip(e.target.checked)} />
+          <span>اطبع تذكرة الدور بعد الإرسال <span className="muted">(الطبيب والغرفة ورقم الدور)</span></span>
+        </label>
+      )}
       {mode === 'now' && (
         <label className="waiver-check">
           <input id="visitWaiver" type="checkbox" checked={waived} onChange={(e) => setWaived(e.target.checked)} />

@@ -30,6 +30,9 @@ function registerBillingRoutes(r) {
   r.post('/invoices', authenticate, requirePermission('invoice:create'), idempotent, validate('invoice'), wrap(async (req, res) => {
     res.status(201).json(await billing.createInvoice(req.body, req.user));
   }));
+  r.get('/invoices/today-summary', authenticate, requirePermission('invoice:read'), wrap(async (req, res) => {
+    res.json(await billing.todaySummary(req.user));
+  }));
   r.get('/invoices', authenticate, requirePermission('invoice:read'), wrap(async (req, res) => {
     const { visitId, patientId, status, number, limit } = req.query;
     res.json(await billing.listInvoices({ visitId: parseInt(visitId, 10) || undefined,

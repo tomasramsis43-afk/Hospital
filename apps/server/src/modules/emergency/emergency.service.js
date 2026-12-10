@@ -25,7 +25,8 @@ const rowToTicket = (r) => ({
   companion: { name: r.companion_name, phone: r.companion_phone, relation: r.companion_relation },
   invoiceId: r.invoice_id, paymentRequestedAt: r.payment_requested_at, patientId: r.patient_id, visitId: r.visit_id,
   complaint: r.complaint, triageLevel: r.triage_level, status: r.status,
-  vitals: r.vitals || {}, doctorId: r.doctor_id, doctorName: r.doctor_name || null,
+  vitals: r.vitals || {}, doctorId: r.doctor_id, doctorEmployeeId: r.doctor_employee_id || null,
+  doctorName: r.doctor_name || null, doctorSpecialty: r.doctor_specialty || null,
   triagedBy: r.triaged_by, triagedAt: r.triaged_at, closedAt: r.closed_at,
   disposition: r.disposition, createdAt: r.created_at, branchId: r.branch_id,
   patientName: r.patient_name, mrn: r.mrn, allergies: r.allergies || []
@@ -41,10 +42,32 @@ async function loadTicket(client, ticketId, user, forUpdate = false) {
   return ticket;
 }
 
+/** The ER doctor chosen at reception: a doctor's login account or an HR doctor, active in this branch. */
+async function checkDoctor(client, { doctorId = null, doctorEmployeeId = null }, user) {
+  if (doctorId && doctorEmployeeId) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'اختر طبيبًا واحدًا فقط', 400, { fields: ['doctorId'] });
+  if (doctorId) {
+    const { rows } = await client.query(
+      "SELECT id FROM users WHERE id = $1 AND branch_id = $2 AND is_active = true AND 'doctor' = ANY(roles)",
+      [Number(doctorId), branchOf(user)]);
+    if (!rows[0]) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'الطبيب غير موجود', 400, { fields: ['doctorId'] });
+  }
+  if (doctorEmployeeId) {
+    const { rows } = await client.query(
+      'SELECT id FROM employees WHERE id = $1 AND branch_id = $2 AND is_active = true AND is_doctor = true',
+      [Number(doctorEmployeeId), branchOf(user)]);
+    if (!rows[0]) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'الطبيب غير موجود في الموارد البشرية أو غير مفعّل', 400, { fields: ['doctorEmployeeId'] });
+  }
+}
+
+const DOCTOR_NAME = `COALESCE(u.full_name, de.full_name) AS doctor_name`;
+const DOCTOR_JOINS = `LEFT JOIN users u ON u.id = t.doctor_id
+       LEFT JOIN employees de ON de.id = t.doctor_employee_id`;
+
 async function openTicket(data, user) {
   requireDb();
   const { patientId, complaint, triageLevel = null, vitals = {}, companionName = null, companionPhone = null,
-    companionRelation = null, isManual = false, manualTicketRef = null } = data;
+    companionRelation = null, isManual = false, manualTicketRef = null,
+    doctorId = null, doctorEmployeeId = null, doctorSpecialty = null } = data;
   let { visitId = null } = data;
   if (!patientId || !String(complaint || '').trim()) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'المريض والشكوى مطلوبان', 400, {
@@ -55,6 +78,7 @@ async function openTicket(data, user) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'درجة الفرز من 1 إلى 5', 400, { fields: ['triageLevel'] });
   }
   const ticket = await withTransaction(async (client) => {
+    await checkDoctor(client, { doctorId, doctorEmployeeId }, user);
     const patient = await client.query(
       'SELECT id, branch_id FROM patients WHERE id = $1 AND is_active = true', [patientId]);
     if (!patient.rows[0] || patient.rows[0].branch_id !== branchOf(user)) {
@@ -76,15 +100,16 @@ async function openTicket(data, user) {
     const { rows } = await client.query(
       `INSERT INTO er_tickets (ticket_number, patient_id, visit_id, complaint, triage_level,
          vitals, created_by, branch_id, is_manual, manual_ticket_ref, companion_name, companion_phone,
-         companion_relation)
-       VALUES ('ER' || lpad(nextval('er_ticket_seq')::text, 8, '0'), $1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9,$10,$11,$12)
+         companion_relation, doctor_id, doctor_employee_id, doctor_specialty)
+       VALUES ('ER' || lpad(nextval('er_ticket_seq')::text, 8, '0'), $1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
        RETURNING *`,
       [patientId, visitId, String(complaint).trim(), triageLevel, JSON.stringify(vitals),
         userId(user), branchOf(user), Boolean(isManual), manualTicketRef, companionName, companionPhone,
-        companionRelation]);
+        companionRelation, doctorId || null, doctorEmployeeId || null,
+        doctorSpecialty ? String(doctorSpecialty).trim() || null : null]);
     await audit.record(client, {
       user, action: 'er.ticket.open', entity: 'er_ticket', entityId: rows[0].id,
-      after: { patientId, triageLevel, complaint }
+      after: { patientId, triageLevel, complaint, doctorId, doctorEmployeeId, doctorSpecialty }
     });
     await outbox.enqueue(client, DomainEvents.ER_TICKET_OPENED, {
       ticketId: rows[0].id, patientId, triageLevel
@@ -102,6 +127,12 @@ async function updateTicket(ticketId, data, user) {
   return withTransaction(async (client) => {
     const current = await loadTicket(client, ticketId, user, true);
     if (CLOSED.includes(current.status)) throw new AppError(ErrorCodes.CONFLICT, 'التذكرة مغلقة', 409);
+    if (data.doctorId || data.doctorEmployeeId) {
+      await checkDoctor(client, data, user);
+      await client.query(
+        `UPDATE er_tickets SET doctor_id = $2, doctor_employee_id = $3, doctor_specialty = COALESCE($4, doctor_specialty)
+          WHERE id = $1`, [ticketId, data.doctorId || null, data.doctorEmployeeId || null, data.doctorSpecialty || null]);
+    }
     const { rows } = await client.query(
       `UPDATE er_tickets SET complaint = COALESCE($2, complaint), manual_ticket_ref = COALESCE($3, manual_ticket_ref),
          is_manual = is_manual OR $3 IS NOT NULL, companion_name = COALESCE($4, companion_name),
@@ -111,7 +142,8 @@ async function updateTicket(ticketId, data, user) {
         data.companionPhone ?? null, data.companionRelation ?? null]);
     await audit.record(client, {
       user, action: 'er.ticket.update', entity: 'er_ticket', entityId: ticketId,
-      before: { complaint: current.complaint, companionName: current.companion_name }, after: data
+      before: { complaint: current.complaint, companionName: current.companion_name,
+        doctorId: current.doctor_id, doctorEmployeeId: current.doctor_employee_id }, after: data
     });
     return rowToTicket(rows[0]);
   }, user);
@@ -137,7 +169,8 @@ async function triage(ticketId, data, user) {
       `UPDATE er_tickets SET triage_level = $2, vitals = vitals || $3::jsonb,
          status = CASE WHEN status = 'waiting' THEN 'triaged' ELSE status END,
          triaged_by = $4, triaged_at = NOW(),
-         doctor_id = COALESCE($5, doctor_id)
+         doctor_id = COALESCE($5, doctor_id),
+         doctor_employee_id = CASE WHEN $5::int IS NULL THEN doctor_employee_id END
        WHERE id = $1 RETURNING *`,
       [ticketId, level, JSON.stringify(vitals), userId(user), doctorId]);
     await audit.record(client, {
@@ -161,9 +194,15 @@ async function startTreatment(ticketId, doctorId, user) {
         [Number(doctorId), branchOf(user)]);
       if (!doctor.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'الطبيب غير موجود', 404);
     }
+    // A named doctor replaces the one chosen at reception; otherwise the reception's choice stays,
+    // and a ticket that has none gets whoever starts the treatment.
     const { rows } = await client.query(
-      `UPDATE er_tickets SET status = 'in_treatment', doctor_id = COALESCE($2, doctor_id)
-       WHERE id = $1 RETURNING *`, [ticketId, doctorId ? Number(doctorId) : userId(user)]);
+      `UPDATE er_tickets SET status = 'in_treatment',
+         doctor_id = CASE WHEN $2::int IS NOT NULL THEN $2::int
+                          WHEN doctor_id IS NULL AND doctor_employee_id IS NULL THEN $3::int
+                          ELSE doctor_id END,
+         doctor_employee_id = CASE WHEN $2::int IS NOT NULL THEN NULL ELSE doctor_employee_id END
+       WHERE id = $1 RETURNING *`, [ticketId, doctorId ? Number(doctorId) : null, userId(user)]);
     await audit.record(client, {
       user, action: 'er.ticket.start', entity: 'er_ticket', entityId: ticketId,
       before: { status: current.status }, after: { status: 'in_treatment' }
@@ -200,10 +239,10 @@ async function listTickets(user, status = 'active') {
   const active = status === 'active';
   return withUserContext(user, async (client) => {
     const { rows } = await client.query(
-      `SELECT t.*, p.full_name AS patient_name, p.mrn, p.allergies, u.full_name AS doctor_name
+      `SELECT t.*, p.full_name AS patient_name, p.mrn, p.allergies, ${DOCTOR_NAME}
          FROM er_tickets t
          JOIN patients p ON p.id = t.patient_id
-         LEFT JOIN users u ON u.id = t.doctor_id
+         ${DOCTOR_JOINS}
         WHERE t.branch_id = $1
           AND (CASE WHEN $2::boolean THEN t.status NOT IN ('discharged','admitted','left')
                     WHEN $3 = 'recent' THEN COALESCE(t.closed_at, t.created_at) > NOW() - INTERVAL '3 days'
@@ -217,10 +256,10 @@ async function listTickets(user, status = 'active') {
 async function getTicket(ticketId, user) {
   requireDb();
   const { rows } = await getPool().query(
-    `SELECT t.*, p.full_name AS patient_name, p.mrn, p.allergies, u.full_name AS doctor_name
+    `SELECT t.*, p.full_name AS patient_name, p.mrn, p.allergies, ${DOCTOR_NAME}
        FROM er_tickets t
        JOIN patients p ON p.id = t.patient_id
-       LEFT JOIN users u ON u.id = t.doctor_id
+       ${DOCTOR_JOINS}
       WHERE t.id = $1 AND t.branch_id = $2`, [ticketId, branchOf(user)]);
   if (!rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'التذكرة غير موجودة', 404);
   await audit.recordAccess(user, [rows[0].patient_id], 'er.ticket.view');

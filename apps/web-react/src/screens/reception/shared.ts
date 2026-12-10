@@ -10,19 +10,27 @@ export type Contract = {
   id: number; companyName?: string; coveragePercent?: number | string; hospitalSharePercent?: number | string; maxCoverageAmount?: number | string | null;
   /** Departments with their own company % / hospital %; any other department uses the contract's own rates. */
   categoryRates?: CategoryRate[];
+  endDate?: string;
 };
 export type DraftLine = {
   key: string; serviceId: number; nameAr: string; quantity: number; price: number; specialty: string | null;
   open?: boolean; variable?: boolean; doctorWaived?: boolean; minPrice?: number; maxPrice?: number;
   priceDoctor?: string; priceDoctorName?: string; priceNote?: string;
+  /** Procedures: the doctor who performs the line (user:ID or employee:ID), one per specialty. */
+  doctor?: string;
 };
-export type InvoiceItem = { serviceId: number; description: string; quantity: number | string; amount: number | string; priceSource?: string; priceDoctorKey?: string; priceDoctorName?: string; priceNote?: string; doctorWaived?: boolean };
+export type InvoiceItem = {
+  serviceId: number; description: string; quantity: number | string; amount: number | string; priceSource?: string; priceDoctorKey?: string; priceDoctorName?: string; priceNote?: string; doctorWaived?: boolean;
+  doctorId?: number | null; doctorEmployeeId?: number | null; doctorName?: string | null; doctorSpecialty?: string | null;
+};
+/** The performing doctor of an invoice line, as a picker key. */
+export const itemDoctorKey = (i: InvoiceItem) => (i.doctorEmployeeId ? `employee:${i.doctorEmployeeId}` : i.doctorId ? `user:${i.doctorId}` : undefined);
 export type Invoice = {
   id: number; invoiceNumber: string; patientId: number; patientName?: string; status: string; total: number | string; paidAmount?: number | string; remaining?: number | string;
   returnReason?: string; sentAt?: string; createdAt: string; version?: number; specialty?: string; doctorName?: string; discountPercent?: number; discountReason?: string;
   cancelRequest?: { status: string } | null; items?: InvoiceItem[]; contractId?: number | null;
 };
-export type OpenVisit = { id: number; patientId: number; patientName?: string; specialty?: string; queueNumber?: number; queueStatus: string; openedAt: string; doctorId?: number; doctorEmployeeId?: number };
+export type OpenVisit = { id: number; patientId: number; patientName?: string; specialty?: string; queueNumber?: number; queueStatus: string; openedAt: string; doctorId?: number; doctorEmployeeId?: number; doctorName?: string | null };
 export type Appointment = { id: number; patientId: number; patientName?: string; patientMrn?: string; specialty?: string; doctorName?: string; doctorId?: number | null; doctorEmployeeId?: number | null; scheduledAt: string; status: string; notes?: string };
 export type Doctor = { key: string; doctorType: 'user' | 'employee'; userId?: number | null; employeeId?: number | null; fullName: string; specialties: string[] };
 export type CatalogEntry = { code: string; nameAr: string };
@@ -46,6 +54,11 @@ export const APPT_STATUS: Record<string, string> = { booked: 'محجوز', check
 export const INV_STATUS: Record<string, string> = { sent: 'مرسلة للخزنة', approved: 'معتمدة', partial: 'جزئي', paid: 'مسددة', returned: 'مرتجعة', voided: 'ملغاة' };
 export const ER_STATUS: Record<string, string> = { waiting: 'ينتظر', triaged: 'تم الفرز', in_treatment: 'قيد العلاج', admitted: 'دخول', discharged: 'خروج', left: 'انصراف' };
 export const UNPAID = ['sent', 'approved', 'partial', 'returned'];
+/** Procedure lines are grouped by their service's specialty; one doctor performs each group. */
+export const GENERAL_SPECIALTY = 'عام';
+export const lineSpecialty = (d: DraftLine) => (d.specialty || '').trim() || GENERAL_SPECIALTY;
+export const isProcedure = (d: DraftLine, services: Service[]) => services.find((s) => s.id === d.serviceId)?.category === 'procedure';
+
 export const OTHER_TITLES: Record<string, string> = { lab: 'معمل', radiology: 'أشعة', procedure: 'إجراءات' };
 export type Tab = 'clinic' | 'lab' | 'radiology' | 'procedure' | 'emergency';
 
