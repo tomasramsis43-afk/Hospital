@@ -69,8 +69,17 @@ async function newInvoice(items, extra = {}) {
   return inv.body;
 }
 
+// The books take an invoice when the treasury approves it
+async function approved(inv) {
+  const r = await call(`/api/invoices/${inv.id}/approve`, { token: cTok, body: {} });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  return inv;
+}
+
 test('medical services are exempt: total equals subtotal and no VAT line is posted', async () => {
   const inv = await newInvoice([{ serviceId: exempt, quantity: 2 }]);
+  assert.equal(await accountNet(inv.id, '4100'), 0, 'not in the books before the treasury approves');
+  await approved(inv);
   assert.equal(Number(inv.total), 200);
   assert.equal(Number(inv.vatTotal), 0);
   assert.equal(await accountNet(inv.id, '2200'), 0);
@@ -78,7 +87,7 @@ test('medical services are exempt: total equals subtotal and no VAT line is post
 });
 
 test('taxable service adds 14% and the journal splits revenue from VAT payable', async () => {
-  const inv = await newInvoice([{ serviceId: taxable, quantity: 1 }, { serviceId: exempt, quantity: 1 }]);
+  const inv = await approved(await newInvoice([{ serviceId: taxable, quantity: 1 }, { serviceId: exempt, quantity: 1 }]));
   assert.equal(Number(inv.subtotal), 300);
   assert.equal(Number(inv.vatTotal), 28);
   assert.equal(Number(inv.total), 328);
@@ -115,7 +124,8 @@ test('only price managers can change the VAT rate', async () => {
 });
 
 test('voiding an invoice reverses revenue and VAT', async () => {
-  const inv = await newInvoice([{ serviceId: taxable, quantity: 1 }]);
+  const inv = await approved(await newInvoice([{ serviceId: taxable, quantity: 1 }]));
+  assert.equal(await accountNet(inv.id, '2200'), 28);
   const ret = await call(`/api/invoices/${inv.id}/void`, { token: aTok, body: { reason: 'إلغاء اختبار' } });
   assert.equal(ret.status, 200, JSON.stringify(ret.body));
   assert.equal(await accountNet(inv.id, '2200'), 0);
@@ -123,7 +133,7 @@ test('voiding an invoice reverses revenue and VAT', async () => {
   assert.equal(await accountNet(inv.id, '1300'), 0);
 });
 
-test('editing a returned invoice adjusts revenue and VAT by the difference', async () => {
+test('a returned invoice is edited outside the books and booked at its new total on approval', async () => {
   const inv = await newInvoice([{ serviceId: taxable, quantity: 1 }]);
   const ret = await call(`/api/invoices/${inv.id}/return`, { token: cTok, body: { reason: 'تعديل الكمية' } });
   assert.equal(ret.status, 200, JSON.stringify(ret.body));
@@ -132,6 +142,10 @@ test('editing a returned invoice adjusts revenue and VAT by the difference', asy
   assert.equal(edited.status, 200, JSON.stringify(edited.body));
   assert.equal(Number(edited.body.vatTotal), 84);
   assert.equal(Number(edited.body.total), 784);
+  assert.equal(await accountNet(inv.id, '4100'), 0, 'a returned invoice is not in the books');
+  const resent = await call(`/api/invoices/${inv.id}/resend`, { token: rTok, ifMatch: edited.body.version, body: {} });
+  assert.equal(resent.status, 200, JSON.stringify(resent.body));
+  await approved(inv);
   assert.equal(await accountNet(inv.id, '2200'), 84);
   assert.equal(await accountNet(inv.id, '4100'), 700);
   assert.equal(-(await accountNet(inv.id, '1300')), 784);

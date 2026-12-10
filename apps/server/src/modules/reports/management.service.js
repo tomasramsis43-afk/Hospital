@@ -34,7 +34,7 @@ async function managementDashboard(period, user) {
               COALESCE(SUM(company_share) FILTER (WHERE ${PREV('created_at')} AND contract_id IS NOT NULL), 0) AS credit_prev,
               COUNT(*) FILTER (WHERE ${CUR('created_at')})::int AS invoices
          FROM invoices
-        WHERE branch_id = $1 AND status NOT IN ('voided', 'draft')
+        WHERE branch_id = $1 AND status IN ('approved', 'partial', 'paid')
           AND ${DAY('created_at')} >= ${TODAY} - (2 * $2::int - 1)`, p),
     pool.query(
       `SELECT COALESCE(SUM(CASE WHEN kind = 'payment' THEN amount ELSE -amount END) FILTER (WHERE ${CUR('created_at')}), 0) AS cash,
@@ -51,7 +51,7 @@ async function managementDashboard(period, user) {
          FROM invoice_items ii
          JOIN invoices i ON i.id = ii.invoice_id
          LEFT JOIN services s ON s.id = ii.service_id
-        WHERE i.branch_id = $1 AND i.status NOT IN ('voided', 'draft') AND ${CUR('i.created_at')}
+        WHERE i.branch_id = $1 AND i.status IN ('approved', 'partial', 'paid') AND ${CUR('i.created_at')}
         GROUP BY 1 ORDER BY 2 DESC`, p),
     pool.query(
       `SELECT e.id, e.full_name, e.department, COALESCE(s.category, 'other') AS category,
@@ -60,7 +60,7 @@ async function managementDashboard(period, user) {
          JOIN invoices i ON i.id = l.invoice_id
          JOIN employees e ON e.id = l.employee_id
          LEFT JOIN services s ON s.id = l.service_id
-        WHERE i.branch_id = $1 AND i.status NOT IN ('voided', 'draft') AND ${CUR('i.created_at')}
+        WHERE i.branch_id = $1 AND i.status IN ('approved', 'partial', 'paid') AND ${CUR('i.created_at')}
         GROUP BY e.id, e.full_name, e.department, 4`, p),
     pool.query(
       `SELECT doctor_employee_id AS id, COUNT(*)::int AS visits
@@ -86,7 +86,7 @@ async function managementDashboard(period, user) {
                    ON c.contract_id = i.contract_id AND c.branch_id = i.branch_id
                   AND c.period_year = EXTRACT(YEAR FROM i.created_at AT TIME ZONE 'Africa/Cairo')::int
                   AND c.period_month = EXTRACT(MONTH FROM i.created_at AT TIME ZONE 'Africa/Cairo')::int
-                WHERE i.branch_id = $1 AND i.status NOT IN ('voided', 'draft') AND i.contract_id IS NOT NULL
+                WHERE i.branch_id = $1 AND i.status IN ('approved', 'partial', 'paid') AND i.contract_id IS NOT NULL
                   AND i.company_share > 0 AND c.status IS DISTINCT FROM 'paid') t
         GROUP BY 1`, [branchId]),
     pool.query(
@@ -176,7 +176,7 @@ async function groupDashboard(period, user) {
               COALESCE(SUM(total) FILTER (WHERE ${cur('created_at')}), 0) AS rev,
               COALESCE(SUM(total) FILTER (WHERE ${prev('created_at')}), 0) AS rev_prev,
               COUNT(*) FILTER (WHERE ${cur('created_at')})::int AS invoices
-         FROM invoices WHERE status NOT IN ('voided', 'draft') AND ${since('created_at')}
+         FROM invoices WHERE status IN ('approved', 'partial', 'paid') AND ${since('created_at')}
         GROUP BY branch_id`, p),
     pool.query(
       `SELECT branch_id,

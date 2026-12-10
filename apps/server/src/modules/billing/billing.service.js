@@ -411,9 +411,7 @@ async function createInvoice({ visitId = null, patientId = null, specialty = nul
     const inv = await writeItemsAndTotals(client, {
       invoiceId, patientId: visit.patient_id, branchId: visit.branch_id, items, discountPercent: discount.percent,
       priceApproval: { username: priceApprovalUsername, password: priceApprovalPassword } }, user);
-    await ledger.postInvoiceAccrual(client, {
-      invoiceId, invoiceNumber: inv.invoice_number, total: inv.total, vatTotal: inv.vat_total,
-      branchId: visit.branch_id, createdBy: userId(user) });
+    // Not booked yet: an invoice only enters the accounts when the treasury approves it
     await audit.record(client, { user, action: 'invoice.send', entity: 'invoice', entityId: invoiceId,
       after: { invoiceNumber: inv.invoice_number, subtotal: inv.subtotal,
         discount: inv.discount, total: inv.total, visitId,
@@ -744,6 +742,10 @@ async function approve(invoiceId, user, ifMatch) {
       `UPDATE invoices SET status = $3, approved_at = NOW(), approved_by = $2, version = version + 1
        WHERE id = $1 RETURNING *, total - paid_amount AS remaining`,
       [invoiceId, userId(user), nothingDue ? 'paid' : 'approved']);
+    // The treasury confirmed the sale: it enters the books now (receivable and revenue), not when reception sent it
+    await ledger.postInvoiceAccrual(client, {
+      invoiceId, invoiceNumber: inv.invoice_number, total: inv.total, vatTotal: inv.vat_total,
+      branchId: inv.branch_id, createdBy: userId(user) });
     await audit.record(client, { user, action: 'invoice.approve', entity: 'invoice', entityId: invoiceId,
       before: { status: 'sent' }, after: { status: rows[0].status, total: inv.total } });
     await outbox.enqueue(client, DomainEvents.INVOICE_APPROVED, {

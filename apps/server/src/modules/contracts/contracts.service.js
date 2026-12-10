@@ -206,7 +206,7 @@ async function generateMonthlyClaim(contractId, year, month, user) {
               COALESCE(SUM(COALESCE(patient_share, total - company_share)),0) AS patient_share
          FROM invoices
         WHERE contract_id = $1 AND branch_id = $2
-          AND status NOT IN ('voided')
+          AND status IN ('approved', 'partial', 'paid')
           AND EXTRACT(YEAR FROM created_at) = $3
           AND EXTRACT(MONTH FROM created_at) = $4`,
       [contractId, branchOf(user), y, m]);
@@ -300,8 +300,10 @@ async function updateClaimStatus(id, status, user) {
           `SELECT COALESCE(SUM(i.company_share),0) AS accrued FROM invoices i
             WHERE i.contract_id = $1 AND i.branch_id = $2 AND i.status <> 'voided'
               AND EXTRACT(YEAR FROM i.created_at) = $3 AND EXTRACT(MONTH FROM i.created_at) = $4
-              AND EXISTS (SELECT 1 FROM journal_entries je WHERE je.reference_type = 'invoice_issue'
-                          AND je.reference_id = i.id::text AND je.status = 'posted')`,
+              AND (SELECT COUNT(*) FILTER (WHERE je.reference_type = 'invoice_issue')
+                        - COUNT(*) FILTER (WHERE je.reference_type = 'invoice_unissue')
+                     FROM journal_entries je WHERE je.reference_id = i.id::text AND je.status = 'posted'
+                      AND je.reference_type IN ('invoice_issue', 'invoice_unissue')) > 0`,
           [prev.contract_id, branchOf(user), prev.period_year, prev.period_month]);
         const accrued = Math.min(Number(acc.rows[0].accrued || 0), amount);
         const legacy = Number((amount - accrued).toFixed(2));

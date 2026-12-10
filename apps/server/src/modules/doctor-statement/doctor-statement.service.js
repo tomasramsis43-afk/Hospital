@@ -262,7 +262,7 @@ async function getStatement({ employeeId, from, to }, user) {
        JOIN invoices i ON i.id = l.invoice_id
        JOIN patients p ON p.id = l.patient_id
       WHERE l.employee_id = $1 AND l.share_amount > l.released_amount
-        AND i.status NOT IN ('voided','returned')
+        AND i.status IN ('approved', 'partial', 'paid')
         AND ($2::date IS NULL OR (l.created_at AT TIME ZONE 'Africa/Cairo')::date >= $2::date)
         AND ($3::date IS NULL OR (l.created_at AT TIME ZONE 'Africa/Cairo')::date <= $3::date)
       ORDER BY l.created_at, l.id`, [employeeId, f, t]);
@@ -308,7 +308,7 @@ async function listDoctors(user) {
             COALESCE((SELECT SUM(credit - debit) FROM doctor_account_entries a WHERE a.employee_id = e.id), 0) AS balance,
             COALESCE((SELECT SUM(l.share_amount - l.released_amount) FROM doctor_share_lines l
                        JOIN invoices i ON i.id = l.invoice_id
-                      WHERE l.employee_id = e.id AND i.status NOT IN ('voided','returned')), 0) AS pending
+                      WHERE l.employee_id = e.id AND i.status IN ('approved', 'partial', 'paid')), 0) AS pending
        FROM employees e WHERE e.branch_id = $1 AND e.is_doctor AND e.is_active ORDER BY e.full_name`, [branchOf(user)]);
   return rows.map((r) => ({
     id: r.id, name: r.full_name, code: r.employee_code, jobTitle: r.job_title,

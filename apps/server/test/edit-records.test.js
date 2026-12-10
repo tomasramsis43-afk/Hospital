@@ -122,7 +122,7 @@ test('a booked appointment can be moved, and the doctor double-booking rule stil
   assert.equal(late.status, 409);
 });
 
-test('a returned invoice is edited, resent, and the receivable follows the new total', async () => {
+test('a returned invoice is edited and resent; approval books the receivable at the new total', async () => {
   const p = await newPatient('فاتورة مرتجعة');
   const svc = (await pool.query("SELECT id, code FROM services WHERE code IN ('ED-A','ED-B') ORDER BY code")).rows;
   const [a, b] = svc;
@@ -151,15 +151,18 @@ test('a returned invoice is edited, resent, and the receivable follows the new t
   assert.equal(full.body.items.length, 2);
   assert.ok(full.body.items.every((i) => i.serviceId));
 
-  const { rows } = await pool.query(
+  const receivable = async () => Number((await pool.query(
     `SELECT COALESCE(SUM(l.debit - l.credit), 0) AS ar FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id
-      WHERE e.reference_id = $1 AND e.reference_type IN ('invoice_issue', 'invoice_adjust') AND l.account_code = '1300'`,
-    [String(inv.body.id)]);
-  assert.equal(Number(rows[0].ar), 600, 'receivable equals the edited total');
+      WHERE e.reference_id = $1 AND e.reference_type LIKE 'invoice_%' AND l.account_code = '1300'`,
+    [String(inv.body.id)])).rows[0].ar);
+  assert.equal(await receivable(), 0, 'a returned invoice is not in the books');
 
   const resent = await call(`/api/invoices/${inv.body.id}/resend`, { token: rTok, ifMatch: edited.body.version, body: {} });
   assert.equal(resent.status, 200, JSON.stringify(resent.body));
   assert.equal(resent.body.status, 'sent');
+  const ok = await call(`/api/invoices/${inv.body.id}/approve`, { token: cTok, body: {} });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.equal(await receivable(), 600, 'approval books the receivable at the edited total');
 
   const audit = await pool.query("SELECT 1 FROM audit_log WHERE action = 'invoice.edit' AND entity_id = $1", [String(inv.body.id)]);
   assert.equal(audit.rows.length, 1);

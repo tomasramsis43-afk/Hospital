@@ -54,11 +54,15 @@ async function postEntry(client, { referenceType, referenceId, debitAccount, cre
  */
 async function hasAccrual(client, invoiceId) {
   try {
-    const { rows } = await client.query(
-      `SELECT 1 FROM journal_entries
-        WHERE reference_type = 'invoice_issue' AND reference_id = $1 AND status = 'posted' LIMIT 1`,
+    // An invoice is in the books once the treasury approves it. Invoices booked when they were only sent
+    // (before that rule) were taken out again by an 'invoice_unissue' entry, so count the net.
+    const { rows: [r] } = await client.query(
+      `SELECT COUNT(*) FILTER (WHERE reference_type = 'invoice_issue')
+              - COUNT(*) FILTER (WHERE reference_type = 'invoice_unissue') AS n
+         FROM journal_entries
+        WHERE reference_type IN ('invoice_issue', 'invoice_unissue') AND reference_id = $1 AND status = 'posted'`,
       [String(invoiceId)]);
-    return rows.length > 0;
+    return Number(r.n) > 0;
   } catch (err) {
     if (err.code === '42P01') return false;
     throw err;

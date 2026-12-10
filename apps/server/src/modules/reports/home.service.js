@@ -101,17 +101,17 @@ async function management(client, user, branch) {
        (SELECT COUNT(*) FROM visits WHERE branch_id = $1 AND status = 'open' AND queue_status = 'waiting' AND ${TODAY('opened_at')})::int AS waiting,
        (SELECT ROUND(AVG(EXTRACT(EPOCH FROM (called_at - opened_at)) / 60))::int FROM visits
          WHERE branch_id = $1 AND called_at IS NOT NULL AND ${TODAY('opened_at')}) AS avg_wait,
-       (SELECT COALESCE(SUM(total), 0) FROM invoices WHERE branch_id = $1 AND status NOT IN ('voided', 'cancelled') AND ${TODAY('created_at')}) AS billed,
+       (SELECT COALESCE(SUM(total), 0) FROM invoices WHERE branch_id = $1 AND status IN ('approved', 'partial', 'paid') AND ${TODAY('created_at')}) AS billed,
        (SELECT COALESCE(SUM(amount) FILTER (WHERE kind = 'payment'), 0) - COALESCE(SUM(amount) FILTER (WHERE kind = 'refund'), 0)
           FROM payments WHERE branch_id = $1 AND ${TODAY('created_at')}) AS collected,
        (SELECT COUNT(*) FROM beds WHERE branch_id = $1)::int AS beds,
        (SELECT COUNT(*) FROM beds WHERE branch_id = $1 AND status = 'occupied')::int AS occupied,
        (SELECT COUNT(*) FROM er_tickets WHERE branch_id = $1 AND closed_at IS NULL)::int AS er_active,
        (SELECT COALESCE(SUM(GREATEST(COALESCE(patient_share, total) - paid_amount, 0)), 0) FROM invoices
-         WHERE branch_id = $1 AND status IN ('sent', 'approved', 'partial'))::numeric AS receivable`, [branch]);
+         WHERE branch_id = $1 AND status IN ('approved', 'partial'))::numeric AS receivable`, [branch]);
   const bySpecialty = await client.query(
     `SELECT COALESCE(v.specialty, 'أخرى') AS name, COUNT(DISTINCT v.id)::int AS visits,
-            COALESCE(SUM(i.total) FILTER (WHERE i.status NOT IN ('voided', 'cancelled')), 0) AS revenue
+            COALESCE(SUM(i.total) FILTER (WHERE i.status IN ('approved', 'partial', 'paid')), 0) AS revenue
        FROM visits v LEFT JOIN invoices i ON i.visit_id = v.id
       WHERE v.branch_id = $1 AND ${TODAY('v.opened_at')}
       GROUP BY 1 ORDER BY revenue DESC, visits DESC LIMIT 8`, [branch]);
