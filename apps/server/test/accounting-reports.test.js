@@ -43,25 +43,18 @@ test.before(async () => {
   pool = getPool();
   if (isDatabaseMock()) return;
 
-  const main = await pool.query('SELECT id FROM branches ORDER BY id LIMIT 1');
-  if (!main.rows[0]) throw new Error('Accounting report integration test requires a seeded branch');
-  mainBranchId = main.rows[0].id;
-  const branch = await pool.query(
+  // Two branches of its own: the journal is append-only (migration 0083), so the entries
+  // this test posts stay, and must not land on a branch other test files report on.
+  const mkBranch = async (label) => (await pool.query(
     `INSERT INTO branches (name, code) VALUES ($1, $2) RETURNING id`,
-    [`Accounting report test ${suffix}`, `AR-${suffix.slice(0, 12)}`]
-  );
-  branchId = branch.rows[0].id;
+    [`Accounting report test ${label} ${suffix}`, `AR${label}-${suffix.slice(0, 10)}`]
+  )).rows[0].id;
+  mainBranchId = await mkBranch('A');
+  branchId = await mkBranch('B');
 });
 
 test.after(async () => {
-  if (pool && !isDatabaseMock()) {
-    await pool.query(
-      `DELETE FROM journal_entries
-        WHERE reference_type = 'accounting_report_test' AND reference_id LIKE $1`,
-      [`${suffix}:%`]
-    );
-    if (branchId) await pool.query('DELETE FROM branches WHERE id = $1', [branchId]);
-  }
+  // Nothing to delete: posted journals are append-only and the test's branches hold them.
   if (pool) await pool.end().catch(() => {});
 });
 

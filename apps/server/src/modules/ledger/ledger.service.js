@@ -174,6 +174,20 @@ async function assertPeriodOpen(client, branchId, entryDate) {
   }
 }
 
+/** Every account must exist, be a postable (detail) account and be active. Migration 0083 enforces the same in the database. */
+async function assertPostableAccounts(client, codes) {
+  const unique = [...new Set(codes.map(String))];
+  const { rows } = await client.query(
+    'SELECT code, is_postable, active FROM chart_of_accounts WHERE code = ANY($1::varchar[])', [unique]);
+  const byCode = new Map(rows.map((r) => [r.code, r]));
+  for (const code of unique) {
+    const acc = byCode.get(code);
+    if (!acc) throw new AppError(ErrorCodes.VALIDATION_ERROR, `الحساب ${code} غير موجود في دليل الحسابات`, 400);
+    if (!acc.is_postable) throw new AppError(ErrorCodes.VALIDATION_ERROR, `الحساب ${code} حساب تجميعي ولا يقبل الترحيل`, 400);
+    if (!acc.active) throw new AppError(ErrorCodes.VALIDATION_ERROR, `الحساب ${code} غير نشط ولا يقبل الترحيل`, 400);
+  }
+}
+
 /**
  * Post balanced multi-line journal inside an existing transaction client.
  * lines: [{ accountCode, debit?, credit?, memo? }]
@@ -251,6 +265,7 @@ async function postJournal(data, user) {
 
   return withTransaction(async (client) => {
     await assertPeriodOpen(client, branchOf(user), entryDate);
+    await assertPostableAccounts(client, lines.map((ln) => ln.accountCode));
     const { rows: je } = await client.query(
       `INSERT INTO journal_entries (entry_number, entry_date, description, reference_type, reference_id, status, branch_id, created_by)
        VALUES ('JV' || lpad(nextval('journal_entry_seq')::text, 8, '0'), COALESCE($1::date, CURRENT_DATE), $2, $3, $4, 'posted', $5, $6)
@@ -328,8 +343,9 @@ async function trialBalance({ from, to } = {}, user) {
           WHERE e.status = 'posted' AND e.branch_id = $1 ${dateFilter}
           GROUP BY jl.account_code
        ) posted ON posted.account_code = coa.code
-      WHERE coa.is_postable = true AND coa.active = true
-        AND (COALESCE(posted.debit,0) <> 0 OR COALESCE(posted.credit,0) <> 0)
+      -- Every account with postings, whatever its flags: dropping an inactive or header account
+      -- that holds a balance would unbalance the trial balance and hide money (F-GL-02).
+      WHERE (COALESCE(posted.debit,0) <> 0 OR COALESCE(posted.credit,0) <> 0)
       ORDER BY coa.code`, params);
 
   // Exact decimal arithmetic (integer cents) — float sums of NUMERIC(14,2) values drift and break Money.normalize

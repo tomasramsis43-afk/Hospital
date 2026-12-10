@@ -71,8 +71,13 @@ test('trial balance honours date range and ignores voided entries', async () => 
   assert.strictEqual((await journal('2021-03-10', [{ accountCode: '1100', debit: 100 }, { accountCode: '4100', credit: 100 }], 'sale')).status, 201);
   assert.strictEqual((await journal('2021-03-15', [{ accountCode: '5200', debit: 30 }, { accountCode: '1100', credit: 30 }], 'expense')).status, 201);
   assert.strictEqual((await journal('2021-04-05', [{ accountCode: '1100', debit: 9 }, { accountCode: '4100', credit: 9 }], 'april')).status, 201);
-  const voided = await journal('2021-03-20', [{ accountCode: '1100', debit: 7 }, { accountCode: '4100', credit: 7 }], 'to void');
-  await getPool().query("UPDATE journal_entries SET status = 'voided' WHERE id = $1", [voided.body.id]);
+  // A posted journal is append-only (migration 0083), so the voided entry is stored voided.
+  const { rows: [voided] } = await getPool().query(
+    `INSERT INTO journal_entries (entry_number, entry_date, description, status, branch_id)
+     VALUES ($1, '2021-03-20', 'to void', 'voided', 1) RETURNING id`, [`JVT-FIN-${suffix}`]);
+  await getPool().query(
+    `INSERT INTO journal_lines (entry_id, account_code, debit, credit) VALUES ($1, '1100', 7, 0), ($1, '4100', 0, 7)`,
+    [voided.id]);
 
   const tb = await call('/api/accounting/trial-balance?from=2021-03-01&to=2021-03-31', null, token);
   assert.strictEqual(tb.status, 200);
