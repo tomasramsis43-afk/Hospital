@@ -134,7 +134,7 @@ export function Screen() {
     const full = await api<Invoice>(`/invoices/${inv.id}`);
     await selectPatient(await api<Patient>(`/patients/${full.patientId}`));
     // The edit keeps the contract the invoice was issued under (the server enforces it); show it in the preview
-    const own = full.contractId ? ((await api<Contract[]>('/contracts').catch(() => [])) || []).find((c) => c.id === full.contractId) || null : null;
+    const own = full.contractId ? ((await api<Contract[]>('/contracts').catch(() => [])) || []).find((c) => String(c.id) === String(full.contractId)) || null : null;
     await chooseContract(own);
     const lines: DraftLine[] = (full.items || []).map((it) => {
       const svc = svcList.find((s) => s.id === it.serviceId);

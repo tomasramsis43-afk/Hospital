@@ -162,7 +162,7 @@ export function PatientBox({ patient, contract, tags, lastText, newOpen, setNewO
           const f = e.currentTarget;
           act.run(async () => {
             const fd = new FormData(f);
-            const picked = contracts.find((c) => c.id === Number(fd.get('contractId'))) || null;
+            const picked = contracts.find((c) => String(c.id) === String(fd.get('contractId'))) || null;
             await onContract(picked);
             setContracts(null);
             toast.success(picked ? `تعاقد ${picked.companyName} لهذه الزيارة فقط` : 'هذه الزيارة بدون تعاقد');
