@@ -1,4 +1,5 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { Segmented } from '../../components/Segmented';
 import { api } from '../../lib/legacy';
 import { useLive, useLoad } from '../../lib/hooks';
 import { ExportButtons } from '../../components/ExportButtons';
@@ -9,7 +10,24 @@ type Kpis = {
   pendingOrders?: number; activeAdmissions?: number; erOpen?: number; surgeriesToday?: number; unpaidInvoices?: number; unpaidAmount?: Num; lowStockItems?: number;
 };
 type Item = { title: string; level?: string; source?: string; note?: string; at?: string | null };
-type Dash = { trends: { newPatients: number | null; visits: number | null; revenue: number | null }; patientFlow: Array<{ day: string; visits: number }>; revenueByHour: number[]; alerts: Item[]; approvals: Item[] };
+type Period = 'day' | 'week' | 'month';
+type Unit = 'hour' | 'day';
+type Pair = { now: Num; prev: Num; change: number | null };
+type Dash = {
+  period: Period; unit: Unit; alerts: Item[]; approvals: Item[];
+  summary: { newPatients: Pair; visits: Pair; revenue: Pair };
+  series: Array<{ at: string; revenue: number; visits: number; prevRevenue: number; prevVisits: number }>;
+  waiting: { now: number; longestMinutes: number | null; avgMinutes: number | null; prevAvgMinutes: number | null; seen: number };
+  er: Array<{ level: number | null; count: number; longestMinutes: number | null }>;
+  wards: Array<{ ward: string; total: number; occupied: number; available: number }>;
+};
+
+/** What each period is called on the screen, and what it is compared with. */
+const PERIOD_TEXT: Record<Period, { tab: string; suffix: string; compare: string; prev: string; wait: string; revenue: string; visits: string; per: string }> = {
+  day: { tab: 'اليوم', suffix: 'اليوم', compare: 'مقابل نفس الوقت الأسبوع الماضي', prev: 'الأسبوع الماضي', wait: 'متوسط الانتظار اليوم', revenue: 'الإيراد بالساعة — اليوم', visits: 'الزيارات بالساعة — اليوم', per: 'متوسط الساعة' },
+  week: { tab: '7 أيام', suffix: 'آخر 7 أيام', compare: 'مقابل الأيام السبعة السابقة', prev: 'الأسبوع السابق', wait: 'متوسط الانتظار — 7 أيام', revenue: 'الإيراد اليومي — آخر 7 أيام', visits: 'الزيارات اليومية — آخر 7 أيام', per: 'متوسط اليوم' },
+  month: { tab: '30 يومًا', suffix: 'آخر 30 يومًا', compare: 'مقابل الثلاثين يومًا السابقة', prev: 'الفترة السابقة', wait: 'متوسط الانتظار — 30 يومًا', revenue: 'الإيراد اليومي — آخر 30 يومًا', visits: 'الزيارات اليومية — آخر 30 يومًا', per: 'متوسط اليوم' }
+};
 
 const SOURCE: Record<string, [string, string, string]> = {
   'blood-bank': ['بنك الدم', '../blood-bank/', 'drop'],
@@ -71,14 +89,14 @@ const Icon = ({ name, size = 20, className }: { name: string; size?: number; cla
 const V = ({ v, loading, children }: { v: unknown; loading: boolean; children?: ReactNode }) =>
   v == null || v === '' ? (loading ? <span className="dash-skel" aria-hidden="true" /> : <>—</>) : <>{children ?? String(v)}</>;
 
-function Trend({ value }: { value: number | null | undefined }) {
+function Trend({ value, note }: { value: number | null | undefined; note: string }) {
   if (value === undefined) return null;
   if (value === null) return <span className="dash-trend-note">لا توجد بيانات للمقارنة</span>;
   const tone = value > 0 ? 'up' : value < 0 ? 'down' : 'flat';
   return (
     <span className="dash-trend-row">
       <span className={`dash-trend ${tone}`}>{tone !== 'flat' && <Icon name={tone} size={12} />}<bdi className="num">{Math.abs(value)}%</bdi></span>
-      <span className="dash-trend-note">آخر 7 أيام مقابل السابقة</span>
+      <span className="dash-trend-note">{note}</span>
     </span>
   );
 }
@@ -96,27 +114,56 @@ function Kpi({ href, icon, label, loading, value, unit, children }: { href: stri
   );
 }
 
-function RevenueChart({ hours, loading }: { hours: number[]; loading: boolean }) {
-  const now = cairoHour();
-  const top = niceMax(Math.max(0, ...hours));
-  const ticks = [top, top / 2, 0];
+type Bucket = { at: string; value: number; prev: number };
+
+/** Cairo calendar date (YYYY-MM-DD) of an instant. */
+const cairoDate = (iso: string | Date) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
+const dayName = (d: string) => DAYS[new Date(d + 'T12:00:00').getDay()];
+const ddmm = (d: string) => `${d.slice(8)}/${d.slice(5, 7)}`;
+
+function bucketLabels(unit: Unit, at: string, i: number, n: number) {
+  if (unit === 'hour') return { axis: i % 3 === 0 ? String(i).padStart(2, '0') : '', tip: hh(i) };
+  const d = cairoDate(at);
+  if (n <= 7) return { axis: i === n - 1 ? 'اليوم' : dayName(d), tip: `${dayName(d)} ${ddmm(d)}` };
+  return { axis: i === n - 1 ? 'اليوم' : (n - 1 - i) % 5 === 0 ? ddmm(d) : '', tip: `${dayName(d)} ${ddmm(d)}` };
+}
+
+/**
+ * Bars for the current period with a tick at the same bucket of the comparison period. Columns
+ * follow the page direction, so time runs right to left in Arabic. Buckets still to come (later
+ * hours of today) stay empty instead of reading as zero.
+ */
+function SeriesChart({ points, unit, money, prevLabel, average }: { points: Bucket[]; unit: Unit; money?: boolean; prevLabel: string; average?: boolean }) {
+  const last = unit === 'hour' ? cairoHour() : points.length - 1;
+  const top = niceMax(Math.max(1, ...points.map((p) => Math.max(p.value, p.prev))));
+  const done = points.slice(0, last + 1);
+  const avg = done.length ? done.reduce((s, p) => s + p.value, 0) / done.length : 0;
+  const n = points.length;
   return (
-    <div className="dash-hours" aria-hidden={loading}>
-      <div className="dash-hours-grid">
-        {ticks.map((t) => <div className="dash-gridline" key={t} style={{ insetBlockStart: `${100 - (t / top) * 100}%` }}><span className="num">{short(t)}</span></div>)}
+    <div className={`dash-series${n > 24 ? ' dense' : ''}`}>
+      <div className="dash-series-grid" aria-hidden="true">
+        {[top, top / 2, 0].map((t) => <div className="dash-gridline" key={t} style={{ insetBlockStart: `${100 - (t / top) * 100}%` }}><span className="num">{short(t)}</span></div>)}
+        {average && avg > 0 && <div className="dash-avg" style={{ insetBlockEnd: `${(avg / top) * 100}%` }} />}
       </div>
-      <div className="dash-hours-bars" role="list">
-        {Array.from({ length: 24 }, (_, h) => {
-          const v = hours[h] || 0;
-          const future = h > now;
+      <div className="dash-series-bars" role="list">
+        {points.map((p, i) => {
+          const future = i > last;
+          const { axis, tip } = bucketLabels(unit, p.at, i, n);
+          const value = money ? fmt(p.value) : String(p.value);
+          const prev = money ? fmt(p.prev) : String(p.prev);
           return (
-            <div role="listitem" key={h} className={`dash-hour${future ? ' is-future' : ''}${h === now ? ' is-now' : ''}`}>
-              <div className="dash-hour-track">
-                {!future && <i style={{ blockSize: `${v ? Math.max(2, (v / top) * 100) : 0}%` }} />}
-                <span className="dash-tip"><bdi className="num">{hh(h)}</bdi><strong className="num">{fmt(v)}</strong></span>
+            <div role="listitem" key={i} className={`dash-col${future ? ' is-future' : ''}${i === last ? ' is-now' : ''}`}>
+              <div className="dash-col-track">
+                {!future && <i style={{ blockSize: `${p.value ? Math.max(2, (p.value / top) * 100) : 0}%` }} />}
+                {p.prev > 0 && <b style={{ insetBlockEnd: `${(p.prev / top) * 100}%` }} />}
+                <span className="dash-tip" aria-hidden="true">
+                  <span>{tip}</span>
+                  {!future && <strong className="num">{value}</strong>}
+                  <span className="dash-tip-prev">{prevLabel}: <bdi className="num">{prev}</bdi></span>
+                </span>
               </div>
-              <span className="dash-hour-label num">{h % 3 === 0 ? String(h).padStart(2, '0') : ''}</span>
-              <span className="sr-only">{`${hh(h)}: ${fmt(v)}`}</span>
+              <span className="dash-col-label">{axis}</span>
+              <span className="sr-only">{`${tip}: ${future ? '—' : value} (${prevLabel}: ${prev})`}</span>
             </div>
           );
         })}
@@ -125,26 +172,76 @@ function RevenueChart({ hours, loading }: { hours: number[]; loading: boolean })
   );
 }
 
-function FlowChart({ flow }: { flow: Dash['patientFlow'] }) {
-  const max = niceMax(Math.max(1, ...flow.map((f) => f.visits)));
-  const avg = flow.length ? flow.reduce((s, f) => s + f.visits, 0) / flow.length : 0;
-  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
+const Legend = ({ prevLabel, average }: { prevLabel: string; average?: boolean }) => (
+  <span className="dash-head-note dash-legend-inline" aria-hidden="true">
+    <span><i className="key-bar" />الحالي</span>
+    <span><i className="key-prev" />{prevLabel}</span>
+    {average && <span><i className="key-avg" />المتوسط</span>}
+  </span>
+);
+
+const TRIAGE: Array<[number | null, string]> = [[1, 'إنعاش'], [2, 'طارئ جدًا'], [3, 'طارئ'], [4, 'أقل إلحاحًا'], [5, 'غير طارئ'], [null, 'بانتظار الفرز']];
+
+function WaitEr({ w, er, loading, period }: { w?: Dash['waiting']; er?: Dash['er']; loading: boolean; period: Period }) {
+  const better = w?.avgMinutes != null && w.prevAvgMinutes != null ? w.avgMinutes - w.prevAvgMinutes : null;
+  const erTotal = (er || []).reduce((s, r) => s + r.count, 0);
+  const max = Math.max(1, ...(er || []).map((r) => r.count));
   return (
-    <div className="dash-flow">
-      {avg > 0 && <div className="dash-avg" style={{ insetBlockEnd: `calc(26px + (100% - 48px) * ${avg / max})` }} />}
-      {flow.map((f) => {
-        const isToday = f.day === today;
+    <section className="chart-card dash-wait" aria-labelledby="dash-wait-title">
+      <div className="dash-panel-head"><h2 className="panel-title" id="dash-wait-title">الانتظار والطوارئ</h2></div>
+      <a className="dash-wait-clinic" href="../reception/">
+        <div><span>ينتظرون الآن في العيادات</span><strong className="num"><V v={w?.now} loading={loading} /></strong></div>
+        <div><span>أطول انتظار الآن</span><strong className="num"><V v={w ? (w.longestMinutes ?? '') : undefined} loading={loading}>{`${w?.longestMinutes} د`}</V></strong></div>
+        <div>
+          <span>{PERIOD_TEXT[period].wait}</span>
+          <strong className="num"><V v={w ? (w.avgMinutes ?? '') : undefined} loading={loading}>{`${w?.avgMinutes} د`}</V></strong>
+          {better != null && better !== 0 && (
+            <span className={`dash-trend ${better < 0 ? 'up' : 'down'}`}><Icon name={better < 0 ? 'down' : 'up'} size={12} /><bdi className="num">{Math.abs(better)} د</bdi></span>
+          )}
+        </div>
+      </a>
+      <div className="dash-er-head">
+        <h3>الطوارئ المفتوحة حسب الفرز</h3>
+        <a className="dash-link" href="../er/"><bdi className="num">{erTotal}</bdi> حالة<Icon name="chevron" size={14} className="dash-chevron" /></a>
+      </div>
+      {loading && !er ? <span className="dash-skel wide" /> : erTotal === 0
+        ? <div className="dash-empty dash-empty-small"><Icon name="check" size={22} /><span>لا توجد حالات طوارئ مفتوحة.</span></div>
+        : <ul className="dash-er">
+          {TRIAGE.map(([level, label]) => {
+            const row = (er || []).find((r) => r.level === level);
+            if (!row && level === null) return null;
+            const n = row?.count ?? 0;
+            return (
+              <li key={String(level)} className={n ? '' : 'is-zero'}>
+                <span className="dash-er-level" style={{ '--tri': `var(--triage-${level ?? 'none'})` } as CSSProperties}>{level ?? '—'}</span>
+                <span className="dash-er-label">{label}</span>
+                <span className="dash-er-bar"><i style={{ inlineSize: `${(n / max) * 100}%`, background: `var(--triage-${level ?? 'none'})` }} /></span>
+                <strong className="num">{n}</strong>
+                <span className="dash-er-wait num">{row?.longestMinutes != null ? `${row.longestMinutes} د` : ''}</span>
+              </li>
+            );
+          })}
+        </ul>}
+    </section>
+  );
+}
+
+function Wards({ wards }: { wards: Dash['wards'] }) {
+  if (!wards.length) return null;
+  return (
+    <ul className="dash-wards">
+      {wards.map((w) => {
+        const rate = w.total ? Math.round((w.occupied / w.total) * 100) : 0;
         return (
-          <div className={`dash-flow-col${isToday ? ' is-today' : ''}`} key={f.day}>
-            <div className="dash-flow-track">
-              <span className="dash-flow-value num">{fmt(f.visits)}</span>
-              <i style={{ blockSize: `${f.visits ? Math.max(3, (f.visits / max) * 100) : 0}%` }} />
-            </div>
-            <span className="dash-flow-label">{isToday ? 'اليوم' : DAYS[new Date(f.day + 'T12:00:00').getDay()]}</span>
-          </div>
+          <li key={w.ward}>
+            <span className="dash-ward-name">{w.ward}</span>
+            <span className={`dash-meter${rate >= 90 ? ' danger' : rate >= 80 ? ' warning' : ''}`}><i style={{ inlineSize: `${rate}%` }} /></span>
+            <span className="dash-ward-num num"><bdi>{w.occupied}/{w.total}</bdi></span>
+            <span className="dash-ward-free"><bdi className="num">{w.available}</bdi> متاح</span>
+          </li>
         );
       })}
-    </div>
+    </ul>
   );
 }
 
@@ -234,11 +331,16 @@ function Op({ href, icon, label, value, sub, tone, loading }: { href?: string; i
 }
 
 export function Screen() {
+  const [period, setPeriod] = useState<Period>(() => {
+    const saved = localStorage.getItem('dashboard.period');
+    return saved === 'week' || saved === 'month' ? saved : 'day';
+  });
   const [updated, setUpdated] = useState<Date | null>(null);
   const k = useLoad(async () => { const r = await api<Kpis>('/reports/kpis'); setUpdated(new Date()); return r; });
-  const d = useLoad(async () => { const r = await api<Dash>('/reports/dashboard'); setUpdated(new Date()); return r; });
+  const d = useLoad(async () => { const r = await api<Dash>(`/reports/dashboard?period=${period}`); setUpdated(new Date()); return r; }, period);
   const { reload: rk } = k, { reload: rd } = d;
   const refresh = () => { void Promise.all([rk(), rd()]); };
+  const choose = (p: Period) => { localStorage.setItem('dashboard.period', p); setPeriod(p); };
 
   useEffect(() => {
     const t = setInterval(() => { if (!document.hidden) { void rk(); void rd(); } }, 60000);
@@ -247,22 +349,31 @@ export function Screen() {
   useLive(['queue', 'billing', 'beds', 'er', 'lab', 'stock', 'orders'], refresh);
 
   const kp = k.data || {};
-  const dash = d.data;
-  const kl = k.loading && !k.data, dl = d.loading && !d.data;
+  // A response for another period stays on screen until the new one arrives; don't mix it in.
+  const dash = d.data?.period === period ? d.data : undefined;
+  const P = PERIOD_TEXT[period];
+  const kl = k.loading && !k.data, dl = !dash;
   const busy = k.loading || d.loading;
-  const hours = dash?.revenueByHour || [];
-  const nowH = cairoHour();
-  const revenue = num(kp.todayRevenue);
-  const peak = hours.reduce((best, v, h) => (v > (hours[best] || 0) ? h : best), 0);
-  const hasRevenue = hours.some((v) => v > 0);
-  const flow = dash?.patientFlow || [];
-  const weekTotal = flow.reduce((s, f) => s + f.visits, 0);
+  const sum = dash?.summary;
+  const series = dash?.series || [];
+  const unit: Unit = dash?.unit || (period === 'day' ? 'hour' : 'day');
+  const revenue = num(sum?.revenue.now);
+  const lastIdx = unit === 'hour' ? cairoHour() : series.length - 1;
+  const peak = series.reduce((best, v, i) => (v.revenue > (series[best]?.revenue || 0) ? i : best), 0);
+  const hasRevenue = series.some((v) => v.revenue > 0 || v.prevRevenue > 0);
+  const hasVisits = series.some((v) => v.visits > 0 || v.prevVisits > 0);
+  const visitTotal = series.reduce((s, v) => s + v.visits, 0);
   const rate = num(kp.occupancyRate);
+  const peakLabel = series[peak] ? bucketLabels(unit, series[peak].at, peak, series.length).tip : '';
 
   const kpiRows: Array<[string, unknown]> = [
-    ['مرضى جدد اليوم', kp.newPatients ?? ''], ['زيارات اليوم', kp.visitsToday ?? ''], ['إيراد اليوم', fmt(kp.todayRevenue, 2)], ['إشغال الأسرّة', rate == null ? '' : `${rate}%`],
-    ['أسرّة متاحة', kp.bedsAvailable ?? ''], ['حالات طوارئ مفتوحة', kp.erOpen ?? ''], ['عمليات اليوم', kp.surgeriesToday ?? ''], ['مرضى منوَّمون', kp.activeAdmissions ?? ''],
-    ['طلبات معلقة', kp.pendingOrders ?? ''], ['فواتير غير مسددة', kp.unpaidInvoices ?? ''], ['مبالغ غير مسددة', fmt(kp.unpaidAmount, 2)], ['أصناف تحت الحد الأدنى', kp.lowStockItems ?? '']
+    ['الفترة', P.suffix],
+    ['مرضى جدد', sum?.newPatients.now ?? ''], ['الزيارات', sum?.visits.now ?? ''], ['الإيراد', fmt(sum?.revenue.now, 2)],
+    [`الإيراد — ${P.prev}`, fmt(sum?.revenue.prev, 2)], ['متوسط الانتظار (دقيقة)', dash?.waiting.avgMinutes ?? ''],
+    ['إشغال الأسرّة', rate == null ? '' : `${rate}%`], ['أسرّة متاحة', kp.bedsAvailable ?? ''], ['حالات طوارئ مفتوحة', kp.erOpen ?? ''],
+    ['عمليات اليوم', kp.surgeriesToday ?? ''], ['مرضى منوَّمون', kp.activeAdmissions ?? ''], ['طلبات معلقة', kp.pendingOrders ?? ''],
+    ['فواتير غير مسددة', kp.unpaidInvoices ?? ''], ['مبالغ غير مسددة', fmt(kp.unpaidAmount, 2)], ['أصناف تحت الحد الأدنى', kp.lowStockItems ?? ''],
+    ...(dash?.wards || []).map((w): [string, unknown] => [`إشغال ${w.ward}`, `${w.occupied}/${w.total}`])
   ];
 
   return (
@@ -270,9 +381,10 @@ export function Screen() {
       <div className="page-header page-header-row">
         <div>
           <h1 className="page-title">لوحة قيادة المستشفى</h1>
-          <p className="page-subtitle">نبض المستشفى اليوم: المرضى، الأسرّة، الطلبات والتنبيهات.</p>
+          <p className="page-subtitle">نبض المستشفى: المرضى، الإيراد، الأسرّة، الانتظار والتنبيهات.</p>
         </div>
         <div className="dash-actions">
+          <Segmented label="الفترة" value={period} options={[['day', PERIOD_TEXT.day.tab], ['week', PERIOD_TEXT.week.tab], ['month', PERIOD_TEXT.month.tab]]} onChange={choose} />
           <span className={`dash-live${k.error || d.error ? ' is-off' : ''}`} role="status">
             <i aria-hidden="true" />
             {updated ? <>آخر تحديث <bdi className="num">{clock(updated)}</bdi></> : 'جارٍ التحميل…'}
@@ -280,7 +392,7 @@ export function Screen() {
           <button type="button" className="btn btn-ghost dash-refresh" onClick={refresh} disabled={busy} aria-label="تحديث" title="تحديث">
             <Icon name="refresh" size={16} className={busy ? 'spin' : ''} />
           </button>
-          <ExportButtons title="لوحة القيادة — ملخص يومي" meta={[['التاريخ', new Date().toLocaleDateString('en-CA')]]} rows={kpiRows} columns={[
+          <ExportButtons title={`لوحة القيادة — ${P.suffix}`} meta={[['التاريخ', new Date().toLocaleDateString('en-CA')]]} rows={kpiRows} columns={[
             { label: 'المؤشر', value: (x) => x[0] }, { label: 'القيمة', value: (x) => x[1] }
           ]} />
         </div>
@@ -288,16 +400,16 @@ export function Screen() {
       {(k.error || d.error) && <p className="message error" role="alert">{(k.error || d.error)!.message}</p>}
 
       <div className="dash-kpis">
-        <Kpi href="../reception/" icon="people" label="مرضى جدد اليوم" loading={kl} value={kp.newPatients}>
-          <Trend value={dash?.trends.newPatients} />
+        <Kpi href="../reception/" icon="people" label={`مرضى جدد — ${P.suffix}`} loading={dl} value={sum ? fmt(sum.newPatients.now) : undefined}>
+          <Trend value={sum?.newPatients.change} note={P.compare} />
         </Kpi>
-        <Kpi href="../doctor/" icon="visits" label="زيارات اليوم" loading={kl} value={kp.visitsToday}>
-          <Trend value={dash?.trends.visits} />
+        <Kpi href="../doctor/" icon="visits" label={`الزيارات — ${P.suffix}`} loading={dl} value={sum ? fmt(sum.visits.now) : undefined}>
+          <Trend value={sum?.visits.change} note={P.compare} />
         </Kpi>
-        <Kpi href="../cashier/" icon="money" label="إيراد اليوم" loading={kl} value={k.data ? fmt(revenue) : undefined} unit="ج.م">
-          <Trend value={dash?.trends.revenue} />
+        <Kpi href="../cashier/" icon="money" label={`الإيراد — ${P.suffix}`} loading={dl} value={sum ? fmt(revenue) : undefined} unit="ج.م">
+          <Trend value={sum?.revenue.change} note={P.compare} />
         </Kpi>
-        <Kpi href="../ward/" icon="bed" label="إشغال الأسرّة" loading={kl} value={rate == null ? undefined : `${rate}%`}>
+        <Kpi href="../ward/" icon="bed" label="إشغال الأسرّة الآن" loading={kl} value={rate == null ? undefined : `${rate}%`}>
           <div className={`dash-meter${rate != null && rate >= 90 ? ' danger' : rate != null && rate >= 80 ? ' warning' : ''}`} role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={rate ?? 0} aria-label="إشغال الأسرّة"><i style={{ inlineSize: `${Math.min(100, rate ?? 0)}%` }} /></div>
           {!!kp.bedsTotal && <span className="dash-trend-note"><bdi className="num">{kp.bedsOccupied}</bdi> من <bdi className="num">{kp.bedsTotal}</bdi> سرير مشغول</span>}
         </Kpi>
@@ -306,23 +418,24 @@ export function Screen() {
       <div className="dash-row dash-row-main">
         <section className="chart-card dash-revenue" aria-labelledby="dash-rev-title">
           <div className="dash-panel-head">
-            <h2 className="panel-title" id="dash-rev-title">الإيراد بالساعة — اليوم</h2>
-            <span className="dash-head-note">بتوقيت القاهرة</span>
+            <h2 className="panel-title" id="dash-rev-title">{P.revenue}</h2>
+            {hasRevenue && <Legend prevLabel={P.prev} />}
           </div>
           <div className="dash-rev-summary">
             <div className="dash-rev-total">
-              <strong className="num"><V v={k.data ? revenue : undefined} loading={kl}>{fmt(revenue, 2)}</V></strong>
-              <span>ج.م — إجمالي اليوم</span>
+              <strong className="num"><V v={sum ? revenue : undefined} loading={dl}>{fmt(revenue, 2)}</V></strong>
+              <span>{`ج.م — ${P.suffix}`}</span>
             </div>
             <dl className="dash-rev-stats">
-              <div><dt>ساعة الذروة</dt><dd className="num"><V v={dash ? (hasRevenue ? hh(peak) : '') : undefined} loading={dl} /></dd></div>
-              <div><dt>متوسط الساعة</dt><dd className="num"><V v={k.data ? fmt((revenue ?? 0) / (nowH + 1)) : undefined} loading={kl} /></dd></div>
-              <div><dt>غير مسدد</dt><dd className="num"><V v={k.data ? fmt(kp.unpaidAmount) : undefined} loading={kl} /></dd></div>
+              <div><dt>{P.prev}</dt><dd className="num"><V v={sum ? fmt(sum.revenue.prev) : undefined} loading={dl} /></dd></div>
+              <div><dt>{unit === 'hour' ? 'ساعة الذروة' : 'أعلى يوم'}</dt><dd className="num"><V v={dash ? (series.some((v) => v.revenue > 0) ? peakLabel : '') : undefined} loading={dl} /></dd></div>
+              <div><dt>{P.per}</dt><dd className="num"><V v={sum ? fmt((revenue ?? 0) / (lastIdx + 1)) : undefined} loading={dl} /></dd></div>
+              <div><dt>غير مسدد الآن</dt><dd className="num"><V v={k.data ? fmt(kp.unpaidAmount) : undefined} loading={kl} /></dd></div>
             </dl>
           </div>
-          {dash && !hasRevenue
-            ? <div className="dash-empty dash-empty-chart"><Icon name="receipt" size={28} /><span>لم تُعتمد فواتير اليوم بعد. يظهر الإيراد هنا مع أول فاتورة معتمدة.</span></div>
-            : <RevenueChart hours={hours} loading={dl} />}
+          {dl ? <div className="dash-series"><span className="dash-skel block" /></div>
+            : hasRevenue ? <SeriesChart points={series.map((v) => ({ at: v.at, value: v.revenue, prev: v.prevRevenue }))} unit={unit} money prevLabel={P.prev} />
+              : <div className="dash-empty dash-empty-chart"><Icon name="receipt" size={28} /><span>لا توجد فواتير معتمدة في هذه الفترة ولا في الفترة السابقة.</span></div>}
         </section>
         <Attention alerts={dash?.alerts || []} approvals={dash?.approvals || []} loading={dl} />
       </div>
@@ -343,26 +456,26 @@ export function Screen() {
       <div className="dash-row dash-row-bottom">
         <section className="chart-card" aria-labelledby="dash-flow-title">
           <div className="dash-panel-head">
-            <h2 className="panel-title" id="dash-flow-title">تدفق المرضى — آخر 7 أيام</h2>
-            {dash && weekTotal > 0 && <span className="dash-head-note dash-flow-note">
-              <span><bdi className="num">{fmt(weekTotal)}</bdi> زيارة</span>
-              <span><i className="dash-avg-key" aria-hidden="true" />المتوسط اليومي <bdi className="num">{fmt(weekTotal / (flow.length || 1))}</bdi></span>
-            </span>}
+            <h2 className="panel-title" id="dash-flow-title">{P.visits}</h2>
+            {dash && hasVisits && <Legend prevLabel={P.prev} average />}
           </div>
-          {dl ? <div className="dash-flow is-skel"><span className="dash-skel block" /></div>
-            : weekTotal ? <FlowChart flow={flow} />
-              : <div className="dash-empty dash-empty-chart"><Icon name="visits" size={28} /><span>لا توجد زيارات مسجلة في آخر 7 أيام.</span></div>}
+          {dash && hasVisits && <p className="dash-flow-total"><span><bdi className="num">{fmt(visitTotal)}</bdi> زيارة</span><span>{P.per} <bdi className="num">{fmt(visitTotal / (lastIdx + 1))}</bdi></span></p>}
+          {dl ? <div className="dash-series"><span className="dash-skel block" /></div>
+            : hasVisits ? <SeriesChart points={series.map((v) => ({ at: v.at, value: v.visits, prev: v.prevVisits }))} unit={unit} prevLabel={P.prev} average />
+              : <div className="dash-empty dash-empty-chart"><Icon name="visits" size={28} /><span>لا توجد زيارات مسجلة في هذه الفترة.</span></div>}
         </section>
-        <section className="chart-card" aria-labelledby="dash-beds-title">
-          <div className="dash-panel-head">
-            <h2 className="panel-title" id="dash-beds-title">الأسرّة</h2>
-            <a className="dash-link" href="../ward/">الأقسام الداخلية<Icon name="chevron" size={14} className="dash-chevron" /></a>
-          </div>
-          {k.data && !kp.bedsTotal
-            ? <div className="dash-empty dash-empty-chart"><Icon name="bed" size={28} /><span>لم تُعرَّف أسرّة لهذا الفرع بعد.</span></div>
-            : <BedGauge k={kp} loading={kl} />}
-        </section>
+        <WaitEr w={dash?.waiting} er={dash?.er} loading={dl} period={period} />
       </div>
+
+      <section className="chart-card dash-beds-panel" aria-labelledby="dash-beds-title">
+        <div className="dash-panel-head">
+          <h2 className="panel-title" id="dash-beds-title">الأسرّة حسب القسم</h2>
+          <a className="dash-link" href="../ward/">الأقسام الداخلية<Icon name="chevron" size={14} className="dash-chevron" /></a>
+        </div>
+        {k.data && !kp.bedsTotal
+          ? <div className="dash-empty dash-empty-chart"><Icon name="bed" size={28} /><span>لم تُعرَّف أسرّة لهذا الفرع بعد.</span></div>
+          : <div className="dash-beds-body"><BedGauge k={kp} loading={kl} /><Wards wards={dash?.wards || []} /></div>}
+      </section>
     </div>
   );
 }
