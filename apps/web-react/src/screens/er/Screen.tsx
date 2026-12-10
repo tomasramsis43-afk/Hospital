@@ -4,7 +4,7 @@ import { useAction, useLive, useLoad } from '../../lib/hooks';
 import { ExportButtons } from '../../components/ExportButtons';
 import { PatientPicker, type PatientHit } from '../../components/PatientPicker';
 
-type Ticket = { id: number; ticketNumber: string; patientName: string; mrn: string; complaint: string; status: string; triageLevel?: number | null; doctorName?: string };
+type Ticket = { id: number; ticketNumber: string; patientName: string; mrn: string; complaint: string; status: string; triageLevel?: number | null; doctorName?: string; doctorSpecialty?: string | null };
 type Detail = Ticket & { vitals: { temp?: string; bp?: string; pulse?: number; spo2?: number }; allergies?: string[]; manualTicketRef?: string; companion?: { name?: string; phone?: string; relation?: string } };
 type Service = { id: number; nameAr: string; price: string; category: string };
 type Charges = { charges: Array<{ serviceName: string; quantity: number; lineTotal: string; invoiceId?: number | null }>; runningTotal: string };
@@ -217,14 +217,14 @@ export function Screen() {
               <ExportButtons title="لوحة الطوارئ" rows={tickets.data} columns={[
                 { label: 'التذكرة', value: (x) => x.ticketNumber }, { label: 'المريض', value: (x) => x.patientName }, { label: 'الرقم الطبي', value: (x) => x.mrn },
                 { label: 'الشكوى', value: (x) => x.complaint }, { label: 'درجة الفرز', value: (x) => (x.triageLevel ? LEVELS.find(([k]) => k === String(x.triageLevel))?.[1] : '') },
-                { label: 'الحالة', tr: true, value: (x) => STATUS[x.status] || x.status }, { label: 'الطبيب', value: (x) => x.doctorName }
+                { label: 'الحالة', tr: true, value: (x) => STATUS[x.status] || x.status }, { label: 'الطبيب', value: (x) => x.doctorName }, { label: 'التخصص', value: (x) => x.doctorSpecialty }
               ]} /><button className="btn btn-sm" type="button" onClick={() => void tickets.reload()}>تحديث</button></div>
             {!tickets.data ? <div className="muted">جارٍ التحميل…</div> : tickets.data.length ? tickets.data.map((t) => (
               <div key={t.id} role="button" tabIndex={0} className={`ticket${current === t.id ? ' active' : ''}`} onClick={() => setCurrent(t.id)} onKeyDown={(e) => { if (e.key === 'Enter') setCurrent(t.id); }}>
                 <div className={`triage t${t.triageLevel || 'n'}`}>{t.triageLevel || '—'}</div>
                 <div className="grow">
                   <div className="name">{`${t.patientName} · ${t.mrn}`}</div>
-                  <div className="meta"><span>{t.complaint}</span> · <span>{STATUS[t.status] || t.status}</span>{t.doctorName && <span>{` · د. ${t.doctorName}`}</span>}</div>
+                  <div className="meta"><span>{t.complaint}</span> · <span>{STATUS[t.status] || t.status}</span>{t.doctorName && <span>{` · د. ${t.doctorName}${t.doctorSpecialty ? ` (${t.doctorSpecialty})` : ''}`}</span>}</div>
                 </div>
                 <span className="badge">{t.ticketNumber}</span>
               </div>

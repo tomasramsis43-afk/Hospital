@@ -204,10 +204,25 @@ async function applyCostAndWaiver(client, { invoiceId, items, resolved }, user) 
     line.providerId = providers.length === 1 ? providers[0].provider_id : null;
     line.externalCost = providers.length === 1 ? (Number(providers[0].cost) * line.quantity).toFixed(2) : null;
     line.doctorEmployeeId = items[i].doctorEmployeeId || null;
+    line.doctorUserId = items[i].doctorId || null;
+    line.doctorSpecialty = items[i].doctorSpecialty ? String(items[i].doctorSpecialty).trim() || null : null;
     line.waivedAmount = 0;
-    if (!items[i].doctorWaived) continue;
     const refuse = (message) => { throw new AppError(ErrorCodes.VALIDATION_ERROR, `${message}: "${line.description}"`, 400, { fields: ['items'] }); };
-    const employeeId = line.doctorEmployeeId || fallback;
+    if (line.doctorUserId && line.doctorEmployeeId) refuse('اختر طبيبًا واحدًا للبند');
+    let lineEmployee = line.doctorEmployeeId;
+    if (line.doctorUserId) {
+      const { rows: [doc] } = await client.query(
+        `SELECT u.id, (SELECT e.id FROM employees e WHERE e.user_id = u.id AND e.is_doctor LIMIT 1) AS employee_id
+           FROM users u WHERE u.id = $1 AND u.is_active = true AND 'doctor' = ANY(u.roles)`, [line.doctorUserId]);
+      if (!doc) refuse('الطبيب المنفذ غير موجود');
+      lineEmployee = doc.employee_id || null;
+    } else if (line.doctorEmployeeId) {
+      const { rows: [doc] } = await client.query(
+        'SELECT id FROM employees WHERE id = $1 AND is_active = true AND is_doctor = true', [line.doctorEmployeeId]);
+      if (!doc) refuse('الطبيب المنفذ غير موجود في الموارد البشرية أو غير مفعّل');
+    }
+    if (!items[i].doctorWaived) continue;
+    const employeeId = line.doctorUserId ? lineEmployee : (lineEmployee || fallback);
     if (!employeeId) refuse('اختر الطبيب قبل تسجيل التنازل');
     if (line.needsProvider) refuse('الخدمة لها أكثر من مورد ولا يحسب التنازل قبل تحديده');
     const share = await doctorStatement.waivedShare(client, {
@@ -267,16 +282,18 @@ async function writeItemsAndTotals(client, { invoiceId, branchId, items, discoun
   await client.query(
     `INSERT INTO invoice_items (invoice_id, service_id, description, amount, quantity, vat_rate,
        doctor_employee_id, needs_provider, provider_id, external_cost, doctor_waived, waived_amount,
-       price_source, price_doctor_user_id, price_doctor_employee_id, price_doctor_name, price_note, price_entered_by, price_approved_by)
-     SELECT $1, sid, d, a::numeric, q, v::numeric, de, np, pid, ec::numeric, dw, wa::numeric, ps, pdu, pde, pdn, pn, peb, pab
+       price_source, price_doctor_user_id, price_doctor_employee_id, price_doctor_name, price_note, price_entered_by, price_approved_by,
+       doctor_user_id, doctor_specialty)
+     SELECT $1, sid, d, a::numeric, q, v::numeric, de, np, pid, ec::numeric, dw, wa::numeric, ps, pdu, pde, pdn, pn, peb, pab, du, ds
        FROM unnest($2::int[], $3::text[], $4::text[], $5::int[], $6::text[], $7::text[], $8::int[], $9::int[], $10::text[], $11::text[], $12::int[], $13::int[],
-                   $14::int[], $15::boolean[], $16::int[], $17::text[], $18::boolean[], $19::text[])
-         AS t(sid,d,a,q,v,ps,pdu,pde,pdn,pn,peb,pab,de,np,pid,ec,dw,wa)`,
+                   $14::int[], $15::boolean[], $16::int[], $17::text[], $18::boolean[], $19::text[], $20::int[], $21::text[])
+         AS t(sid,d,a,q,v,ps,pdu,pde,pdn,pn,peb,pab,de,np,pid,ec,dw,wa,du,ds)`,
     [invoiceId, resolved.map(i=>i.serviceId), resolved.map(i=>i.description), resolved.map(i=>i.amount), resolved.map(i=>i.quantity), resolved.map(i=>i.vatRate),
      resolved.map(i=>i.priceSource || 'catalog'), resolved.map(i=>i.priceDoctorUserId ?? null), resolved.map(i=>i.priceDoctorEmployeeId ?? null),
      resolved.map(i=>i.priceDoctorName ?? null), resolved.map(i=>i.priceNote ?? null), resolved.map(i=>i.priceEnteredBy ?? null), resolved.map(i=>i.priceApprovedBy ?? null),
      resolved.map(i=>i.doctorEmployeeId), resolved.map(i=>i.needsProvider), resolved.map(i=>i.providerId), resolved.map(i=>i.externalCost),
-     resolved.map(i=>Boolean(i.doctorWaived)), resolved.map(i=>String(i.waivedAmount))]);
+     resolved.map(i=>Boolean(i.doctorWaived)), resolved.map(i=>String(i.waivedAmount)),
+     resolved.map(i=>i.doctorUserId ?? null), resolved.map(i=>i.doctorSpecialty ?? null)]);
   const openPriced = resolved.filter((i) => i.priceSource === 'doctor');
   if (openPriced.length) {
     await audit.record(client, { user, action: 'invoice.open_price', entity: 'invoice', entityId: invoiceId,
@@ -483,10 +500,15 @@ async function getInvoice(id, user) {
     const inv = rows[0];
     if (!inv || inv.branch_id !== branchOf(user)) throw new AppError(ErrorCodes.NOT_FOUND, 'الفاتورة غير موجودة', 404);
     const [items, payments, visit] = await Promise.all([
-      client.query(`SELECT id, doctor_employee_id, doctor_waived, waived_amount, service_id, description, amount, quantity, vat_rate, amount * quantity AS line_total,
-        coverage_percent, hospital_share_percent, company_share, hospital_share, patient_share,
-        price_source, price_doctor_user_id, price_doctor_employee_id, price_doctor_name, price_note
-        FROM invoice_items WHERE invoice_id = $1 ORDER BY id`, [id]),
+      client.query(`SELECT ii.id, ii.doctor_employee_id, ii.doctor_user_id, ii.doctor_specialty, ii.doctor_waived, ii.waived_amount, ii.service_id,
+        ii.description, ii.amount, ii.quantity, ii.vat_rate, ii.amount * ii.quantity AS line_total,
+        ii.coverage_percent, ii.hospital_share_percent, ii.company_share, ii.hospital_share, ii.patient_share,
+        ii.price_source, ii.price_doctor_user_id, ii.price_doctor_employee_id, ii.price_doctor_name, ii.price_note,
+        COALESCE(lu.full_name, le.full_name) AS line_doctor_name
+        FROM invoice_items ii
+        LEFT JOIN users lu ON lu.id = ii.doctor_user_id
+        LEFT JOIN employees le ON le.id = ii.doctor_employee_id
+        WHERE ii.invoice_id = $1 ORDER BY ii.id`, [id]),
       client.query('SELECT * FROM payments WHERE invoice_id = $1 ORDER BY id', [id]),
       inv.visit_id ? client.query(
         `SELECT v.visit_number, v.specialty, v.queue_number,
@@ -505,6 +527,7 @@ async function getInvoice(id, user) {
       queueNumber: v?.queue_number ?? null, doctorName: v?.doctor_name || null,
       items: items.rows.map((i) => ({ serviceId: i.service_id, description: i.description, amount: i.amount, quantity: i.quantity, vatRate: i.vat_rate, lineTotal: i.line_total,
         priceSource: i.price_source, itemId: i.id, doctorEmployeeId: i.doctor_employee_id,
+        doctorId: i.doctor_user_id, doctorName: i.line_doctor_name || null, doctorSpecialty: i.doctor_specialty || null,
         doctorWaived: i.doctor_waived, waivedAmount: i.waived_amount,
         ...(i.company_share != null ? {
           coveragePercent: i.coverage_percent, hospitalSharePercent: i.hospital_share_percent,
@@ -1155,5 +1178,34 @@ async function listCollections({ from, to, method, kind, q, limit = 100 } = {}, 
   });
 }
 
-module.exports = { resolveDiscount, createInvoice, getInvoice, listInvoices, approve, returnInvoice, editReturned, resendReturned, pay, settleNothingDue, voidInvoice, refund, listCollections,
+/** Today at this branch for the reception desk: patients, invoices sent, returned, waiting and collected (Cairo day). */
+async function todaySummary(user) {
+  requireDb();
+  return withUserContext(user, async (client) => {
+    const { rows: [r] } = await client.query(
+      `WITH today AS (SELECT (NOW() AT TIME ZONE 'Africa/Cairo')::date AS d)
+       SELECT
+         (SELECT COUNT(DISTINCT v.patient_id) FROM visits v, today
+           WHERE v.branch_id = $1 AND (v.opened_at AT TIME ZONE 'Africa/Cairo')::date = today.d) AS patients,
+         (SELECT COUNT(*) FROM patients p, today
+           WHERE p.branch_id = $1 AND (p.created_at AT TIME ZONE 'Africa/Cairo')::date = today.d) AS new_patients,
+         (SELECT COUNT(*) FROM invoices i, today
+           WHERE i.branch_id = $1 AND (i.created_at AT TIME ZONE 'Africa/Cairo')::date = today.d) AS invoices,
+         (SELECT COUNT(*) FROM invoices i, today
+           WHERE i.branch_id = $1 AND i.created_by = $2 AND (i.created_at AT TIME ZONE 'Africa/Cairo')::date = today.d) AS mine,
+         (SELECT COALESCE(SUM(i.total), 0) FROM invoices i, today
+           WHERE i.branch_id = $1 AND i.status <> 'voided' AND (i.created_at AT TIME ZONE 'Africa/Cairo')::date = today.d) AS billed,
+         (SELECT COUNT(*) FROM invoices i WHERE i.branch_id = $1 AND i.status = 'returned') AS returned,
+         (SELECT COUNT(*) FROM invoices i WHERE i.branch_id = $1 AND i.status = 'sent') AS waiting_cashier,
+         (SELECT COALESCE(SUM(CASE WHEN p.kind = 'refund' THEN -p.amount ELSE p.amount END), 0) FROM payments p, today
+           WHERE p.branch_id = $1 AND (p.created_at AT TIME ZONE 'Africa/Cairo')::date = today.d) AS collected`,
+      [branchOf(user), userId(user)]);
+    return {
+      patients: Number(r.patients), newPatients: Number(r.new_patients), invoices: Number(r.invoices), mine: Number(r.mine),
+      billed: r.billed, returned: Number(r.returned), waitingCashier: Number(r.waiting_cashier), collected: r.collected
+    };
+  });
+}
+
+module.exports = { todaySummary, resolveDiscount, createInvoice, getInvoice, listInvoices, approve, returnInvoice, editReturned, resendReturned, pay, settleNothingDue, voidInvoice, refund, listCollections,
   requestCancellation, listCancelRequests, decideCancellation };

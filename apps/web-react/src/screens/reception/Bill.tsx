@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
-import { toast } from '../../lib/legacy';
-import { askOpenPrice, money, shareLabel, splitShares, type Contract, type DraftLine, type Service } from './shared';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ask, toast } from '../../lib/legacy';
+import { DoctorSelect, doctorName, type DoctorBook } from './Doctors';
+import { askOpenPrice, isProcedure, lineSpecialty, money, shareLabel, splitShares, type Contract, type DraftLine, type Service } from './shared';
 
 export type BillFields = { discount: string; reason: string; approver: string; pass: string; approvalOpen: boolean };
 export const EMPTY_BILL: BillFields = { discount: '0', reason: '', approver: '', pass: '', approvalOpen: false };
@@ -46,8 +47,48 @@ function ServicePicker({ services, category, onPick }: { services: Service[]; ca
   );
 }
 
+type Bundle = { name: string; category: string; items: Array<{ serviceId: number; quantity: number }> };
+const BUNDLES_KEY = 'hms.reception.bundles';
+function readBundles(): Bundle[] {
+  try { const v = JSON.parse(localStorage.getItem(BUNDLES_KEY) || '[]'); return Array.isArray(v) ? v : []; } catch { return []; }
+}
+
+/** Ready sets of services ordered together (e.g. dressing + injection), kept on this workstation. */
+function Bundles({ category, services, draft, onAdd }: { category: string; services: Service[]; draft: DraftLine[]; onAdd(items: Bundle['items']): void }) {
+  const [list, setList] = useState<Bundle[]>(readBundles);
+  const save = (next: Bundle[]) => { setList(next); localStorage.setItem(BUNDLES_KEY, JSON.stringify(next)); };
+  const mine = list.filter((b) => b.category === category);
+  const savable = draft.filter((d) => !d.open);
+  async function saveCurrent() {
+    if (!savable.length) throw new Error('أضف خدمات بسعر ثابت أولاً ثم احفظها كباقة');
+    const vals = await ask({ title: 'حفظ البنود كباقة جاهزة', saveLabel: 'حفظ', message: savable.map((d) => `${d.nameAr} × ${d.quantity}`).join('، '),
+      fields: [{ name: 'name', label: 'اسم الباقة', type: 'text', required: true, maxLength: 40 }] });
+    const name = vals?.name?.trim();
+    if (!name) return;
+    save([...list.filter((b) => !(b.category === category && b.name === name)), { name, category, items: savable.map((d) => ({ serviceId: d.serviceId, quantity: d.quantity })) }]);
+    toast.success(`حُفظت الباقة «${name}»`);
+  }
+  if (!mine.length && !savable.length) return null;
+  return (
+    <div className="bundles" aria-label="باقات جاهزة">
+      <span className="muted">باقات جاهزة:</span>
+      {mine.map((b) => {
+        const missing = b.items.some((i) => !services.some((s) => s.id === i.serviceId && s.isActive !== false));
+        return (
+          <span className="bundle" key={b.name}>
+            <button type="button" className="chip" disabled={missing} title={missing ? 'إحدى خدمات الباقة أُوقفت' : b.items.map((i) => services.find((s) => s.id === i.serviceId)?.nameAr).join('، ')}
+              onClick={() => onAdd(b.items)}>{b.name}</button>
+            <button type="button" className="bundle-x" aria-label={`حذف باقة ${b.name}`} onClick={() => save(list.filter((x) => x !== b))}>×</button>
+          </span>
+        );
+      })}
+      {savable.length > 0 && <button type="button" className="chip" onClick={() => { saveCurrent().catch((e: Error) => toast.error(e.message)); }}>حفظ البنود كباقة</button>}
+    </div>
+  );
+}
+
 type Props = {
-  title: string; category: string; er: boolean; services: Service[]; contract: Contract | null; unitPrice(s: Service): number;
+  title: string; category: string; er: boolean; patientName: string | null; book: DoctorBook; services: Service[]; contract: Contract | null; unitPrice(s: Service): number;
   draft: DraftLine[]; setDraft(fn: (d: DraftLine[]) => DraftLine[]): void;
   bill: BillFields; setBill(fn: (b: BillFields) => BillFields): void;
   editingNumber: string | null; busy: boolean; onSend(): void; onClear(): void; onCancelEdit(): void;
@@ -62,19 +103,41 @@ export function linePrice(d: DraftLine, services: Service[], unitPrice: (s: Serv
   return !d.open && !d.variable && svc ? unitPrice(svc) : d.price;
 }
 
-export function Bill({ title, category, er, services, contract, unitPrice, draft, setDraft, bill, setBill, editingNumber, busy, onSend, onClear, onCancelEdit }: Props) {
+export function Bill({ title, category, er, patientName, book, services, contract, unitPrice, draft, setDraft, bill, setBill, editingNumber, busy, onSend, onClear, onCancelEdit }: Props) {
   async function add(s: Service) {
     if (s.priceMode === 'open') {
       // Each open-price line has its own price, doctor and note, so lines are never merged
       const got = await askOpenPrice(s);
       if (!got) return;
-      setDraft((d) => [...d, { key: lineKey(), serviceId: s.id, nameAr: s.nameAr, quantity: 1, specialty: s.specialty || null, open: true, minPrice: s.minPrice, maxPrice: s.maxPrice, ...got }]);
+      setDraft((d) => {
+        const line: DraftLine = { key: lineKey(), serviceId: s.id, nameAr: s.nameAr, quantity: 1, specialty: s.specialty || null, open: true, minPrice: s.minPrice, maxPrice: s.maxPrice, ...got };
+        const mate = s.category === 'procedure' ? d.find((x) => x.doctor && isProcedure(x, services) && lineSpecialty(x) === lineSpecialty(line)) : undefined;
+        return [...d, mate ? { ...line, doctor: mate.doctor } : line];
+      });
       return;
     }
-    setDraft((d) => (d.some((x) => x.serviceId === s.id && !x.open)
-      ? d.map((x) => (x.serviceId === s.id && !x.open ? { ...x, quantity: x.quantity + 1 } : x))
-      : [...d, { key: lineKey(), serviceId: s.id, variable: s.priceMode === 'variable', nameAr: s.nameAr, price: unitPrice(s), quantity: 1, specialty: s.specialty || null }]));
+    addFixed(s, 1);
   }
+  /** A new procedure line joins its specialty's group and takes the doctor already chosen for it. */
+  function addFixed(s: Service, quantity: number) {
+    setDraft((d) => {
+      if (d.some((x) => x.serviceId === s.id && !x.open)) return d.map((x) => (x.serviceId === s.id && !x.open ? { ...x, quantity: x.quantity + quantity } : x));
+      const line: DraftLine = { key: lineKey(), serviceId: s.id, variable: s.priceMode === 'variable', nameAr: s.nameAr, price: unitPrice(s), quantity, specialty: s.specialty || null };
+      const mate = s.category === 'procedure' ? d.find((x) => x.doctor && isProcedure(x, services) && lineSpecialty(x) === lineSpecialty(line)) : undefined;
+      return [...d, mate ? { ...line, doctor: mate.doctor } : line];
+    });
+  }
+  function addBundle(items: Array<{ serviceId: number; quantity: number }>) {
+    let skipped = 0;
+    for (const it of items) {
+      const s = services.find((x) => x.id === it.serviceId && x.isActive !== false);
+      if (!s || s.priceMode === 'open') { skipped++; continue; }
+      addFixed(s, it.quantity);
+    }
+    if (skipped) toast.error('بعض خدمات الباقة لم تُضف، راجع البنود');
+  }
+  const setGroupDoctor = (spec: string, key: string) =>
+    setDraft((d) => d.map((x) => (isProcedure(x, services) && lineSpecialty(x) === spec ? { ...x, doctor: key || undefined } : x)));
   const update = (key: string, patch: Partial<DraftLine>) => setDraft((d) => d.map((x) => (x.key === key ? { ...x, ...patch } : x)));
   const remove = (key: string) => setDraft((d) => d.filter((x) => x.key !== key));
 
@@ -103,42 +166,67 @@ export function Bill({ title, category, er, services, contract, unitPrice, draft
   }
   sum.push(['المستحق على المريض', money(sh ? sh.patient : net), 'tot']);
 
+  const row = (d: DraftLine): ReactNode => {
+    const price = linePrice(d, services, unitPrice);
+    return (
+      <div className="draft-item" key={d.key}>
+        <div dir="auto">
+          {d.nameAr}
+          {d.open && <div className="muted">سعر الطبيب: <bdi>{money(d.price)}</bdi> · <span translate="no">{d.priceDoctorName || ''}</span> · {d.priceNote || ''}</div>}
+        </div>
+        <div className="step">
+          <button type="button" aria-label="إنقاص" onClick={() => (d.quantity <= 1 ? remove(d.key) : update(d.key, { quantity: d.quantity - 1 }))}>−</button>
+          <b><bdi>{d.quantity}</bdi></b>
+          <button type="button" aria-label="زيادة" onClick={() => update(d.key, { quantity: d.quantity + 1 })}>+</button>
+        </div>
+        {d.variable
+          ? <input type="number" min="0.01" step="0.01" className="draft-price" aria-label={`قيمة ${d.nameAr}`} defaultValue={d.price}
+            onChange={(e) => { if (Number(e.target.value) > 0) update(d.key, { price: Number(e.target.value) }); }} />
+          : <div><bdi>{money(price * d.quantity)}</bdi></div>}
+        {d.open && (
+          <button className="btn" type="button" onClick={() => {
+            askOpenPrice({ nameAr: d.nameAr, minPrice: d.minPrice, maxPrice: d.maxPrice }, d)
+              .then((got) => { if (got) update(d.key, got); })
+              .catch((e: Error) => toast.error(e.message || 'تعذر تعديل السعر'));
+          }}>تعديل السعر</button>
+        )}
+        <button className="btn" type="button" onClick={() => remove(d.key)}>حذف</button>
+      </div>
+    );
+  };
+  // Procedures are grouped by specialty, one doctor for each group (not in the ER: the ticket has its doctor)
+  const grouped = !er;
+  const plain = grouped ? draft.filter((d) => !isProcedure(d, services)) : draft;
+  const groupMap = new Map<string, DraftLine[]>();
+  if (grouped) for (const d of draft) if (isProcedure(d, services)) groupMap.set(lineSpecialty(d), [...(groupMap.get(lineSpecialty(d)) || []), d]);
+  const groups = [...groupMap.entries()];
+  /** The group's doctor when every line has the same one; '' when none or mixed (then it must be chosen). */
+  const groupDoctor = (lines: DraftLine[]) => (lines.every((l) => l.doctor && l.doctor === lines[0].doctor) ? lines[0].doctor! : '');
+  const missingDoctor = groups.filter(([, lines]) => !groupDoctor(lines)).map(([spec]) => spec);
+  const doctorsText = groups.filter(([, lines]) => groupDoctor(lines)).map(([spec, lines]) => `${spec}: ${doctorName(book, groupDoctor(lines))}`);
+
   return (
     <div className="box-section">
       <div className="panel-title"><span>{title}</span></div>
+      <Bundles category={category} services={services} draft={draft} onAdd={addBundle} />
       <ServicePicker services={services} category={category} onPick={(s) => { add(s).catch((e: Error) => toast.error(e.message || 'تعذر إضافة الخدمة')); }} />
 
       <h3 className="draft-title" id="draftTitle">{editingNumber ? `تعديل بنود ${editingNumber}` : 'بنود الفاتورة'}</h3>
       <div className="draft-list" id="draftList">
         {!draft.length && <div className="muted">أضف خدمة من القائمة أعلاه</div>}
-        {draft.map((d) => {
-          const price = linePrice(d, services, unitPrice);
-          return (
-            <div className="draft-item" key={d.key}>
-              <div dir="auto">
-                {d.nameAr}
-                {d.open && <div className="muted">سعر الطبيب: <bdi>{money(d.price)}</bdi> · <span translate="no">{d.priceDoctorName || ''}</span> · {d.priceNote || ''}</div>}
+        {plain.map(row)}
+        {groups.map(([spec, lines]) => (
+          <div className={`proc-group${groupDoctor(lines) ? '' : ' needs-doctor'}`} key={spec} role="group" aria-label={`إجراءات ${spec}`}>
+            <div className="proc-head">
+              <div>
+                <b>{spec}</b> <span className="muted">· <bdi>{lines.length}</bdi> {lines.length === 1 ? 'إجراء' : 'إجراءات'}</span>
               </div>
-              <div className="step">
-                <button type="button" aria-label="إنقاص" onClick={() => (d.quantity <= 1 ? remove(d.key) : update(d.key, { quantity: d.quantity - 1 }))}>−</button>
-                <b><bdi>{d.quantity}</bdi></b>
-                <button type="button" aria-label="زيادة" onClick={() => update(d.key, { quantity: d.quantity + 1 })}>+</button>
-              </div>
-              {d.variable
-                ? <input type="number" min="0.01" step="0.01" className="draft-price" aria-label={`قيمة ${d.nameAr}`} defaultValue={d.price}
-                  onChange={(e) => { if (Number(e.target.value) > 0) update(d.key, { price: Number(e.target.value) }); }} />
-                : <div><bdi>{money(price * d.quantity)}</bdi></div>}
-              {d.open && (
-                <button className="btn" type="button" onClick={() => {
-                  askOpenPrice({ nameAr: d.nameAr, minPrice: d.minPrice, maxPrice: d.maxPrice }, d)
-                    .then((got) => { if (got) update(d.key, got); })
-                    .catch((e: Error) => toast.error(e.message || 'تعذر تعديل السعر'));
-                }}>تعديل السعر</button>
-              )}
-              <button className="btn" type="button" onClick={() => remove(d.key)}>حذف</button>
+              <DoctorSelect id={`procDoctor-${spec}`} label="الطبيب المنفذ" required book={book} specialty={spec}
+                value={groupDoctor(lines)} onChange={(key) => setGroupDoctor(spec, key)} />
             </div>
-          );
-        })}
+            {lines.map(row)}
+          </div>
+        ))}
       </div>
       <div className="totals"><span>الإجمالي قبل الخصم</span><span><bdi>{money(total)}</bdi></span></div>
       {draft.length > 0 && (
@@ -168,6 +256,14 @@ export function Bill({ title, category, er, services, contract, unitPrice, draft
             </div>
           </details>
           <div className="actions confirm-bar">
+            {draft.length > 0 && (
+              <div className="send-check" aria-live="polite">
+                <div><span className="muted">المريض</span> <b dir="auto" translate="no">{patientName || 'لم يُختر بعد'}</b></div>
+                {doctorsText.length > 0 && <div><span className="muted">الأطباء</span> <span translate="no">{doctorsText.join(' · ')}</span></div>}
+                {missingDoctor.length > 0 && <div className="warn-text">اختر الطبيب المنفذ لـ: {missingDoctor.join('، ')} <kbd>Alt+D</kbd></div>}
+                <div><span className="muted">المستحق على المريض</span> <b><bdi>{money(sh ? sh.patient : net)}</bdi></b></div>
+              </div>
+            )}
             <button className="btn btn-primary" type="button" id="sendBill" disabled={busy} onClick={onSend}>{editingNumber ? 'حفظ وإعادة الإرسال للخزنة' : 'إرسال الفاتورة للخزنة'}</button>
             <button className="btn" type="button" onClick={onClear}>تفريغ البنود</button>
             {editingNumber && <button className="btn" type="button" onClick={onCancelEdit}>إلغاء تعديل الفاتورة</button>}

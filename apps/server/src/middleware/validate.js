@@ -22,9 +22,12 @@ const invoiceItem = z.object({
   unitPrice: optional(money),
   priceDoctor: optional(z.string().regex(/^(user|employee):\d+$/)),
   priceNote: optional(text(300)),
+  // Who performs the line (procedures): a doctor's login account or an HR doctor, and his specialty
   doctorEmployeeId: optional(id),
+  doctorId: optional(id),
+  doctorSpecialty: optional(text(50)),
   doctorWaived: z.boolean().optional()
-});
+}).refine((d) => !(d.doctorId && d.doctorEmployeeId), { message: 'اختر طبيبًا واحدًا لكل بند', path: ['doctorId'] });
 const clearable = (schema) => z.union([z.literal(''), schema]).optional();
 const roles = z.array(z.string().max(40)).max(10);
 
@@ -422,8 +425,9 @@ const schemas = {
   }),
   erTicketUpdate: z.object({
     complaint: optional(text(2000)), manualTicketRef: optional(text(60)), companionName: optional(text(160)),
-    companionPhone: optional(text(40)), companionRelation: optional(text(60))
-  }),
+    companionPhone: optional(text(40)), companionRelation: optional(text(60)),
+    doctorId: optional(id), doctorEmployeeId: optional(id), doctorSpecialty: optional(text(50))
+  }).refine((d) => !(d.doctorId && d.doctorEmployeeId), { message: 'اختر طبيبًا واحدًا فقط', path: ['doctorId'] }),
   erTicket: z.object({
     patientId: id,
     complaint: text(2000),
@@ -434,8 +438,11 @@ const schemas = {
     companionName: optional(text(160)),
     companionPhone: optional(text(40)),
     companionRelation: optional(text(60)),
+    doctorId: optional(id),
+    doctorEmployeeId: optional(id),
+    doctorSpecialty: optional(text(50)),
     vitals: z.record(z.string(), z.union([z.string().max(50), z.number()])).default({})
-  }),
+  }).refine((d) => !(d.doctorId && d.doctorEmployeeId), { message: 'اختر طبيبًا واحدًا فقط', path: ['doctorId'] }),
   erTriage: z.object({
     triageLevel: z.coerce.number().int().min(1).max(5),
     vitals: z.record(z.string(), z.union([z.string().max(50), z.number()])).default({}),

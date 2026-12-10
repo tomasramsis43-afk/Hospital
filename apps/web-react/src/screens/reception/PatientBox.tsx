@@ -10,10 +10,10 @@ type ContractRow = Contract & { active: boolean; startDate: string; endDate: str
 type Props = {
   patient: Patient | null; contract: Contract | null; tags: Tag[]; lastText: string | null;
   newOpen: boolean; setNewOpen(v: boolean): void;
-  onPick(p: Patient): Promise<void>; onClear(): void; onEdit(): Promise<void>; onRepeat(): Promise<void>; onContract(c: Contract | null): Promise<void>;
+  onPick(p: Patient): Promise<void>; onScan(p: Patient): Promise<void>; onClear(): void; onEdit(): Promise<void>; onRepeat(): Promise<void>; onContract(c: Contract | null): Promise<void>;
 };
 
-export function PatientBox({ patient, contract, tags, lastText, newOpen, setNewOpen, onPick, onClear, onEdit, onRepeat, onContract }: Props) {
+export function PatientBox({ patient, contract, tags, lastText, newOpen, setNewOpen, onPick, onScan, onClear, onEdit, onRepeat, onContract }: Props) {
   const [q, setQ] = useState('');
   const [hits, setHits] = useState<Patient[] | null>(null);
   const searched = useRef('');
@@ -84,7 +84,7 @@ export function PatientBox({ patient, contract, tags, lastText, newOpen, setNewO
         <div className="field">
           <label htmlFor="searchQ">المريض <kbd>F2</kbd></label>
           <input
-            id="searchQ" type="search" autoComplete="off" placeholder="الاسم أو الهاتف أو الرقم الطبي" value={q}
+            id="searchQ" type="search" autoComplete="off" placeholder="الاسم أو الهاتف أو الرقم الطبي أو امسح الباركود" value={q}
             onChange={(e) => {
               const v = e.target.value;
               setQ(v);
@@ -94,6 +94,19 @@ export function PatientBox({ patient, contract, tags, lastText, newOpen, setNewO
             onKeyDown={(e) => {
               if (e.key !== 'Enter') return;
               e.preventDefault();
+              // A barcode scanner types the medical number and Enter: open that file straight away
+              const code = q.trim().toUpperCase();
+              if (/^MRN\d{4,}$/.test(code)) {
+                clearTimeout(timer.current);
+                act.run(async () => {
+                  const rows = await api<Patient[]>(`/patients?q=${encodeURIComponent(code)}`);
+                  const hit = rows.find((r) => String(r.mrn || '').toUpperCase() === code);
+                  if (!hit) throw new Error(`لا يوجد ملف بالرقم ${code}`);
+                  setHits(null); setQ('');
+                  await onScan(hit);
+                });
+                return;
+              }
               if (q.trim() !== searched.current) { clearTimeout(timer.current); act.run(() => search(q)); return; }
               if (hits?.length) choose(hits[0]);
             }}

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useAction } from '../../lib/hooks';
 import { ExportButtons } from '../../components/ExportButtons';
 import { api, ask, formDialog, newKey, print, reasonField, toast } from '../../lib/legacy';
@@ -16,18 +17,60 @@ function Act({ label, primary, title, onRun }: { label: string; primary?: boolea
 
 const Empty = ({ text }: { text: string }) => <div className="muted">{text}</div>;
 
+const minutesSince = (iso: string) => Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+const waitText = (m: number) => (m < 60 ? `${m} د` : `${Math.floor(m / 60)} س ${m % 60} د`);
+
+/** Waiting patients by doctor: how many wait for each and the longest wait, to spread the load. */
+function ByDoctor({ visits }: { visits: OpenVisit[] }) {
+  const groups = new Map<string, { name: string; person: boolean; specialty: string; waiting: OpenVisit[]; inside: number }>();
+  for (const v of visits) {
+    const key = v.doctorName ? `${v.doctorName}|${v.specialty || ''}` : `—|${v.specialty || ''}`;
+    // Department queues (procedures, lab...) have no visit doctor: they show under the department's name
+    const g = groups.get(key) || { name: v.doctorName || v.specialty || 'بدون طبيب محدد', person: Boolean(v.doctorName), specialty: v.doctorName ? v.specialty || '' : '', waiting: [], inside: 0 };
+    if (v.queueStatus === 'waiting') g.waiting.push(v); else g.inside++;
+    groups.set(key, g);
+  }
+  const rows = [...groups.values()].map((g) => ({ ...g, longest: g.waiting.length ? Math.max(...g.waiting.map((v) => minutesSince(v.openedAt))) : 0 }))
+    .sort((a, b) => b.waiting.length - a.waiting.length || b.longest - a.longest);
+  if (!rows.length) return <Empty text="لا يوجد مرضى في الانتظار" />;
+  return (
+    <div className="bydoc">
+      {rows.map((g) => (
+        <div className={`bydoc-row${g.longest >= 45 ? ' late' : ''}`} key={`${g.name}|${g.specialty}`}>
+          <div className="qmeta">
+            <b translate={g.person ? 'no' : undefined}>{g.name}</b>
+            <div className="muted">{[g.specialty, g.inside ? `${g.inside} داخل العيادة` : ''].filter(Boolean).join(' · ')}</div>
+          </div>
+          <div className="bydoc-num">
+            <b><bdi>{g.waiting.length}</bdi></b> <span className="muted">ينتظر</span>
+            {g.waiting.length > 0 && <div className="muted">أطول انتظار <bdi>{waitText(g.longest)}</bdi></div>}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function Queue({ visits, reload }: { visits: OpenVisit[] | undefined; reload(): Promise<void> }) {
   const cols: Array<[string, string]> = [['waiting', 'ينتظر'], ['called', 'في العيادة'], ['in_service', 'قيد الخدمة']];
+  const [view, setView] = useState<'status' | 'doctor'>(() => (localStorage.getItem('hms.reception.queueView') === 'doctor' ? 'doctor' : 'status'));
+  const pick = (v: 'status' | 'doctor') => { setView(v); localStorage.setItem('hms.reception.queueView', v); };
   return (
     <>
       <div className="pane-tools">
+        <div className="segmented small" role="group" aria-label="عرض الانتظار">
+          <button type="button" aria-pressed={view === 'status'} onClick={() => pick('status')}>حسب الحالة</button>
+          <button type="button" aria-pressed={view === 'doctor'} onClick={() => pick('doctor')}>حسب الطبيب</button>
+        </div>
         <ExportButtons title="طابور العيادات" rows={visits} columns={[
           { label: 'الدور', type: 'number', value: (v) => v.queueNumber }, { label: 'المريض', value: (v) => v.patientName }, { label: 'التخصص', value: (v) => v.specialty },
+          { label: 'الطبيب', value: (v) => v.doctorName || '' },
           { label: 'الحالة', tr: true, value: (v) => cols.find(([k]) => k === v.queueStatus)?.[1] || v.queueStatus }, { label: 'وقت الفتح', value: (v) => stamp(v.openedAt) }
         ]} />
         <Act label="تحديث" onRun={reload} />
       </div>
-      <div className="qboard">
+      {view === 'doctor' && visits && <ByDoctor visits={visits} />}
+      <div className="qboard" hidden={view === 'doctor'}>
         {!visits ? <Empty text="—" /> : cols.map(([key, label]) => {
           const rows = visits.filter((v) => v.queueStatus === key);
           return (
@@ -39,7 +82,7 @@ function Queue({ visits, reload }: { visits: OpenVisit[] | undefined; reload(): 
                   <span className="qavatar" aria-hidden="true">{String(v.patientName || '?').trim().charAt(0) || '?'}</span>
                   <div className="qmeta">
                     <b dir="auto" translate="no">{v.patientName || ''}</b>
-                    <div className="muted">{v.specialty || ''}{v.queueNumber ? <> · دور <bdi>{v.queueNumber}</bdi></> : null}</div>
+                    <div className="muted">{v.specialty || ''}{v.doctorName ? <> · <span translate="no">{v.doctorName}</span></> : null}{v.queueNumber ? <> · دور <bdi>{v.queueNumber}</bdi></> : null}{key === 'waiting' ? <> · <bdi>{waitText(minutesSince(v.openedAt))}</bdi></> : null}</div>
                   </div>
                 </div>
               ))}
@@ -56,10 +99,11 @@ function apptParts(iso: string) {
   return { date: d.toLocaleDateString('en-CA'), time: d.toTimeString().slice(0, 5) };
 }
 
-export function printQueueTicket(r: { patientName?: string; patientMrn?: string; specialty?: string; doctorName?: string; queueNumber?: unknown; visitNumber?: unknown }) {
+export function printQueueTicket(r: { patientName?: string; patientMrn?: string; specialty?: string; doctorName?: string; queueNumber?: unknown; visitNumber?: unknown; room?: string | null; hours?: string | null }) {
   print('printSlip', {
     title: 'تذكرة دور', big: r.queueNumber,
-    rows: [['المريض', r.patientName], ['الرقم الطبي', r.patientMrn], ['العيادة', r.specialty], ['الطبيب', r.doctorName], ['رقم الزيارة', r.visitNumber]],
+    rows: [['المريض', r.patientName], ['الرقم الطبي', r.patientMrn], ['العيادة', r.specialty], ['الطبيب', r.doctorName],
+      ...(r.room ? [['الغرفة', r.room]] : []), ...(r.hours ? [['مواعيد العيادة', r.hours]] : []), ['رقم الزيارة', r.visitNumber]],
     note: 'انتظر النداء على رقمك'
   });
 }
@@ -248,7 +292,29 @@ function OnlineList({ list, reload, onAccepted }: { list: Online[] | undefined; 
   );
 }
 
+export type DaySummary = { patients: number; newPatients: number; invoices: number; mine: number; billed: string | number; returned: number; waitingCashier: number; collected: string | number };
+
+/** Today at a glance for the desk; returned invoices open the cashier pane. */
+function Today({ data, onReturned }: { data: DaySummary | null | undefined; onReturned(): void }) {
+  if (!data) return null;
+  const cells: Array<[string, string, string?]> = [
+    ['مرضى اليوم', String(data.patients)], ['ملفات جديدة', String(data.newPatients)],
+    ['فواتير اليوم', `${data.invoices} (منك ${data.mine})`], ['تنتظر الخزنة', String(data.waitingCashier)],
+    ['مرتجعة', String(data.returned), data.returned ? 'warn' : ''], ['المحصّل', money(data.collected)]
+  ];
+  return (
+    <div className="today-strip" aria-label="ملخص اليوم">
+      {cells.map(([k, v, cls]) => (
+        k === 'مرتجعة' && data.returned
+          ? <button type="button" key={k} className={`today-cell ${cls}`} onClick={onReturned}><span className="muted">{k}</span><b><bdi>{v}</bdi></b></button>
+          : <div key={k} className={`today-cell ${cls || ''}`}><span className="muted">{k}</span><b><bdi>{v}</bdi></b></div>
+      ))}
+    </div>
+  );
+}
+
 type SideProps = {
+  today?: DaySummary | null;
   pane: Pane; setPane(p: Pane): void;
   visits: OpenVisit[] | undefined; reloadQueue(): Promise<void>;
   appts: Appointment[] | undefined; apptDate: string; setApptDate(d: string): void; reloadAppts(): Promise<void>;
@@ -267,6 +333,7 @@ export function Side(p: SideProps) {
   ];
   return (
     <aside className="panel side" aria-label="متابعة اليوم">
+      <Today data={p.today} onReturned={() => p.setPane('inv')} />
       <div className="segmented" role="tablist">
         {tabs.map(([key, label, n]) => (
           <button key={key} type="button" role="tab" aria-selected={p.pane === key} onClick={() => p.setPane(key)}>{label}{count(n)}</button>

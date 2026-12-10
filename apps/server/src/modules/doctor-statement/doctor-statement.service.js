@@ -73,7 +73,10 @@ async function syncInvoiceLines(client, invoiceId, user = null) {
             LEAST(b.base, CASE WHEN p.t = 'percent' THEN round(b.base * p.v / 100, 2) ELSE round(p.v * ii.quantity, 2) END) AS share
        FROM invoice_items ii
        JOIN invoices inv ON inv.id = ii.invoice_id
-      CROSS JOIN LATERAL (SELECT COALESCE(ii.doctor_employee_id, $2::int) AS employee_id) d
+      CROSS JOIN LATERAL (SELECT CASE
+        WHEN ii.doctor_user_id IS NOT NULL
+          THEN (SELECT e.id FROM employees e WHERE e.user_id = ii.doctor_user_id AND e.is_doctor LIMIT 1)
+        ELSE COALESCE(ii.doctor_employee_id, $2::int) END AS employee_id) d
        JOIN employees doc ON doc.id = d.employee_id AND doc.is_doctor
       CROSS JOIN LATERAL (SELECT GREATEST(0, round(ii.amount * ii.quantity * (100 - COALESCE(inv.discount_percent, 0)) / 100, 2)
                             - COALESCE(ii.external_cost, 0)) AS base) b

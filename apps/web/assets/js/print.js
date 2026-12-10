@@ -439,7 +439,7 @@ ${slip ? '' : '<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+San
       const line = Number(it.lineTotal ?? it.line_total ?? (Number(it.amount) * qty));
       // Under a contract with department rates, each line shows the company % it was billed with
       const rate = mixedRates && it.coveragePercent != null ? `تحمل الشركة ${Number(it.coveragePercent)}%` : '';
-      const sub = [it.code, it.doctorName, rate].filter(Boolean).map(esc).join(' · ');
+      const sub = [it.code, it.doctorName, it.doctorSpecialty, rate].filter(Boolean).map(esc).join(' · ');
       return `<tr>
         <td class="num-c">${i + 1}</td>
         <td><div class="it">${esc(it.description || it.name || '')}</div>${sub ? `<div class="it-sub"><bdi>${sub}</bdi></div>` : ''}</td>

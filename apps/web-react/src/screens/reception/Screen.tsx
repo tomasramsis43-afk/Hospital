@@ -1,20 +1,38 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAction, useLive, useLoad } from '../../lib/hooks';
-import { api, editPatient, newKey, toast, type ApiError } from '../../lib/legacy';
+import { api, ask, editPatient, newKey, toast, type ApiError } from '../../lib/legacy';
 import { Bill, EMPTY_BILL, lineKey, type BillFields } from './Bill';
 import { ClinicForm, type ClinicHandle } from './ClinicForm';
+import { doctorBody, doctorName, focusMissingDoctor, useDoctorBook } from './Doctors';
 import { ErCases, ErForm } from './Er';
 import { PatientBox, dueTag, type Tag } from './PatientBox';
-import { Side, type Pane } from './Side';
+import { Side, printQueueTicket, type DaySummary, type Pane } from './Side';
 import {
-  OTHER_TITLES, UNPAID, contractPctText, daysAgo, money, todayLocal,
+  OTHER_TITLES, UNPAID, contractPctText, daysAgo, isProcedure, itemDoctorKey, lineSpecialty, money, todayLocal,
   type Appointment, type Contract, type DraftLine, type Invoice, type OpenVisit, type Patient, type Service, type Tab
 } from './shared';
 
 type PatientState = { p: Patient; contract: Contract | null; prices: Record<number, number>; due: number; last: Invoice | null };
 type Online = { id: number; fullName: string; phone?: string; specialty?: string };
 
-const TABS: Array<[Tab, string, string?]> = [['clinic', 'عيادات خارجية', 'F3'], ['lab', 'معمل'], ['radiology', 'أشعة'], ['procedure', 'إجراءات'], ['emergency', 'طوارئ', 'F1']];
+const TABS: Array<[Tab, string, string]> = [['clinic', 'عيادات خارجية', 'F3'], ['lab', 'معمل', 'Alt+2'], ['radiology', 'أشعة', 'Alt+3'], ['procedure', 'إجراءات', 'Alt+4'], ['emergency', 'طوارئ', 'F1']];
+
+/** A short soft tone for an invoice returned by the cashier. */
+function chime() {
+  try {
+    const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const ctx = new Ctx();
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.frequency.value = 880;
+    g.gain.setValueAtTime(0.0001, ctx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.15, ctx.currentTime + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.5);
+    o.connect(g).connect(ctx.destination);
+    o.start(); o.stop(ctx.currentTime + 0.5);
+    o.onended = () => { void ctx.close(); };
+  } catch { /* no audio on this workstation */ }
+}
 const FALLBACK_SPECIALTIES = ['عام', 'باطنة', 'أطفال', 'جراحة', 'عظام', 'نساء وتوليد', 'جلدية'];
 
 function useInterval(fn: () => void, ms: number) {
@@ -41,6 +59,8 @@ export function Screen() {
   const online = useLoad(() => api<Online[]>('/appointments/online?status=pending').catch(() => []));
   const specMaster = useLoad(() => api<string[]>('/specialties').catch(() => []));
   const specialties = specMaster.data?.length ? specMaster.data : FALLBACK_SPECIALTIES;
+  const book = useDoctorBook();
+  const today = useLoad(() => api<DaySummary>('/invoices/today-summary').catch(() => null));
 
   const [pane, setPane] = useState<Pane>('queue');
   const [tab, setTab] = useState<Tab>('clinic');
@@ -56,9 +76,9 @@ export function Screen() {
   const bills = useAction();
 
   useLive('queue', () => { void visits.reload(); });
-  useLive(['billing', 'er'], () => { void invoices.reload(); });
+  useLive(['billing', 'er'], () => { void invoices.reload(); void today.reload(); });
   useLive('appointments', () => { void appts.reload(); });
-  useInterval(() => { void invoices.reload(); void visits.reload(); }, 12000);
+  useInterval(() => { void invoices.reload(); void visits.reload(); void today.reload(); }, 12000);
 
   const svcList = services.data || [];
   const prices = ps?.prices || {};
@@ -106,11 +126,18 @@ export function Screen() {
     if ((visits.data || []).some((v) => v.patientId === p.id)) tags.push({ cls: 'ok', text: 'زيارة مفتوحة اليوم' });
     if ((appts.data || []).some((a) => a.patientId === p.id && a.status === 'booked')) tags.push({ cls: 'wr', text: 'عنده موعد محجوز اليوم' });
     if (ps.contract) tags.push({ cls: 'ok', text: `تأمين ${ps.contract.companyName || ''} · ${contractPctText(ps.contract)}` });
+    const end = ps.contract?.endDate ? Math.ceil((new Date(String(ps.contract.endDate).slice(0, 10)).getTime() - new Date(todayLocal()).getTime()) / 86400000) : null;
+    if (end != null && end <= 7) tags.push({ cls: 'wr', text: end <= 0 ? 'التعاقد ينتهي اليوم' : `التعاقد ينتهي خلال ${end} يوم` });
+    if (p.bloodType) tags.push({ cls: 'info', text: 'فصيلة الدم:', value: String(p.bloodType) });
+    const openEr = (visits.data || []).find((v) => v.patientId === p.id && v.specialty === 'طوارئ');
+    if (openEr) tags.push({ cls: 'er', text: 'حالة طوارئ مفتوحة' });
     const due = dueTag(ps.due);
     if (due) tags.push(due);
   }
   const last = ps?.last;
-  const lastText = last ? [last.specialty || '—', last.doctorName, daysAgo(last.createdAt)].filter(Boolean).join(' · ') : null;
+  // Last visit: specialty, its doctor (or the doctors who performed its procedures) and how long ago
+  const lastDoctors = last ? [...new Set([last.doctorName, ...(last.items || []).map((i) => i.doctorName)].filter(Boolean))] : [];
+  const lastText = last ? [last.specialty || '—', lastDoctors.join('، '), daysAgo(last.createdAt)].filter(Boolean).join(' · ') : null;
 
   async function repeatLastVisit() {
     if (!last) return;
@@ -123,7 +150,7 @@ export function Screen() {
     }
     const fixed = lines.filter((l) => l.svc.priceMode !== 'open');
     if (!fixed.length) throw new Error('خدمات آخر زيارة تحتاج إضافة يدوية');
-    setDraft(fixed.map(({ item, svc }) => ({ key: lineKey(), serviceId: svc.id, variable: svc.priceMode === 'variable', nameAr: svc.nameAr, price: unitPrice(svc), quantity: Number(item.quantity), specialty: svc.specialty || null })));
+    setDraft(fixed.map(({ item, svc }) => ({ key: lineKey(), serviceId: svc.id, variable: svc.priceMode === 'variable', nameAr: svc.nameAr, price: unitPrice(svc), quantity: Number(item.quantity), specialty: item.doctorSpecialty || svc.specialty || null, doctor: itemDoctorKey(item) })));
     const kind = fixed[0].svc.category || '';
     setTab(OTHER_TITLES[kind] ? (kind as Tab) : 'procedure');
     if (fixed.length < (last.items || []).length) toast.error('بعض الخدمات لم تُنسخ، راجع البنود');
@@ -139,10 +166,10 @@ export function Screen() {
     const lines: DraftLine[] = (full.items || []).map((it) => {
       const svc = svcList.find((s) => s.id === it.serviceId);
       if (it.priceSource === 'doctor') {
-        return { key: lineKey(), serviceId: it.serviceId, nameAr: it.description, quantity: Number(it.quantity), specialty: svc?.specialty || null, open: true,
+        return { key: lineKey(), serviceId: it.serviceId, nameAr: it.description, quantity: Number(it.quantity), specialty: it.doctorSpecialty || svc?.specialty || null, open: true, doctor: itemDoctorKey(it),
           minPrice: svc?.minPrice, maxPrice: svc?.maxPrice, price: Number(it.amount), priceDoctor: it.priceDoctorKey, priceDoctorName: it.priceDoctorName, priceNote: it.priceNote };
       }
-      return { key: lineKey(), serviceId: it.serviceId, doctorWaived: Boolean(it.doctorWaived), variable: svc?.priceMode === 'variable', nameAr: it.description, price: Number(it.amount), quantity: Number(it.quantity), specialty: svc?.specialty || null };
+      return { key: lineKey(), serviceId: it.serviceId, doctorWaived: Boolean(it.doctorWaived), variable: svc?.priceMode === 'variable', nameAr: it.description, price: Number(it.amount), quantity: Number(it.quantity), specialty: it.doctorSpecialty || svc?.specialty || null, doctor: itemDoctorKey(it) };
     });
     if (lines.some((d) => !d.serviceId)) throw new Error('هذه الفاتورة قديمة ولا تحتوي على رموز الخدمات، اطلب إلغاءها وأنشئ فاتورة جديدة');
     setEditing(full);
@@ -164,14 +191,21 @@ export function Screen() {
     if (!p) throw new Error('اختر مريضاً أولاً');
     if (!draft.length) throw new Error('أضف خدمة واحدة على الأقل');
     if (!svcList.length) throw new Error('لا توجد خدمات في النظام');
+    // Every procedure needs the doctor who performs it, one per specialty
+    const noDoctor = [...new Set(draft.filter((d) => isProcedure(d, svcList) && !d.doctor).map(lineSpecialty))];
+    if (noDoctor.length) {
+      setTimeout(focusMissingDoctor, 0);
+      throw new Error(`اختر الطبيب المنفذ لإجراءات: ${noDoctor.join('، ')}`);
+    }
+    const proc = (d: DraftLine) => (isProcedure(d, svcList) ? doctorBody(d.doctor, lineSpecialty(d)) : {});
     const percent = Number(bill.discount || 0);
     const payload: Record<string, unknown> = {
       patientId: p.id,
       specialty: draft.find((d) => d.specialty)?.specialty || 'عام',
       contractId: ps?.contract?.id ?? null,
       items: draft.map((d) => (d.open
-        ? { serviceId: d.serviceId, quantity: d.quantity, unitPrice: String(d.price), priceDoctor: d.priceDoctor, priceNote: d.priceNote }
-        : { serviceId: d.serviceId, quantity: d.quantity, doctorWaived: Boolean(d.doctorWaived), ...(d.variable ? { unitPrice: String(d.price) } : {}) }))
+        ? { serviceId: d.serviceId, quantity: d.quantity, unitPrice: String(d.price), priceDoctor: d.priceDoctor, priceNote: d.priceNote, ...proc(d) }
+        : { serviceId: d.serviceId, quantity: d.quantity, doctorWaived: Boolean(d.doctorWaived), ...(d.variable ? { unitPrice: String(d.price) } : {}), ...proc(d) }))
     };
     // A supervisor can approve a discount above the limit and/or a doctor price outside the allowed range
     const approver = bill.approver.trim();
@@ -199,7 +233,8 @@ export function Screen() {
     if (!inv?.id) throw new Error('الخادم لم يُرجع فاتورة');
     setDraft([]);
     setBill(EMPTY_BILL);
-    toast.success(`تم إرسال ${inv.invoiceNumber} للخزنة · الحالة: ${inv.status || 'sent'} · ${money(inv.total)}`);
+    const who = [...new Set(draft.filter((d) => d.doctor).map((d) => doctorName(book, d.doctor)))].filter(Boolean);
+    toast.success(`تم إرسال ${inv.invoiceNumber} للخزنة · ${money(inv.total)}${who.length ? ` · ${who.join('، ')}` : ''}`);
     await Promise.all([invoices.reload(), loadHistory(p)]);
   }
 
@@ -213,6 +248,15 @@ export function Screen() {
       else if (e.key === 'F3') { e.preventDefault(); setTab('clinic'); focus('visitDoctor'); }
       else if (e.key === 'F2') { e.preventDefault(); focus('searchQ'); }
       else if (e.key === 'F4') { e.preventDefault(); setNewOpen(true); focus('npName'); }
+      else if (e.altKey && !e.ctrlKey && /^Digit[1-5]$/.test(e.code)) {
+        e.preventDefault();
+        const next = TABS[Number(e.code.slice(5)) - 1][0];
+        setTab(next);
+        focus(next === 'clinic' ? 'visitDoctor' : next === 'emergency' ? 'erComplaint' : 'svcFilter');
+      } else if (e.altKey && !e.ctrlKey && e.code === 'KeyD') {
+        e.preventDefault();
+        if (!focusMissingDoctor()) toast.info('لا توجد قائمة طبيب في هذه الشاشة');
+      }
       else if (e.key === 'Enter' && e.ctrlKey) {
         e.preventDefault();
         if (tab === 'clinic') (document.getElementById('consultForm') as HTMLFormElement | null)?.requestSubmit();
@@ -243,10 +287,38 @@ export function Screen() {
   });
 
   const returned = (invoices.data || []).filter((i) => i.status === 'returned').length;
+  // A newly returned invoice: tone, toast and a count in the tab title, so it is not missed
+  const seenReturned = useRef<number | null>(null);
+  useEffect(() => {
+    if (!invoices.data) return;
+    if (seenReturned.current != null && returned > seenReturned.current) {
+      chime();
+      toast.warning(`رجعت فاتورة من الخزنة (${returned} تحتاج تعديلاً)`);
+    }
+    seenReturned.current = returned;
+    const base = document.title.replace(/^\(\d+\)\s*/, '');
+    document.title = returned ? `(${returned}) ${base}` : base;
+  }, [invoices.data, returned]);
+
+  /** Barcode on the patient card or the booking message: select the patient and offer today's check-in. */
+  async function scanned(p: Patient) {
+    await selectPatient(p);
+    const booked = (await api<Appointment[]>(`/appointments?date=${encodeURIComponent(todayLocal())}`).catch(() => []))
+      .find((a) => a.patientId === p.id && a.status === 'booked');
+    if (!booked) return;
+    const ok = await ask({ title: 'تسجيل وصول', saveLabel: 'تسجيل الوصول وطباعة الدور', fields: [],
+      message: `${p.fullName} له موعد اليوم ${booked.specialty || ''}${booked.doctorName ? ` مع ${booked.doctorName}` : ''}. تسجيل وصوله الآن؟` });
+    if (!ok) return;
+    const res = await api<{ visitNumber?: string; queueNumber?: number }>(`/appointments/${booked.id}/check-in`, {});
+    toast.success(`تم الوصول · دور ${res.queueNumber || ''}`);
+    printQueueTicket({ ...booked, ...res });
+    await Promise.all([appts.reload(), visits.reload()]);
+  }
   const er = tab === 'emergency';
   const billPane = (
     <Bill
       title={er ? 'خدمات الطوارئ' : OTHER_TITLES[tab] || ''} category={er ? 'all' : tab} er={er}
+      patientName={ps?.p.fullName || null} book={book}
       services={svcList} contract={ps?.contract || null} unitPrice={unitPrice}
       draft={draft} setDraft={setDraft} bill={bill} setBill={setBill}
       editingNumber={editing?.invoiceNumber || null} busy={bills.busy}
@@ -270,7 +342,7 @@ export function Screen() {
           <PatientBox
             patient={ps?.p || null} contract={ps?.contract || null} tags={tags} lastText={lastText}
             newOpen={newOpen} setNewOpen={setNewOpen}
-            onPick={selectPatient} onClear={() => { void selectPatient(null); }}
+            onPick={selectPatient} onScan={scanned} onClear={() => { void selectPatient(null); }}
             onEdit={async () => {
               const p = ps?.p;
               if (!p) throw new Error('اختر المريض أولاً');
@@ -297,7 +369,7 @@ export function Screen() {
             onSent={async () => { await selectPatient(null); await invoices.reload(); }}
             onBooked={appts.reload}
           />
-          <ErForm active={er} patient={ps?.p || null} draft={draft} services={svcList}
+          <ErForm active={er} patient={ps?.p || null} draft={draft} services={svcList} book={book}
             onDone={async ({ failedTicketId }) => {
               if (failedTicketId) setErOpen((s) => new Set(s).add(failedTicketId));
               setDraft([]);
@@ -308,9 +380,10 @@ export function Screen() {
             {billPane}
           </ErForm>
           {OTHER_TITLES[tab] && billPane}
-          {er && <ErCases services={svcList} version={erVersion} open={erOpen} setOpen={setErOpen} onSent={invoices.reload} />}
+          {er && <ErCases book={book} services={svcList} version={erVersion} open={erOpen} setOpen={setErOpen} onSent={invoices.reload} />}
         </section>
         <Side
+          today={today.data}
           pane={pane} setPane={setPane}
           visits={visits.data} reloadQueue={visits.reload}
           appts={appts.data} apptDate={apptDate} setApptDate={setApptDate} reloadAppts={appts.reload}
