@@ -145,6 +145,7 @@
 
   /** Resolves true or false. Replaces window.confirm. */
   async function confirm({ title, message, confirmLabel = 'تأكيد' }) {
+    window.sound?.play('confirm');
     return !!(await ask({ title, message, fields: [], saveLabel: confirmLabel }));
   }
 

@@ -4,6 +4,7 @@
  *   toast.success('تم الحفظ');
  *   toast.error(err.message);
  *   toast.info('جاري المعالجة...');
+ *   toast.success('تم', { silent: true });   // no sound (sound.js)
  */
 (function () {
   const ICONS = {
@@ -44,6 +45,7 @@
     item.querySelector('.toast-close').addEventListener('click', close);
     root.appendChild(item);
     requestAnimationFrame(() => item.classList.add('toast-in'));
+    if (!opts.silent) window.sound?.play(type);
     if (duration > 0) setTimeout(close, duration);
     return { close };
   }

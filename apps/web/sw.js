@@ -4,7 +4,7 @@
  * network is down. API calls are never cached or answered from here: patient data stays on
  * the server, and the offline queue in offline.js decides what may be sent later.
  */
-const CACHE = 'hospital-shell-v2';
+const CACHE = 'hospital-shell-v3';
 const CORE = [
   '/screens/login/',
   '/screens/home/',
@@ -22,6 +22,7 @@ const CORE = [
   '/assets/js/nav.js',
   '/assets/js/theme.js',
   '/assets/js/ui.js',
+  '/assets/js/sound.js',
   '/assets/js/toast.js',
   '/assets/js/live.js',
   '/assets/js/format.js',

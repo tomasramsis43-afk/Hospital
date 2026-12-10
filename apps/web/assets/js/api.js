@@ -38,6 +38,7 @@ async function api(path, body, options = {}) {
   if (options.idempotencyKey) headers['Idempotency-Key'] = options.idempotencyKey;
   if (options.ifMatch != null) headers['If-Match'] = String(options.ifMatch);
   const method = options.method || (body !== undefined && body !== null ? 'POST' : 'GET');
+  if (method !== 'GET' && window.sound) window.sound.noteWrite();
   let res;
   try {
     res = await fetch(`/api${path}`, {

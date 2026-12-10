@@ -14,10 +14,16 @@ window.live = (() => {
   let retryTimer = null;
   let connected = false;
 
-  const run = (topic) => {
+  const loud = new Set();
+  // fresh = a change signal from the server (plays the alert sound); reconnects and tab returns re-load quietly.
+  const run = (topic, fresh = false) => {
+    if (!handlers.has(topic)) return;
+    if (fresh) loud.add(topic);
     clearTimeout(timers.get(topic));
     timers.set(topic, setTimeout(() => {
+      const ring = loud.delete(topic) && (handlers.get(topic)?.size || 0) > 0;
       for (const fn of handlers.get(topic) || []) { try { fn(); } catch (e) { console.error(e); } }
+      if (ring) window.sound?.alert();
     }, 400));
   };
   const runAll = () => handlers.forEach((_, topic) => run(topic));
@@ -34,7 +40,7 @@ window.live = (() => {
       else if (line.startsWith('data:')) data += line.slice(5).trim();
     }
     if (event !== 'change' || !data) return;
-    try { run(JSON.parse(data).topic); } catch (_) { /* malformed line */ }
+    try { run(JSON.parse(data).topic, true); } catch (_) { /* malformed line */ }
   };
 
   async function connect() {
