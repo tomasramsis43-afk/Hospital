@@ -26,6 +26,7 @@ const finance = require('../../src/modules/ledger/finance.service');
 const contracts = require('../../src/modules/contracts/contracts.service');
 const pharmacy = require('../../src/modules/pharmacy/pharmacy.service');
 const hr = require('../../src/modules/hr/hr.service');
+const deposits = require('../../src/modules/billing/deposits.service');
 const suppliers = require('../../src/modules/suppliers/suppliers.service');
 const { hasPermission } = require('../../../../packages/shared/roles');
 const { freeTreasury } = require('../helpers/drawers');
@@ -120,16 +121,22 @@ test('S01 cash patient pays 1000: invoice, receipt, drawer, revenue and journal 
 });
 
 // ------------------------------------------------------------------ scenario 2
-test('S02 [F-REV-07] patient advance of 500 then a service of 800: no advance/deposit facility exists', async () => {
-  // A payment is always against an approved invoice and may not exceed what is due, so an advance
-  // cannot be taken before the service. The router has no patient-deposit endpoint at all.
-  const fs = require('fs'); const path = require('path');
-  const dir = path.join(__dirname, '../../src/routes');
-  const all = fs.readdirSync(dir).map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n');
-  const hasAdvance = /patients?\/[^'`]*(advance|deposit|on-account|wallet|credit)|advance-payments?|patient-deposits?/i.test(all);
-  const { rows } = await pool.query(
-    "SELECT 1 FROM chart_of_accounts WHERE account_type = 'liability' AND (name_ar LIKE '%مقدم%' OR name_ar LIKE '%دفعات%' OR name_en ILIKE '%advance%' OR name_en ILIKE '%deposit%')");
-  assert.ok(hasAdvance && rows.length > 0, `patient advance facility: route=${hasAdvance}, liability account=${rows.length > 0}`);
+test('S02 [F-REV-07] patient advance of 500 then a service of 800: advance, application and cash agree', async () => {
+  const shift = await openTreasury(U.cashier, '0');
+  const patientId = await mkPatient();
+  const before = await glSnapshot(['1100', '1300', '2460', '4100']);
+  await deposits.collectDeposit(patientId, { amount: '500', method: 'cash', bookReceiptNumber: uniq('BK') }, U.cashier);
+  assert.deepStrictEqual(delta(await glSnapshot(['1100', '1300', '2460', '4100']), before), { 1100: 500, 1300: 0, 2460: -500, 4100: 0 });
+  const serviceId = await mkService(800);
+  const created = await billing.createInvoice({ patientId, specialty: 'تدقيق', items: [{ serviceId, quantity: 1 }] }, U.reception);
+  const inv = await billing.approve(created.id, U.cashier);
+  await billing.pay(inv.id, { amount: '500', method: 'deposit' }, U.cashier);
+  await billing.pay(inv.id, { amount: '300', method: 'cash', bookReceiptNumber: uniq('BK') }, U.cashier);
+  // 800 cash in the drawer, 800 revenue, nothing owed either way.
+  assert.deepStrictEqual(delta(await glSnapshot(['1100', '1300', '2460', '4100']), before), { 1100: 800, 1300: 0, 2460: 0, 4100: -800 });
+  const { rows: [{ expected }] } = await pool.query(cashier.EXPECTED_SQL, [shift.id]);
+  assert.strictEqual(Number(expected), 800);
+  assert.strictEqual((await deposits.getDeposits(patientId, U.cashier)).balance, 0);
 });
 
 // ------------------------------------------------------------------ scenario 3
@@ -401,9 +408,17 @@ test('S06b [F-HR-01] the payroll approver can be an IT administrator (hr:manage)
   assert.strictEqual(hasPermission(['it_admin'], 'hr:manage'), false, 'it_admin holds hr:manage, which generates AND approves payroll');
 });
 
-test('S06c [F-HR-02] withheld tax/insurance (2420) and employer insurance (2430) have no remittance path', async () => {
-  const src = require('child_process').execSync(`grep -rn --include=*.js "'2420'\\|'2430'" ${require('path').join(__dirname, '../../src')}`).toString();
-  assert.ok(/debit:[^}]*'24[23]0'|'24[23]0'[^}]*debit/.test(src), 'nothing ever debits 2420/2430: liabilities only grow');
+test('S06c [F-HR-02] withheld tax/insurance (2420) and employer insurance (2430) are remitted and the liabilities clear', async () => {
+  const owed = { 2420: -Number(await gl('2420')), 2430: -Number(await gl('2430')) };
+  assert.ok(owed[2420] > 0 && owed[2430] > 0, `S06 should have left withholdings to remit: ${JSON.stringify(owed)}`);
+  await fund('1200', owed[2420] + owed[2430]);
+  const before = await glSnapshot(['1200']);
+  for (const code of ['2420', '2430']) {
+    await hr.remitWithholdings({ accountCode: code, amount: owed[code].toFixed(2), method: 'bank', reference: uniq('REM') }, U.accountant);
+  }
+  assert.strictEqual(Number(await gl('2420')), 0);
+  assert.strictEqual(Number(await gl('2430')), 0);
+  assert.strictEqual(Math.round(delta(await glSnapshot(['1200']), before)[1200] * 100), -Math.round((owed[2420] + owed[2430]) * 100));
 });
 
 // ------------------------------------------------------------------ scenario 7
@@ -503,9 +518,13 @@ test('S10 voiding an unpaid invoice reverses its accrual exactly once', async ()
   assert.strictEqual(n, 1);
 });
 
-test('S10b [F-GL-07] there is no way to reverse a posted manual journal', async () => {
-  const exported = Object.keys(ledger);
-  assert.ok(exported.some((k) => /revers|void/i.test(k) && !/Invoice/.test(k)), `ledger exports: ${exported.join(', ')}`);
+test('S10b [F-GL-07] a posted manual journal is reversed once by a linked entry', async () => {
+  const before = await glSnapshot(['5200', '1110']);
+  const original = await ledger.postJournal({ description: 'قيد خطأ', lines: [{ accountCode: '5200', debit: '75' }, { accountCode: '1110', credit: '75' }] }, U.accountant);
+  const reversal = await ledger.reverseJournal(original.id, { reason: 'تدقيق' }, U.accountant);
+  assert.strictEqual(String(reversal.reversalOf), String(original.id));
+  assert.deepStrictEqual(delta(await glSnapshot(['5200', '1110']), before), { 5200: 0, 1110: 0 });
+  await assert.rejects(ledger.reverseJournal(original.id, { reason: 'مرة ثانية' }, U.accountant), /معكوس/);
 });
 
 // ------------------------------------------------------------------ general ledger integrity

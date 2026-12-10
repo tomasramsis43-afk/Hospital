@@ -227,7 +227,7 @@ async function assertPostableAccounts(client, codes) {
  * lines: [{ accountCode, debit?, credit?, memo? }]
  */
 async function postBalancedJournal(client, {
-  description, lines, branchId, createdBy, referenceType = null, referenceId = null, entryDate = null
+  description, lines, branchId, createdBy, referenceType = null, referenceId = null, entryDate = null, reversalOf = null
 }) {
   if (!client) throw new Error('client required');
   if (!lines || lines.length < 2) return null;
@@ -254,11 +254,11 @@ async function postBalancedJournal(client, {
   // No missing-table tolerance: a financial operation must never complete without its entry (F-GL-09).
   {
     const { rows: je } = await client.query(
-      `INSERT INTO journal_entries (entry_number, entry_date, description, reference_type, reference_id, status, branch_id, created_by)
-       VALUES ('JV' || lpad(nextval('journal_entry_seq')::text, 8, '0'), COALESCE($1::date, CURRENT_DATE), $2, $3, $4, 'posted', $5, $6)
+      `INSERT INTO journal_entries (entry_number, entry_date, description, reference_type, reference_id, status, branch_id, created_by, reversal_of)
+       VALUES ('JV' || lpad(nextval('journal_entry_seq')::text, 8, '0'), COALESCE($1::date, CURRENT_DATE), $2, $3, $4, 'posted', $5, $6, $7)
        RETURNING id, entry_number`,
       [entryDate, description || 'قيد', referenceType, referenceId != null ? String(referenceId) : null,
-       branchId, createdBy ?? null]);
+       branchId, createdBy ?? null, reversalOf]);
     for (const ln of cleaned) {
       await client.query(
         `INSERT INTO journal_lines (entry_id, account_code, debit, credit, line_memo)
@@ -344,6 +344,8 @@ async function getJournal(id, user, client) {
   return {
     id: e.id, entryNumber: e.entry_number, entryDate: e.entry_date, description: e.description,
     status: e.status, referenceType: e.reference_type, referenceId: e.reference_id, createdAt: e.created_at,
+    reversalOf: e.reversal_of || null,
+    reversedBy: (await q.query('SELECT id, entry_number FROM journal_entries WHERE reversal_of = $1', [id])).rows[0] || null,
     lines: lines.map((l) => ({
       id: l.id, accountCode: l.account_code, accountName: l.name_ar,
       debit: Number(l.debit), credit: Number(l.credit), memo: l.line_memo
@@ -351,6 +353,49 @@ async function getJournal(id, user, client) {
     totalDebit: lines.reduce((s, l) => s + Number(l.debit), 0),
     totalCredit: lines.reduce((s, l) => s + Number(l.credit), 0)
   };
+}
+
+/**
+ * F-GL-07: reverse a manual journal. The original stays as it was (the journal is append-only); a new
+ * entry dated today, in an open period, carries the same lines with debit and credit swapped and
+ * reversal_of pointing at it. Only manual entries are reversed here: an entry the system posted for a
+ * document (invoice, payment, stock) is undone by that document's own operation, or the document and
+ * its books would disagree. A reversal is not reversed again, and an entry is reversed once (the
+ * database refuses a second reversal of the same entry).
+ */
+async function reverseJournal(id, { reason } = {}, user) {
+  requireDb();
+  if (!reason || !String(reason).trim()) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'سبب عكس القيد مطلوب', 400, { fields: ['reason'] });
+  try {
+    return await withTransaction(async (client) => {
+      const { rows: [e] } = await client.query(
+        'SELECT * FROM journal_entries WHERE id = $1 AND branch_id = $2 FOR SHARE', [id, branchOf(user)]);
+      if (!e) throw new AppError(ErrorCodes.NOT_FOUND, 'القيد غير موجود', 404);
+      if (e.status !== 'posted') throw new AppError(ErrorCodes.CONFLICT, 'القيد غير مرحّل', 409);
+      if (e.reference_type && e.reference_type !== 'manual') {
+        throw new AppError(ErrorCodes.CONFLICT,
+          `هذا القيد مرحّل من مستند (${referenceLabel(e.reference_type)}). يُعكس بإلغاء المستند أو تعديله، لا بعكس القيد`, 409,
+          { referenceType: e.reference_type, referenceId: e.reference_id });
+      }
+      const { rows: [done] } = await client.query('SELECT entry_number FROM journal_entries WHERE reversal_of = $1', [id]);
+      if (done) throw new AppError(ErrorCodes.CONFLICT, `القيد معكوس بالفعل بالقيد ${done.entry_number}`, 409);
+      const { rows: lines } = await client.query(
+        'SELECT account_code, debit, credit, line_memo FROM journal_lines WHERE entry_id = $1 ORDER BY id', [id]);
+      const reversal = await postBalancedJournal(client, {
+        description: `عكس القيد ${e.entry_number} — ${String(reason).trim().slice(0, 300)}`,
+        lines: lines.map((l) => ({ accountCode: l.account_code, debit: l.credit, credit: l.debit, memo: l.line_memo })),
+        branchId: e.branch_id, createdBy: user?.id ?? null,
+        referenceType: 'journal_reversal', referenceId: id, reversalOf: id
+      });
+      if (!reversal) throw new AppError(ErrorCodes.CONFLICT, 'القيد بلا سطور تُعكس', 409);
+      await audit.record(client, { user, action: 'accounting.journal_reverse', entity: 'journal_entry', entityId: id,
+        after: { reversal: reversal.entryNumber, reason: String(reason).trim() } });
+      return getJournal(reversal.id, user, client);
+    }, user);
+  } catch (err) {
+    if (err.code === '23505') throw new AppError(ErrorCodes.CONFLICT, 'القيد معكوس بالفعل', 409);
+    throw err;
+  }
 }
 
 async function listJournals({ from, to, limit = 50 } = {}, user) {
@@ -515,7 +560,7 @@ const REFERENCE_LABELS = {
   pharmacy_purchase: 'شراء صيدلية', pharmacy_writeoff: 'إعدام أدوية', stock_receipt: 'استلام مخزون بلا فاتورة', stock_issue: 'صرف مخزون',
   pharmacy_credit_collection: 'تحصيل بيع صيدلية آجل', stock_count: 'تسوية جرد', goods_receipt: 'استلام أمر شراء', supplier_invoice: 'فاتورة مورد', supplier_payment: 'سداد مورد',
   payroll_accrual: 'استحقاق مرتبات', payroll_payment: 'صرف مرتبات',
-  surgery: 'عملية جراحية', other_income: 'إيراد آخر', cash_expense: 'مصروف خزنة', cash_deposit: 'توريد نقدية', shift_variance: 'عجز أو زيادة وردية', opening_float: 'عهدة افتتاحية', team_fee_payment: 'صرف أتعاب فريق طبي', manual: 'قيد يدوي'
+  surgery: 'عملية جراحية', other_income: 'إيراد آخر', cash_expense: 'مصروف خزنة', cash_deposit: 'توريد نقدية', shift_variance: 'عجز أو زيادة وردية', journal_reversal: 'عكس قيد', patient_deposit: 'دفعة مقدمة من مريض', patient_deposit_refund: 'رد دفعة مقدمة', payroll_remittance: 'توريد استقطاعات الرواتب', opening_float: 'عهدة افتتاحية', team_fee_payment: 'صرف أتعاب فريق طبي', manual: 'قيد يدوي'
 };
 const referenceLabel = (type) => REFERENCE_LABELS[type] || (type ? type : REFERENCE_LABELS.manual);
 
@@ -662,7 +707,7 @@ async function assertFunds(client, accountCode, amount, branchId) {
 }
 
 module.exports = {
-  assertFunds,
+  assertFunds, reverseJournal,
   Accounts, accountForMethod, postEntry, postBalancedJournal, getEntriesByReference,
   hasAccrual, postInvoiceAccrual, reverseInvoiceAccrual, adjustInvoiceAccrual, postInvoiceCredit,
   listAccounts, upsertAccount, postJournal, getJournal, listJournals, listTransactions, getTransaction,

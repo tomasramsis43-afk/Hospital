@@ -137,7 +137,7 @@ test('the reconciliation report shows each control account against its documents
   const reader = await mkUser(['financial_director'], b);
   await cashier.openShift('1500', await mkUser(['cashier'], b), { varianceReason: 'عهدة افتتاحية' });
   let report = await finance.reconciliation(reader);
-  assert.deepEqual(report.items.map((i) => i.key), ['cash', 'inventory', 'receivables', 'doctors', 'providers', 'suppliers']);
+  assert.deepEqual(report.items.map((i) => i.key), ['cash', 'inventory', 'receivables', 'doctors', 'providers', 'advances', 'suppliers']);
   const cash = () => report.items.find((i) => i.key === 'cash');
   assert.deepEqual([cash().book, cash().documents, cash().difference, cash().reconciled], [1500, 1500, 0, true]);
   assert.equal(report.reconciled, true);

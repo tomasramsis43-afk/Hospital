@@ -314,6 +314,8 @@ const RECONCILIATIONS = [
                                         WHERE i.branch_id = $1 AND ii.provider_id IS NOT NULL), 0)
                            - COALESCE((SELECT SUM(e.amount) FROM cash_expense_requests e
                                         WHERE e.branch_id = $1 AND e.provider_id IS NOT NULL AND e.status = 'approved'), 0)` },
+  { key: 'advances', account: '2460', label: 'أرصدة الدفعات المقدمة من المرضى', sign: -1,
+    documents: () => `SELECT ${require('../billing/deposits.service').BRANCH_BALANCE_SQL}` },
   { key: 'suppliers', account: '2100', label: 'فواتير الموردين ومشتريات الصيدلية غير المسددة', sign: -1,
     documents: () => `(SELECT COALESCE(SUM(total - paid_amount), 0) FROM pharmacy_purchases WHERE branch_id = $1)
       + (SELECT COALESCE(SUM(total - paid_amount), 0) FROM supplier_invoices

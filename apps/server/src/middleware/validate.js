@@ -12,6 +12,8 @@ const money = z.preprocess((v) => (typeof v === 'number' ? String(v) : v),
 const moneyOrZero = z.preprocess((v) => (typeof v === 'number' ? String(v) : v),
   z.string().regex(/^\d{1,12}(\.\d{1,2})?$/));
 const method = z.enum(['cash', 'card', 'transfer']);
+// An invoice may also be paid from, or refunded back to, the patient's advance (F-REV-07).
+const invoiceMethod = z.enum(['cash', 'card', 'transfer', 'deposit']);
 const id = z.coerce.number().int().positive().max(2147483647);
 const invoiceItem = z.object({
   serviceId: id,
@@ -247,7 +249,17 @@ const schemas = {
   loanDecision: z.object({ decision: z.enum(['approve', 'reject']), note: optional(text(300)) }),
   loanDisburse: z.object({ method: z.enum(['cash', 'bank']) }),
   serviceVat: z.object({ vatRate: z.number().min(0).max(100), reason: text(300) }),
-  payment: z.object({ amount: money, method, bookReceiptNumber: text(60) }),
+  payment: z.object({ amount: money, method: invoiceMethod, bookReceiptNumber: optional(text(60)) }),
+  patientDeposit: z.object({ amount: money, method: method.default('cash'), bookReceiptNumber: text(60) }),
+  patientDepositRefund: z.object({
+    amount: money, method: method.default('cash'), reason: text(500),
+    approvalUsername: optional(text(50)), approvalPassword: optional(z.string().min(1).max(200))
+  }),
+  withholdingRemit: z.object({
+    accountCode: z.enum(['2420', '2430']), amount: money, method: z.enum(['bank', 'cash']).default('bank'), reference: text(100),
+    periodYear: optional(z.coerce.number().int().min(2000).max(2100)), periodMonth: optional(z.coerce.number().int().min(1).max(12))
+  }),
+  journalReverse: z.object({ reason: text(500) }),
   claimStatus: z.object({
     status: z.enum(['draft', 'submitted', 'paid', 'rejected']),
     receivedAmount: optional(moneyOrZero),
@@ -268,11 +280,11 @@ const schemas = {
   returnInvoice: z.object({ reason: text(500) }),
   cancelRequest: z.object({ reason: text(500) }),
   cancelApprove: z.object({
-    note: optional(text(500)), refundMethod: optional(method), originalReceiptReturned: z.boolean().optional(),
+    note: optional(text(500)), refundMethod: optional(invoiceMethod), originalReceiptReturned: z.boolean().optional(),
     approvalUsername: optional(text(50)), approvalPassword: optional(z.string().min(1).max(200))
   }),
   cancelReject: z.object({ note: text(500) }),
-  refund: z.object({ amount: money, method, reason: text(500) }),
+  refund: z.object({ amount: money, method: invoiceMethod, reason: text(500) }),
   // New flow: count the cash physically received from the previous shift.
   // openingBalance remains accepted as a legacy alias for older clients.
   shiftOpen: z.object({

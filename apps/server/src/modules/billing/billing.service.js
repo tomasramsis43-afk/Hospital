@@ -18,6 +18,7 @@ const auth = require('../auth/auth.service');
 const { hasPermission } = require('../../../../../packages/shared/roles');
 const contracts = require('../contracts/contracts.service');
 const doctorStatement = require('../doctor-statement/doctor-statement.service');
+const deposits = require('./deposits.service');
 const { nextQueueNumber } = require('../visits/visits.service');
 
 function requireDb() {
@@ -533,7 +534,8 @@ async function recordMovement(client, inv, { kind, method, amount, reason, shift
      VALUES ('RCT' || lpad(nextval('receipt_seq')::text, 8, '0'), $1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
     [inv.id, shiftId, kind, method, amount, reason ?? null, userId(user), inv.branch_id, book]);
   const payment = rows[0];
-  const account = ledger.accountForMethod(method);
+  // Paid from (or returned to) the patient's advance: the counter account is the advance (2460), not cash.
+  const account = method === 'deposit' ? deposits.ADVANCES : ledger.accountForMethod(method);
   // Accrued invoices settle the receivable; legacy (pre-accrual) invoices keep the cash-basis revenue entry
   const counter = (await ledger.hasAccrual(client, inv.id)) ? ledger.Accounts.AR : ledger.Accounts.REVENUE;
   await ledger.postEntry(client, {
@@ -557,8 +559,9 @@ async function lockOpenShift(client, userId) {
 
 async function pay(invoiceId, { amount, method, bookReceiptNumber = null }, user) {
   requireDb();
-  // The cashier must key in the paper (book) receipt number by hand to confirm collection
-  if (bookReceiptNumber == null || !String(bookReceiptNumber).trim()) {
+  // The cashier must key in the paper (book) receipt number by hand to confirm collection.
+  // Paying from the patient's advance takes no new money, so no new paper receipt.
+  if (method !== 'deposit' && (bookReceiptNumber == null || !String(bookReceiptNumber).trim())) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'أدخل رقم سند القبض الدفتري لتأكيد السداد', 400, { fields: ['bookReceiptNumber'] });
   }
   const result = await withTransaction(async (client) => {
@@ -576,6 +579,7 @@ async function pay(invoiceId, { amount, method, bookReceiptNumber = null }, user
         remaining: dueRemain, patientDue: patientDueAmount(inv), companyShare: inv.company_share
       });
     }
+    if (method === 'deposit') await deposits.assertCanApply(client, inv.patient_id, amount, user);
     const payment = await recordMovement(client, inv, {
       kind: 'payment', method, amount, shiftId: shift.id, bookReceiptNumber
     }, user);

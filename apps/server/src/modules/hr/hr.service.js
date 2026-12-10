@@ -842,7 +842,85 @@ async function payPayroll(id, { method = 'bank' } = {}, user) {
   }, user);
 }
 
+// ---------------------------------------------------------------- withholdings remittance (F-HR-02)
+
+const REMITTABLE = { 2420: 'استقطاعات الرواتب (ضريبة كسب العمل وحصة الموظف في التأمينات)', 2430: 'حصة صاحب العمل في التأمينات' };
+
+async function liabilityBalance(client, code, branchId) {
+  const { rows: [r] } = await client.query(
+    `SELECT COALESCE(SUM(l.credit - l.debit), 0)::numeric(14,2)::text AS owed
+       FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id
+      WHERE e.branch_id = $1 AND e.status = 'posted' AND l.account_code = $2`, [branchId, code]);
+  return r.owed;
+}
+
+/** What is withheld and not yet paid to the tax authority and social insurance, and past remittances. */
+async function listRemittances(user) {
+  requireDb();
+  return withUserContext(user, async (client) => {
+    const outstanding = {};
+    for (const code of Object.keys(REMITTABLE)) outstanding[code] = Number(await liabilityBalance(client, code, branchOf(user)));
+    const { rows } = await client.query(
+      `SELECT r.*, e.entry_number, u.full_name AS created_by_name FROM payroll_remittances r
+         JOIN journal_entries e ON e.id = r.journal_entry_id LEFT JOIN users u ON u.id = r.created_by
+        WHERE r.branch_id = $1 ORDER BY r.created_at DESC LIMIT 200`, [branchOf(user)]);
+    return {
+      outstanding,
+      items: rows.map((r) => ({
+        id: r.id, accountCode: r.account_code, amount: Number(r.amount), method: r.method, reference: r.reference,
+        periodYear: r.period_year, periodMonth: r.period_month, journal: r.entry_number,
+        createdBy: r.created_by_name, createdAt: r.created_at
+      }))
+    };
+  });
+}
+
+/**
+ * Pay withheld amounts to the authority: Dr 2420 or 2430 / Cr bank (1200) or main safe (1110).
+ * Never more than the books owe, and never beyond the funds the books show (F-CASH-02).
+ */
+async function remitWithholdings({ accountCode, amount, method = 'bank', reference, periodYear = null, periodMonth = null } = {}, user) {
+  requireDb();
+  const code = String(accountCode || '');
+  if (!REMITTABLE[code]) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'الحساب يكون 2420 أو 2430', 400, { fields: ['accountCode'] });
+  if (!['bank', 'cash'].includes(method)) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'طريقة الصرف: البنك أو الخزينة الرئيسية', 400, { fields: ['method'] });
+  if (!/^\d{1,12}(\.\d{1,2})?$/.test(String(amount)) || !(Number(amount) > 0)) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'مبلغ غير صالح', 400, { fields: ['amount'] });
+  }
+  if (!reference || !String(reference).trim()) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'رقم إيصال السداد للجهة مطلوب', 400, { fields: ['reference'] });
+  }
+  const pay = Number(amount).toFixed(2);
+  const fund = method === 'cash' ? '1110' : '1200';
+  return withTransaction(async (client) => {
+    const branchId = branchOf(user);
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1), $2)', [`remit:${code}`, branchId]);
+    const owed = await liabilityBalance(client, code, branchId);
+    if (Number(pay) > Number(owed)) {
+      throw new AppError(ErrorCodes.CONFLICT, `المستحق في ${code} هو ${owed} فقط`, 409, { owed });
+    }
+    await ledger.assertFunds(client, fund, pay, branchId);
+    const journal = await ledger.postBalancedJournal(client, {
+      description: `توريد ${REMITTABLE[code]}${periodYear ? ` عن ${periodYear}-${String(periodMonth || '').padStart(2, '0')}` : ''} — ${String(reference).trim()}`,
+      lines: [
+        { accountCode: code, debit: pay, memo: 'سداد للجهة المختصة' },
+        { accountCode: fund, credit: pay, memo: method === 'cash' ? 'من الخزينة الرئيسية' : 'من البنك' }
+      ],
+      branchId, createdBy: user?.id ?? null, referenceType: 'payroll_remittance'
+    });
+    const { rows: [row] } = await client.query(
+      `INSERT INTO payroll_remittances (account_code, amount, method, period_year, period_month, reference, journal_entry_id, created_by, branch_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+      [code, pay, method, periodYear || null, periodMonth || null, String(reference).trim().slice(0, 100), journal.id, user?.id ?? null, branchId]);
+    await audit.record(client, { user, action: 'hr.withholding_remit', entity: 'payroll_remittance', entityId: row.id,
+      after: { accountCode: code, amount: pay, method, journal: journal.entryNumber } });
+    return { id: row.id, accountCode: code, amount: Number(pay), method, journal: journal.entryNumber,
+      remaining: Number((Number(owed) - Number(pay)).toFixed(2)) };
+  }, user);
+}
+
 module.exports = {
+  listRemittances, remitWithholdings,
   listEmployees, listDoctors, getEmployeeProfile, terminateEmployee, upsertEmployee, linkAccount, createAccount, listAttendance, checkIn, checkOut, markAbsent,
   generatePayroll, listPayrollRuns, getPayrollRun, approvePayroll, payPayroll
 };

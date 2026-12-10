@@ -63,7 +63,9 @@ const DRAWER_SQL = (shiftRef) => `
   - COALESCE((SELECT SUM(d.amount) FROM cash_deposits d WHERE d.shift_id = ${shiftRef}), 0)
   + COALESCE((SELECT SUM(ps.total) FROM pharmacy_sales ps WHERE ps.shift_id = ${shiftRef} AND ps.payment_method = 'cash'), 0)
   - COALESCE((SELECT SUM(ps.total) FROM pharmacy_sales ps WHERE ps.void_shift_id = ${shiftRef} AND ps.payment_method = 'cash'), 0)
-  + COALESCE((SELECT SUM(pp.amount) FROM pharmacy_sale_payments pp WHERE pp.shift_id = ${shiftRef} AND pp.method = 'cash'), 0)`;
+  + COALESCE((SELECT SUM(pp.amount) FROM pharmacy_sale_payments pp WHERE pp.shift_id = ${shiftRef} AND pp.method = 'cash'), 0)
+  + COALESCE((SELECT SUM(CASE WHEN pd.kind = 'deposit' THEN pd.amount ELSE -pd.amount END) FROM patient_deposits pd
+               WHERE pd.shift_id = ${shiftRef} AND pd.method = 'cash'), 0)`;
 const EXPECTED_SQL = `SELECT ${DRAWER_SQL('s.id')} AS expected FROM shifts s WHERE s.id = $1`;
 // Branch cash balance: first counted float plus every cash movement across all shifts.
 // Opening balances of later shifts are handovers, not new money, so they are not added again.
@@ -86,7 +88,9 @@ const BRANCH_CASH_SQL = `
   - COALESCE((SELECT SUM(ps.total) FROM pharmacy_sales ps
                WHERE ps.branch_id = $1 AND ps.payment_method = 'cash' AND ps.void_shift_id IS NOT NULL), 0)
   + COALESCE((SELECT SUM(pp.amount) FROM pharmacy_sale_payments pp
-               WHERE pp.branch_id = $1 AND pp.method = 'cash' AND pp.shift_id IS NOT NULL), 0)`;
+               WHERE pp.branch_id = $1 AND pp.method = 'cash' AND pp.shift_id IS NOT NULL), 0)
+  + COALESCE((SELECT SUM(CASE WHEN pd.kind = 'deposit' THEN pd.amount ELSE -pd.amount END) FROM patient_deposits pd
+               WHERE pd.branch_id = $1 AND pd.method = 'cash'), 0)`;
 
 // One drawer's cash across its whole history ($1 branch, $2 drawer): its first counted float plus every cash
 // movement and every counted difference of all its shifts. For the treasury, which runs one shift at a time,
@@ -108,7 +112,9 @@ const DRAWER_CASH_SQL = `
   - COALESCE((SELECT SUM(ps.total) FROM pharmacy_sales ps JOIN shifts s ON s.id = ps.void_shift_id
               WHERE s.branch_id = $1 AND s.drawer = $2 AND ps.payment_method = 'cash'), 0)
   + COALESCE((SELECT SUM(pp.amount) FROM pharmacy_sale_payments pp JOIN shifts s ON s.id = pp.shift_id
-              WHERE s.branch_id = $1 AND s.drawer = $2 AND pp.method = 'cash'), 0)`;
+              WHERE s.branch_id = $1 AND s.drawer = $2 AND pp.method = 'cash'), 0)
+  + COALESCE((SELECT SUM(CASE WHEN pd.kind = 'deposit' THEN pd.amount ELSE -pd.amount END) FROM patient_deposits pd
+               JOIN shifts s ON s.id = pd.shift_id WHERE s.branch_id = $1 AND s.drawer = $2 AND pd.method = 'cash'), 0)`;
 
 async function getBranchCashBalance(user) {
   requireDb();
