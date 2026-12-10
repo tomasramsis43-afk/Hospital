@@ -15,6 +15,5 @@
 .ds h3 { margin: 18px 0 8px; font-size: 1rem; }
 .ds .row3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; align-items: end; margin-block-end: 8px; }
 .ds .adjust { margin-block-start: 16px; }
-.ds .check { display: flex; gap: 6px; align-items: center; }
 .ds .muted { color: var(--color-text-secondary); }
 @media print { .noprint { display: none !important; } .ds .wrap { max-block-size: none; overflow: visible; } }
