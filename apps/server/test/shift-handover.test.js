@@ -53,7 +53,7 @@ test.after(async () => {
   }
 });
 
-test('handover: the receiver confirms the system balance, a shortage needs a reason, new shift opens', async (t) => {
+test('handover: the receiver must count the system balance exactly; a shortage or surplus is refused', async (t) => {
   if (isDatabaseMock()) return t.skip('needs PostgreSQL');
   const a = tokens.cashier, b = tokens.accountant;
   await freeTreasury();
@@ -69,16 +69,21 @@ test('handover: the receiver confirms the system balance, a shortage needs a rea
   assert.equal(Number(pending.declaredBalance), 100);
   assert.equal((await call(`/api/shifts/${id}/receive`, { token: a, body: { countedBalance: 100 } })).status, 403);
   assert.equal((await call('/api/shifts/open', { token: b, body: { countedBalance: 100 } })).status, 409);
-  assert.equal((await call(`/api/shifts/${id}/receive`, { token: b, body: { countedBalance: 90 } })).status, 400);
-  const got = await call(`/api/shifts/${id}/receive`, { token: b, body: { countedBalance: 90, varianceReason: 'short' } });
+  // A shortage or surplus is refused outright, even with a reason; the shift stays waiting
+  for (const body of [{ countedBalance: 90 }, { countedBalance: 90, varianceReason: 'short' }, { countedBalance: 110, varianceReason: 'over' }]) {
+    const refused = await call(`/api/shifts/${id}/receive`, { token: b, body });
+    assert.equal(refused.status, 400, JSON.stringify(refused.body));
+  }
+  assert.equal((await pool.query('SELECT status FROM shifts WHERE id = $1', [id])).rows[0].status, 'pending_handover');
+  const got = await call(`/api/shifts/${id}/receive`, { token: b, body: { countedBalance: 100 } });
   assert.equal(got.status, 201, JSON.stringify(got.body));
-  assert.equal(got.body.variance, -10);
-  assert.equal(Number(got.body.shift.openingBalance), 90);
+  assert.equal(got.body.variance, 0);
+  assert.equal(Number(got.body.shift.openingBalance), 100);
   assert.equal(Number(got.body.shift.openingVariance), 0);
   const { rows: [old] } = await pool.query('SELECT status, variance FROM shifts WHERE id = $1', [id]);
   assert.equal(old.status, 'closed');
-  assert.equal(Number(old.variance), -10);
-  assert.equal((await call(`/api/shifts/${id}/receive`, { token: b, body: { countedBalance: 90 } })).status, 409);
+  assert.equal(Number(old.variance), 0);
+  assert.equal((await call(`/api/shifts/${id}/receive`, { token: b, body: { countedBalance: 100 } })).status, 409);
 });
 
 test('one treasury chain: a second cashier cannot open beside an open shift, and the balance never doubles', async (t) => {
@@ -91,16 +96,18 @@ test('one treasury chain: a second cashier cannot open beside an open shift, and
   const second = await call('/api/shifts/open', { token: b, body: { countedBalance: 300, varianceReason: 'test' } });
   assert.equal(second.status, 409, 'the same cash cannot be opened twice');
 
-  assert.equal((await call('/api/shifts/handover', { token: a, body: { countedBalance: 280 } })).status, 400, 'a shortage needs a reason');
-  assert.equal((await call('/api/shifts/handover', { token: a, body: { countedBalance: 280, varianceReason: 'short 20' } })).status, 200);
-  const got = await call(`/api/shifts/${id}/receive`, { token: b, body: { countedBalance: 280 } });
-  assert.equal(got.status, 201, 'confirming the declared amount needs no second reason');
-  assert.equal(Number(got.body.shift.openingBalance), 280);
-  const { rows: [old] } = await pool.query('SELECT variance, closing_variance_reason FROM shifts WHERE id = $1', [id]);
-  assert.equal(Number(old.variance), -20);
-  assert.equal(old.closing_variance_reason, 'short 20');
+  assert.equal((await call('/api/shifts/handover', { token: a, body: { countedBalance: 280 } })).status, 400, 'a shortage is refused');
+  assert.equal((await call('/api/shifts/handover', { token: a, body: { countedBalance: 280, varianceReason: 'short 20' } })).status, 400, 'a reason does not help');
+  assert.equal((await call('/api/shifts/handover', { token: a, body: { countedBalance: 320, varianceReason: 'over 20' } })).status, 400, 'a surplus is refused');
+  assert.equal((await pool.query('SELECT status FROM shifts WHERE id = $1', [id])).rows[0].status, 'open', 'the shift stays with its holder');
+  assert.equal((await call('/api/shifts/handover', { token: a, body: { countedBalance: 300 } })).status, 200);
+  const got = await call(`/api/shifts/${id}/receive`, { token: b, body: { countedBalance: 300 } });
+  assert.equal(got.status, 201, JSON.stringify(got.body));
+  assert.equal(Number(got.body.shift.openingBalance), 300);
+  const { rows: [old] } = await pool.query('SELECT variance FROM shifts WHERE id = $1', [id]);
+  assert.equal(Number(old.variance), 0);
   const { rows } = await pool.query(`SELECT COUNT(*)::int AS n FROM shifts WHERE drawer = 'treasury' AND status <> 'closed' AND branch_id = 1`);
   assert.equal(rows[0].n, 1, 'exactly one treasury shift holds the cash');
   const cur = (await call('/api/shifts/current', { token: b })).body;
-  assert.equal(Number(cur.drawerBalance), 280);
+  assert.equal(Number(cur.drawerBalance), 300);
 });

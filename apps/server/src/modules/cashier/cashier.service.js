@@ -147,6 +147,15 @@ function requireReason(variance, reason) {
   }
 }
 
+// The treasury passes from one employee to the next only when the count matches the system to the piastre.
+// A shortage or surplus is refused outright, with or without a reason: the shift stays with its holder until
+// the two employees find the difference, or a supervisor closes it and records the variance.
+function refuseTreasuryVariance(drawer, variance, message) {
+  if (drawer !== 'treasury' || !Math.round(variance * 100)) return;
+  throw new AppError(ErrorCodes.VALIDATION_ERROR,
+    `${message}: يوجد ${variance < 0 ? 'عجز' : 'زيادة'} ${Math.abs(variance).toFixed(2)} ج.م عن رصيد السيستم. التسليم والاستلام بالمبلغ المطابق فقط، أو يقفلها المشرف`, 400);
+}
+
 // One treasury, one chain: a second open shift on it would take over the same closing
 // balance again and the treasury's money would be counted twice.
 async function assertDrawerFree(client, branchId, drawer, exceptShiftId = null) {
@@ -325,10 +334,12 @@ async function submitHandover(countedBalance, user, { counts, varianceReason } =
   requireDb();
   checkCounts(counts, countedBalance);
   return withTransaction(async (client) => {
-    const { rows: [mine] } = await client.query("SELECT id FROM shifts WHERE user_id = $1 AND status = 'open' FOR UPDATE", [user.id]);
+    const { rows: [mine] } = await client.query("SELECT id, drawer FROM shifts WHERE user_id = $1 AND status = 'open' FOR UPDATE", [user.id]);
     if (!mine) throw new AppError(ErrorCodes.CONFLICT, 'لا توجد وردية مفتوحة لتسليمها', 409);
     const { rows: [{ expected }] } = await client.query(EXPECTED_SQL, [mine.id]);
-    requireReason(Math.round((Number(countedBalance) - Number(expected)) * 100) / 100, varianceReason);
+    const variance = Math.round((Number(countedBalance) - Number(expected)) * 100) / 100;
+    refuseTreasuryVariance(mine.drawer || 'treasury', variance, 'رفض تسليم الخزنة');
+    requireReason(variance, varianceReason);
     const { rows } = await client.query(
       `UPDATE shifts SET status = 'pending_handover', declared_balance = $2, declared_counts = $3, handover_at = NOW(),
          closing_variance_reason = $4
@@ -366,6 +377,7 @@ async function receiveHandover(shiftId, countedBalance, user, { counts, variance
       await assertDrawerFree(client, branchId, row.drawer || 'treasury', shiftId);
       const { rows: [{ expected }] } = await client.query(EXPECTED_SQL, [shiftId]);
       const variance = Math.round((Number(countedBalance) - Number(expected)) * 100) / 100;
+      refuseTreasuryVariance(row.drawer || 'treasury', variance, 'رفض استلام الخزنة');
       // Confirming exactly what the giver declared keeps the giver's reason for the difference
       const sameAsDeclared = row.declared_balance != null && Number(row.declared_balance) === Number(countedBalance);
       requireReason(variance, varianceReason || (sameAsDeclared ? row.closing_variance_reason : null));

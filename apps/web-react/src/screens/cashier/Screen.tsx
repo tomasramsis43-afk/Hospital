@@ -40,15 +40,21 @@ const KV = ({ k, v, cls }: { k: string; v: string; cls?: string }) => <div class
 /**
  * Handover, receipt, opening and closing all confirm one number: the treasury balance the system holds
  * (every earlier shift included). OK confirms it as is; a different amount is a shortage or surplus and needs a reason.
+ * Handing the treasury to another employee (exact) accepts the matching amount only: a shortage or surplus is refused.
  */
-function confirmBalance({ title, balance, note, saveLabel, onSave }: { title: string; balance: number; note?: string; saveLabel: string; onSave(amount: string, reason?: string): Promise<void> }) {
+function confirmBalance({ title, balance, note, saveLabel, exact, onSave }: { title: string; balance: number; note?: string; saveLabel: string; exact?: boolean; onSave(amount: string, reason?: string): Promise<void> }) {
   return formDialog({
     title, saveLabel,
-    message: `رصيد الخزنة على السيستم: ${money(balance)} ج.م (يشمل كل الورديات السابقة).${note ? ` ${note}` : ''} اضغط ${saveLabel} لو المبلغ مطابق، ولو فيه عجز أو زيادة اكتب المبلغ الفعلي والسبب.`,
-    fields: [amountField('المبلغ الفعلي (ج.م)', money(balance)), { name: 'reason', label: 'سبب العجز أو الزيادة', type: 'textarea', maxLength: 500 }],
+    message: exact
+      ? `رصيد الخزنة على السيستم: ${money(balance)} ج.م (يشمل كل الورديات السابقة).${note ? ` ${note}` : ''} التسليم والاستلام بالمبلغ المطابق فقط؛ لو فيه عجز أو زيادة يُرفض التسليم، راجعوا المبلغ أو يقفلها المشرف.`
+      : `رصيد الخزنة على السيستم: ${money(balance)} ج.م (يشمل كل الورديات السابقة).${note ? ` ${note}` : ''} اضغط ${saveLabel} لو المبلغ مطابق، ولو فيه عجز أو زيادة اكتب المبلغ الفعلي والسبب.`,
+    fields: exact
+      ? [amountField('المبلغ الفعلي (ج.م)', money(balance))]
+      : [amountField('المبلغ الفعلي (ج.م)', money(balance)), { name: 'reason', label: 'سبب العجز أو الزيادة', type: 'textarea', maxLength: 500 }],
     onSave: async ({ amount, reason }) => {
       if (!AMOUNT_RE.test(String(amount || ''))) throw new Error('اكتب المبلغ بالجنيه (حتى قرشين)');
       const diff = Math.round((Number(amount) - Number(balance)) * 100) / 100;
+      if (diff && exact) throw new Error(`مرفوض: يوجد ${diff < 0 ? 'عجز' : 'زيادة'} ${money(Math.abs(diff))} ج.م عن رصيد السيستم. لا يتم التسليم إلا والمبلغ مطابق`);
       if (diff && !String(reason || '').trim()) throw new Error(`${diff < 0 ? 'عجز' : 'زيادة'} ${money(Math.abs(diff))} ج.م، اكتب السبب`);
       await onSave(money(amount), diff ? String(reason).trim() : undefined);
     }
@@ -83,19 +89,13 @@ function ShiftPanel({ data, canClose, reload }: { data: { shift: Shift | null; c
       const v = Number(o.openingVariance || 0);
       await ok(v < 0 ? `تم فتح الوردية. عجز ${money(-v)} ج.م على عهدة ${o.handoverFromUserName || 'مسؤول الوردية السابقة'}` : v > 0 ? `تم فتح الوردية. زيادة ${money(v)} ج.م` : 'تم فتح الوردية واستلام الخزنة كاملة');
     } });
-    const take = (h: Handover) => {
-      const expected = Number(h.expectedBalance ?? 0);
-      const declared = h.declaredBalance == null ? expected : Number(h.declaredBalance);
-      const gap = Math.round((declared - expected) * 100) / 100;
-      return confirmBalance({
-        title: `استلام الخزنة من ${h.userName}`, balance: declared, saveLabel: 'استلام وفتح ورديتي',
-        note: gap ? `سلّمها ${h.userName} بمبلغ ${money(declared)} ج.م والسيستم ${money(expected)} ج.م (${gap < 0 ? 'عجز' : 'زيادة'} ${money(Math.abs(gap))} مسجل باسمه).` : undefined,
-        onSave: async (amount, varianceReason) => {
-          const r = await api<{ variance: number }>(`/shifts/${h.id}/receive`, { countedBalance: amount, varianceReason }, { idempotencyKey: newKey() });
-          await ok(Number(r.variance) ? `تم الاستلام وفتح ورديتك. الفرق على الوردية السابقة: ${money(r.variance)} ج.م` : 'تم الاستلام وفتح ورديتك. الرصيد مطابق');
-        }
-      });
-    };
+    const take = (h: Handover) => confirmBalance({
+      title: `استلام الخزنة من ${h.userName}`, balance: Number(h.expectedBalance ?? 0), saveLabel: 'استلام وفتح ورديتي', exact: true,
+      onSave: async (amount) => {
+        await api(`/shifts/${h.id}/receive`, { countedBalance: amount }, { idempotencyKey: newKey() });
+        await ok('تم الاستلام وفتح ورديتك. الرصيد مطابق');
+      }
+    });
     return (
       <section className="panel">
         <div className="shift-stats">
@@ -113,8 +113,8 @@ function ShiftPanel({ data, canClose, reload }: { data: { shift: Shift | null; c
   }
   const c = shift.collected;
   const ov = Number(shift.openingVariance);
-  const handover = () => confirmBalance({ title: 'تسليم الخزنة (يتوقف التحصيل بعدها)', balance: Number(shift.expectedBalance), saveLabel: 'تسليم الخزنة', onSave: async (amount, varianceReason) => {
-    await api('/shifts/handover', { countedBalance: amount, varianceReason }, { idempotencyKey: newKey() });
+  const handover = () => confirmBalance({ title: 'تسليم الخزنة (يتوقف التحصيل بعدها)', balance: Number(shift.expectedBalance), saveLabel: 'تسليم الخزنة', exact: true, onSave: async (amount) => {
+    await api('/shifts/handover', { countedBalance: amount }, { idempotencyKey: newKey() });
     await ok('تم التسليم. في انتظار استلام الكاشير التالي');
   } });
   return (
