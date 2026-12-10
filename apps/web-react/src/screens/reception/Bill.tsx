@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { toast } from '../../lib/legacy';
-import { askOpenPrice, money, splitShares, type Contract, type DraftLine, type Service } from './shared';
+import { askOpenPrice, money, shareLabel, splitShares, type Contract, type DraftLine, type Service } from './shared';
 
 export type BillFields = { discount: string; reason: string; approver: string; pass: string; approvalOpen: boolean };
 export const EMPTY_BILL: BillFields = { discount: '0', reason: '', approver: '', pass: '', approvalOpen: false };
@@ -80,24 +80,26 @@ export function Bill({ title, category, er, services, contract, unitPrice, draft
 
   let total = 0;
   let vatRaw = 0;
+  const pct = Math.min(100, Math.max(0, Number(bill.discount || 0)));
+  const shareLines: Array<{ amount: number; category?: string | null }> = [];
   for (const d of draft) {
     const svc = services.find((x) => x.id === d.serviceId);
     const line = linePrice(d, services, unitPrice) * d.quantity;
     total += line;
     vatRaw += line * Number(svc?.vatRate || 0) / 100;
+    shareLines.push({ amount: line * (100 - pct) / 100 * (1 + Number(svc?.vatRate || 0) / 100), category: svc?.category });
   }
-  const pct = Math.min(100, Math.max(0, Number(bill.discount || 0)));
   const disc = total * pct / 100;
   const vat = vatRaw * (100 - pct) / 100;
   const net = total - disc + vat;
-  const sh = splitShares(contract, net);
+  const sh = splitShares(contract, shareLines);
   const sum: Array<[string, string, string?]> = [];
   if (disc) sum.push([`خصم ${pct}%`, '−' + money(disc)]);
   if (vat) sum.push(['الضريبة', '+' + money(vat)]);
   if (sh && contract) {
     sum.push(['إجمالي الفاتورة', money(net)]);
-    sum.push([`حصة جهة التعاقد (${Number(contract.coveragePercent || 0)}%)`, '−' + money(sh.company)]);
-    if (sh.hospital) sum.push([`حصة المستشفى (${Number(contract.hospitalSharePercent || 0)}%)`, '−' + money(sh.hospital)]);
+    sum.push([shareLabel('حصة جهة التعاقد', sh.companyPct), '−' + money(sh.company)]);
+    if (sh.hospital) sum.push([shareLabel('حصة المستشفى', sh.hospitalPct), '−' + money(sh.hospital)]);
   }
   sum.push(['المستحق على المريض', money(sh ? sh.patient : net), 'tot']);
 

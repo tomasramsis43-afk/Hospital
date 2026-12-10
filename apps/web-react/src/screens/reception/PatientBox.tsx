@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { useAction } from '../../lib/hooks';
 import { api, fmt, print, toast, type ApiError } from '../../lib/legacy';
-import { ageYears, describeNationalId, latinDigits, type Contract, type Patient } from './shared';
+import { ageYears, contractPctText, describeNationalId, latinDigits, type Contract, type Patient } from './shared';
 
 export type Tag = { cls: string; text: string; value?: string };
 type Dup = { message: string; matches: Array<{ id: number; fullName?: string; mrn?: string }>; allowNew: boolean };
@@ -127,7 +127,7 @@ export function PatientBox({ patient, contract, tags, lastText, newOpen, setNewO
                   ({ male: 'ذكر', female: 'أنثى' } as Record<string, string>)[patient.gender || ''],
                 ].filter(Boolean).map((x) => <span key={x}>{x} · </span>)}
                 <bdi>{[patient.mrn, patient.phone].filter(Boolean).join(' · ')}</bdi>
-                {contract && <span> · تأمين: {contract.companyName || ''} ({Number(contract.coveragePercent || 0)}%)</span>}
+                {contract && <span> · تأمين: {contract.companyName || ''} ({contractPctText(contract)})</span>}
               </div>
             </div>
             <div className="record-actions">
@@ -171,7 +171,7 @@ export function PatientBox({ patient, contract, tags, lastText, newOpen, setNewO
           <div className="field"><label htmlFor="contractSelect">جهة التعاقد لهذه الزيارة</label>
             <select id="contractSelect" name="contractId" defaultValue={contract?.id ?? ''}>
               <option value="">بدون تعاقد</option>
-              {contracts.map((c) => <option key={c.id} value={c.id}>{`${c.companyName} · ${c.contractNumber} (${c.coveragePercent}%)`}</option>)}
+              {contracts.map((c) => <option key={c.id} value={c.id}>{`${c.companyName} · ${c.contractNumber} (${contractPctText(c)})`}</option>)}
             </select>
           </div>
           <div className="actions">

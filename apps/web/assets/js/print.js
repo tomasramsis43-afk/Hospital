@@ -433,10 +433,13 @@ ${slip ? '' : '<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+San
    */
   function printInvoice(inv, opts = {}) {
     const items = inv.items || [];
+    const mixedRates = inv.contractId && inv.coveragePercent == null && items.some((it) => it.coveragePercent != null);
     const rows = items.map((it, i) => {
       const qty = Number(it.quantity || 1);
       const line = Number(it.lineTotal ?? it.line_total ?? (Number(it.amount) * qty));
-      const sub = [it.code, it.doctorName].filter(Boolean).map(esc).join(' · ');
+      // Under a contract with department rates, each line shows the company % it was billed with
+      const rate = mixedRates && it.coveragePercent != null ? `تحمل الشركة ${Number(it.coveragePercent)}%` : '';
+      const sub = [it.code, it.doctorName, rate].filter(Boolean).map(esc).join(' · ');
       return `<tr>
         <td class="num-c">${i + 1}</td>
         <td><div class="it">${esc(it.description || it.name || '')}</div>${sub ? `<div class="it-sub"><bdi>${sub}</bdi></div>` : ''}</td>
@@ -484,7 +487,7 @@ ${slip ? '' : '<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+San
         ${box('بيانات الزيارة', [['رقم الزيارة', ltr(inv.visitNumber || inv.visitId)], ['العيادة', esc(inv.specialty || '')],
           ['الطبيب', esc(inv.doctorName || '')], ['رقم الدور', esc(inv.queueNumber ?? '')]])}
         ${box(hasCompany ? 'التعاقد والتأمين' : 'بيانات السداد', hasCompany
-          ? [['نسبة التغطية', inv.coveragePercent != null ? `${esc(Number(inv.coveragePercent))}%` : ''], ['رقم التعاقد', ltr(inv.contractId)],
+          ? [['نسبة التغطية', inv.coveragePercent != null ? `${esc(Number(inv.coveragePercent))}%` : (mixedRates ? 'حسب القسم' : '')], ['رقم التعاقد', ltr(inv.contractId)],
             ['المسدد', amt(paid)], ['المتبقي', amt(remaining)]]
           : [['الإجمالي', amt(total)], ['المسدد', amt(paid)], ['المتبقي', amt(remaining)]])}
       </section>
