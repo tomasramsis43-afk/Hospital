@@ -4,7 +4,7 @@
  * network is down. API calls are never cached or answered from here: patient data stays on
  * the server, and the offline queue in offline.js decides what may be sent later.
  */
-const CACHE = 'hospital-shell-v1';
+const CACHE = 'hospital-shell-v2';
 const CORE = [
   '/screens/login/',
   '/screens/home/',
@@ -46,7 +46,13 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
-  event.respondWith(fetch(req).then((res) => {
+  // cache: 'no-cache' makes the browser revalidate with the server instead of reusing an old HTTP-cached copy,
+  // so a deploy reaches every desk on its next load. A navigation request can't be re-initialised, so it is fetched
+  // by URL with redirect: 'manual' (a navigation may only be answered with an unfollowed redirect, e.g. / → login).
+  const fresh = req.mode === 'navigate'
+    ? fetch(req.url, { cache: 'no-cache', credentials: 'same-origin', redirect: 'manual' })
+    : fetch(req, { cache: 'no-cache' });
+  event.respondWith(fresh.then((res) => {
     if (res.ok && res.type === 'basic') {
       const copy = res.clone();
       caches.open(CACHE).then((cache) => cache.put(req, copy)).catch(() => {});
