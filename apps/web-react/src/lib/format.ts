@@ -9,7 +9,7 @@ export const time = (v: unknown): string => (v ? new Date(String(v)).toLocaleTim
 
 /** Service categories (services.category) in the order screens list them, with their Arabic names. */
 export const SERVICE_CATEGORIES: Array<[string, string]> = [
-  ['clinic', 'العيادات الخارجية'], ['lab', 'المعمل'], ['radiology', 'الأشعة'], ['procedure', 'إجراء طبي'], ['emergency', 'الطوارئ'],
+  ['clinic', 'العيادات الخارجية'], ['dental', 'الأسنان'], ['lab', 'المعمل'], ['radiology', 'الأشعة'], ['procedure', 'إجراء طبي'], ['emergency', 'الطوارئ'],
   ['inpatient', 'الإقامة الداخلية'], ['intermediate', 'العناية المتوسطة'], ['icu', 'العناية المركزة'], ['nursery', 'الحضانة'],
   ['dialysis', 'غسيل الكلى'], ['pharmacy', 'الصيدلية'], ['room', 'غرفة وسرير'], ['nursing', 'تمريض'], ['other', 'أخرى']
 ];

@@ -218,7 +218,7 @@ const schemas = {
   }),
   serviceCreate: z.object({
     code: text(40).transform((v) => v.toUpperCase()), nameAr: text(160), nameEn: optional(text(160)),
-    category: z.enum(['clinic','emergency','lab','radiology','pharmacy','inpatient','intermediate','icu','nursery','dialysis','procedure','other','room','nursing']),
+    category: z.enum(['clinic','dental','emergency','lab','radiology','pharmacy','inpatient','intermediate','icu','nursery','dialysis','procedure','other','room','nursing']),
     price: moneyOrZero, specialty: optional(text(50)), visitKind: optional(z.enum(['exam', 'consultation'])),
     vatRate: z.number().min(0).max(100).optional(), priceVariable: z.boolean().optional()
   }),
@@ -524,6 +524,8 @@ const schemas = {
     coveragePercent: z.coerce.number().int().min(0).max(100).default(70),
     hospitalSharePercent: z.coerce.number().int().min(0).max(100).default(0),
     maxCoverageAmount: moneyOrZero.optional(),
+    capBasis: z.enum(['company_share', 'covered_amount']).default('company_share'),
+    capScope: z.enum(['invoice', 'visit', 'year']).default('invoice'),
     requiresApprovalAbove: moneyOrZero.default('5000'),
     active: z.preprocess((v) => (v === undefined ? undefined : v === 'true' || v === true), z.boolean().default(true))
   }),

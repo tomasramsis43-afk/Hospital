@@ -10,7 +10,7 @@ const { isDatabaseMock, getPool } = require('../../core/db/pool');
 
 const DAY = (col) => `(${col} AT TIME ZONE 'Africa/Cairo')::date`;
 const CENTERS = {
-  clinic: 'عيادات خارجية', emergency: 'طوارئ', lab: 'معمل', radiology: 'أشعة', pharmacy: 'صيدلية',
+  clinic: 'عيادات خارجية', dental: 'الأسنان', emergency: 'طوارئ', lab: 'معمل', radiology: 'أشعة', pharmacy: 'صيدلية',
   inpatient: 'القسم الداخلي', room: 'القسم الداخلي', nursing: 'القسم الداخلي', intermediate: 'رعاية متوسطة',
   icu: 'العناية المركزة', nursery: 'الحضانات', dialysis: 'الغسيل الكلوي', procedure: 'إجراءات', other: 'أخرى'
 };

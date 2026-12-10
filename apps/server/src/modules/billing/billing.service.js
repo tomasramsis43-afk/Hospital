@@ -312,23 +312,30 @@ async function writeItemsAndTotals(client, { invoiceId, branchId, items, discoun
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'إجمالي الفاتورة يجب أن يكون أكبر من صفر', 400, { fields: ['items'] });
   }
   // Apply insurance coverage on the net total (after staff discount). Each line takes its department's rates
-  // (contract_category_rates, else the contract's own); the coverage cap applies to the whole invoice.
+  // (contract_category_rates, else the contract's own). Ceilings per department and per contract apply as the
+  // contract reads them (company share or covered amount), counting what the visit or contract year already used.
   let invRow = upd.rows[0];
   if (contract) {
     const { rows: lines } = await client.query(
       'SELECT id, service_id, amount, quantity, vat_rate FROM invoice_items WHERE invoice_id = $1 ORDER BY id', [invoiceId]);
     const keep = (100 - Number(discountPercent || 0)) / 100;
+    const used = await contracts.coverageUsed(client, contract, { invoiceId, patientId: invRow.patient_id, visitId: invRow.visit_id });
     const cov = contracts.splitCoverage(contract, lines.map((l) => ({
       category: byId.get(l.service_id)?.category,
       base: Number(l.amount) * Number(l.quantity) * keep * (1 + Number(l.vat_rate || 0) / 100)
-    })), invRow.total);
+    })), invRow.total, used);
     await client.query(
       `UPDATE invoice_items it SET coverage_percent = t.cp, hospital_share_percent = t.hp,
-          company_share = t.cs::numeric, hospital_share = t.hs::numeric, patient_share = t.ps::numeric
-         FROM unnest($1::bigint[], $2::int[], $3::int[], $4::text[], $5::text[], $6::text[]) AS t(id, cp, hp, cs, hs, ps)
+          company_share = t.cs::numeric, hospital_share = t.hs::numeric, patient_share = t.ps::numeric, covered_amount = t.ca::numeric
+         FROM unnest($1::bigint[], $2::int[], $3::int[], $4::text[], $5::text[], $6::text[], $7::text[]) AS t(id, cp, hp, cs, hs, ps, ca)
         WHERE it.id = t.id`,
       [lines.map((l) => l.id), cov.lines.map((l) => l.coveragePercent), cov.lines.map((l) => l.hospitalSharePercent),
-       cov.lines.map((l) => l.companyShare), cov.lines.map((l) => l.hospitalShare), cov.lines.map((l) => l.patientShare)]);
+       cov.lines.map((l) => l.companyShare), cov.lines.map((l) => l.hospitalShare), cov.lines.map((l) => l.patientShare),
+       cov.lines.map((l) => l.coveredAmount)]);
+    if (cov.capsApplied.length) {
+      await audit.record(client, { user, action: 'invoice.coverage_cap', entity: 'invoice', entityId: invoiceId,
+        after: { contractId: contract.id, caps: cov.capsApplied, companyShare: cov.companyShare, patientShare: cov.patientShare } });
+    }
     const covUpd = await client.query(
       `UPDATE invoices SET company_share = $2, hospital_share = $3, patient_share = $4,
           coverage_percent = $5, hospital_share_percent = $6

@@ -10,7 +10,7 @@ type Cost = { serviceId: number; name: string; cost: string };
 type Spec = { nameAr: string };
 
 const CATS: Record<string, string> = {
-  clinic: 'العيادات الخارجية', emergency: 'الطوارئ', lab: 'المعمل', radiology: 'الأشعة', pharmacy: 'الصيدلية', inpatient: 'الإقامة الداخلية',
+  clinic: 'العيادات الخارجية', dental: 'الأسنان', emergency: 'الطوارئ', lab: 'المعمل', radiology: 'الأشعة', pharmacy: 'الصيدلية', inpatient: 'الإقامة الداخلية',
   intermediate: 'العناية المتوسطة', icu: 'العناية المركزة', nursery: 'الحضانة', dialysis: 'غسيل الكلى', room: 'غرفة وسرير', nursing: 'تمريض',
   procedure: 'إجراء طبي', other: 'أخرى'
 };
