@@ -25,4 +25,4 @@ node scripts/new-screen.mjs <name> "<title>" [extra.js ...]   # new screen; --pu
 - `src/components/`: `Segmented`, `PatientPicker`.
 - Text stays in Arabic in the code and is translated at runtime by `apps/web/i18n/tr/<screen>.json`
   (patterns with `{0}` included). Mark data with `<bdi>` or `translate="no"`.
-- Every React root carries `data-react-root`; `nav.js` leaves tables under it alone.
+- Every React root carries `data-react-root`; the app shell (`src/shell/nav.tsx`) leaves tables under it alone.

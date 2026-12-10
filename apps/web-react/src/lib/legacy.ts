@@ -1,6 +1,6 @@
 /**
  * The React screens run inside the same page shell as the legacy screens: i18n.js, api.js,
- * offline.js, nav.js, live.js, print.js and the edit dialogs are loaded as plain scripts
+ * offline.js, live.js, print.js and the edit dialogs are loaded as plain scripts
  * (see screens/<name>/index.html). This module gives them types, so a React screen and a legacy
  * screen share one session, one API client (with the offline bar), one translation pass and one
  * sidebar, and behave the same.
