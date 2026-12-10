@@ -555,15 +555,20 @@ test('S16 [F-REC-02] GL inventory (1400) reconciles to stock on hand at cost', a
 });
 
 test('S17 [F-REC-03] patient receivable (1300) reconciles to open invoices (patient + company shares)', async () => {
+  // From the documents: what patients still owe (their share less credit notes and payments), plus
+  // company shares not yet settled by a paid claim, plus pharmacy credit sales.
   const { rows: [{ v }] } = await pool.query(
-    `SELECT COALESCE(SUM(i.total - i.paid_amount), 0)::numeric(14,2) AS v FROM invoices i
+    `SELECT COALESCE(SUM(
+              COALESCE(i.patient_share, i.total) - i.credited_amount - i.paid_amount
+              + CASE WHEN EXISTS (SELECT 1 FROM insurance_claim_items ci JOIN insurance_claims c ON c.id = ci.claim_id
+                                   WHERE ci.invoice_id = i.id AND c.status = 'paid')
+                     THEN 0 ELSE COALESCE(i.company_share, 0) END), 0)::numeric(14,2) AS v
+       FROM invoices i
       WHERE i.branch_id = 1 AND i.status <> 'voided'
         AND EXISTS (SELECT 1 FROM journal_entries je WHERE je.reference_type = 'invoice_issue' AND je.reference_id = i.id::text)`);
-  const settledClaims = await pool.query(
-    `SELECT COALESCE(SUM(amount),0)::numeric AS v FROM ledger_entries WHERE reference_type = 'insurance_claim' AND credit_account = '1300'`);
   const pharmacyCredit = await pool.query(
     `SELECT COALESCE(SUM(total),0)::numeric AS v FROM pharmacy_sales WHERE branch_id = 1 AND payment_method = 'credit' AND status = 'completed'`);
-  const expected = Number(v) - Number(settledClaims.rows[0].v) + Number(pharmacyCredit.rows[0].v);
+  const expected = Number(v) + Number(pharmacyCredit.rows[0].v);
   const book = await gl('1300');
   assert.strictEqual(Math.round(book * 100), Math.round(expected * 100), `GL 1300 = ${book}, documents = ${expected}`);
 });

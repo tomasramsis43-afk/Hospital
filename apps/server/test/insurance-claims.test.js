@@ -105,6 +105,7 @@ test('the hospital-borne share leaves receivables at issue and comes back on voi
     coveragePercent: 70, hospitalSharePercent: 10, requiresApprovalAbove: 0 }, U.admin);
   const inv = await invoiceFor(c.id, 1000);
   assert.equal(Number(inv.hospitalShare), 100);
+  await billing.approve(inv.id, U.cashier);
   const net = async (type) => Object.fromEntries((await pool.query(
     `SELECT jl.account_code, SUM(jl.debit - jl.credit)::numeric(14,2)::text AS v
        FROM journal_lines jl JOIN journal_entries je ON je.id = jl.entry_id

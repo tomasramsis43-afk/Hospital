@@ -61,6 +61,12 @@ test.after(async () => {
   await pool.end();
 });
 
+/** Revenue, VAT and the receivable are booked when the treasury approves the invoice (F-REV-02). */
+async function approveInvoice(id) {
+  const r = await call(`/api/invoices/${id}/approve`, { token: cTok, body: {} });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+}
+
 async function newInvoice(items, extra = {}) {
   const p = await call('/api/patients', { body: { fullName: 'مريض ضريبة', phone: phone() }, token: rTok });
   assert.equal(p.status, 201, JSON.stringify(p.body));
@@ -73,6 +79,7 @@ test('medical services are exempt: total equals subtotal and no VAT line is post
   const inv = await newInvoice([{ serviceId: exempt, quantity: 2 }]);
   assert.equal(Number(inv.total), 200);
   assert.equal(Number(inv.vatTotal), 0);
+  await approveInvoice(inv.id);
   assert.equal(await accountNet(inv.id, '2200'), 0);
   assert.equal(await accountNet(inv.id, '4100'), 200);
 });
@@ -82,6 +89,7 @@ test('taxable service adds 14% and the journal splits revenue from VAT payable',
   assert.equal(Number(inv.subtotal), 300);
   assert.equal(Number(inv.vatTotal), 28);
   assert.equal(Number(inv.total), 328);
+  await approveInvoice(inv.id);
   assert.equal(await accountNet(inv.id, '2200'), 28);
   assert.equal(await accountNet(inv.id, '4100'), 300);
   assert.equal(-(await accountNet(inv.id, '1300')), 328);
@@ -116,6 +124,8 @@ test('only price managers can change the VAT rate', async () => {
 
 test('voiding an invoice reverses revenue and VAT', async () => {
   const inv = await newInvoice([{ serviceId: taxable, quantity: 1 }]);
+  await approveInvoice(inv.id);
+  assert.equal(await accountNet(inv.id, '2200'), 28);
   const ret = await call(`/api/invoices/${inv.id}/void`, { token: aTok, body: { reason: 'إلغاء اختبار' } });
   assert.equal(ret.status, 200, JSON.stringify(ret.body));
   assert.equal(await accountNet(inv.id, '2200'), 0);
@@ -132,6 +142,9 @@ test('editing a returned invoice adjusts revenue and VAT by the difference', asy
   assert.equal(edited.status, 200, JSON.stringify(edited.body));
   assert.equal(Number(edited.body.vatTotal), 84);
   assert.equal(Number(edited.body.total), 784);
+  const resent = await call(`/api/invoices/${inv.id}/resend`, { token: rTok, ifMatch: edited.body.version, body: {} });
+  assert.equal(resent.status, 200, JSON.stringify(resent.body));
+  await approveInvoice(inv.id);
   assert.equal(await accountNet(inv.id, '2200'), 84);
   assert.equal(await accountNet(inv.id, '4100'), 700);
   assert.equal(-(await accountNet(inv.id, '1300')), 784);

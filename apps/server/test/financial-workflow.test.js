@@ -189,7 +189,11 @@ test('issuing an invoice books a receivable, not cash; voiding reverses it once'
     return Object.fromEntries(r.rows.map((x) => [x.account_code, Number(x.net)]));
   };
   let b = await net(['invoice_issue', 'invoice_void']);
-  assert.equal(b['1300'], total, 'receivable booked at issue');
+  assert.deepEqual(b, {}, 'nothing is booked before the treasury approves the invoice (F-REV-02)');
+  const ok = await call(`/api/invoices/${inv.body.id}/approve`, { body: {}, token: cTok, key: crypto.randomUUID() });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  b = await net(['invoice_issue', 'invoice_void']);
+  assert.equal(b['1300'], total, 'receivable booked at approval');
   assert.equal(b['4100'], -total);
   assert.equal(b['1100'], undefined, 'no cash before collection');
 
