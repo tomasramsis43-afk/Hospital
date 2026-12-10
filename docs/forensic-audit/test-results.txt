@@ -1,0 +1,111 @@
+✔ S01 cash patient pays 1000: invoice, receipt, drawer, revenue and journal agree
+✖ S02 [F-REV-07] patient advance of 500 then a service of 800: no advance/deposit facility exists
+✔ S03 cancel after payment through the cancel request: refund + full revenue reversal
+✖ S03b [F-REV-01] partial refund of 300 on a paid 1000 invoice must reduce revenue, not re-open a receivable
+✔ S04 insurance 80% company / 20% patient: claim settles the receivable exactly
+✖ S04b [F-INS-01] hospital-borne share (10%) is never written off: receivable stays forever
+✖ S04c [F-INS-02] a claim cannot be settled for less than billed: "paid" books the whole company share to bank
+✖ S04d [F-INS-03] voiding a fully-covered invoice after its claim was collected drives the receivable negative
+✖ S04e [F-INS-04] a claim includes only approved invoices, never returned ones
+✖ S05 [F-AP-01] buy supplies for 10,000 and pay 4,000: supplier balance must show 6,000
+✖ S05b [F-AP-02] an exempt (0% VAT) drug bought without a line vatRate gets 14% VAT added to the payable
+✖ S05c [F-AP-03] the same supplier invoice number can be posted twice
+✖ S05d [F-INV-01] receiving stock outside a purchase (pharmacy receive) raises stock with no journal
+✖ S05e [F-INV-02] procurement goods receipt raises stock with no journal and no payable
+✖ S05h [F-PROC-02] goods can be received against a cancelled order and above the ordered quantity
+✖ S05i [F-PROC-01] a supplier invoice creates no payable, and its totals are taken from the client as sent
+✖ S05f [F-INV-03] stock count adjustments change quantities but not the books, and leave lots out of step
+✖ S05g [F-PH-01] pharmacy cash sale paid in part: books and drawer take the full total as cash
+✔ S06 payroll of 100,000: accrual, withholdings, bank payment and liabilities agree
+✖ S06b [F-HR-01] the payroll approver can be an IT administrator (hr:manage), not finance
+✖ S06c [F-HR-02] withheld tax/insurance (2420) and employer insurance (2430) have no remittance path
+✔ S07 transfer 5,000 from the drawer to the bank: total cash unchanged
+✖ S07b [F-CASH-01] the opening float of the first shift is cash the books never received
+✔ S08 a journal dated inside a closed month is refused (service and database)
+✖ S08b [F-GL-04] the same accountant can reopen a closed month, back-post and close it again
+✖ S08c [F-GL-05] posted journal lines can be edited and deleted in the database
+✖ S08d [F-GL-06] an entry moved INTO a closed month by UPDATE is not stopped
+✔ S09 two simultaneous collections of the same invoice: only one goes through
+✖ S09b [F-CTRL-05] the same paper receipt number can confirm two different collections
+✔ S10 voiding an unpaid invoice reverses its accrual exactly once
+✖ S10b [F-GL-07] there is no way to reverse a posted manual journal
+✖ S11 [F-GL-01] a manual journal to a header (non-postable) account is accepted and drops out of the trial balance
+✖ S12 [F-GL-02] deactivating an account that holds a balance makes the trial balance disagree with the journal
+✖ S12b [F-GL-03] an account that has postings can change type (revenue -> liability)
+✖ S13 [F-GL-08] a manual journal can claim to be a system document and block the real reversal
+✖ S14 balance sheet balances (assets = liabilities + equity) and trial balance balances on all test data
+✔ S15 [F-REC-01] GL cash (1100) reconciles to the drawers computed from cash documents
+✖ S16 [F-REC-02] GL inventory (1400) reconciles to stock on hand at cost
+✖ S17 [F-REC-03] patient receivable (1300) reconciles to open invoices (patient + company shares)
+✖ S18 [F-SOD-01] the internal auditor can collect cash from patients
+✖ S18b [F-SOD-02] the accountant can both collect cash and post manual journals / approve expenses
+✖ S18c [F-SOD-03] the pharmacist can post purchases (payables), stock counts and write-offs with no approval
+✖ S19 [F-TZ-01] the database session works in Cairo time, as the business day does
+✖ S02 [F-REV-07] patient advance of 500 then a service of 800: no advance/deposit facility exists
+    -> patient advance facility: route=false, liability account=false
+✖ S03b [F-REV-01] partial refund of 300 on a paid 1000 invoice must reduce revenue, not re-open a receivable
+    -> patient must not owe the refunded 300 again (AR moved 300, invoice is now "partial" with 300.00 remaining)
+✖ S04b [F-INS-01] hospital-borne share (10%) is never written off: receivable stays forever
+    -> everything is settled, receivable must be 0 (left: 100)
+✖ S04c [F-INS-02] a claim cannot be settled for less than billed: "paid" books the whole company share to bank
+    -> claim settlement must accept the amount actually received
+✖ S04d [F-INS-03] voiding a fully-covered invoice after its claim was collected drives the receivable negative
+    -> void after the company paid must be refused (AR moved to -500)
+✖ S04e [F-INS-04] a claim includes only approved invoices, never returned ones
+    -> a returned (unapproved) invoice was claimed: 800
+✖ S05 [F-AP-01] buy supplies for 10,000 and pay 4,000: supplier balance must show 6,000
+    -> no code path pays a supplier against accounts payable (2100)
+✖ S05b [F-AP-02] an exempt (0% VAT) drug bought without a line vatRate gets 14% VAT added to the payable
+    -> exempt item charged VAT 140
+✖ S05c [F-AP-03] the same supplier invoice number can be posted twice
+    -> a duplicate supplier invoice must be refused
+✖ S05d [F-INV-01] receiving stock outside a purchase (pharmacy receive) raises stock with no journal
+    -> stock worth 1,000 entered; inventory account moved 0
+✖ S05e [F-INV-02] procurement goods receipt raises stock with no journal and no payable
+    -> Expected values to be strictly deep-equal:
+✖ S05h [F-PROC-02] goods can be received against a cancelled order and above the ordered quantity
+    -> receipt of 500 against a CANCELLED order for 5 was accepted
+✖ S05i [F-PROC-01] a supplier invoice creates no payable, and its totals are taken from the client as sent
+    -> subtotal 100 + VAT 14 was stored as total 9999
+✖ S05f [F-INV-03] stock count adjustments change quantities but not the books, and leave lots out of step
+    -> item qty 6.000 vs lots 10.000
+✖ S05g [F-PH-01] pharmacy cash sale paid in part: books and drawer take the full total as cash
+    -> only 40 was received; cash account moved 100
+✖ S06b [F-HR-01] the payroll approver can be an IT administrator (hr:manage), not finance
+    -> it_admin holds hr:manage, which generates AND approves payroll
+✖ S06c [F-HR-02] withheld tax/insurance (2420) and employer insurance (2430) have no remittance path
+    -> nothing ever debits 2420/2430: liabilities only grow
+✖ S07b [F-CASH-01] the opening float of the first shift is cash the books never received
+    -> drawer holds 2,000 but cash account shows 0
+✖ S08b [F-GL-04] the same accountant can reopen a closed month, back-post and close it again
+    -> reopening a closed period must need a second person (financial director)
+✖ S08c [F-GL-05] posted journal lines can be edited and deleted in the database
+    -> posted entry editable=true deletable=true (payments and ledger_entries are append-only, the journal is not)
+✖ S08d [F-GL-06] an entry moved INTO a closed month by UPDATE is not stopped
+    -> Expected values to be strictly equal:
+✖ S09b [F-CTRL-05] the same paper receipt number can confirm two different collections
+    -> a book receipt number must be used once
+✖ S10b [F-GL-07] there is no way to reverse a posted manual journal
+    -> ledger exports: Accounts, accountForMethod, postEntry, postBalancedJournal, getEntriesByReference, hasAccrual, postInvoiceAccrual, reverseInvoiceAccrual, adjustInvoiceAccrual, listAccounts, upsertAccount, postJournal, getJournal, listJournals, listTransactions, getTransaction, trialBalance, incomeStatement, accountStatement, dashboard, assertPeriodOpen
+✖ S11 [F-GL-01] a manual journal to a header (non-postable) account is accepted and drops out of the trial balance
+    -> posting to a header account must be refused
+✖ S12 [F-GL-02] deactivating an account that holds a balance makes the trial balance disagree with the journal
+    -> trial balance after deactivation: 231921.15 / 232053.15
+✖ S12b [F-GL-03] an account that has postings can change type (revenue -> liability)
+    -> changing the type of an account with postings must be refused
+✖ S13 [F-GL-08] a manual journal can claim to be a system document and block the real reversal
+    -> voided invoice revenue reversed by 0
+✖ S14 balance sheet balances (assets = liabilities + equity) and trial balance balances on all test data
+    -> A -58533.4 vs L+E -58401.4
+✖ S16 [F-REC-02] GL inventory (1400) reconciles to stock on hand at cost
+    -> GL 1400 = 11250, stock at cost = 18250.00
+✖ S17 [F-REC-03] patient receivable (1300) reconciles to open invoices (patient + company shares)
+    -> GL 1300 = 1230, documents = 900
+✖ S18 [F-SOD-01] the internal auditor can collect cash from patients
+    -> Expected values to be strictly equal:
+✖ S18b [F-SOD-02] the accountant can both collect cash and post manual journals / approve expenses
+    -> Expected values to be strictly equal:
+✖ S18c [F-SOD-03] the pharmacist can post purchases (payables), stock counts and write-offs with no approval
+    -> the seller who holds the pharmacy cash can also adjust stock and post purchases
+✖ S19 [F-TZ-01] the database session works in Cairo time, as the business day does
+    -> CURRENT_DATE / EXTRACT(MONTH ...) run in Etc/UTC: entries posted 00:00-02:00 Cairo land on the previous day
