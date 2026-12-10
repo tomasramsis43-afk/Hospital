@@ -15,6 +15,7 @@ const audit = require('../../core/audit/audit');
 const outbox = require('../../jobs/outbox-relay');
 const ledger = require('../ledger/ledger.service');
 const auth = require('../auth/auth.service');
+const { hasPermission } = require('../../../../../packages/shared/roles');
 const contracts = require('../contracts/contracts.service');
 const doctorStatement = require('../doctor-statement/doctor-statement.service');
 const { nextQueueNumber } = require('../visits/visits.service');
@@ -887,8 +888,17 @@ async function listCancelRequests({ status = 'pending', limit = 50 } = {}, user)
   });
 }
 
-async function decideCancellation(requestId, { approve, note = null, refundMethod = null, originalReceiptReturned = false }, user) {
+async function decideCancellation(requestId, { approve, note = null, refundMethod = null, originalReceiptReturned = false, approvalUsername = null, approvalPassword = null }, user) {
   requireDb();
+  // Cancelling a paid invoice hands money back from the drawer. A cashier holds both the drawer and
+  // the cancellation decision, so a refund needs a supervisor (invoice:refund) as well (F-SOD-04):
+  // the decider's own permission, or a supervisor's credentials given with the decision.
+  const canRefund = hasPermission(user?.roles || [], 'invoice:refund');
+  const refundApprover = approve && !canRefund && approvalUsername && approvalPassword
+    ? await auth.verifyCredentials(approvalUsername, approvalPassword, 'invoice:refund') : null;
+  if (refundApprover && Number(refundApprover.id) === Number(userId(user))) {
+    throw new AppError(ErrorCodes.FORBIDDEN, 'اعتماد الرد من مشرف غيرك', 403);
+  }
   const result = await withTransaction(async (client) => {
     const cur = await client.query('SELECT * FROM invoice_cancel_requests WHERE id = $1 FOR UPDATE', [requestId]);
     const req = cur.rows[0];
@@ -916,6 +926,13 @@ async function decideCancellation(requestId, { approve, note = null, refundMetho
           throw new AppError(ErrorCodes.VALIDATION_ERROR, 'أكد استلام الإيصال الأصلي من المريض', 400,
             { fields: ['originalReceiptReturned'] });
         }
+        if (!canRefund && !refundApprover) {
+          throw new AppError(ErrorCodes.INSUFFICIENT_PERMISSION,
+            `الفاتورة مدفوع منها ${inv.paid_amount}؛ إلغاؤها يرد المبلغ ويحتاج موافقة مشرف`, 403, { requiresApproval: true });
+        }
+        if (refundApprover && Number(refundApprover.id) === Number(req.requested_by)) {
+          throw new AppError(ErrorCodes.FORBIDDEN, 'من طلب الإلغاء لا يعتمد رد مبلغه', 403);
+        }
         if (!shift) throw new AppError(ErrorCodes.FINANCIAL_LOCK, 'افتح وردية أولاً قبل رد أي مبلغ', 409);
         refundPayment = await recordMovement(client, inv, {
           kind: 'refund', method: refundMethod, amount: inv.paid_amount, reason: req.reason, shiftId: shift.id
@@ -936,8 +953,8 @@ async function decideCancellation(requestId, { approve, note = null, refundMetho
         branchId: inv.branch_id, createdBy: userId(user) });
     }
     const { rows } = await client.query(
-      `UPDATE invoice_cancel_requests SET status = $2, decided_by = $3, decided_at = NOW(), decision_note = $4
-       WHERE id = $1 RETURNING *`, [requestId, approve ? 'approved' : 'rejected', userId(user), note]);
+      `UPDATE invoice_cancel_requests SET status = $2, decided_by = $3, decided_at = NOW(), decision_note = $4, refund_approved_by = $5
+       WHERE id = $1 RETURNING *`, [requestId, approve ? 'approved' : 'rejected', userId(user), note, refundPayment ? (refundApprover ? refundApprover.id : userId(user)) : null]);
     await audit.record(client, { user, action: approve ? 'invoice.cancel_approve' : 'invoice.cancel_reject',
       entity: 'invoice', entityId: inv.id,
       before: { status: inv.status, paidAmount: inv.paid_amount },

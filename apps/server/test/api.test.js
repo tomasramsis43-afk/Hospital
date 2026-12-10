@@ -804,8 +804,12 @@ test('cancelling: reception asks, the treasury decides, no approval means no can
   assert.strictEqual((await approve(f)).status, 200);
   assert.strictEqual((await callMoney(`/api/invoices/${f.body.id}/pay`, { amount: '60', method: 'cash', bookReceiptNumber: bk() }, cash, newKey())).status, 200);
   const askF = await ask(f);
-  const out = await decide(askF, 'approve', { refundMethod: 'cash', originalReceiptReturned: true });
-  assert.strictEqual(out.status, 200);
+  // Handing money back needs a supervisor besides the cashier who decides (F-SOD-04).
+  const alone = await decide(askF, 'approve', { refundMethod: 'cash', originalReceiptReturned: true });
+  assert.strictEqual(alone.status, 403);
+  assert.strictEqual(alone.body.error.details.requiresApproval, true, JSON.stringify(alone.body));
+  const out = await decide(askF, 'approve', { refundMethod: 'cash', originalReceiptReturned: true, approvalUsername: 'sup1', approvalPassword: password });
+  assert.strictEqual(out.status, 200, JSON.stringify(out.body));
   assert.strictEqual(out.body.invoice.status, 'voided');
   assert.strictEqual(Number(out.body.invoice.paidAmount), 0);
   assert.strictEqual(out.body.refund.kind, 'refund');

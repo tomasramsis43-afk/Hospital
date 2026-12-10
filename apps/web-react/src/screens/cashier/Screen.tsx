@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { amountField, api, ask, confirmDialog, formDialog, hasRole, newKey, print, reasonField, toast, user } from '../../lib/legacy';
+import { amountField, api, ask, confirmDialog, formDialog, hasRole, newKey, print, reasonField, toast, user, type ApiError } from '../../lib/legacy';
 import { useAction, useListNav, useLive, useLoad } from '../../lib/hooks';
 import { Segmented } from '../../components/Segmented';
 
@@ -163,7 +163,17 @@ function CancelRequests({ list, onDone }: { list: CancelReq[]; onDone(invoiceId:
         const approve = () => void run(async () => {
           if (paid && !f.returned) throw new Error('استلم الإيصال الأصلي من المريض ثم أكد ذلك');
           if (!(await confirmDialog('إلغاء الفاتورة', `تأكيد إلغاء الفاتورة ${r.invoiceNumber}؟`, 'تأكيد الإلغاء'))) return;
-          const out = await api<{ refund?: { amount: number; receiptNumber: string } }>(`/invoices/cancel-requests/${r.id}/approve`, paid ? { refundMethod: f.method, originalReceiptReturned: true } : {}, { idempotencyKey: newKey() });
+          type Decided = { refund?: { amount: number; receiptNumber: string } };
+          const body = paid ? { refundMethod: f.method, originalReceiptReturned: true } : {};
+          let out: Decided;
+          try { out = await api<Decided>(`/invoices/cancel-requests/${r.id}/approve`, body, { idempotencyKey: newKey() }); } catch (e) {
+            // A refund from the drawer needs a supervisor's approval when the cashier cannot refund.
+            const err = e as ApiError;
+            if (!(err.status === 403 && err.details?.requiresApproval)) throw e;
+            const sup = await ask({ title: 'موافقة مشرف على رد المبلغ', saveLabel: 'اعتماد وإلغاء الفاتورة', message: err.message, fields: [{ name: 'username', label: 'اسم مستخدم المشرف', required: true, maxLength: 50 }, { name: 'password', label: 'كلمة مرور المشرف', type: 'password', required: true, maxLength: 200 }] });
+            if (!sup) return;
+            out = await api<Decided>(`/invoices/cancel-requests/${r.id}/approve`, { ...body, approvalUsername: sup.username, approvalPassword: sup.password }, { idempotencyKey: newKey() });
+          }
           toast.success(out.refund ? `تم إلغاء ${r.invoiceNumber} ورد ${money(out.refund.amount)} — إيصال رد ${out.refund.receiptNumber}` : `تم إلغاء الفاتورة ${r.invoiceNumber}`, { duration: 7000 });
           await onDone(r.invoiceId);
         });

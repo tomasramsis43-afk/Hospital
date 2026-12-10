@@ -23,8 +23,9 @@ const U = {};
 let pool;
 
 async function mkUser(key, roles) {
-  const u = await auth.createUser({ username: uniq(`cn_${key}_`), password: 'Credit-notes-2026!', fullName: `CN ${key}`, roles });
-  U[key] = { id: u.id, roles, branchId: 1, fullName: `CN ${key}` };
+  const username = uniq(`cn_${key}_`);
+  const u = await auth.createUser({ username, password: 'Credit-notes-2026!', fullName: `CN ${key}`, roles });
+  U[key] = { id: u.id, roles, branchId: 1, fullName: `CN ${key}`, username };
 }
 async function paidInvoice(price) {
   const patient = await patients.registerPatient({ fullName: `مريض إشعار ${uniq('')}`, phone: `012${String(Date.now()).slice(-8)}` }, U.reception);
@@ -72,7 +73,9 @@ test('cancelling the rest after a partial refund reverses only what is left', as
   const inv = await paidInvoice(1000);
   await billing.refund(inv.id, { amount: '300', method: 'card', reason: 'جزء لم يقدم' }, U.finance);
   const req = await billing.requestCancellation(inv.id, 'إلغاء الباقي', U.reception);
-  const out = await billing.decideCancellation(req.id, { approve: true, refundMethod: 'card', originalReceiptReturned: true }, U.cashier);
+  // The refund of what is left is approved by finance besides the cashier who decides (F-SOD-04).
+  const out = await billing.decideCancellation(req.id, { approve: true, refundMethod: 'card', originalReceiptReturned: true,
+    approvalUsername: U.finance.username, approvalPassword: 'Credit-notes-2026!' }, U.cashier);
   assert.equal(out.invoice.status, 'voided');
   const net = await invoiceNet(inv.id);
   assert.equal(net[1300], '0.00', 'nothing owed');

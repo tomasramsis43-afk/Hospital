@@ -138,7 +138,11 @@ test('S03 cancel after payment through the cancel request: refund + full revenue
   await billing.pay(inv.id, { amount: '600', method: 'cash', bookReceiptNumber: uniq('BK') }, U.cashier);
   const before = await glSnapshot(['1100', '1300', '4100']);
   const req = await billing.requestCancellation(inv.id, 'خطأ تسجيل', U.reception);
-  const out = await billing.decideCancellation(req.id, { approve: true, refundMethod: 'cash', originalReceiptReturned: true }, U.cashier);
+  // The cashier holds the drawer and the decision; handing money back also needs a supervisor (F-SOD-04).
+  await assert.rejects(billing.decideCancellation(req.id, { approve: true, refundMethod: 'cash', originalReceiptReturned: true }, U.cashier),
+    (e) => e.statusCode === 403 && e.details?.requiresApproval === true);
+  const out = await billing.decideCancellation(req.id, { approve: true, refundMethod: 'cash', originalReceiptReturned: true,
+    approvalUsername: U.supervisor.username, approvalPassword: PW }, U.cashier);
   assert.strictEqual(out.invoice.status, 'voided');
   assert.deepStrictEqual(delta(await glSnapshot(['1100', '1300', '4100']), before), { 1100: -600, 1300: 0, 4100: 600 });
 });
