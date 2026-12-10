@@ -43,7 +43,7 @@ async function clinic(client, user, branch) {
 async function cashier(client, user, branch) {
   const inbox = await client.query(
     `SELECT COUNT(*)::int AS n, MIN(sent_at) AS oldest,
-            COALESCE(SUM(GREATEST(COALESCE(patient_share, total) - paid_amount, 0)), 0) AS amount
+            COALESCE(SUM(GREATEST(COALESCE(patient_share, total) - credited_amount - paid_amount, 0)), 0) AS amount
        FROM invoices WHERE branch_id = $1 AND status = 'sent'`, [branch]);
   const shift = await client.query(
     `SELECT id, opened_at, opening_balance, drawer FROM shifts WHERE user_id = $1 AND status = 'open' ORDER BY id DESC LIMIT 1`, [user.id]);
@@ -107,7 +107,7 @@ async function management(client, user, branch) {
        (SELECT COUNT(*) FROM beds WHERE branch_id = $1)::int AS beds,
        (SELECT COUNT(*) FROM beds WHERE branch_id = $1 AND status = 'occupied')::int AS occupied,
        (SELECT COUNT(*) FROM er_tickets WHERE branch_id = $1 AND closed_at IS NULL)::int AS er_active,
-       (SELECT COALESCE(SUM(GREATEST(COALESCE(patient_share, total) - paid_amount, 0)), 0) FROM invoices
+       (SELECT COALESCE(SUM(GREATEST(COALESCE(patient_share, total) - credited_amount - paid_amount, 0)), 0) FROM invoices
          WHERE branch_id = $1 AND status IN ('approved', 'partial'))::numeric AS receivable`, [branch]);
   const bySpecialty = await client.query(
     `SELECT COALESCE(v.specialty, 'أخرى') AS name, COUNT(DISTINCT v.id)::int AS visits,

@@ -95,13 +95,13 @@ test('doctor statement: pending -> released by payment -> payout needs approval 
   assert.equal(s.summary.pending, '500.00');
   assert.equal(s.summary.closing, '0.00');
   assert.equal(s.pending.length, 1);
-  const p1 = await call(`/api/invoices/${inv.body.id}/pay`, { token: tokens.cashier, body: { amount: 400, method: 'cash', bookReceiptNumber: 'D-1' } });
+  const p1 = await call(`/api/invoices/${inv.body.id}/pay`, { token: tokens.cashier, body: { amount: 400, method: 'cash', bookReceiptNumber: `D-${crypto.randomUUID().slice(0, 13)}` } });
   assert.equal(p1.status, 200, JSON.stringify(p1.body));
   s = await statement();
   assert.equal(s.summary.closing, '200.00');   // 40% of 500
   assert.equal(s.summary.pending, '300.00');
 
-  const p2 = await call(`/api/invoices/${inv.body.id}/pay`, { token: tokens.cashier, body: { amount: 600, method: 'cash', bookReceiptNumber: 'D-2' } });
+  const p2 = await call(`/api/invoices/${inv.body.id}/pay`, { token: tokens.cashier, body: { amount: 600, method: 'cash', bookReceiptNumber: `D-${crypto.randomUUID().slice(0, 13)}` } });
   assert.equal(p2.status, 200);
   s = await statement();
   assert.equal(s.summary.closing, '500.00');

@@ -1,0 +1,12 @@
+.tabs-row { margin-block-end: var(--space-4); }
+.plain-table.lines input, .plain-table.lines select { inline-size: 100%; min-inline-size: 90px; }
+.plain-table tr.selected td { background: var(--color-accent-soft); }
+.plain-table td.neg { color: var(--color-danger); }
+.sub-title { font-size: 14px; font-weight: 600; margin-block: var(--space-4) var(--space-2); }
+.panel-title .actions { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; margin: 0; }
+.field.inline { display: flex; align-items: center; gap: var(--space-2); margin: 0; }
+.row-actions { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+.badge.danger { background: var(--color-danger-soft); color: var(--color-danger); }
+.badge.active { background: var(--color-success-soft); color: var(--color-success); }
+.badge.warn { background: var(--color-warning-soft); color: var(--color-warning); }
+.badge.neutral { background: var(--color-accent-soft); color: var(--color-accent); }

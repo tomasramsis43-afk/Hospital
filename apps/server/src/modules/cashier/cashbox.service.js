@@ -203,6 +203,28 @@ function decodeAttachment(attachment) {
   return { name: attachment.name, type: attachment.type, data };
 }
 
+/**
+ * F-CASH-04: what the treasury may still pay a service provider: the cost released to them by collected
+ * invoices, less what was already paid and (when asking) less requests still waiting for approval.
+ * Locks the provider so two requests cannot both take the same balance.
+ */
+async function assertProviderOwed(client, providerId, amount, branchId, { includePending }) {
+  const { rows: [provider] } = await client.query(
+    'SELECT id, name FROM service_providers WHERE id = $1 AND branch_id = $2 FOR UPDATE', [providerId, branchId]);
+  if (!provider) throw new AppError(ErrorCodes.NOT_FOUND, 'المورد غير موجود', 404);
+  const { rows: [r] } = await client.query(
+    `SELECT COALESCE((SELECT SUM(ii.cost_released) FROM invoice_items ii WHERE ii.provider_id = $1), 0)
+          - COALESCE((SELECT SUM(e.amount) FROM cash_expense_requests e
+                       WHERE e.provider_id = $1 AND (e.status = 'approved' OR ($2 AND e.status = 'pending'))), 0) AS available`,
+    [providerId, includePending]);
+  if (Number(amount) > Number(r.available)) {
+    throw new AppError(ErrorCodes.CONFLICT,
+      `المستحق للمورد ${Number(r.available).toFixed(2)} فقط${includePending ? ' (بعد الطلبات المعلقة)' : ''}`, 409,
+      { available: Number(r.available).toFixed(2) });
+  }
+  return provider;
+}
+
 async function requestExpense({ amount, beneficiary, reason, expenseAccount = '5200', doctorEmployeeId = null, providerId = null, attachment }, user) {
   requireDb();
   const file = decodeAttachment(attachment);
@@ -215,9 +237,7 @@ async function requestExpense({ amount, beneficiary, reason, expenseAccount = '5
       beneficiary = doc.full_name;
       expenseAccount = doctorStatement.PAYABLE;
     } else if (providerId) {
-      const { rows: [provider] } = await client.query(
-        'SELECT name FROM service_providers WHERE id = $1 AND branch_id = $2', [providerId, branchOf(user)]);
-      if (!provider) throw new AppError(ErrorCodes.NOT_FOUND, 'المورد غير موجود', 404);
+      const provider = await assertProviderOwed(client, providerId, amount, branchOf(user), { includePending: true });
       beneficiary = provider.name;
       expenseAccount = doctorStatement.PROVIDERS_PAYABLE;
     } else {
@@ -299,6 +319,9 @@ async function decideExpense(id, { decision, note, expenseAccount }, user) {
     const settlesPayable = isDoctorPayout || !!row.provider_id;
     const account = settlesPayable ? row.expense_account : (expenseAccount || row.expense_account);
     if (!settlesPayable) await assertAccount(client, account, 'expense');
+    if (row.provider_id && !isDoctorPayout) {
+      await assertProviderOwed(client, row.provider_id, row.amount, branchOf(user), { includePending: false });
+    }
     const { rows: [{ expected }] } = await client.query(EXPECTED_SQL, [shift.id]);
     if (Number(expected) < Number(row.amount)) {
       throw new AppError(ErrorCodes.CONFLICT, `رصيد الدرج (${Number(expected).toFixed(2)}) لا يكفي لهذا المبلغ`, 409);

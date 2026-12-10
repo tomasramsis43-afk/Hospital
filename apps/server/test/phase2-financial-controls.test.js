@@ -17,6 +17,7 @@ process.env.JWT_SECRET = process.env.JWT_SECRET || crypto.randomBytes(32).toStri
 const { initDb, getPool, isDatabaseMock } = require('../src/core/db/pool');
 const { createApp } = require('../src/app');
 const auth = require('../src/modules/auth/auth.service');
+const { fund } = require('./helpers/funds');
 
 const password = 'Test-password-123';
 const sfx = crypto.randomBytes(3).toString('hex');
@@ -154,6 +155,22 @@ test('pharmacy credit sale: receivables, named customer, no cash', async () => {
   const codes = rows.map((r) => r.account_code);
   assert.ok(codes.includes('1300'), `debit receivables, got ${codes}`);
   assert.ok(!codes.includes('1200') && !codes.includes('1100'), 'no bank or cash');
+});
+
+test('pharmacy sale paid in part is refused unless it is a credit sale (F-PH-01)', async () => {
+  const sku = `P2P-${sfx}`;
+  await call('/api/pharmacy/drugs', { sku, name: 'P2 Part Drug', unitCost: 4, sellPrice: 20 }, tok.admin);
+  await call('/api/pharmacy/receive', { sku, quantity: 10, lotNumber: 'PP1', expiryDate: '2031-01-01', unitCost: 4 }, tok.admin);
+  const count = async () => (await getPool().query(
+    "SELECT COUNT(*)::int AS n FROM pharmacy_sales WHERE customer_name = 'عميل جزئي'")).rows[0].n;
+
+  const part = await call('/api/pharmacy/sales', { items: [{ sku, quantity: 5 }], paymentMethod: 'card', paidAmount: '40', customerName: 'عميل جزئي' }, tok.ph);
+  assert.strictEqual(part.status, 400, JSON.stringify(part.body));
+  assert.strictEqual(await count(), 0, 'nothing is recorded for a refused sale');
+
+  const full = await call('/api/pharmacy/sales', { items: [{ sku, quantity: 5 }], paymentMethod: 'card', paidAmount: '100', customerName: 'عميل جزئي' }, tok.ph);
+  assert.strictEqual(full.status, 201, JSON.stringify(full.body));
+  assert.strictEqual(Number(full.body.paidAmount), 100);
 });
 
 test('payroll: whoever generated the run cannot approve it', async () => {
@@ -294,6 +311,8 @@ test('payroll paid in cash leaves the main safe (1110), not a drawer (1100)', as
   const gen = await call('/api/hr/payroll/generate', { year, month, workingDays: 30 }, tok.hrA, { key: false });
   assert.strictEqual(gen.status, 201, JSON.stringify(gen.body));
   assert.strictEqual((await call(`/api/hr/payroll/${gen.body.id}/approve`, {}, tok.hrB, { key: false })).status, 200);
+  const { rows: [{ total_net: net }] } = await getPool().query('SELECT total_net FROM payroll_runs WHERE id = $1', [gen.body.id]);
+  await fund('1110', net);
   const paid = await call(`/api/hr/payroll/${gen.body.id}/pay`, { method: 'cash' }, tok.admin, { key: false });
   assert.strictEqual(paid.status, 200, JSON.stringify(paid.body));
   {

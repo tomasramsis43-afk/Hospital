@@ -15,8 +15,10 @@ const audit = require('../../core/audit/audit');
 const outbox = require('../../jobs/outbox-relay');
 const ledger = require('../ledger/ledger.service');
 const auth = require('../auth/auth.service');
+const { hasPermission } = require('../../../../../packages/shared/roles');
 const contracts = require('../contracts/contracts.service');
 const doctorStatement = require('../doctor-statement/doctor-statement.service');
+const deposits = require('./deposits.service');
 const { nextQueueNumber } = require('../visits/visits.service');
 
 function requireDb() {
@@ -26,12 +28,12 @@ function requireDb() {
 const userId = (user) => (Number.isInteger(user?.id) ? user.id : null);
 
 /** Amount the patient must pay at the desk (excludes company share when insurance applies). */
+/** What the patient owes on the invoice: their share less what was credited back (refunds). */
 function patientDueAmount(inv) {
   const total = Number(inv.total) || 0;
-  if (inv.patient_share != null && inv.patient_share !== '') {
-    return Number(inv.patient_share);
-  }
-  return total;
+  const credited = Number(inv.credited_amount) || 0;
+  const share = inv.patient_share != null && inv.patient_share !== '' ? Number(inv.patient_share) : total;
+  return Math.max(0, Math.round((share - credited) * 100) / 100);
 }
 function patientRemaining(inv) {
   return Math.max(0, patientDueAmount(inv) - Number(inv.paid_amount || 0));
@@ -46,7 +48,7 @@ const rowToInvoice = (r) => ({
   id: r.id, invoiceNumber: r.invoice_number, visitId: r.visit_id, patientId: r.patient_id,
   subtotal: r.subtotal, vatTotal: r.vat_total, discount: r.discount, discountPercent: r.discount_percent,
   discountReason: r.discount_reason, discountApprovedBy: r.discount_approved_by,
-  total: r.total, paidAmount: r.paid_amount, remaining: r.remaining ?? undefined,
+  total: r.total, paidAmount: r.paid_amount, creditedAmount: r.credited_amount ?? undefined, remaining: r.remaining ?? undefined,
   status: r.status, version: r.version, branchId: r.branch_id, createdAt: r.created_at,
   createdBy: r.created_by, sentAt: r.sent_at, approvedAt: r.approved_at, approvedBy: r.approved_by,
   returnedAt: r.returned_at, returnReason: r.return_reason,
@@ -72,7 +74,7 @@ const rowToPayment = (p) => ({
 
 async function lockInvoice(client, id, user, ifMatch) {
   const { rows } = await client.query(
-    'SELECT *, GREATEST(0, COALESCE(patient_share, total) - paid_amount) AS remaining FROM invoices WHERE id = $1 FOR UPDATE', [id]);
+    'SELECT *, GREATEST(0, COALESCE(patient_share, total) - credited_amount - paid_amount) AS remaining FROM invoices WHERE id = $1 FOR UPDATE', [id]);
   const inv = rows[0];
   if (!inv || inv.branch_id !== branchOf(user)) throw new AppError(ErrorCodes.NOT_FOUND, 'الفاتورة غير موجودة', 404);
   if (ifMatch != null && Number(ifMatch) !== inv.version) {
@@ -444,7 +446,7 @@ async function createInvoice({ visitId = null, patientId = null, specialty = nul
     const inv = await writeItemsAndTotals(client, {
       invoiceId, branchId: visit.branch_id, items, discountPercent: discount.percent, contract,
       priceApproval: { username: priceApprovalUsername, password: priceApprovalPassword } }, user);
-    // Not booked yet: an invoice only enters the accounts when the treasury approves it
+    // No journal yet: the invoice becomes owed when the treasury approves it (F-REV-02).
     await audit.record(client, { user, action: 'invoice.send', entity: 'invoice', entityId: invoiceId,
       after: { invoiceNumber: inv.invoice_number, subtotal: inv.subtotal,
         discount: inv.discount, total: inv.total, visitId,
@@ -464,7 +466,7 @@ async function getInvoice(id, user) {
   requireDb();
   return withUserContext(user, async (client) => {
     const { rows } = await client.query(
-      `SELECT i.*, GREATEST(0, COALESCE(i.patient_share, i.total) - i.paid_amount) AS remaining, p.full_name AS patient_name, p.mrn AS patient_mrn, cr.*
+      `SELECT i.*, GREATEST(0, COALESCE(i.patient_share, i.total) - i.credited_amount - i.paid_amount) AS remaining, p.full_name AS patient_name, p.mrn AS patient_mrn, cr.*
        FROM invoices i JOIN patients p ON p.id = i.patient_id
        LEFT JOIN LATERAL (
          SELECT status AS cancel_status, reason AS cancel_reason, decision_note AS cancel_note, requested_at AS cancel_requested_at
@@ -531,7 +533,7 @@ async function listInvoices({ visitId, patientId, status, number, limit = 50 }, 
   const order = String(status || '') === 'sent' ? 'i.sent_at ASC' : 'i.id DESC';
   return withUserContext(user, async (client) => {
     const { rows } = await client.query(
-      `SELECT i.*, GREATEST(0, COALESCE(i.patient_share, i.total) - i.paid_amount) AS remaining, p.full_name AS patient_name, p.mrn AS patient_mrn, cr.*
+      `SELECT i.*, GREATEST(0, COALESCE(i.patient_share, i.total) - i.credited_amount - i.paid_amount) AS remaining, p.full_name AS patient_name, p.mrn AS patient_mrn, cr.*
        FROM invoices i JOIN patients p ON p.id = i.patient_id
        LEFT JOIN LATERAL (
          SELECT status AS cancel_status, reason AS cancel_reason, decision_note AS cancel_note, requested_at AS cancel_requested_at
@@ -551,7 +553,8 @@ async function recordMovement(client, inv, { kind, method, amount, reason, shift
      VALUES ('RCT' || lpad(nextval('receipt_seq')::text, 8, '0'), $1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
     [inv.id, shiftId, kind, method, amount, reason ?? null, userId(user), inv.branch_id, book]);
   const payment = rows[0];
-  const account = ledger.accountForMethod(method);
+  // Paid from (or returned to) the patient's advance: the counter account is the advance (2460), not cash.
+  const account = method === 'deposit' ? deposits.ADVANCES : ledger.accountForMethod(method);
   // Accrued invoices settle the receivable; legacy (pre-accrual) invoices keep the cash-basis revenue entry
   const counter = (await ledger.hasAccrual(client, inv.id)) ? ledger.Accounts.AR : ledger.Accounts.REVENUE;
   await ledger.postEntry(client, {
@@ -575,8 +578,9 @@ async function lockOpenShift(client, userId) {
 
 async function pay(invoiceId, { amount, method, bookReceiptNumber = null }, user) {
   requireDb();
-  // The cashier must key in the paper (book) receipt number by hand to confirm collection
-  if (bookReceiptNumber == null || !String(bookReceiptNumber).trim()) {
+  // The cashier must key in the paper (book) receipt number by hand to confirm collection.
+  // Paying from the patient's advance takes no new money, so no new paper receipt.
+  if (method !== 'deposit' && (bookReceiptNumber == null || !String(bookReceiptNumber).trim())) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'أدخل رقم سند القبض الدفتري لتأكيد السداد', 400, { fields: ['bookReceiptNumber'] });
   }
   const result = await withTransaction(async (client) => {
@@ -594,6 +598,7 @@ async function pay(invoiceId, { amount, method, bookReceiptNumber = null }, user
         remaining: dueRemain, patientDue: patientDueAmount(inv), companyShare: inv.company_share
       });
     }
+    if (method === 'deposit') await deposits.assertCanApply(client, inv.patient_id, amount, user);
     const payment = await recordMovement(client, inv, {
       kind: 'payment', method, amount, shiftId: shift.id, bookReceiptNumber
     }, user);
@@ -605,7 +610,7 @@ async function pay(invoiceId, { amount, method, bookReceiptNumber = null }, user
            ELSE 'partial' END,
          version = version + 1
        WHERE id = $1 RETURNING *,
-         GREATEST(0, COALESCE(patient_share, total) - paid_amount) AS remaining`,
+         GREATEST(0, COALESCE(patient_share, total) - credited_amount - paid_amount) AS remaining`,
       [invoiceId, amount, due]);
     await doctorStatement.releaseForInvoice(client, upd.rows[0], user);
     await audit.record(client, { user, action: 'invoice.pay', entity: 'invoice', entityId: invoiceId,
@@ -778,12 +783,19 @@ async function refund(invoiceId, { amount, method, reason }, user, ifMatch) {
     // Cash taken back out of a drawer counts against the refunder's open shift, if there is one
     const payment = await recordMovement(client, inv,
       { kind: 'refund', method, amount, reason, shiftId: shift?.id ?? null }, user);
+    // The refunded amount is credited, not owed again (F-REV-01): what the patient owes falls by it.
+    await ledger.postInvoiceCredit(client, {
+      invoiceId, invoiceNumber: inv.invoice_number, amount, total: inv.total, vatTotal: inv.vat_total,
+      branchId: inv.branch_id, createdBy: userId(user) });
     const upd = await client.query(
       `UPDATE invoices SET paid_amount = paid_amount - $2::numeric,
-         status = CASE WHEN paid_amount - $2::numeric = 0 THEN 'approved'
-                       WHEN paid_amount - $2::numeric < total THEN 'partial' ELSE 'paid' END,
+         credited_amount = credited_amount + $2::numeric,
+         status = CASE
+           WHEN paid_amount - $2::numeric >= COALESCE(patient_share, total) - credited_amount - $2::numeric THEN 'paid'
+           WHEN paid_amount - $2::numeric = 0 THEN 'approved'
+           ELSE 'partial' END,
          version = version + 1
-       WHERE id = $1 RETURNING *, total - paid_amount AS remaining`, [invoiceId, amount]);
+       WHERE id = $1 RETURNING *, GREATEST(0, COALESCE(patient_share, total) - credited_amount - paid_amount) AS remaining`, [invoiceId, amount]);
     await doctorStatement.releaseForInvoice(client, upd.rows[0], user);
     await audit.record(client, { user, action: 'invoice.refund', entity: 'invoice', entityId: invoiceId,
       before: { paidAmount: inv.paid_amount, status: inv.status },
@@ -814,10 +826,12 @@ async function approve(invoiceId, user, ifMatch) {
       `UPDATE invoices SET status = $3, approved_at = NOW(), approved_by = $2, version = version + 1
        WHERE id = $1 RETURNING *, total - paid_amount AS remaining`,
       [invoiceId, userId(user), nothingDue ? 'paid' : 'approved']);
-    // The treasury confirmed the sale: it enters the books now (receivable and revenue), not when reception sent it
+    // Revenue and the receivable are recognised here, on approval, not when reception drafts the
+    // invoice (F-REV-02): a returned or abandoned draft never reaches the books. Invoices drafted
+    // before this rule already carry their accrual, which is not posted twice.
     await ledger.postInvoiceAccrual(client, {
       invoiceId, invoiceNumber: inv.invoice_number, total: inv.total, vatTotal: inv.vat_total,
-      branchId: inv.branch_id, createdBy: userId(user) });
+      hospitalShare: inv.hospital_share || 0, branchId: inv.branch_id, createdBy: userId(user) });
     await audit.record(client, { user, action: 'invoice.approve', entity: 'invoice', entityId: invoiceId,
       before: { status: 'sent' }, after: { status: rows[0].status, total: inv.total } });
     await outbox.enqueue(client, DomainEvents.INVOICE_APPROVED, {
@@ -931,8 +945,17 @@ async function listCancelRequests({ status = 'pending', limit = 50 } = {}, user)
   });
 }
 
-async function decideCancellation(requestId, { approve, note = null, refundMethod = null, originalReceiptReturned = false }, user) {
+async function decideCancellation(requestId, { approve, note = null, refundMethod = null, originalReceiptReturned = false, approvalUsername = null, approvalPassword = null }, user) {
   requireDb();
+  // Cancelling a paid invoice hands money back from the drawer. A cashier holds both the drawer and
+  // the cancellation decision, so a refund needs a supervisor (invoice:refund) as well (F-SOD-04):
+  // the decider's own permission, or a supervisor's credentials given with the decision.
+  const canRefund = hasPermission(user?.roles || [], 'invoice:refund');
+  const refundApprover = approve && !canRefund && approvalUsername && approvalPassword
+    ? await auth.verifyCredentials(approvalUsername, approvalPassword, 'invoice:refund') : null;
+  if (refundApprover && Number(refundApprover.id) === Number(userId(user))) {
+    throw new AppError(ErrorCodes.FORBIDDEN, 'اعتماد الرد من مشرف غيرك', 403);
+  }
   const result = await withTransaction(async (client) => {
     const cur = await client.query('SELECT * FROM invoice_cancel_requests WHERE id = $1 FOR UPDATE', [requestId]);
     const req = cur.rows[0];
@@ -960,6 +983,13 @@ async function decideCancellation(requestId, { approve, note = null, refundMetho
           throw new AppError(ErrorCodes.VALIDATION_ERROR, 'أكد استلام الإيصال الأصلي من المريض', 400,
             { fields: ['originalReceiptReturned'] });
         }
+        if (!canRefund && !refundApprover) {
+          throw new AppError(ErrorCodes.INSUFFICIENT_PERMISSION,
+            `الفاتورة مدفوع منها ${inv.paid_amount}؛ إلغاؤها يرد المبلغ ويحتاج موافقة مشرف`, 403, { requiresApproval: true });
+        }
+        if (refundApprover && Number(refundApprover.id) === Number(req.requested_by)) {
+          throw new AppError(ErrorCodes.FORBIDDEN, 'من طلب الإلغاء لا يعتمد رد مبلغه', 403);
+        }
         if (!shift) throw new AppError(ErrorCodes.FINANCIAL_LOCK, 'افتح وردية أولاً قبل رد أي مبلغ', 409);
         refundPayment = await recordMovement(client, inv, {
           kind: 'refund', method: refundMethod, amount: inv.paid_amount, reason: req.reason, shiftId: shift.id
@@ -980,8 +1010,8 @@ async function decideCancellation(requestId, { approve, note = null, refundMetho
         branchId: inv.branch_id, createdBy: userId(user) });
     }
     const { rows } = await client.query(
-      `UPDATE invoice_cancel_requests SET status = $2, decided_by = $3, decided_at = NOW(), decision_note = $4
-       WHERE id = $1 RETURNING *`, [requestId, approve ? 'approved' : 'rejected', userId(user), note]);
+      `UPDATE invoice_cancel_requests SET status = $2, decided_by = $3, decided_at = NOW(), decision_note = $4, refund_approved_by = $5
+       WHERE id = $1 RETURNING *`, [requestId, approve ? 'approved' : 'rejected', userId(user), note, refundPayment ? (refundApprover ? refundApprover.id : userId(user)) : null]);
     await audit.record(client, { user, action: approve ? 'invoice.cancel_approve' : 'invoice.cancel_reject',
       entity: 'invoice', entityId: inv.id,
       before: { status: inv.status, paidAmount: inv.paid_amount },
@@ -1030,7 +1060,8 @@ async function editReturned(invoiceId, { items, discountPercent = 0, discountRea
       invoiceId, branchId: inv.branch_id, items, discountPercent: discount.percent, contract,
       priceApproval: { username: priceApprovalUsername, password: priceApprovalPassword } }, user);
     await ledger.adjustInvoiceAccrual(client, {
-      invoiceId, invoiceNumber: inv.invoice_number, oldTotal: inv.total, newTotal: updated.total, oldVat: inv.vat_total, newVat: updated.vat_total,
+      invoiceId, invoiceNumber: inv.invoice_number, newTotal: updated.total, newVat: updated.vat_total,
+      newHospitalShare: updated.hospital_share || 0,
       branchId: inv.branch_id, createdBy: userId(user) });
     await audit.record(client, { user, action: 'invoice.edit', entity: 'invoice', entityId: invoiceId,
       before: { items: before.rows, discountPercent: inv.discount_percent, total: inv.total },

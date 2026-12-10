@@ -153,15 +153,20 @@ test('contracts: share limits, patient link, monthly claim and claim status', as
   assert.strictEqual(submitted.status, 200);
   assert.strictEqual(submitted.body.status, 'submitted');
   assert.strictEqual((await call(`/api/contracts/${cid}/claims`, { year: d.getFullYear(), month: d.getMonth() + 1 }, token)).status, 409);
-  const settled = await call(`/api/contracts/claims/${claim.body.id}/status`, { status: 'paid' }, token);
-  assert.strictEqual(settled.status, 200);
+  // Settling needs the amount the company actually paid (F-INS-02).
+  assert.strictEqual((await call(`/api/contracts/claims/${claim.body.id}/status`, { status: 'paid' }, token)).status, 400);
+  assert.strictEqual((await call(`/api/contracts/claims/${claim.body.id}/status`, { status: 'paid', receivedAmount: '200' }, token)).status, 400,
+    'more than the company share is refused');
+  assert.strictEqual((await call(`/api/contracts/claims/${claim.body.id}/status`, { status: 'paid', receivedAmount: '100' }, token)).status, 400,
+    'a shortfall needs its reason');
+  const settled = await call(`/api/contracts/claims/${claim.body.id}/status`, { status: 'paid', receivedAmount: '123.45' }, token);
+  assert.strictEqual(settled.status, 200, JSON.stringify(settled.body));
   assert.strictEqual(settled.body.status, 'paid');
   assert.ok(settled.body.journalId, 'settlement posts a formal journal entry');
-  const { rows: ledgerRows } = await getPool().query(
-    `SELECT COUNT(*)::int AS n, COALESCE(SUM(amount),0)::text AS amount
-       FROM ledger_entries WHERE reference_type = 'insurance_claim' AND reference_id = $1`, [claim.body.id]);
-  assert.strictEqual(ledgerRows[0].n, 1);
-  assert.strictEqual(ledgerRows[0].amount, '123.45');
+  const { rows: journalRows } = await getPool().query(
+    `SELECT jl.account_code, jl.debit::text, jl.credit::text FROM journal_lines jl JOIN journal_entries je ON je.id = jl.entry_id
+      WHERE je.reference_type = 'insurance_claim' AND je.reference_id = $1 ORDER BY jl.id`, [String(claim.body.id)]);
+  assert.deepStrictEqual(journalRows.filter((r) => Number(r.debit) > 0).map((r) => [r.account_code, r.debit]), [['1200', '123.45']]);
   const replay = await call(`/api/contracts/claims/${claim.body.id}/status`, { status: 'paid' }, token);
   assert.strictEqual(replay.status, 200);
   assert.strictEqual(replay.body.journalId, null);
@@ -176,6 +181,34 @@ test('contracts: share limits, patient link, monthly claim and claim status', as
   assert.strictEqual(frozen.total_invoices, 1);
   assert.strictEqual(frozen.total_company_share, '123.45');
   assert.strictEqual((await call('/api/contracts/claims', null, token)).status, 200);
+});
+
+test('claim paid in part: bank gets what arrived, the shortfall is booked with its reason (F-INS-02)', async () => {
+  const contract = await call('/api/contracts', { companyName: 'Part Payer', contractNumber: `CP-${suffix}`,
+    startDate: day(-30), endDate: day(300), coveragePercent: 80, hospitalSharePercent: 0 }, token);
+  assert.strictEqual(contract.status, 201);
+  const d = new Date();
+  const claim = await call(`/api/contracts/${contract.body.id}/claims`, { year: d.getFullYear(), month: d.getMonth() + 1 }, token);
+  await getPool().query('UPDATE insurance_claims SET total_invoices = 1, total_company_share = 800 WHERE id = $1', [claim.body.id]);
+  assert.strictEqual((await call(`/api/contracts/claims/${claim.body.id}/status`, { status: 'submitted' }, token)).status, 200);
+
+  const settled = await call(`/api/contracts/claims/${claim.body.id}/status`,
+    { status: 'paid', receivedAmount: '600', reason: 'رفض بندين لعدم وجود موافقة مسبقة' }, token);
+  assert.strictEqual(settled.status, 200, JSON.stringify(settled.body));
+  const { rows } = await getPool().query(
+    `SELECT jl.account_code, SUM(jl.debit)::text AS debit, SUM(jl.credit)::text AS credit
+       FROM journal_lines jl JOIN journal_entries je ON je.id = jl.entry_id
+      WHERE je.reference_type = 'insurance_claim' AND je.reference_id = $1 GROUP BY jl.account_code`, [String(claim.body.id)]);
+  const by = Object.fromEntries(rows.map((r) => [r.account_code, r]));
+  assert.strictEqual(by['1200'].debit, '600.00', 'bank gets only what the company paid');
+  assert.strictEqual(by['4150'].debit, '200.00', 'the shortfall reduces revenue');
+  assert.strictEqual(rows.reduce((t, r) => t + Number(r.credit), 0), 800, 'the whole company share is cleared');
+
+  const list = await call('/api/contracts/claims', null, token);
+  const row = list.body.find((c) => c.id === claim.body.id);
+  assert.strictEqual(row.receivedAmount, 600);
+  assert.strictEqual(row.shortfallAmount, 200);
+  assert.match(row.shortfallReason, /موافقة/);
 });
 
 test('quality: indicators summarise and incidents are reported then resolved', async () => {

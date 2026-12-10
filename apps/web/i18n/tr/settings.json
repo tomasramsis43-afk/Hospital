@@ -121,5 +121,9 @@
  "وردية وتحصيل": "Shift and collection",
  "وقت غير صحيح": "Invalid time",
  "وقت غير صحيح: {0}": "Invalid time: {0}",
- "يُربط الحساب بالموظف من شاشة الموارد البشرية، والتخصصات تؤخذ منه تلقائيًا.": "The account is linked to an employee from the HR screen, and the specialties come from them automatically."
+ "يُربط الحساب بالموظف من شاشة الموارد البشرية، والتخصصات تؤخذ منه تلقائيًا.": "The account is linked to an employee from the HR screen, and the specialties come from them automatically.",
+ "حدود الخزنة والبنك (صفر = بدون حد)": "Treasury and bank limits (zero = no limit)",
+ "أقصى رصيد في درج الوردية": "Maximum shift drawer balance",
+ "صرف من الخزنة يعتمده المدير المالي فوق": "Treasury payouts the finance director approves above",
+ "حد السحب على المكشوف من البنك (صفر = لا سحب فوق الرصيد)": "Bank overdraft limit (zero = no withdrawals beyond the balance)"
 }

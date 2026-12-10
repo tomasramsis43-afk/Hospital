@@ -245,8 +245,15 @@ function registerAdminRoutes(r) {
   r.post('/hr/payroll/generate', authenticate, requirePermission('hr:manage'), wrap(async (req, res) => {
     res.status(201).json(await hr.generatePayroll(req.body, req.user));
   }));
-  r.post('/hr/payroll/:id/approve', authenticate, requirePermission('hr:manage'), intParam, wrap(async (req, res) => {
+  r.post('/hr/payroll/:id/approve', authenticate, requirePermission('payroll:approve'), intParam, wrap(async (req, res) => {
     res.json(await hr.approvePayroll(req.params.id, req.user));
+  }));
+  // Remitting payroll withholdings to the tax authority and social insurance (F-HR-02)
+  r.get('/hr/remittances', authenticate, requireAnyPermission('accounting:manage', 'report:financial'), wrap(async (req, res) => {
+    res.json(await hr.listRemittances(req.user));
+  }));
+  r.post('/hr/remittances', authenticate, requirePermission('accounting:manage'), validate('withholdingRemit'), wrap(async (req, res) => {
+    res.status(201).json(await hr.remitWithholdings(req.body, req.user));
   }));
   r.post('/hr/payroll/:id/pay', authenticate, requirePermission('accounting:manage'), intParam, wrap(async (req, res) => {
     res.json(await hr.payPayroll(req.params.id, req.body || {}, req.user));
@@ -261,11 +268,14 @@ function registerAdminRoutes(r) {
   r.post('/accounting/accounts', authenticate, requirePermission('accounting:manage'), wrap(async (req, res) => {
     res.status(201).json(await ledger.upsertAccount(req.body, req.user));
   }));
-  r.post('/accounting/journals', authenticate, requirePermission('accounting:manage'), wrap(async (req, res) => {
+  r.post('/accounting/journals', authenticate, requirePermission('accounting:manage'), validate('manualJournal'), wrap(async (req, res) => {
     res.status(201).json(await ledger.postJournal(req.body, req.user));
   }));
   r.get('/accounting/journals', authenticate, requireAnyPermission('report:financial', 'accounting:manage'), wrap(async (req, res) => {
     res.json(await ledger.listJournals({ from: req.query.from, to: req.query.to, limit: req.query.limit }, req.user));
+  }));
+  r.post('/accounting/journals/:id/reverse', authenticate, requirePermission('accounting:manage'), intParam, validate('journalReverse'), wrap(async (req, res) => {
+    res.status(201).json(await ledger.reverseJournal(req.params.id, req.body, req.user));
   }));
   r.get('/accounting/journals/:id', authenticate, requireAnyPermission('report:financial', 'accounting:manage'), intParam, wrap(async (req, res) => {
     res.json(await ledger.getJournal(req.params.id, req.user));
@@ -294,6 +304,9 @@ function registerAdminRoutes(r) {
   r.get('/accounting/cash-flow', authenticate, finRead, wrap(async (req, res) => {
     res.json(await finance.cashFlow({ from: req.query.from, to: req.query.to }, req.user));
   }));
+  r.get('/accounting/reconciliation', authenticate, finRead, wrap(async (req, res) => {
+    res.json(await finance.reconciliation(req.user));
+  }));
   r.get('/accounting/revenue-breakdown', authenticate, finRead, wrap(async (req, res) => {
     res.json(await finance.revenueBreakdown({ by: req.query.by, from: req.query.from, to: req.query.to }, req.user));
   }));
@@ -303,7 +316,7 @@ function registerAdminRoutes(r) {
   r.post('/accounting/periods/close', authenticate, requirePermission('accounting:manage'), wrap(async (req, res) => {
     res.json(await finance.closePeriod(req.body || {}, req.user));
   }));
-  r.post('/accounting/periods/reopen', authenticate, requirePermission('accounting:manage'), wrap(async (req, res) => {
+  r.post('/accounting/periods/reopen', authenticate, requirePermission('period:reopen'), wrap(async (req, res) => {
     res.json(await finance.reopenPeriod(req.body || {}, req.user));
   }));
   r.get('/accounting/team-fees', authenticate, finRead, wrap(async (req, res) => {

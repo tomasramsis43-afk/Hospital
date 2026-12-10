@@ -501,7 +501,7 @@ async function getTimeline(id, user) {
                    FROM pharmacy_sales s WHERE s.patient_id = $1 ORDER BY s.created_at DESC LIMIT 40`, [pid]),
       clinical ? q(client, `SELECT id, note, vitals, created_at FROM nursing_notes
                              WHERE patient_id = $1 ORDER BY created_at DESC LIMIT 30`, [pid]) : none,
-      q(client, `SELECT COALESCE(SUM(GREATEST(COALESCE(patient_share, total) - COALESCE(paid_amount, 0), 0)), 0)::numeric AS due
+      q(client, `SELECT COALESCE(SUM(GREATEST(COALESCE(patient_share, total) - credited_amount - COALESCE(paid_amount, 0), 0)), 0)::numeric AS due
                    FROM invoices WHERE patient_id = $1 AND branch_id = $2 AND status IN ('sent', 'approved', 'partial', 'returned')`, [pid, branch])
     ]));
 

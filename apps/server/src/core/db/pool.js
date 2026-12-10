@@ -5,6 +5,7 @@
  */
 
 const { logger } = require('../logger/logger');
+const { BUSINESS_TIME_ZONE } = require('../time/businessDay');
 const { AppError, ErrorCodes } = require('../errors/AppError');
 
 let pool = null;
@@ -86,6 +87,8 @@ async function createPool(config) {
       client.hospitalBroken = err;
       logger.error('Database connection lost', { error: err.message, code: err.code, ...(client.hospitalTx || {}) });
     });
+    // Every session works in the hospital's business time zone (F-TZ-01); migration 0085 sets the same database default.
+    client.query(`SET TIME ZONE '${BUSINESS_TIME_ZONE}'`).catch((err) => logger.error('Cannot set session time zone', { message: err.message }));
   });
 
   try {

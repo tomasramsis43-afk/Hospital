@@ -145,7 +145,21 @@ export function Screen() {
   });
 
   const setStatus = (c: Claim, status: string) => run(async () => {
-    const r = await api<{ journalId?: number }>('/contracts/claims/' + c.id + '/status', { status });
+    // Settling asks for the amount the company actually paid; a shortfall needs its reason.
+    const r = status === 'paid'
+      ? await editRecord({
+        title: `تسوية مطالبة ${c.companyName} ${c.year}-${String(c.month).padStart(2, '0')}`,
+        sendAll: true,
+        values: { receivedAmount: c.totalCompanyShare },
+        fields: [
+          { key: 'receivedAmount', label: `المبلغ المحصّل فعلاً (حصة الشركة ${money(c.totalCompanyShare)})`, type: 'number', min: 0, step: '0.01', required: true },
+          { key: 'reason', label: 'سبب الفرق إن وُجد (رفض بنود أو خصم تعاقدي)', type: 'textarea', maxLength: 500 }
+        ],
+        save: (p: Record<string, unknown>) => api<{ journalId?: number }>('/contracts/claims/' + c.id + '/status',
+          { status, receivedAmount: p.receivedAmount, reason: p.reason || undefined })
+      }) as { journalId?: number } | null
+      : await api<{ journalId?: number }>('/contracts/claims/' + c.id + '/status', { status });
+    if (!r) return;
     toast.success(status === 'paid' && r.journalId ? `تم التحصيل وقيد محاسبي #${r.journalId}` : `تم تحديث الحالة: ${CLAIM_STATUS[status]}`);
     await reload();
   });

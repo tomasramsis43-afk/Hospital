@@ -21,7 +21,7 @@ function registerPharmacyRoutes(r) {
   r.post('/pharmacy/receive', authenticate, requirePermission('inventory:manage'), wrap(async (req, res) => {
     res.status(201).json(await pharmacy.receiveStock(req.body, req.user));
   }));
-  r.post('/pharmacy/sales', authenticate, requirePermission('inventory:manage'), idempotent, validate('pharmacySale'), wrap(async (req, res) => {
+  r.post('/pharmacy/sales', authenticate, requirePermission('pharmacy:sell'), idempotent, validate('pharmacySale'), wrap(async (req, res) => {
     res.status(201).json(await pharmacy.createSale(req.body, req.user));
   }));
   r.get('/pharmacy/sales', authenticate, requirePermission('inventory:read'), wrap(async (req, res) => {
@@ -30,8 +30,15 @@ function registerPharmacyRoutes(r) {
   r.get('/pharmacy/sales/:id', authenticate, requirePermission('inventory:read'), intParam, wrap(async (req, res) => {
     res.json(await pharmacy.getSale(req.params.id, req.user));
   }));
-  r.post('/pharmacy/sales/:id/void', authenticate, requirePermission('inventory:manage'), intParam, idempotent, validate('pharmacyVoid'), wrap(async (req, res) => {
+  r.post('/pharmacy/sales/:id/void', authenticate, requirePermission('pharmacy:sell'), intParam, idempotent, validate('pharmacyVoid'), wrap(async (req, res) => {
     res.json(await pharmacy.voidSale(req.params.id, req.body?.reason, req.user));
+  }));
+  // Credit sales (آجل): who owes what, and collecting it (F-PH-03).
+  r.get('/pharmacy/credit-sales', authenticate, requirePermission('inventory:read'), wrap(async (req, res) => {
+    res.json(await pharmacy.listCreditSales({ q: req.query.q }, req.user));
+  }));
+  r.post('/pharmacy/sales/:id/collect', authenticate, requirePermission('pharmacy:sell'), intParam, idempotent, validate('pharmacyCollect'), wrap(async (req, res) => {
+    res.status(201).json(await pharmacy.collectCreditSale(req.params.id, req.body, req.user));
   }));
   r.get('/pharmacy/expiring', authenticate, requirePermission('inventory:read'), wrap(async (req, res) => {
     res.json(await pharmacy.expiringReport(req.query.days, req.user));

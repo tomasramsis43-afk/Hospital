@@ -12,6 +12,7 @@ process.env.JWT_SECRET = process.env.JWT_SECRET || crypto.randomBytes(32).toStri
 const { initDb, getPool, isDatabaseMock } = require('../src/core/db/pool');
 const { createApp } = require('../src/app');
 const auth = require('../src/modules/auth/auth.service');
+const { fund } = require('./helpers/funds');
 
 const password = 'Test-password-123';
 const suffix = crypto.randomBytes(3).toString('hex');
@@ -71,8 +72,13 @@ test('trial balance honours date range and ignores voided entries', async () => 
   assert.strictEqual((await journal('2021-03-10', [{ accountCode: '1100', debit: 100 }, { accountCode: '4100', credit: 100 }], 'sale')).status, 201);
   assert.strictEqual((await journal('2021-03-15', [{ accountCode: '5200', debit: 30 }, { accountCode: '1100', credit: 30 }], 'expense')).status, 201);
   assert.strictEqual((await journal('2021-04-05', [{ accountCode: '1100', debit: 9 }, { accountCode: '4100', credit: 9 }], 'april')).status, 201);
-  const voided = await journal('2021-03-20', [{ accountCode: '1100', debit: 7 }, { accountCode: '4100', credit: 7 }], 'to void');
-  await getPool().query("UPDATE journal_entries SET status = 'voided' WHERE id = $1", [voided.body.id]);
+  // A posted journal is append-only (migration 0083), so the voided entry is stored voided.
+  const { rows: [voided] } = await getPool().query(
+    `INSERT INTO journal_entries (entry_number, entry_date, description, status, branch_id)
+     VALUES ($1, '2021-03-20', 'to void', 'voided', 1) RETURNING id`, [`JVT-FIN-${suffix}`]);
+  await getPool().query(
+    `INSERT INTO journal_lines (entry_id, account_code, debit, credit) VALUES ($1, '1100', 7, 0), ($1, '4100', 0, 7)`,
+    [voided.id]);
 
   const tb = await call('/api/accounting/trial-balance?from=2021-03-01&to=2021-03-31', null, token);
   assert.strictEqual(tb.status, 200);
@@ -165,6 +171,8 @@ test('team fees: balance from completed surgeries, payment posts a journal, no o
   assert.strictEqual((await call('/api/accounting/team-fees/pay', { userId: 999999999, amount: 10 }, token)).status, 404);
   assert.strictEqual((await call('/api/accounting/team-fees/pay', { userId: doctorId, amount: 300.01 }, token)).status, 409);
 
+  await fund('1110', 100);
+  await fund('1200', 200);
   const paid = await call('/api/accounting/team-fees/pay', { userId: doctorId, amount: 100, method: 'cash' }, token);
   assert.strictEqual(paid.status, 201);
   assert.strictEqual(paid.body.remaining, 200);
@@ -172,7 +180,7 @@ test('team fees: balance from completed surgeries, payment posts a journal, no o
     `SELECT l.account_code, l.debit::text AS debit, l.credit::text AS credit FROM journal_entries e
        JOIN journal_lines l ON l.entry_id = e.id
       WHERE e.reference_type = 'team_fee_payment' AND e.entry_number = $1 ORDER BY l.account_code`, [paid.body.journal]);
-  assert.deepStrictEqual(lines.map((l) => [l.account_code, l.debit, l.credit]), [['1100', '0.00', '100.00'], ['2400', '100.00', '0.00']]);
+  assert.deepStrictEqual(lines.map((l) => [l.account_code, l.debit, l.credit]), [['1110', '0.00', '100.00'], ['2400', '100.00', '0.00']]);
 
   assert.strictEqual((await mine()).balance, 200);
   assert.strictEqual((await call('/api/accounting/team-fees/pay', { userId: doctorId, amount: 250 }, token)).status, 409);
@@ -186,9 +194,18 @@ test('revenue breakdown groups invoices by doctor and by specialty and skips voi
   const { rows: [visit] } = await pool.query(
     `INSERT INTO visits (visit_number, patient_id, specialty, doctor_id, status, branch_id)
      VALUES ($1,$2,$3,$4,'open',1) RETURNING id`, ['FV-' + suffix, p.body.id, `Spec-${suffix}`, doctorId]);
-  const inv = (n, total, paid, status) => pool.query(
-    `INSERT INTO invoices (invoice_number, visit_id, patient_id, total, subtotal, paid_amount, status, branch_id, created_at)
-     VALUES ($1,$2,$3,$4,$4,$5,$6,1,'2021-05-10')`, [`FI-${suffix}-${n}`, visit.id, p.body.id, total, paid, status]);
+  // What is still owed counts invoices whose issue the books carry (F-RPT-01), so the issued ones get
+  // their invoice_issue entry as approval would have written it.
+  const inv = async (n, total, paid, status) => {
+    const { rows: [i] } = await pool.query(
+      `INSERT INTO invoices (invoice_number, visit_id, patient_id, total, subtotal, paid_amount, status, branch_id, created_at)
+       VALUES ($1,$2,$3,$4,$4,$5,$6,1,'2021-05-10') RETURNING id`, [`FI-${suffix}-${n}`, visit.id, p.body.id, total, paid, status]);
+    if (['partial', 'paid'].includes(status)) {
+      await pool.query(
+        `INSERT INTO journal_entries (entry_number, entry_date, branch_id, reference_type, reference_id)
+         VALUES ($1, '2021-05-10', 1, 'invoice_issue', $2)`, [`FJ-${suffix}-${n}`, String(i.id)]);
+    }
+  };
   await inv(1, '200', '50', 'partial');
   await inv(2, '100', '100', 'paid');
   await inv(3, '999', '0', 'voided');

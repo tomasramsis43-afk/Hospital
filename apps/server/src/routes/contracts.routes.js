@@ -39,8 +39,9 @@ function registerContractsRoutes(r) {
   r.get('/contracts/claims', authenticate, requirePermission('contracts:read'), wrap(async (req, res) => {
     res.json(await contracts.listClaims(req.user));
   }));
-  r.post('/contracts/claims/:id/status', authenticate, requirePermission('contracts:manage'), intParam, wrap(async (req, res) => {
-    res.json(await contracts.updateClaimStatus(req.params.id, req.body.status, req.user));
+  r.post('/contracts/claims/:id/status', authenticate, requirePermission('contracts:manage'), intParam, validate('claimStatus'), wrap(async (req, res) => {
+    res.json(await contracts.updateClaimStatus(req.params.id, req.body.status, req.user,
+      { receivedAmount: req.body.receivedAmount, reason: req.body.reason }));
   }));
 
   // ---------- Edit any master record (whitelisted fields, audited) ----------

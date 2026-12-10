@@ -1,6 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, ask, toast } from '../../lib/legacy';
 import { useAction, useLoad } from '../../lib/hooks';
+import { Segmented } from '../../components/Segmented';
+import { Orders, Payables } from './Procurement';
 
 type Supplier = { id: number; code: string; tradeName: string; legalName?: string; supplierType?: string; phone?: string; status: string; outstanding?: string };
 type Dashboard = { suppliers?: { total?: number; active?: number; pending?: number }; orders?: { pending?: number; value?: string }; expiringDocuments?: number };
@@ -8,9 +10,12 @@ type Order = { orderNumber: string; supplierName?: string; status: string; total
 type PurchaseRequest = { requestNumber: string; status: string; createdAt: string };
 
 const LABELS: Record<string, string> = { draft: 'مسودة', pending_review: 'مراجعة', pending_approval: 'اعتماد', active: 'نشط', suspended: 'موقوف', blocked: 'محظور', approved: 'معتمد', sent: 'مرسل', confirmed: 'مؤكد', completed: 'مكتمل', cancelled: 'ملغى', submitted: 'مرسل' };
+type Tab = 'directory' | 'orders' | 'payables';
+const TABS: Array<[Tab, string]> = [['directory', 'دليل الموردين'], ['orders', 'أوامر الشراء والاستلام'], ['payables', 'المستحقات والدفع']];
+const tabFromHash = (): Tab => (TABS.some(([k]) => k === location.hash.slice(1)) ? (location.hash.slice(1) as Tab) : 'directory');
 const money = (x: unknown) => Number(x || 0).toFixed(2);
 function Badge({ s }: { s: string }) {
-  const tone = s === 'active' || s === 'approved' ? 'active' : ['suspended', 'blocked', 'pending_approval'].includes(s) ? 'warn' : '';
+  const tone = s === 'active' || s === 'approved' ? 'active' : ['suspended', 'blocked', 'pending_approval'].includes(s) ? 'warn' : 'neutral';
   return <span className={`badge ${tone}`}>{LABELS[s] || s || '—'}</span>;
 }
 
@@ -19,6 +24,9 @@ export function Screen() {
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('');
   const [adding, setAdding] = useState(false);
+  const [tab, setTab] = useState<Tab>(tabFromHash);
+  const pick = (t: Tab) => { setTab(t); history.replaceState(null, '', `#${t}`); };
+  const active = useLoad(() => api<Supplier[]>('/suppliers?status=active'));
   useEffect(() => { const t = setTimeout(() => setQuery(q), 350); return () => clearTimeout(t); }, [q]);
 
   const { data, error, reload } = useLoad(() => Promise.all([
@@ -81,6 +89,10 @@ export function Screen() {
           ['مستندات ستنتهي', dash.expiringDocuments], ['قيمة أوامر الشراء', money(dash.orders?.value) + ' ج.م']] as Array<[string, unknown]>)
           .map(([l, v]) => <div className="stat" key={l}>{l}<b>{data ? String(v ?? 0) : '—'}</b></div>)}
       </section>
+      <div className="tabs-row"><Segmented label="أقسام الموردين" value={tab} options={TABS} onChange={pick} /></div>
+      {tab === 'orders' && <Orders suppliers={active.data || []} />}
+      {tab === 'payables' && <Payables suppliers={active.data || []} />}
+      {tab === 'directory' && <>
       <section className="panel">
         <div className="toolbar-row">
           <div className="field" style={{ flex: 1, minWidth: 220 }}><label htmlFor="q">بحث بالكود أو الاسم أو الرقم الضريبي</label><input id="q" autoComplete="off" value={q} onChange={(e) => setQ(e.target.value)} /></div>
@@ -147,6 +159,7 @@ export function Screen() {
           </table>
         </div>
       </section>
+      </>}
     </>
   );
 }

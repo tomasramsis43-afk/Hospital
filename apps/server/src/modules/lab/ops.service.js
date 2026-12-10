@@ -8,6 +8,7 @@ const { logger } = require('../../core/logger/logger');
 const { eventBus, DomainEvents } = require('../../core/events/EventBus');
 const { isDatabaseMock, getPool, withTransaction } = require('../../core/db/pool');
 const audit = require('../../core/audit/audit');
+const stock = require('../inventory/stock');
 
 const branchOf = (user) => user?.branchId || 1;
 const userId = (user) => (Number.isInteger(user?.id) ? user.id : null);
@@ -207,12 +208,27 @@ async function consumeForResult(client, { resultId, version, tests, branchId, us
       shortages.push({ sku: item.sku, name: item.name, needed: qty, available: Number(item.quantity) });
       continue;
     }
-    const balance = Number(item.quantity) - qty;
-    await client.query('UPDATE inventory_items SET quantity = $1, updated_by = $2, updated_at = NOW() WHERE id = $3', [balance, userId(user), item.id]);
-    await client.query(
-      `INSERT INTO inventory_movements (item_id, movement_type, quantity, balance_after, reason, reference_type, reference_id, branch_id, created_by)
-       VALUES ($1,'out',$2,$3,$4,'lab_result',$5,$6,$7)`,
-      [item.id, qty, balance, 'استهلاك معمل', String(resultId), branchId, userId(user)]);
+    // Reagents come out of their lots, earliest expiry first and never expired ones, and their cost
+    // is booked as consumed supplies (F-INV-04). takeFromLots only reads before it refuses, so a
+    // refusal leaves the transaction usable and is recorded as a shortage.
+    let out;
+    try {
+      out = await stock.takeFromLots(client, { item, quantity: qty, allowUnlotted: true });
+    } catch (err) {
+      if (!(err instanceof AppError) || err.statusCode !== 409) throw err;
+      shortages.push({ sku: item.sku, name: item.name, needed: qty, available: Math.max(0, Math.round((qty - Number(err.details?.missing || 0)) * 1000) / 1000) });
+      continue;
+    }
+    const balance = Number(out.balanceAfter);
+    const mv = await stock.recordMovement(client, {
+      itemId: item.id, lotId: out.takes.length === 1 ? out.takes[0].lotId : null, type: 'out', quantity: qty,
+      balanceAfter: balance, reason: 'استهلاك معمل', referenceType: 'lab_result', referenceId: resultId,
+      branchId, userId: userId(user)
+    });
+    await stock.postStock(client, {
+      amount: out.value, debit: stock.StockAccounts.SUPPLIES_CONSUMED, credit: stock.StockAccounts.INVENTORY,
+      description: `استهلاك معمل ${item.name}`, branchId, userId: userId(user), referenceType: 'stock_issue', referenceId: mv.id
+    });
     if (balance <= Number(item.min_stock)) low.push({ sku: item.sku, name: item.name, quantity: balance, minStock: Number(item.min_stock) });
   }
   if (shortages.length) {

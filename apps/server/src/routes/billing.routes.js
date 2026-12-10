@@ -6,6 +6,7 @@ const { requirePermission, requireAnyPermission } = require('../middleware/rbac'
 const { validate } = require('../middleware/validate');
 const { idempotent } = require('../middleware/idempotency');
 const billing = require('../modules/billing/billing.service');
+const deposits = require('../modules/billing/deposits.service');
 const clinicSchedules = require('../modules/clinics/schedules.service');
 const waitingReceipt = require('../modules/billing/waiting-receipt.service');
 const cashier = require('../modules/cashier/cashier.service');
@@ -16,6 +17,16 @@ const { intParam, ifMatch, wrap, isoDate } = require('./helpers');
 
 function registerBillingRoutes(r) {
   // ---------- Invoices and payments: every write needs Idempotency-Key ----------
+  // Patient advances (F-REV-07)
+  r.get('/patients/:id/deposits', authenticate, requireAnyPermission('invoice:pay', 'invoice:read'), intParam, wrap(async (req, res) => {
+    res.json(await deposits.getDeposits(req.params.id, req.user));
+  }));
+  r.post('/patients/:id/deposits', authenticate, requirePermission('invoice:pay'), intParam, idempotent, validate('patientDeposit'), wrap(async (req, res) => {
+    res.status(201).json(await deposits.collectDeposit(req.params.id, req.body, req.user));
+  }));
+  r.post('/patients/:id/deposits/refund', authenticate, requirePermission('invoice:pay'), intParam, idempotent, validate('patientDepositRefund'), wrap(async (req, res) => {
+    res.status(201).json(await deposits.refundDeposit(req.params.id, req.body, req.user));
+  }));
   r.post('/invoices', authenticate, requirePermission('invoice:create'), idempotent, validate('invoice'), wrap(async (req, res) => {
     res.status(201).json(await billing.createInvoice(req.body, req.user));
   }));
