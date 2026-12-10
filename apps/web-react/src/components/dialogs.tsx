@@ -1,7 +1,7 @@
 /**
  * The shared dialogs, in React. Replaces apps/web/assets/js/edit-dialog.js (HospitalEdit: form dialog, ask, confirm,
  * notice, patient edit) and apps/web/assets/js/edit.js (Edit: the "تعديل" dialog that sends only what changed),
- * with the same markup and classes, so they look the same. Both are also put on window for treasury.js.
+ * with the same markup and classes, so they look the same. Both are also put on window for src/runtime/treasury.ts.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -94,7 +94,7 @@ export function openFormDialog(opts: FormOpts): HTMLDialogElement {
   document.body.append(host);
   const root = createRoot(host);
   const done = () => { setTimeout(() => { root.unmount(); host.remove(); }); };
-  // Rendered at once: treasury.js styles and wires the dialog right after opening it.
+  // Rendered at once: treasury.ts styles and wires the dialog right after opening it.
   flushSync(() => root.render(<FormDialog opts={opts} done={done} />));
   const dialog = host.querySelector('dialog')!;
   if (!dialog.open) dialog.showModal();
@@ -373,7 +373,7 @@ export function openEdit<V = Record<string, unknown>>(opts: EditOpts<V>): Promis
   });
 }
 
-// treasury.js (a plain script) still opens its cash count through HospitalEdit.
+// src/runtime/treasury.ts still opens its cash count through HospitalEdit.
 const g = window as unknown as Record<string, unknown>;
 g.HospitalEdit = { open: openFormDialog, changed, patient: editPatient, ask, confirm, notice, reasonField, amountField };
 g.Edit = { open: openEdit, patch: (path: string, payload: unknown) => (window.api as Api)(path, payload, { method: 'PATCH' }) };

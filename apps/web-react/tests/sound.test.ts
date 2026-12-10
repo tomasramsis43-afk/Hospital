@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
+import { runtimeSource } from './runtime-source';
 
 type Kind = 'success' | 'error' | 'warning' | 'info' | 'alert' | 'confirm' | 'click';
 type Sound = {
@@ -15,8 +14,8 @@ type Sound = {
   onChange(fn: () => void): void;
 };
 
-// sound.js is a plain browser script: run it in a sandbox with a fake AudioContext and take what it puts on window.
-const source = readFileSync(fileURLToPath(new URL('../../web/assets/js/sound.js', import.meta.url)), 'utf8');
+// src/runtime/sound.ts sets window.sound: run it in a sandbox with a fake AudioContext and take what it puts on window.
+const source = runtimeSource('sound');
 
 type Env = { sound: Sound; freqs: number[]; doc: { hidden: boolean; fire(type: string, target?: unknown): void }; store: Map<string, string> };
 

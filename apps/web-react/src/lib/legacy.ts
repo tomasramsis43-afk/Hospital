@@ -100,9 +100,9 @@ export function themeToggle(button: HTMLElement | null) {
   void (i18nObj()?.ready ?? Promise.resolve()).then(() => init?.(button));
 }
 
-/** format.js (add it to the page with new-screen ... format.js). */
+/** src/runtime/format.ts (add it to the page with new-screen ... format). */
 export function fmt(): NonNullable<Window['fmt']> {
-  if (!window.fmt) throw new Error('format.js not loaded');
+  if (!window.fmt) throw new Error('format module not loaded');
   return window.fmt;
 }
 

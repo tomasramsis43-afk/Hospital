@@ -2,9 +2,9 @@
  * Offline shell. Screens, scripts, styles and translations are fetched from the network
  * first, so a deploy shows up on the next load; the last copy is kept and served when the
  * network is down. API calls are never cached or answered from here: patient data stays on
- * the server, and the offline queue in offline.js decides what may be sent later.
+ * the server, and the offline queue (src/runtime/offline.ts) decides what may be sent later.
  */
-const CACHE = 'hospital-shell-v6';
+const CACHE = 'hospital-shell-v7';
 const CORE = [
   '/screens/login/',
   '/screens/home/',
@@ -16,14 +16,6 @@ const CORE = [
   '/assets/css/theme.css',
   '/assets/css/shell.css',
   '/assets/css/components.css',
-  '/assets/js/i18n.js',
-  '/assets/js/api.js',
-  '/assets/js/offline.js',
-  '/assets/js/theme.js',
-  '/assets/js/ui.js',
-  '/assets/js/sound.js',
-  '/assets/js/live.js',
-  '/assets/js/format.js',
   '/i18n/ar.json',
   '/i18n/en.json'
 ];

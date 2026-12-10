@@ -1,7 +1,10 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- moved from the plain page scripts */
+// Moved from apps/web/assets/js/api.js.
+const global = (typeof window !== 'undefined' ? window : globalThis) as any;
 const session = {
   get token() { return sessionStorage.getItem('token'); },
   get user() { return JSON.parse(sessionStorage.getItem('user') || 'null'); },
-  save({ token, user }) {
+  save({ token, user }: any) {
     sessionStorage.setItem('token', token);
     sessionStorage.setItem('user', JSON.stringify(user));
   },
@@ -11,54 +14,54 @@ const session = {
   }
 };
 
-const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => (
-  { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const escapeHtml = (value: any) => String(value ?? '').replace(/[&<>"']/g, (c: string) => (
+  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[c]));
 // html`<td>${name}</td>` escapes every value; wrap markup that is already safe in raw()
-const raw = (markup) => ({ markup });
-const html = (strings, ...values) => strings.reduce((out, part, i) => {
+const raw = (markup: any) => ({ markup });
+const html = (strings: any, ...values: any[]) => strings.reduce((out: any, part: any, i: any) => {
   const value = values[i - 1];
   return out + (value && typeof value === 'object' && 'markup' in value ? value.markup : escapeHtml(value)) + part;
 });
 
-const translate = (key, fallback) => (typeof i18n === 'undefined' ? fallback : i18n.t(key));
+const translate = (key: any, fallback: any) => (typeof global.i18n === 'undefined' ? fallback : global.i18n.t(key));
 
-function errorMessage(error) {
+function errorMessage(error: any) {
   // Server messages are Arabic; other languages are resolved from the error code
-  if (typeof i18n === 'undefined' || i18n.lang === 'ar') return error?.message || translate('error.generic', 'تعذر تنفيذ الطلب');
+  if (typeof global.i18n === 'undefined' || global.i18n.lang === 'ar') return error?.message || translate('error.generic', 'تعذر تنفيذ الطلب');
   const key = `error.${error?.code}`;
-  const text = i18n.t(i18n.has(key) ? key : 'error.generic');
+  const text = global.i18n.t(global.i18n.has(key) ? key : 'error.generic');
   const fields = error?.details?.fields;
   return fields ? `${text}: ${fields.join(', ')}` : text;
 }
 
-async function api(path, body, options = {}) {
+async function api(path: any, body: any, options: any = {}) {
   const headers = { ...(options.headers || {}) };
   if (session.token) headers.Authorization = `Bearer ${session.token}`;
   if (body !== undefined && body !== null) headers['Content-Type'] = 'application/json';
   if (options.idempotencyKey) headers['Idempotency-Key'] = options.idempotencyKey;
   if (options.ifMatch != null) headers['If-Match'] = String(options.ifMatch);
   const method = options.method || (body !== undefined && body !== null ? 'POST' : 'GET');
-  if (method !== 'GET' && window.sound) window.sound.noteWrite();
-  let res;
+  if (method !== 'GET' && global.sound) global.sound.noteWrite();
+  let res: any;
   try {
     res = await fetch(`/api${path}`, {
       method,
       headers,
       body: body !== undefined && body !== null ? JSON.stringify(body) : undefined
     });
-  } catch (e) {
-    const err = new Error(translate('error.network', 'تعذر الاتصال بالخادم'));
+  } catch {
+    const err: any = new Error(translate('error.network', 'تعذر الاتصال بالخادم'));
     err.offline = true;
-    if (window.offline) window.offline.markUnreachable();
+    if (global.offline) global.offline.markUnreachable();
     throw err;
   }
-  if (window.offline) window.offline.markReachable();
+  if (global.offline) global.offline.markReachable();
   // Mark again on the answer: the live signal for this change follows it, and must not ring as someone else's.
-  if (method !== 'GET' && window.sound) window.sound.noteWrite();
+  if (method !== 'GET' && global.sound) global.sound.noteWrite();
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && session.token) session.logout();
   if (!res.ok) {
-    const err = new Error(errorMessage(data.error));
+    const err: any = new Error(errorMessage(data.error));
     err.status = res.status;
     err.details = data.error?.details;
     throw err;
@@ -66,8 +69,8 @@ async function api(path, body, options = {}) {
   return data;
 }
 
-function initTheme(button) {
-  const apply = (theme) => {
+function initTheme(button: any) {
+  const apply = (theme: any) => {
     document.documentElement.dataset.theme = theme;
     if (button) {
       button.textContent = theme === 'dark'
@@ -88,12 +91,12 @@ function initTheme(button) {
 // Accessibility: tie every <label> to its field so screen readers announce it and a click on the label focuses the field.
 // Runs on load and whenever a screen builds new form markup.
 (() => {
-  let counter = 0;
+  let counter: any = 0;
   const CONTROL = 'input:not([type=hidden]),select,textarea';
-  function bindLabels(root) {
-    (root || document).querySelectorAll('label:not([for])').forEach((label) => {
+  function bindLabels(root: any) {
+    (root || document).querySelectorAll('label:not([for])').forEach((label: any) => {
       if (label.querySelector(CONTROL)) return; // wrapped control is already associated
-      let control = null;
+      let control: any = null;
       const next = label.nextElementSibling;
       if (next) control = next.matches(CONTROL) ? next : (next.matches('div,span') && next.querySelectorAll(CONTROL).length === 1 ? next.querySelector(CONTROL) : null);
       if (!control) {
@@ -106,7 +109,7 @@ function initTheme(button) {
       label.setAttribute('for', control.id);
     });
   }
-  let timer = null;
+  let timer: any = null;
   const schedule = () => { clearTimeout(timer); timer = setTimeout(() => bindLabels(document), 50); };
   const start = () => {
     bindLabels(document);
@@ -115,5 +118,10 @@ function initTheme(button) {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
 
-// React screens read these from window (a top-level const is not a window property).
-window.session = session;
+// The screens and the remaining helpers read these from global.
+global.session = session;
+global.api = api;
+global.errorMessage = errorMessage;
+global.initTheme = initTheme;
+
+export { session, api, escapeHtml, raw, html, translate, errorMessage, initTheme };

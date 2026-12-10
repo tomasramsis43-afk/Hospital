@@ -1,6 +1,6 @@
 /**
  * Toast notifications, in React. Replaces apps/web/assets/js/toast.js: the same look (the .toast classes in
- * components.css), the same window.toast API for the plain scripts that still call it (offline.js, table-tools.js),
+ * components.css), the same window.toast API for the runtime modules that call it (src/runtime/offline.ts, table-tools.ts),
  * and one shared list rendered into #toast-root.
  */
 import { useEffect, useState, useSyncExternalStore } from 'react';

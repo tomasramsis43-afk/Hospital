@@ -797,5 +797,5 @@ function printWaitingReceipt(r: any) {
 
 export const HospitalPrint = { printWaitingReceipt, printElement, printPatientCard, printSlip, printInvoice, printPaymentReceipt, printPatientFile, printPharmacyInvoice, printLabReport, printLabResult, printRadiologyReport, printEncounter, printGenericReport, openPrintWindow, setHospitalInfo, applyHospitalProfile, loadHospitalProfile, amountInWords, parts: { letterhead, docFooter, signatures, strip, box }, money, esc };
 
-// The plain scripts that are left (table-tools.js, treasury.js) call it from window.
+// src/runtime/table-tools.ts and treasury.ts call it from window.
 global.HospitalPrint = HospitalPrint;
