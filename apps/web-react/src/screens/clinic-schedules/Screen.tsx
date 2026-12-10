@@ -13,14 +13,9 @@ const FALLBACK_SPECS = ['عام', 'باطنة', 'أطفال', 'جراحة', 'ع�
 const todayCairo = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
 const shift = (d: string, n: number) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
 const norm = (arr?: string[]) => (arr || []).map((x) => String(x).trim()).filter(Boolean);
-
-function doctorLabel(d: Doctor, match: boolean) {
-  const tags: string[] = [];
-  const specs = norm(d.specialties);
-  tags.push(specs.length ? specs.join('، ') : 'بدون تخصص مسجل');
-  if (!match) tags.push('تخصص مختلف');
-  return `${d.fullName} — ${tags.join(' · ')}`;
-}
+// Tolerant Arabic compare: ignores spaces, hamza forms, taa marbuta and alif maqsura
+const specKey = (s: string) => String(s).trim().replace(/[\u064B-\u0652\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/\s+/g, '').toLowerCase();
+const hasSpec = (d: Doctor, spec: string) => norm(d.specialties).some((x) => specKey(x) === specKey(spec));
 
 export function Screen() {
   const canOverride = hasRole('general_manager', 'medical_director', 'reception_supervisor');
@@ -50,7 +45,7 @@ export function Screen() {
   const { doctors = [], providers = [], clinics = [] } = refs.data || {};
 
   const specs = [...new Set([...FALLBACK_SPECS, ...providers.flatMap((d) => d.specialties || []), ...clinics.map((c) => c.specialty || '')].filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ar'));
-  const docList = spec ? [...providers.filter((d) => norm(d.specialties).includes(spec)).map((d) => ({ d, match: true })), ...providers.filter((d) => !norm(d.specialties).includes(spec)).map((d) => ({ d, match: false }))] : [];
+  const docList = spec ? providers.filter((d) => hasSpec(d, spec)) : [];
   const clinicNames = clinics.filter((c) => (c.specialty || '').trim() === spec).map((c) => c.name);
 
   const dialog = (kind: 'absent' | 'cover', row: Row) => run(async () => {
@@ -145,9 +140,9 @@ export function Screen() {
             <label>التخصص<select required value={spec} onChange={(e) => setSpec(e.target.value)}>
               <option value="">— اختر التخصص —</option>{specs.map((s) => <option key={s} value={s}>{s}</option>)}
             </select></label>
-            <label>الدكتور<select name="doctor" required disabled={!spec || !providers.length} key={spec}>
-              <option value="">{!spec ? 'اختر التخصص أولاً' : providers.length ? '— اختر الدكتور —' : 'لا يوجد أطباء في النظام — أضِف طبيباً من الإعدادات (دور doctor) أو من الموارد البشرية (صفة طبيب)'}</option>
-              {docList.map(({ d, match }) => <option key={`${d.doctorType}:${d.id}`} value={`${d.doctorType}:${d.id}`}>{doctorLabel(d, match)}</option>)}
+            <label>الدكتور<select name="doctor" required disabled={!spec || !docList.length} key={spec}>
+              <option value="">{!spec ? 'اختر التخصص أولاً' : docList.length ? '— اختر الدكتور —' : 'لا يوجد أطباء بهذا التخصص — أضِف التخصص للطبيب من الإعدادات أو الموارد البشرية'}</option>
+              {docList.map((d) => <option key={`${d.doctorType}:${d.id}`} value={`${d.doctorType}:${d.id}`}>{d.fullName}</option>)}
             </select></label>
             <label>اسم العيادة<select name="clinicName" key={`c-${spec}`} defaultValue={clinicNames.length === 1 ? clinicNames[0] : ''}>
               <option value="">{clinicNames.length ? '— اختر العيادة —' : 'بدون اسم'}</option>{clinicNames.map((n) => <option key={n} value={n}>{n}</option>)}
