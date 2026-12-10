@@ -193,3 +193,27 @@ input:not([type="checkbox"]):not([type="radio"]), select, textarea { background:
 .metric-card { overflow: visible; }
 
 .btn[hidden] { display: none !important; }
+
+/* Creator credit — bottom-left corner on every screen, both directions */
+.app-credit {
+  position: fixed;
+  left: 12px;
+  bottom: 10px;
+  z-index: 50;
+  padding: 3px 10px;
+  border-radius: 8px;
+  font: 500 11px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+  letter-spacing: 0.02em;
+  color: var(--color-text-secondary, #3a3a3c);
+  background: rgba(255, 255, 255, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  -webkit-backdrop-filter: blur(12px) saturate(160%);
+  backdrop-filter: blur(12px) saturate(160%);
+  pointer-events: none;
+  user-select: none;
+}
+[data-theme="dark"] .app-credit {
+  background: rgba(44, 44, 46, 0.55);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+@media print { .app-credit { display: none; } }
