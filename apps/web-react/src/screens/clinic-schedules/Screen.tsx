@@ -11,6 +11,8 @@ const WEEKDAYS: Record<number, string> = { 1: 'الاثنين', 2: 'الثلاث
 const STATUS = { normal: 'تعمل', absent: 'غائب — بدون بديل', covered: 'غائب — بديل محدد' };
 const FALLBACK_SPECS = ['عام', 'باطنة', 'أطفال', 'جراحة', 'عظام', 'نساء وتوليد', 'جلدية'];
 const todayCairo = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
+// ISO weekday (1 = Monday … 7 = Sunday) of today in Cairo, matching WEEKDAYS keys
+const todayWeekday = () => String(new Date(`${todayCairo()}T12:00:00Z`).getUTCDay() || 7);
 const shift = (d: string, n: number) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
 const norm = (arr?: string[]) => (arr || []).map((x) => String(x).trim()).filter(Boolean);
 // Tolerant Arabic compare: ignores spaces, hamza forms, taa marbuta and alif maqsura
@@ -148,7 +150,7 @@ export function Screen() {
               <option value="">{clinicNames.length ? '— اختر العيادة —' : 'بدون اسم'}</option>{clinicNames.map((n) => <option key={n} value={n}>{n}</option>)}
             </select></label>
             <label>الغرفة<input name="room" maxLength={40} /></label>
-            <label>اليوم<select name="weekday">{Object.entries(WEEKDAYS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+            <label>اليوم<select name="weekday" defaultValue={todayWeekday()}>{Object.entries(WEEKDAYS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
             <label>من<input type="time" name="startTime" defaultValue="09:00" required /></label>
             <label>إلى<input type="time" name="endTime" defaultValue="14:00" required /></label>
             <label>مدة الكشف (دقيقة)<input type="number" name="slotMinutes" defaultValue={15} min={5} max={240} required /></label>
