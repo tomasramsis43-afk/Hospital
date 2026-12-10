@@ -47,7 +47,7 @@ async function dailyMovementReport(date, user) {
             NOT EXISTS (SELECT 1 FROM payments e WHERE e.invoice_id = i.id AND e.kind = 'payment'
                            AND ${DAY('e.created_at')} <= $2::date)
        FROM invoices i
-      WHERE i.branch_id = $1 AND i.status <> 'voided' AND i.company_share > 0
+      WHERE i.branch_id = $1 AND i.status IN ('approved', 'partial', 'paid') AND i.company_share > 0
         AND ${DAY('i.created_at')} = $2::date`, [branchId, day])).rows;
 
   const ids = [...new Set(moves.map((m) => m.invoice_id))];

@@ -81,15 +81,20 @@ test('doctor statement: pending -> released by payment -> payout needs approval 
     body: { patientId, specialty: 'باطنة', doctorEmployeeId: doctorId, items: [{ serviceId, quantity: 1 }] } });
   assert.equal(inv.status, 201, JSON.stringify(inv.body));
 
-  // pending only: the doctor-specific 50% beats the 30% default
+  // an invoice still waiting for the treasury is not the doctor's due yet
   let s = await statement();
-  assert.equal(s.summary.pending, '500.00');
-  assert.equal(s.summary.closing, '0.00');
-  assert.equal(s.pending.length, 1);
+  assert.equal(s.summary.pending, '0.00');
+  assert.equal(s.pending.length, 0);
 
   await freeTreasury();
   assert.equal((await call('/api/shifts/open', { body: { openingBalance: 0, varianceReason: 'فرق اختبار' }, token: tokens.cashier })).status, 201);
   assert.equal((await call(`/api/invoices/${inv.body.id}/approve`, { body: {}, token: tokens.cashier })).status, 200);
+
+  // approved, not paid: pending only, and the doctor-specific 50% beats the 30% default
+  s = await statement();
+  assert.equal(s.summary.pending, '500.00');
+  assert.equal(s.summary.closing, '0.00');
+  assert.equal(s.pending.length, 1);
   const p1 = await call(`/api/invoices/${inv.body.id}/pay`, { token: tokens.cashier, body: { amount: 400, method: 'cash', bookReceiptNumber: 'D-1' } });
   assert.equal(p1.status, 200, JSON.stringify(p1.body));
   s = await statement();

@@ -93,11 +93,13 @@ test('management dashboard: revenue, collection, department, doctor and aging', 
     body: { amount: 400, method: 'cash', bookReceiptNumber: 'MD-1' } })).status, 200);
 
   const after = await snapshot('month');
-  assert.equal(after.kpis.revenue.value - before.kpis.revenue.value, 1000);
-  assert.equal(after.kpis.cash.value - before.kpis.cash.value, 400);
+  // amounts are decimals: compare the change to the piaster, not as raw floats
+  const diff = (a, b) => Math.round((a - b) * 100) / 100;
+  assert.equal(diff(after.kpis.revenue.value, before.kpis.revenue.value), 1000);
+  assert.equal(diff(after.kpis.cash.value, before.kpis.cash.value), 400);
   assert.equal(after.kpis.newPatients.value - before.kpis.newPatients.value, 1);
   const clinic = (r) => r.departments.find((d) => d.category === 'clinic')?.amount || 0;
-  assert.equal(clinic(after) - clinic(before), 1000);
+  assert.equal(diff(clinic(after), clinic(before)), 1000);
   const doc = after.doctors.find((d) => d.id === doctorId);
   assert.ok(doc, 'doctor appears in the ranking');
   assert.equal(doc.revenue, 1000);
@@ -109,7 +111,7 @@ test('management dashboard: revenue, collection, department, doctor and aging', 
     `UPDATE invoices SET contract_id = $2, company_share = 800, created_at = NOW() - INTERVAL '100 days' WHERE id = $1`,
     [inv.body.id, contractId]);
   const aged = await snapshot('month');
-  assert.equal(aged.receivables.over90 - before.receivables.over90, 800);
+  assert.equal(diff(aged.receivables.over90, before.receivables.over90), 800);
   assert.ok(aged.alerts.some((a) => a.code === 'claims_over_90'));
 
   // once that month's claim is paid, the share is no longer receivable

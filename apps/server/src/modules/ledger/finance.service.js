@@ -252,7 +252,7 @@ async function revenueBreakdown({ by = 'doctor', from, to } = {}, user) {
          LEFT JOIN visits v ON v.id = i.visit_id
          LEFT JOIN users u ON u.id = v.doctor_id
          LEFT JOIN employees emp ON emp.id = v.doctor_employee_id
-        WHERE i.branch_id = $1 AND i.status NOT IN ('voided', 'draft') ${filter}
+        WHERE i.branch_id = $1 AND i.status IN ('approved', 'partial', 'paid') ${filter}
         GROUP BY 1 ORDER BY SUM(i.total) DESC, 1`, params);
     const items = rows.map((r) => ({
       name: r.name, invoices: r.invoices, invoiced: num(r.invoiced), paid: num(r.paid),
