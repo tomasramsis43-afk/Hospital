@@ -38,6 +38,7 @@ async function api(path, body, options = {}) {
   if (options.idempotencyKey) headers['Idempotency-Key'] = options.idempotencyKey;
   if (options.ifMatch != null) headers['If-Match'] = String(options.ifMatch);
   const method = options.method || (body !== undefined && body !== null ? 'POST' : 'GET');
+  if (method !== 'GET' && window.sound) window.sound.noteWrite();
   let res;
   try {
     res = await fetch(`/api${path}`, {
@@ -52,6 +53,8 @@ async function api(path, body, options = {}) {
     throw err;
   }
   if (window.offline) window.offline.markReachable();
+  // Mark again on the answer: the live signal for this change follows it, and must not ring as someone else's.
+  if (method !== 'GET' && window.sound) window.sound.noteWrite();
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && session.token) session.logout();
   if (!res.ok) {
