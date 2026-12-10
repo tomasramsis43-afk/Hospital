@@ -129,3 +129,24 @@ test('the bank may go into overdraft only up to the limit the treasury settings 
     await pool.query("UPDATE settings SET value = $1 WHERE key = 'treasury'", [saved]);
   }
 });
+
+test('the reconciliation report shows each control account against its documents and finds a gap', async (t) => {
+  if (isDatabaseMock()) { t.skip('requires a real PostgreSQL database'); return; }
+  const finance = require('../src/modules/ledger/finance.service');
+  const b = await branch();
+  const reader = await mkUser(['financial_director'], b);
+  await cashier.openShift('1500', await mkUser(['cashier'], b), { varianceReason: 'عهدة افتتاحية' });
+  let report = await finance.reconciliation(reader);
+  assert.deepEqual(report.items.map((i) => i.key), ['cash', 'inventory', 'receivables', 'doctors', 'providers', 'suppliers']);
+  const cash = () => report.items.find((i) => i.key === 'cash');
+  assert.deepEqual([cash().book, cash().documents, cash().difference, cash().reconciled], [1500, 1500, 0, true]);
+  assert.equal(report.reconciled, true);
+  // Cash booked with no drawer document behind it is exposed, not absorbed.
+  await withTransaction((client) => ledger.postBalancedJournal(client, {
+    description: 'قيد نقدية بلا مستند', branchId: b, createdBy: null, referenceType: 'manual',
+    lines: [{ accountCode: '1100', debit: '300' }, { accountCode: '3300', credit: '300' }]
+  }));
+  report = await finance.reconciliation(reader);
+  assert.deepEqual([cash().book, cash().documents, cash().difference, cash().reconciled], [1800, 1500, 300, false]);
+  assert.equal(report.reconciled, false);
+});

@@ -194,9 +194,18 @@ test('revenue breakdown groups invoices by doctor and by specialty and skips voi
   const { rows: [visit] } = await pool.query(
     `INSERT INTO visits (visit_number, patient_id, specialty, doctor_id, status, branch_id)
      VALUES ($1,$2,$3,$4,'open',1) RETURNING id`, ['FV-' + suffix, p.body.id, `Spec-${suffix}`, doctorId]);
-  const inv = (n, total, paid, status) => pool.query(
-    `INSERT INTO invoices (invoice_number, visit_id, patient_id, total, subtotal, paid_amount, status, branch_id, created_at)
-     VALUES ($1,$2,$3,$4,$4,$5,$6,1,'2021-05-10')`, [`FI-${suffix}-${n}`, visit.id, p.body.id, total, paid, status]);
+  // What is still owed counts invoices whose issue the books carry (F-RPT-01), so the issued ones get
+  // their invoice_issue entry as approval would have written it.
+  const inv = async (n, total, paid, status) => {
+    const { rows: [i] } = await pool.query(
+      `INSERT INTO invoices (invoice_number, visit_id, patient_id, total, subtotal, paid_amount, status, branch_id, created_at)
+       VALUES ($1,$2,$3,$4,$4,$5,$6,1,'2021-05-10') RETURNING id`, [`FI-${suffix}-${n}`, visit.id, p.body.id, total, paid, status]);
+    if (['partial', 'paid'].includes(status)) {
+      await pool.query(
+        `INSERT INTO journal_entries (entry_number, entry_date, branch_id, reference_type, reference_id)
+         VALUES ($1, '2021-05-10', 1, 'invoice_issue', $2)`, [`FJ-${suffix}-${n}`, String(i.id)]);
+    }
+  };
   await inv(1, '200', '50', 'partial');
   await inv(2, '100', '100', 'paid');
   await inv(3, '999', '0', 'voided');

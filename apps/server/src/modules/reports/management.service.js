@@ -6,6 +6,9 @@
  */
 const { AppError, ErrorCodes } = require('../../core/errors/AppError');
 const { isDatabaseMock, getPool } = require('../../core/db/pool');
+// F-RPT-01: management figures count only invoices the books have issued (no sent or returned drafts),
+// net of credit notes, so billed revenue moves with the ledger.
+const { ISSUED_INVOICE_SQL } = require('../ledger/finance.service');
 
 const PERIOD_DAYS = { day: 1, week: 7, month: 30 };
 const CLINIC_WAIT_TARGET_MIN = Number(process.env.CLINIC_WAIT_TARGET_MIN) || 20;
@@ -28,13 +31,13 @@ async function managementDashboard(period, user) {
 
   const [money, pay, patients, depts, docs, visitCounts, beds, waits, aging, shifts, stock] = await Promise.all([
     pool.query(
-      `SELECT COALESCE(SUM(total) FILTER (WHERE ${CUR('created_at')}), 0) AS rev,
-              COALESCE(SUM(total) FILTER (WHERE ${PREV('created_at')}), 0) AS rev_prev,
+      `SELECT COALESCE(SUM(total - credited_amount) FILTER (WHERE ${CUR('created_at')}), 0) AS rev,
+              COALESCE(SUM(total - credited_amount) FILTER (WHERE ${PREV('created_at')}), 0) AS rev_prev,
               COALESCE(SUM(company_share) FILTER (WHERE ${CUR('created_at')} AND contract_id IS NOT NULL), 0) AS credit,
               COALESCE(SUM(company_share) FILTER (WHERE ${PREV('created_at')} AND contract_id IS NOT NULL), 0) AS credit_prev,
               COUNT(*) FILTER (WHERE ${CUR('created_at')})::int AS invoices
-         FROM invoices
-        WHERE branch_id = $1 AND status NOT IN ('voided', 'draft')
+         FROM invoices i
+        WHERE i.branch_id = $1 AND ${ISSUED_INVOICE_SQL}
           AND ${DAY('created_at')} >= ${TODAY} - (2 * $2::int - 1)`, p),
     pool.query(
       `SELECT COALESCE(SUM(CASE WHEN kind = 'payment' THEN amount ELSE -amount END) FILTER (WHERE ${CUR('created_at')}), 0) AS cash,
@@ -51,7 +54,7 @@ async function managementDashboard(period, user) {
          FROM invoice_items ii
          JOIN invoices i ON i.id = ii.invoice_id
          LEFT JOIN services s ON s.id = ii.service_id
-        WHERE i.branch_id = $1 AND i.status NOT IN ('voided', 'draft') AND ${CUR('i.created_at')}
+        WHERE i.branch_id = $1 AND ${ISSUED_INVOICE_SQL} AND ${CUR('i.created_at')}
         GROUP BY 1 ORDER BY 2 DESC`, p),
     pool.query(
       `SELECT e.id, e.full_name, e.department, COALESCE(s.category, 'other') AS category,
@@ -60,7 +63,7 @@ async function managementDashboard(period, user) {
          JOIN invoices i ON i.id = l.invoice_id
          JOIN employees e ON e.id = l.employee_id
          LEFT JOIN services s ON s.id = l.service_id
-        WHERE i.branch_id = $1 AND i.status NOT IN ('voided', 'draft') AND ${CUR('i.created_at')}
+        WHERE i.branch_id = $1 AND ${ISSUED_INVOICE_SQL} AND ${CUR('i.created_at')}
         GROUP BY e.id, e.full_name, e.department, 4`, p),
     pool.query(
       `SELECT doctor_employee_id AS id, COUNT(*)::int AS visits
@@ -173,10 +176,10 @@ async function groupDashboard(period, user) {
     pool.query('SELECT id, code, name FROM branches WHERE is_active = true ORDER BY id'),
     pool.query(
       `SELECT branch_id,
-              COALESCE(SUM(total) FILTER (WHERE ${cur('created_at')}), 0) AS rev,
-              COALESCE(SUM(total) FILTER (WHERE ${prev('created_at')}), 0) AS rev_prev,
+              COALESCE(SUM(total - credited_amount) FILTER (WHERE ${cur('created_at')}), 0) AS rev,
+              COALESCE(SUM(total - credited_amount) FILTER (WHERE ${prev('created_at')}), 0) AS rev_prev,
               COUNT(*) FILTER (WHERE ${cur('created_at')})::int AS invoices
-         FROM invoices WHERE status NOT IN ('voided', 'draft') AND ${since('created_at')}
+         FROM invoices i WHERE ${ISSUED_INVOICE_SQL} AND ${since('created_at')}
         GROUP BY branch_id`, p),
     pool.query(
       `SELECT branch_id,

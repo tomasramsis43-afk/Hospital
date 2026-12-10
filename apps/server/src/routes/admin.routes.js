@@ -294,6 +294,9 @@ function registerAdminRoutes(r) {
   r.get('/accounting/cash-flow', authenticate, finRead, wrap(async (req, res) => {
     res.json(await finance.cashFlow({ from: req.query.from, to: req.query.to }, req.user));
   }));
+  r.get('/accounting/reconciliation', authenticate, finRead, wrap(async (req, res) => {
+    res.json(await finance.reconciliation(req.user));
+  }));
   r.get('/accounting/revenue-breakdown', authenticate, finRead, wrap(async (req, res) => {
     res.json(await finance.revenueBreakdown({ by: req.query.by, from: req.query.from, to: req.query.to }, req.user));
   }));

@@ -122,6 +122,41 @@ test('management dashboard: revenue, collection, department, doctor and aging', 
   assert.equal(settled.receivables.over90, before.receivables.over90);
 });
 
+test('F-RPT-01: an unapproved invoice is not revenue or receivable; the dashboard follows the books', async (t) => {
+  if (isDatabaseMock() || !base) return t.skip('requires real DATABASE_URL');
+  const kpis = async () => (await call('/api/reports/kpis', { token: tokens.accountant })).body;
+  const recon = async () => {
+    const r = await call('/api/accounting/reconciliation', { token: tokens.accountant });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    return r.body.items.find((i) => i.key === 'receivables');
+  };
+  const cents = (a, b) => Math.round((Number(a) - Number(b)) * 100);
+  const k0 = await kpis(); const m0 = await snapshot('month'); const r0 = await recon();
+
+  const patient = await call('/api/patients', { token: tokens.reception,
+    body: { fullName: 'مريض مطابقة التقارير', phone: `01${Date.now().toString().slice(-9)}` } });
+  const inv = await call('/api/invoices', { token: tokens.reception,
+    body: { patientId: patient.body.id || patient.body.patient?.id, doctorEmployeeId: doctorId, items: [{ serviceId, quantity: 1 }] } });
+  assert.equal(inv.status, 201, JSON.stringify(inv.body));
+  assert.equal(inv.body.status, 'sent');
+  // Sent to the cashier but not approved: nothing is booked, so nothing is reported.
+  assert.equal(cents((await kpis()).unpaidAmount, k0.unpaidAmount), 0);
+  assert.equal(cents((await snapshot('month')).kpis.revenue.value, m0.kpis.revenue.value), 0);
+
+  await freeTreasury();
+  assert.equal((await call('/api/shifts/open', { body: { openingBalance: 0, varianceReason: 'فرق اختبار' }, token: tokens.cashier })).status, 201);
+  assert.equal((await call(`/api/invoices/${inv.body.id}/approve`, { body: {}, token: tokens.cashier })).status, 200);
+  assert.equal((await call(`/api/invoices/${inv.body.id}/pay`, { token: tokens.cashier,
+    body: { amount: 400, method: 'cash', bookReceiptNumber: `RP-${crypto.randomUUID().slice(0, 13)}` } })).status, 200);
+  assert.equal(cents((await kpis()).unpaidAmount, k0.unpaidAmount), 60000);
+  assert.equal(cents((await snapshot('month')).kpis.revenue.value, m0.kpis.revenue.value), 100000);
+  // The receivable on the dashboard moved exactly as the books (1300) and the documents did.
+  const r1 = await recon();
+  assert.equal(cents(r1.book, r0.book), 60000);
+  assert.equal(cents(r1.documents, r0.documents), 60000);
+  assert.equal(cents(r1.difference, r0.difference), 0);
+});
+
 test('management dashboard: waiting time and bed occupancy', async (t) => {
   if (isDatabaseMock() || !base) return t.skip('requires real DATABASE_URL');
   const patient = await call('/api/patients', { token: tokens.reception,
