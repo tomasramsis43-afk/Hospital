@@ -13,6 +13,19 @@ function requireDb() {
   if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'إدارة العقود تحتاج قاعدة بيانات', 503);
 }
 
+/** Service categories (services.category) a contract can give its own shares. */
+const RATE_CATEGORIES = ['clinic', 'lab', 'radiology', 'procedure', 'emergency', 'inpatient', 'intermediate', 'icu',
+  'nursery', 'dialysis', 'pharmacy', 'room', 'nursing', 'other'];
+
+// Rates of one contract as a JSON array, for the SELECTs below (alias c = contracts).
+const RATES_SQL = `COALESCE((SELECT json_agg(json_build_object('category', r.category, 'coveragePercent', r.coverage_percent,
+    'hospitalSharePercent', r.hospital_share_percent) ORDER BY r.category)
+    FROM contract_category_rates r WHERE r.contract_id = c.id), '[]'::json) AS category_rates`;
+
+const mapRates = (v) => (Array.isArray(v) ? v : []).map((r) => ({
+  category: r.category, coveragePercent: Number(r.coveragePercent), hospitalSharePercent: Number(r.hospitalSharePercent || 0)
+}));
+
 const mapContract = (r) => ({
   id: r.id, companyName: r.company_name, contractNumber: r.contract_number,
   startDate: r.start_date, endDate: r.end_date, coveragePercent: r.coverage_percent,
@@ -20,7 +33,8 @@ const mapContract = (r) => ({
   patientSharePercent: Math.max(0, 100 - Number(r.coverage_percent || 0) - Number(r.hospital_share_percent || 0)),
   maxCoverageAmount: r.max_coverage_amount != null ? Number(r.max_coverage_amount) : null,
   requiresApprovalAbove: Number(r.requires_approval_above),
-  active: r.active, branchId: r.branch_id, createdBy: r.created_by, createdAt: r.created_at
+  active: r.active, branchId: r.branch_id, createdBy: r.created_by, createdAt: r.created_at,
+  categoryRates: mapRates(r.category_rates)
 });
 
 async function createContract(data, user) {
@@ -115,13 +129,132 @@ function calculateCoverage(contract, totalAmount) {
   };
 }
 
+const toCents = (v) => Math.round(Number(v || 0) * 100);
+const fromCents = (c) => (c / 100).toFixed(2);
+
+/**
+ * Split `totalCents` over lines in proportion to `weights` (largest remainder), never giving a line more
+ * than its `caps` entry. Returns whole piasters that add up exactly to totalCents (or to the sum of the caps).
+ */
+function apportion(totalCents, weights, caps) {
+  const n = weights.length;
+  const out = new Array(n).fill(0);
+  const sumW = weights.reduce((a, w) => a + w, 0);
+  if (!(totalCents > 0) || !(sumW > 0)) return out;
+  const exact = weights.map((w) => (totalCents * w) / sumW);
+  for (let i = 0; i < n; i++) out[i] = Math.min(Math.floor(exact[i]), caps ? caps[i] : Infinity);
+  let left = totalCents - out.reduce((a, v) => a + v, 0);
+  // Remaining piasters go to the lines with the largest fractions first, then to any line with room left.
+  const order = exact.map((e, i) => [e - Math.floor(e), i]).sort((a, b) => b[0] - a[0] || a[1] - b[1]).map(([, i]) => i);
+  for (const pass of [order, order]) {
+    for (const i of pass) {
+      if (left <= 0) break;
+      if (caps && out[i] >= caps[i]) continue;
+      out[i] += 1; left -= 1;
+    }
+    if (left <= 0) break;
+  }
+  while (left > 0) {
+    const i = out.findIndex((v, k) => !caps || v < caps[k]);
+    if (i < 0) break;
+    const room = caps ? caps[i] - out[i] : left;
+    const add = Math.min(room, left);
+    out[i] += add; left -= add;
+  }
+  return out;
+}
+
+/** The company % and hospital % a contract gives one department; a department without its own rate uses the contract's. */
+function rateFor(contract, category) {
+  const own = (contract.categoryRates || []).find((r) => r.category === (category || 'other'));
+  return own
+    ? { coveragePercent: Number(own.coveragePercent), hospitalSharePercent: Number(own.hospitalSharePercent || 0) }
+    : { coveragePercent: Number(contract.coveragePercent || 0), hospitalSharePercent: Number(contract.hospitalSharePercent || 0) };
+}
+
+/**
+ * Company / hospital / patient shares of an invoice whose lines may belong to departments with different rates.
+ * lines: [{ base, category }] where base is the line's value after the staff discount and with VAT (unrounded);
+ * total: the invoice total. Each line gets its department's rates; the contract's coverage cap applies to the
+ * whole invoice. A contract with one rate for everything gives exactly what calculateCoverage gives.
+ * Returns invoice totals (strings, 2 dp) and per-line shares that add up to them.
+ */
+function splitCoverage(contract, lines, totalAmount) {
+  const T = toCents(Money.normalize(totalAmount));
+  const rates = lines.map((l) => rateFor(contract, l.category));
+  const lineCents = apportion(T, lines.map((l) => Math.max(0, Number(l.base) || 0)));
+  const companyRaw = lineCents.map((c, i) => (c * rates[i].coveragePercent) / 100);
+  const hospitalRaw = lineCents.map((c, i) => (c * rates[i].hospitalSharePercent) / 100);
+  let companyTotal = Math.min(T, Math.round(companyRaw.reduce((a, v) => a + v, 0)));
+  if (contract.maxCoverageAmount != null) companyTotal = Math.min(companyTotal, toCents(contract.maxCoverageAmount));
+  const company = apportion(companyTotal, companyRaw, lineCents);
+  const room = lineCents.map((c, i) => c - company[i]);
+  const hospitalTotal = Math.min(T - companyTotal, Math.round(hospitalRaw.reduce((a, v) => a + v, 0)));
+  const hospital = apportion(hospitalTotal, hospitalRaw, room);
+  const companySum = company.reduce((a, v) => a + v, 0);
+  const hospitalSum = hospital.reduce((a, v) => a + v, 0);
+  const same = (k) => rates.every((r) => r[k] === rates[0][k]);
+  const uniform = rates.length > 0 && same('coveragePercent') && same('hospitalSharePercent');
+  return {
+    total: fromCents(T),
+    companyShare: fromCents(companySum),
+    hospitalShare: fromCents(hospitalSum),
+    patientShare: fromCents(T - companySum - hospitalSum),
+    // One rate for the whole invoice when every line has the same; null when departments differ.
+    coveragePercent: uniform ? rates[0].coveragePercent : null,
+    hospitalSharePercent: uniform ? rates[0].hospitalSharePercent : null,
+    lines: lineCents.map((c, i) => ({
+      coveragePercent: rates[i].coveragePercent, hospitalSharePercent: rates[i].hospitalSharePercent,
+      companyShare: fromCents(company[i]), hospitalShare: fromCents(hospital[i]), patientShare: fromCents(c - company[i] - hospital[i])
+    }))
+  };
+}
+
+/** Replace a contract's department rates. A department left out (or sent empty) uses the contract's own rate. */
+async function setCategoryRates(contractId, rates, user) {
+  requireDb();
+  const list = Array.isArray(rates) ? rates : [];
+  const seen = new Set();
+  for (const r of list) {
+    const cov = Number(r.coveragePercent);
+    const hosp = Number(r.hospitalSharePercent || 0);
+    if (!RATE_CATEGORIES.includes(r.category) || seen.has(r.category)) {
+      throw new AppError(ErrorCodes.VALIDATION_ERROR, 'قسم غير صالح أو مكرر في نسب الأقسام', 400, { fields: ['rates'] });
+    }
+    if (![cov, hosp].every((v) => Number.isInteger(v) && v >= 0 && v <= 100) || cov + hosp > 100) {
+      throw new AppError(ErrorCodes.VALIDATION_ERROR, 'نسب القسم غير صالحة (الشركة + المستشفى ≤ 100%)', 400, { fields: ['rates'], category: r.category });
+    }
+    seen.add(r.category);
+  }
+  return withTransaction(async (client) => {
+    const { rows: [c] } = await client.query(
+      'SELECT id FROM contracts WHERE id = $1 AND branch_id = $2 FOR UPDATE', [contractId, branchOf(user)]);
+    if (!c) throw new AppError(ErrorCodes.NOT_FOUND, 'العقد غير موجود', 404);
+    const { rows: before } = await client.query(
+      'SELECT category, coverage_percent, hospital_share_percent FROM contract_category_rates WHERE contract_id = $1 ORDER BY category', [contractId]);
+    await client.query('DELETE FROM contract_category_rates WHERE contract_id = $1', [contractId]);
+    if (list.length) {
+      await client.query(
+        `INSERT INTO contract_category_rates (contract_id, category, coverage_percent, hospital_share_percent, updated_by)
+         SELECT $1, cat, cov, hosp, $5 FROM unnest($2::text[], $3::int[], $4::int[]) AS t(cat, cov, hosp)`,
+        [contractId, list.map((r) => r.category), list.map((r) => Number(r.coveragePercent)),
+         list.map((r) => Number(r.hospitalSharePercent || 0)), user?.id ?? null]);
+    }
+    await audit.record(client, { user, action: 'contracts.set_category_rates', entity: 'contract', entityId: contractId,
+      before: { rates: before }, after: { rates: list } });
+    const { rows } = await client.query(`SELECT c.*, ${RATES_SQL} FROM contracts c WHERE c.id = $1`, [contractId]);
+    return mapContract(rows[0]);
+  }, user);
+}
+
 async function getPatientContract(patientId, user, client = null) {
   requireDb();
   // Inside a transaction callers must pass their client: a second pool connection per request deadlocks the pool under load
   const { rows } = await (client || getPool()).query(
     `SELECT pc.id, pc.membership_number, pc.linked_at,
             c.id AS contract_id, c.company_name, c.contract_number, c.start_date, c.end_date,
-            c.coverage_percent, c.hospital_share_percent, c.max_coverage_amount, c.requires_approval_above, c.active
+            c.coverage_percent, c.hospital_share_percent, c.max_coverage_amount, c.requires_approval_above, c.active,
+            ${RATES_SQL}
        FROM patient_contracts pc
        JOIN contracts c ON c.id = pc.contract_id
       WHERE pc.patient_id = $1 AND c.branch_id = $2 AND c.active = true
@@ -137,7 +270,8 @@ async function getPatientContract(patientId, user, client = null) {
       startDate: r.start_date, endDate: r.end_date, coveragePercent: r.coverage_percent,
       hospitalSharePercent: r.hospital_share_percent != null ? Number(r.hospital_share_percent) : 0,
       maxCoverageAmount: r.max_coverage_amount != null ? Number(r.max_coverage_amount) : null,
-      requiresApprovalAbove: Number(r.requires_approval_above), active: r.active
+      requiresApprovalAbove: Number(r.requires_approval_above), active: r.active,
+      categoryRates: mapRates(r.category_rates)
     }
   };
 }
@@ -152,8 +286,8 @@ async function getContractById(client, contractId, user, { requireValid = true }
   const { rows: [r] } = await (client || getPool()).query(
     `SELECT id, company_name, contract_number, start_date, end_date, coverage_percent, hospital_share_percent,
             max_coverage_amount, requires_approval_above, active,
-            (active AND start_date <= CURRENT_DATE AND end_date >= CURRENT_DATE) AS valid
-       FROM contracts WHERE id = $1 AND branch_id = $2`,
+            (active AND start_date <= CURRENT_DATE AND end_date >= CURRENT_DATE) AS valid, ${RATES_SQL}
+       FROM contracts c WHERE id = $1 AND branch_id = $2`,
     [contractId, branchOf(user)]);
   if (!r) throw new AppError(ErrorCodes.NOT_FOUND, 'التعاقد غير موجود', 404);
   if (requireValid && !r.valid) {
@@ -164,14 +298,15 @@ async function getContractById(client, contractId, user, { requireValid = true }
     startDate: r.start_date, endDate: r.end_date, coveragePercent: r.coverage_percent,
     hospitalSharePercent: r.hospital_share_percent != null ? Number(r.hospital_share_percent) : 0,
     maxCoverageAmount: r.max_coverage_amount != null ? Number(r.max_coverage_amount) : null,
-    requiresApprovalAbove: Number(r.requires_approval_above), active: r.active
+    requiresApprovalAbove: Number(r.requires_approval_above), active: r.active,
+    categoryRates: mapRates(r.category_rates)
   };
 }
 
 async function listContracts(user) {
   requireDb();
   const { rows } = await getPool().query(
-    'SELECT * FROM contracts WHERE branch_id = $1 ORDER BY company_name ASC', [branchOf(user)]);
+    `SELECT c.*, ${RATES_SQL} FROM contracts c WHERE c.branch_id = $1 ORDER BY c.company_name ASC`, [branchOf(user)]);
   return rows.map(mapContract);
 }
 
@@ -356,7 +491,7 @@ async function updateClaimStatus(id, status, user) {
 }
 
 module.exports = {
-  createContract, linkPatientToContract, calculateCoverage, getPatientContract, getContractById, listContracts,
+  createContract, linkPatientToContract, calculateCoverage, splitCoverage, setCategoryRates, RATE_CATEGORIES, getPatientContract, getContractById, listContracts,
   setServicePrice, listServicePrices, resolveServicePrice, generateMonthlyClaim, listClaims,
   updateClaimStatus
 };
