@@ -189,6 +189,8 @@ const schemas = {
     specialty: optional(text(50)),
     doctorId: optional(id),
     doctorEmployeeId: optional(id),
+    // Contract for this invoice only; null = no contract. Omitted = the visit's/patient's contract.
+    contractId: id.nullable().optional(),
     items: z.array(invoiceItem).min(1).max(100),
     discountPercent: z.coerce.number().min(0).max(100).default(0),
     discountReason: optional(text(300)),

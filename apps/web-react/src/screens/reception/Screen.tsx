@@ -74,26 +74,29 @@ export function Screen() {
     setPs((s) => (s && s.p.id === p.id ? { ...s, due, last: detail } : s));
   }
   async function selectPatient(p: Patient | null) {
+    // The contract is chosen for this visit only: a new patient starts without one,
+    // reloading the same patient (after editing their data) keeps the one picked.
+    const same = p != null && current.current === p.id;
     current.current = p?.id ?? null;
-    setPs(p ? { p, contract: null, prices: {}, due: 0, last: null } : null);
+    setPs((s) => (p ? { p, contract: same && s ? s.contract : null, prices: same && s ? s.prices : {}, due: 0, last: null } : null));
     if (!p) return;
     // Search results carry no birth date
     const full: Patient = p.dateOfBirth === undefined ? { ...p, ...(await api<Patient>(`/patients/${p.id}`).catch(() => null)) } : p;
     if (current.current !== p.id) return;
-    let contract: Contract | null = null;
-    const agreed: Record<number, number> = {};
-    try {
-      const cov = await api<{ contract?: Contract } | null>(`/patients/${p.id}/contract`);
-      if (cov?.contract) {
-        contract = cov.contract;
-        try {
-          (await api<Array<{ serviceId: number; price: string }>>(`/contracts/${contract.id}/prices`)).forEach((r) => { agreed[r.serviceId] = Number(r.price); });
-        } catch { /* no permission: preview falls back to catalog prices */ }
-      }
-    } catch { /* no contract */ }
-    if (current.current !== p.id) return;
-    setPs((s) => (s && s.p.id === p.id ? { ...s, p: full, contract, prices: agreed } : s));
+    setPs((s) => (s && s.p.id === p.id ? { ...s, p: full } : s));
     await loadHistory(full);
+  }
+
+  /** Pick (or drop, with null) the contract for this visit; it is sent with the invoice and not saved on the patient. */
+  async function chooseContract(contract: Contract | null) {
+    const id = current.current;
+    const agreed: Record<number, number> = {};
+    if (contract) {
+      try {
+        (await api<Array<{ serviceId: number; price: string }>>(`/contracts/${contract.id}/prices`)).forEach((r) => { agreed[r.serviceId] = Number(r.price); });
+      } catch { /* no permission: preview falls back to catalog prices */ }
+    }
+    setPs((s) => (s && s.p.id === id ? { ...s, contract, prices: agreed } : s));
   }
 
   const tags: Tag[] = [];
@@ -130,6 +133,9 @@ export function Screen() {
   async function startInvoiceEdit(inv: Invoice) {
     const full = await api<Invoice>(`/invoices/${inv.id}`);
     await selectPatient(await api<Patient>(`/patients/${full.patientId}`));
+    // The edit keeps the contract the invoice was issued under (the server enforces it); show it in the preview
+    const own = full.contractId ? ((await api<Contract[]>('/contracts').catch(() => [])) || []).find((c) => c.id === full.contractId) || null : null;
+    await chooseContract(own);
     const lines: DraftLine[] = (full.items || []).map((it) => {
       const svc = svcList.find((s) => s.id === it.serviceId);
       if (it.priceSource === 'doctor') {
@@ -162,6 +168,7 @@ export function Screen() {
     const payload: Record<string, unknown> = {
       patientId: p.id,
       specialty: draft.find((d) => d.specialty)?.specialty || 'عام',
+      contractId: ps?.contract?.id ?? null,
       items: draft.map((d) => (d.open
         ? { serviceId: d.serviceId, quantity: d.quantity, unitPrice: String(d.price), priceDoctor: d.priceDoctor, priceNote: d.priceNote }
         : { serviceId: d.serviceId, quantity: d.quantity, doctorWaived: Boolean(d.doctorWaived), ...(d.variable ? { unitPrice: String(d.price) } : {}) }))
@@ -177,8 +184,8 @@ export function Screen() {
     let inv: Invoice;
     try {
       if (editing) {
-        const { patientId: _p, specialty: _s, ...changes } = payload;
-        void _p; void _s;
+        const { patientId: _p, specialty: _s, contractId: _c, ...changes } = payload;
+        void _p; void _s; void _c;
         const edited = await api<Invoice>(`/invoices/${editing.id}`, { discountPercent: 0, ...changes }, { method: 'PATCH', idempotencyKey: newKey(), ifMatch: editing.version });
         inv = await api<Invoice>(`/invoices/${edited.id}/resend`, {}, { idempotencyKey: newKey(), ifMatch: edited.version });
         setEditing(null);
@@ -274,7 +281,7 @@ export function Screen() {
               });
             }}
             onRepeat={repeatLastVisit}
-            onRefresh={() => (ps ? selectPatient(ps.p) : Promise.resolve())}
+            onContract={chooseContract}
           />
           <div className="box-section">
             <div className="svc-tabs" role="tablist" aria-label="نوع الخدمة">

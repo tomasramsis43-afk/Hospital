@@ -142,6 +142,32 @@ async function getPatientContract(patientId, user, client = null) {
   };
 }
 
+/**
+ * One contract by id, in the shape getPatientContract returns under `contract`.
+ * Used when reception picks a contract for a single invoice (it is not saved on the patient).
+ * requireValid: the contract must be active and inside its dates today.
+ */
+async function getContractById(client, contractId, user, { requireValid = true } = {}) {
+  requireDb();
+  const { rows: [r] } = await (client || getPool()).query(
+    `SELECT id, company_name, contract_number, start_date, end_date, coverage_percent, hospital_share_percent,
+            max_coverage_amount, requires_approval_above, active,
+            (active AND start_date <= CURRENT_DATE AND end_date >= CURRENT_DATE) AS valid
+       FROM contracts WHERE id = $1 AND branch_id = $2`,
+    [contractId, branchOf(user)]);
+  if (!r) throw new AppError(ErrorCodes.NOT_FOUND, 'التعاقد غير موجود', 404);
+  if (requireValid && !r.valid) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'التعاقد غير ساري اليوم', 400, { fields: ['contractId'] });
+  }
+  return {
+    id: r.id, companyName: r.company_name, contractNumber: r.contract_number,
+    startDate: r.start_date, endDate: r.end_date, coveragePercent: r.coverage_percent,
+    hospitalSharePercent: r.hospital_share_percent != null ? Number(r.hospital_share_percent) : 0,
+    maxCoverageAmount: r.max_coverage_amount != null ? Number(r.max_coverage_amount) : null,
+    requiresApprovalAbove: Number(r.requires_approval_above), active: r.active
+  };
+}
+
 async function listContracts(user) {
   requireDb();
   const { rows } = await getPool().query(
@@ -328,7 +354,7 @@ async function updateClaimStatus(id, status, user) {
 }
 
 module.exports = {
-  createContract, linkPatientToContract, calculateCoverage, getPatientContract, listContracts,
+  createContract, linkPatientToContract, calculateCoverage, getPatientContract, getContractById, listContracts,
   setServicePrice, listServicePrices, resolveServicePrice, generateMonthlyClaim, listClaims,
   updateClaimStatus
 };

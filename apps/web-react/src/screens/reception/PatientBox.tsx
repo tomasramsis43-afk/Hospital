@@ -5,15 +5,15 @@ import { ageYears, describeNationalId, latinDigits, type Contract, type Patient 
 
 export type Tag = { cls: string; text: string; value?: string };
 type Dup = { message: string; matches: Array<{ id: number; fullName?: string; mrn?: string }>; allowNew: boolean };
-type ContractRow = { id: number; active: boolean; endDate: string; companyName: string; contractNumber: string; coveragePercent: number };
+type ContractRow = Contract & { active: boolean; startDate: string; endDate: string; contractNumber: string };
 
 type Props = {
   patient: Patient | null; contract: Contract | null; tags: Tag[]; lastText: string | null;
   newOpen: boolean; setNewOpen(v: boolean): void;
-  onPick(p: Patient): Promise<void>; onClear(): void; onEdit(): Promise<void>; onRepeat(): Promise<void>; onRefresh(): Promise<void>;
+  onPick(p: Patient): Promise<void>; onClear(): void; onEdit(): Promise<void>; onRepeat(): Promise<void>; onContract(c: Contract | null): Promise<void>;
 };
 
-export function PatientBox({ patient, contract, tags, lastText, newOpen, setNewOpen, onPick, onClear, onEdit, onRepeat, onRefresh }: Props) {
+export function PatientBox({ patient, contract, tags, lastText, newOpen, setNewOpen, onPick, onClear, onEdit, onRepeat, onContract }: Props) {
   const [q, setQ] = useState('');
   const [hits, setHits] = useState<Patient[] | null>(null);
   const searched = useRef('');
@@ -73,7 +73,7 @@ export function PatientBox({ patient, contract, tags, lastText, newOpen, setNewO
     if (!patient) throw new Error('اختر المريض أولاً');
     const list = (await api<ContractRow[]>('/contracts')) || [];
     const today = new Date().toISOString().slice(0, 10);
-    const valid = list.filter((c) => c.active && String(c.endDate).slice(0, 10) >= today);
+    const valid = list.filter((c) => c.active && String(c.startDate).slice(0, 10) <= today && String(c.endDate).slice(0, 10) >= today);
     if (!valid.length) throw new Error('لا توجد عقود سارية، أضف عقداً من شاشة التعاقدات');
     setContracts(valid);
   }
@@ -162,23 +162,20 @@ export function PatientBox({ patient, contract, tags, lastText, newOpen, setNewO
           const f = e.currentTarget;
           act.run(async () => {
             const fd = new FormData(f);
-            await api('/contracts/link-patient', {
-              patientId: patient.id, contractId: Number(fd.get('contractId')),
-              membershipNumber: String(fd.get('membershipNumber') || '').trim() || undefined
-            });
+            const picked = contracts.find((c) => c.id === Number(fd.get('contractId'))) || null;
+            await onContract(picked);
             setContracts(null);
-            await onRefresh();
-            toast.success('تم ربط المريض بالتعاقد');
+            toast.success(picked ? `تعاقد ${picked.companyName} لهذه الزيارة فقط` : 'هذه الزيارة بدون تعاقد');
           });
         }}>
-          <div className="field"><label htmlFor="contractSelect">جهة التعاقد</label>
-            <select id="contractSelect" name="contractId" required>
+          <div className="field"><label htmlFor="contractSelect">جهة التعاقد لهذه الزيارة</label>
+            <select id="contractSelect" name="contractId" defaultValue={contract?.id ?? ''}>
+              <option value="">بدون تعاقد</option>
               {contracts.map((c) => <option key={c.id} value={c.id}>{`${c.companyName} · ${c.contractNumber} (${c.coveragePercent}%)`}</option>)}
             </select>
           </div>
-          <div className="field"><label htmlFor="membershipNumber">رقم العضوية / الكارنيه</label><input id="membershipNumber" name="membershipNumber" maxLength={100} /></div>
           <div className="actions">
-            <button className="btn btn-primary" type="submit" disabled={act.busy}>حفظ التعاقد</button>
+            <button className="btn btn-primary" type="submit" disabled={act.busy}>تطبيق</button>
             <button className="btn" type="button" onClick={() => setContracts(null)}>إلغاء</button>
           </div>
         </form>

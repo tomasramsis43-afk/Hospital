@@ -1,4 +1,4 @@
-/** Reception links a patient to a contract (and nothing more), and the cashier sees today's drawer figures. */
+/** Reception picks a contract for one visit only, contracts link patients, and the cashier sees today's drawer figures. */
 const test = require('node:test');
 const assert = require('node:assert');
 const crypto = require('crypto');
@@ -50,6 +50,33 @@ test('reception lists contracts and links a patient but cannot create contracts'
   assert.equal((await call('/api/contracts', reception)).status, 200);
   const linked = await call('/api/contracts/link-patient', reception, { patientId: patient.body.id, contractId: made.body.id });
   assert.equal(linked.status, 200, JSON.stringify(linked.body));
+});
+
+test('a contract picked at reception applies to that invoice only, never to the next visit', async () => {
+  const made = await call('/api/contracts', admin, { companyName: 'تعاقد زيارة', contractNumber: `CV-${sfx}`, startDate: '2020-01-01', endDate: '2099-01-01', coveragePercent: 40 });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  const svc = await call('/api/services', admin, { code: `CV-${sfx}`, nameAr: `خدمة تعاقد ${sfx}`, category: 'procedure', price: '200' });
+  assert.equal(svc.status, 201, JSON.stringify(svc.body));
+  const patient = await call('/api/patients', reception, { fullName: `مريض زيارة ${sfx}`, phone: `011${sfx}2` });
+
+  const first = await call('/api/invoices', reception, { patientId: patient.body.id, contractId: made.body.id, items: [{ serviceId: svc.body.id }] });
+  assert.equal(first.status, 201, JSON.stringify(first.body));
+  assert.equal(first.body.contractId, made.body.id);
+  assert.equal(Number(first.body.companyShare), 80);
+
+  // Nothing was saved on the patient
+  const standing = await call(`/api/patients/${patient.body.id}/contract`, reception);
+  assert.equal(standing.status, 200);
+  assert.ok(!standing.body?.contractId, JSON.stringify(standing.body));
+
+  // The next visit is billed without a contract unless one is picked again
+  const next = await call('/api/invoices', reception, { patientId: patient.body.id, contractId: null, items: [{ serviceId: svc.body.id }] });
+  assert.equal(next.status, 201, JSON.stringify(next.body));
+  assert.equal(next.body.contractId, null);
+  assert.ok(!Number(next.body.companyShare));
+
+  const bad = await call('/api/invoices', reception, { patientId: patient.body.id, contractId: 999999999, items: [{ serviceId: svc.body.id }] });
+  assert.equal(bad.status, 404);
 });
 
 test('cashier reads the four figures of today', async () => {
