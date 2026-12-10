@@ -243,6 +243,11 @@ const schemas = {
   loanDisburse: z.object({ method: z.enum(['cash', 'bank']) }),
   serviceVat: z.object({ vatRate: z.number().min(0).max(100), reason: text(300) }),
   payment: z.object({ amount: money, method, bookReceiptNumber: text(60) }),
+  claimStatus: z.object({
+    status: z.enum(['draft', 'submitted', 'paid', 'rejected']),
+    receivedAmount: optional(moneyOrZero),
+    reason: optional(text(500))
+  }),
   // Manual journal: unknown keys (referenceType, referenceId) are dropped, see ledger.postJournal.
   manualJournal: z.object({
     description: optional(text(500)),
@@ -538,6 +543,7 @@ const schemas = {
 };
 
 const labels = {
+  receivedAmount: 'المبلغ المحصّل',
   entryDate: 'تاريخ القيد', lines: 'سطور القيد', description: 'البيان',
   preferredAt: 'الموعد المفضل', notes: 'ملاحظات',
   roomId: 'غرفة العمليات', surgeonId: 'الجراح', procedureName: 'اسم العملية', team: 'الفريق', validDays: 'مدة صلاحية التعقيم', code: 'الكود',

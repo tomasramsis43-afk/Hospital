@@ -174,7 +174,7 @@ test('S04 insurance 80% company / 20% patient: claim settles the receivable exac
   const claim = await contracts.generateMonthlyClaim(c.id, now.getUTCFullYear(), now.getUTCMonth() + 1, U.admin);
   assert.strictEqual(claim.totalCompanyShare, 800);
   await contracts.updateClaimStatus(claim.id, 'submitted', U.admin);
-  await contracts.updateClaimStatus(claim.id, 'paid', U.admin);
+  await contracts.updateClaimStatus(claim.id, 'paid', U.admin, { receivedAmount: '800' });
   assert.deepStrictEqual(delta(await glSnapshot(['1200', '1300', '1100', '4100']), before), { 1200: 800, 1300: 0, 1100: 200, 4100: -1000 });
 });
 
@@ -187,17 +187,31 @@ test('S04b [F-INS-01] hospital-borne share (10%) is never written off: receivabl
   await billing.pay(inv.id, { amount: '200', method: 'cash', bookReceiptNumber: uniq('BK') }, U.cashier);
   const now = new Date();
   const claim = await contracts.generateMonthlyClaim(c.id, now.getUTCFullYear(), now.getUTCMonth() + 1, U.admin);
-  await contracts.updateClaimStatus(claim.id, 'paid', U.admin);
+  await contracts.updateClaimStatus(claim.id, 'paid', U.admin, { receivedAmount: String(claim.totalCompanyShare) });
   const d = delta(await glSnapshot(['1300', '4100']), before);
   assert.strictEqual(d[1300], 0, `everything is settled, receivable must be 0 (left: ${d[1300]})`);
   assert.strictEqual(d[4100], -900, `net revenue is 900 after the hospital's 10% (booked: ${-d[4100]})`);
 });
 
 test('S04c [F-INS-02] a claim cannot be settled for less than billed: "paid" books the whole company share to bank', async () => {
-  // updateClaimStatus(id, 'paid') takes no amount: a company that pays 600 of 800 and rejects 200
-  // is booked as 800 received in the bank.
-  const fn = contracts.updateClaimStatus.toString();
-  assert.ok(/amount|paidAmount|received/.test(fn.split('{')[0]), 'claim settlement must accept the amount actually received');
+  // A company that pays 600 of an 800 claim and rejects 200: the bank must show 600, the receivable
+  // must clear, and the 200 must be recognised as a rejection, not as money received.
+  await openTreasury();
+  const c = await mkContract(80);
+  const inv = await approvedInvoice(1000, { contractId: c.id });
+  await billing.pay(inv.id, { amount: '200', method: 'cash', bookReceiptNumber: uniq('BK') }, U.cashier);
+  const now = new Date();
+  const claim = await contracts.generateMonthlyClaim(c.id, now.getUTCFullYear(), now.getUTCMonth() + 1, U.admin);
+  assert.strictEqual(claim.totalCompanyShare, 800);
+  const before = await glSnapshot(['1200', '1300', '4150']);
+  let refusedWithoutAmount = false;
+  try { await contracts.updateClaimStatus(claim.id, 'paid', U.admin); } catch { refusedWithoutAmount = true; }
+  assert.ok(refusedWithoutAmount, 'settling without the amount received must be refused');
+  await contracts.updateClaimStatus(claim.id, 'paid', U.admin, { receivedAmount: '600', reason: 'رفض بنود' });
+  const d = delta(await glSnapshot(['1200', '1300', '4150']), before);
+  assert.strictEqual(d[1200], 600, `bank moved ${d[1200]} for 600 received`);
+  assert.strictEqual(d[1300], -800, `receivable moved ${d[1300]}`);
+  assert.strictEqual(d[4150], 200, `rejection booked ${d[4150]}`);
 });
 
 test('S04d [F-INS-03] voiding a fully-covered invoice after its claim was collected drives the receivable negative', async () => {
@@ -207,7 +221,7 @@ test('S04d [F-INS-03] voiding a fully-covered invoice after its claim was collec
   assert.strictEqual(inv.status, 'paid', 'nothing due from patient: settled on approval');
   const now = new Date();
   const claim = await contracts.generateMonthlyClaim(c.id, now.getUTCFullYear(), now.getUTCMonth() + 1, U.admin);
-  await contracts.updateClaimStatus(claim.id, 'paid', U.admin);
+  await contracts.updateClaimStatus(claim.id, 'paid', U.admin, { receivedAmount: String(claim.totalCompanyShare) });
   let refused = false;
   try { await billing.voidInvoice(inv.id, 'اختبار', U.supervisor); } catch { refused = true; }
   const d = delta(await glSnapshot(['1300']), before);

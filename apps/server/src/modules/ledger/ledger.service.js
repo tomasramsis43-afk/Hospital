@@ -8,7 +8,7 @@ const { Money } = require('../../core/money/Money');
 const { isDatabaseMock, getPool, withTransaction } = require('../../core/db/pool');
 const audit = require('../../core/audit/audit');
 
-const Accounts = { VAT: '2200', CASH: '1100', BANK: '1200', REVENUE: '4100', AR: '1300', AP: '2100', INV: '1400', PHARM_REV: '4200' };
+const Accounts = { VAT: '2200', CASH: '1100', BANK: '1200', REVENUE: '4100', AR: '1300', AP: '2100', INV: '1400', PHARM_REV: '4200', CLAIM_SHORTFALL: '4150' };
 const LEGACY_MAP = { cash: '1100', bank: '1200', revenue: '4100' };
 
 const branchOf = (user) => user?.branchId || 1;
