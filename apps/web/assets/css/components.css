@@ -100,3 +100,37 @@ button.is-loading { opacity: .85; cursor: wait; }
 .edit-dialog.cash-count .edit-dialog-body { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 var(--space-3); }
 .edit-dialog.cash-count .edit-dialog-message, .edit-dialog.cash-count .field:nth-last-child(-n+2) { grid-column: 1 / -1; }
 .edit-dialog.cash-count input, .edit-dialog.cash-count textarea { border: 1px solid var(--color-border); width: 100%; }
+
+/* Sound settings popover (nav.js + sound.js): a small glass sheet above the sidebar tools */
+.sidebar-footer { position: relative; }
+#sidebarSound.is-muted { color: var(--color-text-muted); }
+.sound-pop {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: calc(100% + 8px);
+  z-index: 40;
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  color: var(--color-text-primary);
+  background: var(--glass-fill), var(--color-surface);
+  border: 1px solid var(--glass-edge);
+  border-radius: 16px;
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+}
+.sound-pop[hidden] { display: none; }
+.sound-pop-title { font-size: 0.85rem; font-weight: 600; }
+.sound-pop-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+.sound-pop-volume { flex-wrap: wrap; }
+.sound-pop-volume input[type="range"] { inline-size: 100%; min-block-size: 0; block-size: auto; padding: 0; margin: 0; border: 0; background: none; box-shadow: none; accent-color: var(--color-accent-fill); }
+.sound-pop-row:has(input:disabled) { opacity: 0.5; cursor: default; }
+.sound-pop-test { justify-self: start; }

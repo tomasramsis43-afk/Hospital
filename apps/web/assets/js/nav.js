@@ -173,6 +173,14 @@
       <div class="sidebar-tools">
         <button class="btn btn-sm" type="button" id="sidebarLang"></button>
         <button class="btn btn-sm" type="button" id="sidebarTheme" aria-label="${tr('الوضع الداكن', 'Dark mode')}"></button>
+        <button class="btn btn-sm" type="button" id="sidebarSound" aria-haspopup="dialog" aria-expanded="false" aria-controls="soundPop" title="${tr('الأصوات', 'Sounds')}" aria-label="${tr('الأصوات', 'Sounds')}"></button>
+      </div>
+      <div class="sound-pop" id="soundPop" role="dialog" aria-labelledby="soundPopTitle" hidden>
+        <strong class="sound-pop-title" id="soundPopTitle">${tr('أصوات الواجهة', 'Interface sounds')}</strong>
+        <label class="sound-pop-row"><span>${tr('تشغيل الأصوات', 'Play sounds')}</span><input type="checkbox" role="switch" data-sound="enabled"></label>
+        <label class="sound-pop-row sound-pop-volume"><span>${tr('مستوى الصوت', 'Volume')}</span><input type="range" min="0" max="100" step="10" data-sound="volume"></label>
+        <label class="sound-pop-row"><span>${tr('صوت عند الضغط', 'Sound on click')}</span><input type="checkbox" role="switch" data-sound="clicks"></label>
+        <button class="btn btn-sm sound-pop-test" type="button" data-sound="test">${tr('تجربة الصوت', 'Test sound')}</button>
       </div>
       <button class="sidebar-logout" type="button">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -218,6 +226,40 @@
 
   aside.querySelector('.sidebar-logout').addEventListener('click', () => session.logout());
 
+  function initSound(root) {
+    const btn = root.querySelector('#sidebarSound');
+    const pop = root.querySelector('#soundPop');
+    const sound = window.sound;
+    if (!sound) { btn.remove(); pop.remove(); return; }
+    const ON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>';
+    const OFF = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="m22 9-6 6M16 9l6 6"/></svg>';
+    const field = (name) => pop.querySelector(`[data-sound="${name}"]`);
+    const paint = () => {
+      btn.innerHTML = sound.enabled ? ON : OFF;
+      btn.classList.toggle('is-muted', !sound.enabled);
+      field('enabled').checked = sound.enabled;
+      field('volume').value = String(Math.round(sound.volume * 100));
+      field('volume').disabled = !sound.enabled;
+      field('clicks').checked = sound.clicks;
+      field('clicks').disabled = !sound.enabled;
+    };
+    const setOpen = (open) => {
+      pop.hidden = !open;
+      btn.setAttribute('aria-expanded', String(open));
+      if (open) field('enabled').focus();
+    };
+    const close = (focusButton) => { if (pop.hidden) return; setOpen(false); if (focusButton) btn.focus(); };
+    btn.addEventListener('click', () => setOpen(pop.hidden));
+    field('enabled').addEventListener('change', (e) => { sound.enabled = e.target.checked; if (sound.enabled) sound.play('success'); });
+    field('volume').addEventListener('change', (e) => { sound.volume = Number(e.target.value) / 100; sound.play('info', { force: true }); });
+    field('clicks').addEventListener('change', (e) => { sound.clicks = e.target.checked; });
+    field('test').addEventListener('click', () => sound.play('success', { force: true }));
+    pop.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(true); } });
+    document.addEventListener('pointerdown', (e) => { if (!pop.hidden && !pop.contains(e.target) && !btn.contains(e.target)) close(false); });
+    sound.onChange(paint);
+    paint();
+  }
+
   const langBtn = aside.querySelector('#sidebarLang');
   if (typeof i18n !== 'undefined' && i18n.initToggle) i18n.initToggle(langBtn); else langBtn.remove();
   const themeBtn = aside.querySelector('#sidebarTheme');
@@ -231,6 +273,7 @@
     try { localStorage.setItem('theme', next); } catch (e) { /* storage blocked */ }
     paintTheme();
   });
+  initSound(aside);
   layout.prepend(aside);
 
   const navScroller = aside.querySelector('.sidebar-nav');
