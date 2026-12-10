@@ -811,6 +811,7 @@ async function payPayroll(id, { method = 'bank' } = {}, user) {
       if (!run.accrual_entry_number) {
         throw new AppError(ErrorCodes.CONFLICT, 'لا يوجد قيد استحقاق لهذا المسير — أعد الاعتماد بعد ترحيل دليل الحسابات', 409);
       }
+      await ledger.assertFunds(client, creditAccount, net, branchOf(user));
       journal = await ledger.postBalancedJournal(client, {
         description: `صرف رواتب ${run.period_year}-${String(run.period_month).padStart(2, '0')} من ${method === 'cash' ? 'الخزينة الرئيسية' : 'البنك'}`,
         lines: [

@@ -11,6 +11,7 @@ process.env.JWT_SECRET = process.env.JWT_SECRET || crypto.randomBytes(32).toStri
 const { initDb, getPool, isDatabaseMock } = require('../src/core/db/pool');
 const { createApp } = require('../src/app');
 const auth = require('../src/modules/auth/auth.service');
+const { fund } = require('./helpers/funds');
 
 const password = 'Test-password-123';
 const suffix = crypto.randomBytes(3).toString('hex');
@@ -91,6 +92,8 @@ test('payroll: accrue on approve, pay from bank once, block the wrong roles', as
   assert.strictEqual(approved.body.status, 'approved');
   assert.ok(approved.body.journal, 'accrual journal missing');
 
+  const { rows: [{ total_net: net }] } = await getPool().query('SELECT total_net FROM payroll_runs WHERE id = $1', [draft.body.id]);
+  await fund('1200', net);
   const paid = await call(`/api/hr/payroll/${draft.body.id}/pay`, { method: 'bank' }, accountantToken);
   assert.strictEqual(paid.status, 200, JSON.stringify(paid.body));
   assert.strictEqual(paid.body.status, 'paid');

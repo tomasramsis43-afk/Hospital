@@ -29,6 +29,7 @@ const hr = require('../../src/modules/hr/hr.service');
 const suppliers = require('../../src/modules/suppliers/suppliers.service');
 const { hasPermission } = require('../../../../packages/shared/roles');
 const { freeTreasury } = require('../helpers/drawers');
+const { fund } = require('../helpers/funds');
 
 const PW = 'Forensic-audit-2026!';
 const U = {};
@@ -252,6 +253,7 @@ async function mkDrug(vatRate) {
 
 test('S05 [F-AP-01] buy supplies for 10,000 and pay 4,000: supplier balance must show 6,000', async () => {
   const drug = await mkDrug(0);
+  await fund('1200', 4000); // test money in the bank, so the transfer passes the funds check (F-CASH-02)
   const before = await glSnapshot(['1400', '2100', '1200', '2200']);
   const p = await pharmacy.createPurchase({ supplierInvoiceNo: uniq('SINV'), items: [{ itemId: drug.id, quantity: 1000, unitCost: '10', lotNumber: uniq('L'), vatRate: 0 }] }, U.admin);
   assert.deepStrictEqual(delta(await glSnapshot(['1400', '2100', '1200', '2200']), before), { 1400: 10000, 2100: -10000, 1200: 0, 2200: 0 });
@@ -377,6 +379,7 @@ test('S06 payroll of 100,000: accrual, withholdings, bank payment and liabilitie
   for (const base of [40000, 35000, 25000]) {
     await hr.upsertEmployee({ fullName: uniq('موظف '), baseSalary: base, department: 'تدقيق', isInsured: true }, U.admin);
   }
+  await fund('1200', 100000); // test money in the bank (F-CASH-02)
   const before = await glSnapshot(['5300', '5310', '2410', '2420', '2430', '1200']);
   const run = await hr.generatePayroll({ year, month, workingDays: 30 }, U.hr);
   assert.strictEqual(Number(run.totalGross), 100000);

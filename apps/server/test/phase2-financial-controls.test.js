@@ -17,6 +17,7 @@ process.env.JWT_SECRET = process.env.JWT_SECRET || crypto.randomBytes(32).toStri
 const { initDb, getPool, isDatabaseMock } = require('../src/core/db/pool');
 const { createApp } = require('../src/app');
 const auth = require('../src/modules/auth/auth.service');
+const { fund } = require('./helpers/funds');
 
 const password = 'Test-password-123';
 const sfx = crypto.randomBytes(3).toString('hex');
@@ -310,6 +311,8 @@ test('payroll paid in cash leaves the main safe (1110), not a drawer (1100)', as
   const gen = await call('/api/hr/payroll/generate', { year, month, workingDays: 30 }, tok.hrA, { key: false });
   assert.strictEqual(gen.status, 201, JSON.stringify(gen.body));
   assert.strictEqual((await call(`/api/hr/payroll/${gen.body.id}/approve`, {}, tok.hrB, { key: false })).status, 200);
+  const { rows: [{ total_net: net }] } = await getPool().query('SELECT total_net FROM payroll_runs WHERE id = $1', [gen.body.id]);
+  await fund('1110', net);
   const paid = await call(`/api/hr/payroll/${gen.body.id}/pay`, { method: 'cash' }, tok.admin, { key: false });
   assert.strictEqual(paid.status, 200, JSON.stringify(paid.body));
   {

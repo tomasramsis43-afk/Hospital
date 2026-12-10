@@ -225,11 +225,15 @@ async function payTeamFee({ userId, amount, method = 'cash', note = '' } = {}, u
     if (Money.compare(pay, balance) > 0) {
       throw new AppError(ErrorCodes.CONFLICT, `المبلغ أكبر من المستحق (${balance})`, 409);
     }
+    // F-CASH-05: a cash fee leaves the main safe (1110), like salaries and loans. Crediting the cashier
+    // drawer account (1100) outside any shift took money from no drawer and split 1100 from the drawers.
+    const fund = method === 'cash' ? '1110' : ledger.Accounts.BANK;
+    await ledger.assertFunds(client, fund, pay, branchOf(user));
     const journal = await ledger.postBalancedJournal(client, {
       description: `صرف أتعاب فريق طبي - ${locked[0].full_name}`,
       lines: [
         { accountCode: TEAM_FEES, debit: pay, memo: 'سداد مستحقات الفريق الطبي' },
-        { accountCode: ledger.accountForMethod(method), credit: pay, memo: method === 'cash' ? 'من الصندوق' : 'من البنك' }
+        { accountCode: fund, credit: pay, memo: method === 'cash' ? 'من الخزنة الرئيسية' : 'من البنك' }
       ],
       branchId: branchOf(user), createdBy: user?.id, referenceType: 'team_fee_payment', referenceId: uid
     });

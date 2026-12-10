@@ -12,6 +12,7 @@ process.env.JWT_SECRET = process.env.JWT_SECRET || crypto.randomBytes(32).toStri
 const { initDb, getPool, isDatabaseMock } = require('../src/core/db/pool');
 const { createApp } = require('../src/app');
 const auth = require('../src/modules/auth/auth.service');
+const { fund } = require('./helpers/funds');
 
 const password = 'Test-password-123';
 const suffix = crypto.randomBytes(3).toString('hex');
@@ -170,6 +171,8 @@ test('team fees: balance from completed surgeries, payment posts a journal, no o
   assert.strictEqual((await call('/api/accounting/team-fees/pay', { userId: 999999999, amount: 10 }, token)).status, 404);
   assert.strictEqual((await call('/api/accounting/team-fees/pay', { userId: doctorId, amount: 300.01 }, token)).status, 409);
 
+  await fund('1110', 100);
+  await fund('1200', 200);
   const paid = await call('/api/accounting/team-fees/pay', { userId: doctorId, amount: 100, method: 'cash' }, token);
   assert.strictEqual(paid.status, 201);
   assert.strictEqual(paid.body.remaining, 200);
@@ -177,7 +180,7 @@ test('team fees: balance from completed surgeries, payment posts a journal, no o
     `SELECT l.account_code, l.debit::text AS debit, l.credit::text AS credit FROM journal_entries e
        JOIN journal_lines l ON l.entry_id = e.id
       WHERE e.reference_type = 'team_fee_payment' AND e.entry_number = $1 ORDER BY l.account_code`, [paid.body.journal]);
-  assert.deepStrictEqual(lines.map((l) => [l.account_code, l.debit, l.credit]), [['1100', '0.00', '100.00'], ['2400', '100.00', '0.00']]);
+  assert.deepStrictEqual(lines.map((l) => [l.account_code, l.debit, l.credit]), [['1110', '0.00', '100.00'], ['2400', '100.00', '0.00']]);
 
   assert.strictEqual((await mine()).balance, 200);
   assert.strictEqual((await call('/api/accounting/team-fees/pay', { userId: doctorId, amount: 250 }, token)).status, 409);

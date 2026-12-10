@@ -402,6 +402,7 @@ async function payPayment(id, data, user) {
     const owed = Money.subtract(doc.total, doc.paid);
     if (Money.compare(r.amount, owed) > 0) throw new AppError(ErrorCodes.CONFLICT, `المبلغ أكبر من المتبقي على ${doc.number} (${owed})`, 409);
     const credit = r.payment_method === 'cash' ? '1110' : '1200';
+    await ledger().assertFunds(client, credit, r.amount, branchOf(user));
     await ledger().postBalancedJournal(client, {
       description: `سداد مورد — ${doc.number}`,
       lines: [

@@ -93,8 +93,8 @@ test('management dashboard: revenue, collection, department, doctor and aging', 
     body: { amount: 400, method: 'cash', bookReceiptNumber: `MD-${crypto.randomUUID().slice(0, 13)}` } })).status, 200);
 
   const after = await snapshot('month');
-  assert.equal(after.kpis.revenue.value - before.kpis.revenue.value, 1000);
-  assert.equal(after.kpis.cash.value - before.kpis.cash.value, 400);
+  assert.equal(Math.round((after.kpis.revenue.value - before.kpis.revenue.value) * 100), 100000);
+  assert.equal(Math.round((after.kpis.cash.value - before.kpis.cash.value) * 100), 40000);
   assert.equal(after.kpis.newPatients.value - before.kpis.newPatients.value, 1);
   const clinic = (r) => r.departments.find((d) => d.category === 'clinic')?.amount || 0;
   assert.equal(clinic(after) - clinic(before), 1000);

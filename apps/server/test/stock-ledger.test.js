@@ -16,6 +16,7 @@ const pharmacy = require('../src/modules/pharmacy/pharmacy.service');
 const inventory = require('../src/modules/inventory/inventory.service');
 const suppliers = require('../src/modules/suppliers/suppliers.service');
 const labOps = require('../src/modules/lab/ops.service');
+const { fund } = require('./helpers/funds');
 
 const sfx = crypto.randomBytes(3).toString('hex');
 let n = 0;
@@ -267,6 +268,8 @@ test('a supplier is paid only after someone else approves, never above what is o
   await rejects(() => suppliers.payPayment(first.id, {}, U.finance), 409);
   await rejects(() => suppliers.approvePayment(first.id, U.accountant), 403);
   await suppliers.approvePayment(first.id, U.finance);
+  await fund('1200', 700);
+  await fund('1110', 440);
   let before = await snap(['2100', '1200', '1110']);
   const paid = await suppliers.payPayment(first.id, { reference: 'TRX-1' }, U.finance);
   assert.equal(paid.documentRemaining, 440);

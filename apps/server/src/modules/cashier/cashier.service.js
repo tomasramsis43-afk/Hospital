@@ -201,6 +201,11 @@ async function openShift(countedBalance, user, { counts, varianceReason, drawer:
         "SELECT 1 FROM shifts WHERE branch_id = $1 AND drawer = $2 AND status = 'pending_handover' LIMIT 1", [branchId, drawer]);
       if (waiting[0]) throw new AppError(ErrorCodes.CONFLICT, 'توجد وردية في انتظار الاستلام، استلمها أو يقفلها المشرف', 409);
       await assertDrawerFree(client, branchId, drawer);
+      // F-CASH-01: the first counted float of a drawer is money brought in from outside. Serialise first
+      // openings of the same drawer so exactly one of them books it.
+      await client.query('SELECT pg_advisory_xact_lock(hashtext($1), $2)', [`shift_first_float:${drawer}`, branchId]);
+      const { rows: [earlier] } = await client.query(
+        'SELECT 1 FROM shifts WHERE branch_id = $1 AND drawer = $2 LIMIT 1', [branchId, drawer]);
       const { rows: [previous] } = await client.query(
         `SELECT s.id, s.user_id, s.closing_balance, u.full_name AS user_name
            FROM shifts s JOIN users u ON u.id = s.user_id
@@ -224,6 +229,15 @@ async function openShift(countedBalance, user, { counts, varianceReason, drawer:
         [user.id, branchId, actual, expected, openingVariance,
           previous?.id || null, previous?.user_id || null, counts || null, varianceReason || null, drawer]);
       await postVariance(client, { shiftId: rows[0].id, variance: openingVariance, label: 'تسليم', branchId, userId: user.id });
+      if (!earlier && Math.round(actual * 100) > 0) {
+        await ledger.postEntry(client, {
+          referenceType: 'opening_float', referenceId: rows[0].id,
+          debitAccount: ledger.Accounts.CASH, creditAccount: '3300',
+          amount: actual.toFixed(2),
+          description: `عهدة افتتاحية · ${drawer === 'pharmacy' ? 'درج الصيدلية' : 'الخزينة'} · وردية ${rows[0].id}`,
+          branchId, createdBy: user.id
+        });
+      }
       const opened = rowToShift({ ...rows[0], handover_from_user_name: previous?.user_name });
       await audit.record(client, { user, action: 'shift.open', entity: 'shift', entityId: rows[0].id,
         after: { drawer, countedBalance: actual, handoverExpectedBalance: expected, openingVariance,

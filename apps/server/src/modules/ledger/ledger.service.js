@@ -515,7 +515,7 @@ const REFERENCE_LABELS = {
   pharmacy_purchase: 'شراء صيدلية', pharmacy_writeoff: 'إعدام أدوية', stock_receipt: 'استلام مخزون بلا فاتورة', stock_issue: 'صرف مخزون',
   pharmacy_credit_collection: 'تحصيل بيع صيدلية آجل', stock_count: 'تسوية جرد', goods_receipt: 'استلام أمر شراء', supplier_invoice: 'فاتورة مورد', supplier_payment: 'سداد مورد',
   payroll_accrual: 'استحقاق مرتبات', payroll_payment: 'صرف مرتبات',
-  surgery: 'عملية جراحية', other_income: 'إيراد آخر', cash_expense: 'مصروف خزنة', cash_deposit: 'توريد نقدية', shift_variance: 'عجز أو زيادة وردية', team_fee_payment: 'صرف أتعاب فريق طبي', manual: 'قيد يدوي'
+  surgery: 'عملية جراحية', other_income: 'إيراد آخر', cash_expense: 'مصروف خزنة', cash_deposit: 'توريد نقدية', shift_variance: 'عجز أو زيادة وردية', opening_float: 'عهدة افتتاحية', team_fee_payment: 'صرف أتعاب فريق طبي', manual: 'قيد يدوي'
 };
 const referenceLabel = (type) => REFERENCE_LABELS[type] || (type ? type : REFERENCE_LABELS.manual);
 
@@ -629,7 +629,40 @@ async function getTransaction(id, user) {
   };
 }
 
+const FUND_NAMES = { 1110: 'الخزنة الرئيسية', 1200: 'البنك' };
+
+/**
+ * F-CASH-02: money cannot leave the main safe (1110) or the bank (1200) beyond what the books say they
+ * hold for the branch. The bank may run an overdraft only up to the limit the treasury settings name
+ * (bankOverdraftLimit, 0 unless set). Payments from the same account and branch are serialised so two
+ * of them cannot both pass on the same balance.
+ */
+async function assertFunds(client, accountCode, amount, branchId) {
+  const code = String(accountCode);
+  if (!FUND_NAMES[code]) return;
+  await client.query('SELECT pg_advisory_xact_lock(hashtext($1), $2)', [`funds:${code}`, branchId]);
+  const { rows: [r] } = await client.query(
+    `SELECT COALESCE(SUM(l.debit - l.credit), 0)::numeric(14,2)::text AS balance
+       FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id
+      WHERE e.branch_id = $1 AND e.status = 'posted' AND l.account_code = $2`, [branchId, code]);
+  let allowance = '0.00';
+  if (code === Accounts.BANK) {
+    const { rows: [t] } = await client.query("SELECT value->>'bankOverdraftLimit' AS v FROM settings WHERE key = 'treasury'");
+    const limit = Number(t?.v);
+    if (Number.isFinite(limit) && limit > 0) allowance = Money.normalize(limit);
+  }
+  const need = Money.normalize(amount);
+  const available = Money.add(r.balance, allowance);
+  if (Money.compare(need, available) > 0) {
+    throw new AppError(ErrorCodes.CONFLICT,
+      `رصيد ${FUND_NAMES[code]} في الدفاتر (${r.balance}) لا يكفي لصرف ${need}`, 409,
+      { account: code, balance: r.balance, overdraftLimit: allowance, required: need });
+  }
+  return r.balance;
+}
+
 module.exports = {
+  assertFunds,
   Accounts, accountForMethod, postEntry, postBalancedJournal, getEntriesByReference,
   hasAccrual, postInvoiceAccrual, reverseInvoiceAccrual, adjustInvoiceAccrual, postInvoiceCredit,
   listAccounts, upsertAccount, postJournal, getJournal, listJournals, listTransactions, getTransaction,
