@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { api, print, toast } from '../../lib/legacy';
 import { useAction, useLoad } from '../../lib/hooks';
 import { dateTime, money } from '../../lib/format';
+import { ExportButtons } from '../../components/ExportButtons';
 
 type Invoice = { id: number; invoiceNumber: string; patientName?: string; total: string; createdAt: string };
 
@@ -27,7 +28,11 @@ export function Screen() {
       <div className="page-header"><h1 className="page-title">إيصال الانتظار</h1></div>
       {error && <p className="message error" role="alert">{error.message}</p>}
       <section className="panel wr-panel">
-        <div className="panel-title"><span>فواتير محصّلة حديثاً</span></div>
+        <div className="panel-title"><span>فواتير محصّلة حديثاً</span>
+          <ExportButtons title="فواتير محصّلة حديثاً" rows={data} columns={[
+            { label: 'الفاتورة', value: (i) => i.invoiceNumber }, { label: 'المريض', value: (i) => i.patientName },
+            { label: 'التاريخ', value: (i) => dateTime(i.createdAt) }, { label: 'الإجمالي', type: 'money', total: true, value: (i) => i.total }
+          ]} /></div>
         {loading && !data ? <div className="muted">جارٍ التحميل…</div>
           : data?.length ? data.map((inv) => (
             <div className="invoice-row" key={inv.id}>

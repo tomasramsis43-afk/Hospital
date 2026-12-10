@@ -1,5 +1,6 @@
 import { api, ask, toast } from '../../lib/legacy';
 import { useAction, useLoad } from '../../lib/hooks';
+import { ExportButtons } from '../../components/ExportButtons';
 
 type Step = { stepNo: number; nameAr: string; requiredRoleCode?: string; requiredPermissionCode?: string };
 type Workflow = { id: number; code: string; nameAr: string; entityType: string; steps?: Step[] };
@@ -33,7 +34,11 @@ export function Approvals() {
       {error && <p className="message error" role="alert">{error.message}</p>}
       <section className="approval-grid">
         <article className="panel">
-          <div className="panel-title"><span>مسارات الاعتماد</span></div>
+          <div className="panel-title"><span>مسارات الاعتماد</span>
+            <ExportButtons title="مسارات الاعتماد" rows={workflows} columns={[
+              { label: 'المسار', value: (w) => w.nameAr }, { label: 'الكود', value: (w) => w.code }, { label: 'الكيان', value: (w) => w.entityType },
+              { label: 'المراحل', value: (w) => (w.steps || []).map((x) => `${x.stepNo}. ${x.nameAr} (${x.requiredRoleCode || x.requiredPermissionCode || ''})`).join(' ← ') }
+            ]} /></div>
           <div className="approval-list">
             {loading && !data ? <div className="muted">جارٍ التحميل…</div>
               : workflows.length ? workflows.map((w) => (
@@ -48,7 +53,12 @@ export function Approvals() {
           </div>
         </article>
         <article className="panel">
-          <div className="panel-title"><span>الطلبات قيد المراجعة</span><button className="btn btn-ghost" type="button" onClick={() => void reload()}>تحديث</button></div>
+          <div className="panel-title"><span>الطلبات قيد المراجعة</span>
+            <ExportButtons title="الطلبات قيد المراجعة" rows={requests} columns={[
+              { label: 'الرقم', value: (r) => r.id }, { label: 'المسار', value: (r) => r.workflowCode }, { label: 'الكيان', value: (r) => `${r.entityType} / ${r.entityId}` },
+              { label: 'المرحلة الحالية', type: 'number', value: (r) => r.currentStepNo }, { label: 'الحالة', value: (r) => r.status },
+              { label: 'المبلغ', type: 'money', total: true, value: (r) => r.amount ?? '' }
+            ]} /><button className="btn btn-ghost" type="button" onClick={() => void reload()}>تحديث</button></div>
           <div className="approval-list">
             {loading && !data ? <div className="muted">جارٍ التحميل…</div>
               : requests.length ? requests.map((r) => (

@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { api, hasRole, newKey, toast } from '../../lib/legacy';
 import { useAction, useLive, useLoad } from '../../lib/hooks';
+import { ExportButtons } from '../../components/ExportButtons';
 import { PatientPicker, type PatientHit } from '../../components/PatientPicker';
 
 type Ticket = { id: number; ticketNumber: string; patientName: string; mrn: string; complaint: string; status: string; triageLevel?: number | null; doctorName?: string };
@@ -129,7 +130,11 @@ function TicketDetail({ id, services, onChanged, onClosed }: { id: number; servi
           <div className="field span2"><label htmlFor="er-lab">التحليل أو الأشعة</label><select id="er-lab" value={lab || String(labs[0]?.id ?? '')} onChange={(e) => setLab(e.target.value)}>{labs.map((s) => <option key={s.id} value={s.id}>{`${s.nameAr} — ${s.price}`}</option>)}</select></div>
           <div className="field end"><button className="btn" type="button" disabled={busy} onClick={() => void addCharge(Number(lab || labs[0]?.id), 1)}>إضافة الطلب</button></div>
         </div>
-        <div className="panel-title sub">الخدمات المقدمة</div>
+        <div className="panel-title sub"><span>الخدمات المقدمة</span>
+          <ExportButtons title="خدمات الطوارئ المقدمة" subtitle={`${t.patientName} · ${t.mrn} · ${t.ticketNumber}`} rows={ch.data?.charges} columns={[
+            { label: 'الخدمة', value: (c) => c.serviceName }, { label: 'الكمية', type: 'number', value: (c) => c.quantity },
+            { label: 'القيمة', type: 'money', total: true, value: (c) => c.lineTotal }, { label: 'الحالة', tr: true, value: (c) => (c.invoiceId ? 'أُرسلت للخزنة' : '') }
+          ]} /></div>
         <div className="row3">
           <div className="field span2"><label htmlFor="er-svc">الخدمة</label><select id="er-svc" value={svc || String(others[0]?.id ?? '')} onChange={(e) => setSvc(e.target.value)}>{others.map((s) => <option key={s.id} value={s.id}>{`${s.nameAr} — ${s.price}`}</option>)}</select></div>
           <div className="field"><label htmlFor="er-qty">الكمية</label><input id="er-qty" inputMode="numeric" value={qty} onChange={(e) => setQty(e.target.value)} /></div>
@@ -208,7 +213,12 @@ export function Screen() {
       <div className="er-grid">
         <div>
           <section className="panel">
-            <div className="panel-title"><span>لوحة الطوارئ</span><button className="btn btn-sm" type="button" onClick={() => void tickets.reload()}>تحديث</button></div>
+            <div className="panel-title"><span>لوحة الطوارئ</span>
+              <ExportButtons title="لوحة الطوارئ" rows={tickets.data} columns={[
+                { label: 'التذكرة', value: (x) => x.ticketNumber }, { label: 'المريض', value: (x) => x.patientName }, { label: 'الرقم الطبي', value: (x) => x.mrn },
+                { label: 'الشكوى', value: (x) => x.complaint }, { label: 'درجة الفرز', value: (x) => (x.triageLevel ? LEVELS.find(([k]) => k === String(x.triageLevel))?.[1] : '') },
+                { label: 'الحالة', tr: true, value: (x) => STATUS[x.status] || x.status }, { label: 'الطبيب', value: (x) => x.doctorName }
+              ]} /><button className="btn btn-sm" type="button" onClick={() => void tickets.reload()}>تحديث</button></div>
             {!tickets.data ? <div className="muted">جارٍ التحميل…</div> : tickets.data.length ? tickets.data.map((t) => (
               <div key={t.id} role="button" tabIndex={0} className={`ticket${current === t.id ? ' active' : ''}`} onClick={() => setCurrent(t.id)} onKeyDown={(e) => { if (e.key === 'Enter') setCurrent(t.id); }}>
                 <div className={`triage t${t.triageLevel || 'n'}`}>{t.triageLevel || '—'}</div>

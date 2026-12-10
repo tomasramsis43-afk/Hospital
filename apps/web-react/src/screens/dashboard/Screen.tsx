@@ -1,6 +1,7 @@
 import { useEffect, type ReactNode } from 'react';
-import { api, print, toast } from '../../lib/legacy';
+import { api } from '../../lib/legacy';
 import { useLoad } from '../../lib/hooks';
+import { ExportButtons } from '../../components/ExportButtons';
 
 type Kpis = { newPatients?: number; visitsToday?: number; occupancyRate?: number | null; todayRevenue?: string | number; bedsAvailable?: number; pendingOrders?: number };
 type Item = { title: string; level?: string; source?: string; note?: string; at?: string };
@@ -78,13 +79,7 @@ export function Screen() {
   const maxFlow = Math.max(...flow.map((f) => f.visits), 1);
   const line = spark(dash?.revenueByHour || []);
 
-  const printIt = () => {
-    try {
-      print('printGenericReport', 'لوحة القيادة', 'ملخص يومي', [['التاريخ', new Date().toLocaleDateString('ar-EG-u-nu-latn'), '', '']], ['المؤشر', 'القيمة'], [
-        ['مرضى جدد', String(kp.newPatients ?? '—')], ['الزيارات اليوم', String(kp.visitsToday ?? '—')], ['إيراد اليوم', fmt(kp.todayRevenue, 2)], ['إشغال الأسرة', pct(kp.occupancyRate)]
-      ]);
-    } catch (e) { toast.error((e as Error).message); }
-  };
+  const kpiRows: Array<[string, unknown]> = [['مرضى جدد', kp.newPatients ?? ''], ['الزيارات اليوم', kp.visitsToday ?? ''], ['إيراد اليوم', fmt(kp.todayRevenue, 2)], ['إشغال الأسرة', pct(kp.occupancyRate)]];
 
   return (
     <>
@@ -93,7 +88,9 @@ export function Screen() {
           <h1 className="page-title">لوحة قيادة المستشفى</h1>
           <p className="page-subtitle">نبض المستشفى اليوم: المرضى، الأسرّة، الطلبات والتنبيهات.</p>
         </div>
-        <button className="btn" type="button" onClick={printIt}>طباعة</button>
+        <ExportButtons title="لوحة القيادة — ملخص يومي" meta={[['التاريخ', new Date().toLocaleDateString('en-CA')]]} rows={kpiRows} columns={[
+          { label: 'المؤشر', value: (x) => x[0] }, { label: 'القيمة', value: (x) => x[1] }
+        ]} />
       </div>
       {(k.error || d.error) && <p className="message error" role="alert">{(k.error || d.error)!.message}</p>}
 

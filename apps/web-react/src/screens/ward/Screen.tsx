@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { api, ask, confirmDialog, editRecord, hasRole, patch, toast } from '../../lib/legacy';
 import { useAction, useLive, useLoad } from '../../lib/hooks';
 import { PatientPicker, type PatientHit } from '../../components/PatientPicker';
+import { ExportButtons } from '../../components/ExportButtons';
 
 type Bed = { id: number; code: string; status: string; unitType?: string; ward?: string; building?: string; floor?: string; room?: string; patientName?: string; currentAdmissionId?: number };
 type Admission = { id: number; patientId: number; patientName: string; mrn: string; bedCode?: string; ward?: string; doctorName?: string; diagnosis?: string; admittedAt: string; allergies?: string[]; finalInvoiceId?: number | null };
@@ -176,7 +177,12 @@ function AdmissionDetail({ id, services, onChanged, onClosed }: { id: number; se
 
       {canReadRx && (
         <section className="panel" aria-labelledby="mar-title">
-          <div className="panel-title"><span id="mar-title">إعطاء الأدوية</span><button className="btn btn-sm" type="button" onClick={() => void mar.reload()}>تحديث</button></div>
+          <div className="panel-title"><span id="mar-title">إعطاء الأدوية</span>
+            <ExportButtons title="إعطاء الأدوية" subtitle={`${a.patientName} · ${a.mrn}`} rows={mar.data} columns={[
+              { label: 'الدواء', value: (it) => it.drugName }, { label: 'الجرعة', value: (it) => it.doseText }, { label: 'الطريقة', tr: true, value: (it) => (it.route ? ROUTE[it.route] || it.route : '') },
+              { label: 'مرات يومياً', type: 'number', value: (it) => it.timesPerDay }, { label: 'تعليمات', value: (it) => it.instructions },
+              { label: 'آخر إعطاء', value: (it) => (it.administrations[0] ? `${MAR_ST[it.administrations[0].status] || it.administrations[0].status} · ${dt(it.administrations[0].givenAt)}${it.administrations[0].givenBy ? ` · ${it.administrations[0].givenBy}` : ''}` : '') }
+            ]} /><button className="btn btn-sm" type="button" onClick={() => void mar.reload()}>تحديث</button></div>
           <div className="field mar-scan">
             <label htmlFor="mar-scan">امسح سوار المريض</label>
             <input id="mar-scan" autoComplete="off" placeholder="رقم الملف من السوار" value={scan} onChange={(e) => setScan(e.target.value)}
@@ -191,7 +197,12 @@ function AdmissionDetail({ id, services, onChanged, onClosed }: { id: number; se
       )}
 
       <section className="panel">
-        <div className="panel-title"><span>الرسوم التراكمية</span></div>
+        <div className="panel-title"><span>الرسوم التراكمية</span>
+          <ExportButtons title="الرسوم التراكمية" subtitle={`${a.patientName} · ${a.mrn}`} rows={charges.data?.charges} columns={[
+            { label: 'التاريخ', value: (c) => (c.chargeDate ? String(c.chargeDate).slice(0, 10) : '') }, { label: 'الخدمة', value: (c) => c.serviceName },
+            { label: 'الكمية', type: 'number', value: (c) => c.quantity }, { label: 'القيمة', type: 'money', total: true, value: (c) => c.lineTotal },
+            { label: 'الحالة', tr: true, value: (c) => (c.invoiceId ? 'أُرسلت للخزنة' : '') }
+          ]} /></div>
         <div className="row3">
           <div className="field"><label htmlFor="w-ct">نوع الرسم</label><select id="w-ct" value={chargeType} onChange={(e) => setCtype(e.target.value)} data-no-search>{CHARGE_TYPES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>
           <div className="field"><label htmlFor="w-svc">خدمة/دواء/مستهلك</label><select id="w-svc" value={svcId} onChange={(e) => { setSvc(e.target.value); setCtype(''); }}>{chargeable.map((s) => <option key={s.id} value={s.id}>{`${s.nameAr} — ${s.price}`}</option>)}</select></div>
@@ -205,7 +216,12 @@ function AdmissionDetail({ id, services, onChanged, onClosed }: { id: number; se
       </section>
 
       <section className="panel">
-        <div className="panel-title"><span>ملاحظات التمريض</span></div>
+        <div className="panel-title"><span>ملاحظات التمريض</span>
+          <ExportButtons title="ملاحظات التمريض" subtitle={`${a.patientName} · ${a.mrn}`} rows={notes.data} columns={[
+            { label: 'الوقت', value: (n) => dt(n.createdAt) }, { label: 'الممرض', value: (n) => n.nurseName }, { label: 'الملاحظة', value: (n) => n.note },
+            { label: 'حرارة', value: (n) => n.vitals?.temp }, { label: 'ضغط', value: (n) => n.vitals?.bp }, { label: 'نبض', type: 'number', value: (n) => n.vitals?.pulse },
+            { label: 'أكسجين %', type: 'number', value: (n) => n.vitals?.spo2 }
+          ]} /></div>
         {!notes.data ? <div className="muted">…</div> : !notes.data.length ? <div className="muted">لا توجد ملاحظات</div> : notes.data.map((n, i) => {
           const v = n.vitals || {};
           const parts = [v.temp && `حرارة ${v.temp}`, v.bp && `ضغط ${v.bp}`, v.pulse && `نبض ${v.pulse}`, v.spo2 && `أكسجين ${v.spo2}%`].filter((x): x is string => !!x);
@@ -300,11 +316,21 @@ export function Screen() {
       <div className="ward-grid">
         <div>
           <section className="panel">
-            <div className="panel-title"><span>خريطة الأسرّة</span><button className="btn btn-sm" type="button" disabled={busy} onClick={() => void data.reload()}>تحديث</button></div>
+            <div className="panel-title"><span>خريطة الأسرّة</span>
+              <ExportButtons title="خريطة الأسرّة" rows={beds} columns={[
+                { label: 'السرير', value: (b) => b.code }, { label: 'المبنى', value: (b) => b.building }, { label: 'الدور', value: (b) => b.floor },
+                { label: 'الغرفة', value: (b) => b.room }, { label: 'القسم', value: (b) => b.ward }, { label: 'الحالة', tr: true, value: (b) => STATUS[b.status] || b.status },
+                { label: 'المريض', value: (b) => b.patientName }
+              ]} /><button className="btn btn-sm" type="button" disabled={busy} onClick={() => void data.reload()}>تحديث</button></div>
             {!data.data ? <div className="muted">جارٍ التحميل…</div> : <BedBoard beds={beds} onBed={bedAction} />}
           </section>
           <section className="panel">
-            <div className="panel-title"><span>الإقامات النشطة</span></div>
+            <div className="panel-title"><span>الإقامات النشطة</span>
+              <ExportButtons title="الإقامات النشطة" rows={admissions} columns={[
+                { label: 'المريض', value: (x) => x.patientName }, { label: 'الرقم الطبي', value: (x) => x.mrn }, { label: 'السرير', value: (x) => x.bedCode },
+                { label: 'القسم', value: (x) => x.ward }, { label: 'الطبيب المعالج', value: (x) => x.doctorName }, { label: 'التشخيص', value: (x) => x.diagnosis },
+                { label: 'تاريخ الدخول', value: (x) => dt(x.admittedAt) }
+              ]} /></div>
             {!data.data ? <div className="muted">—</div> : !admissions.length ? <div className="muted">لا توجد إقامات نشطة</div> : admissions.map((a) => (
               <div key={a.id} className={`adm${current === a.id ? ' active' : ''}`} role="button" tabIndex={0} onClick={() => setCurrent(a.id)} onKeyDown={(e) => { if (e.key === 'Enter') setCurrent(a.id); }}>
                 <div className="grow">
@@ -317,7 +343,11 @@ export function Screen() {
           </section>
           {!!data.data?.unbilled.length && (
             <section className="panel">
-              <div className="panel-title"><span>خرجوا ولم يرسل حسابهم</span></div>
+              <div className="panel-title"><span>خرجوا ولم يرسل حسابهم</span>
+                <ExportButtons title="خرجوا ولم يرسل حسابهم" rows={data.data.unbilled} columns={[
+                  { label: 'المريض', value: (x) => x.patientName }, { label: 'الرقم الطبي', value: (x) => x.mrn }, { label: 'القسم', value: (x) => x.ward },
+                  { label: 'الطبيب المعالج', value: (x) => x.doctorName }, { label: 'تاريخ الدخول', value: (x) => dt(x.admittedAt) }
+                ]} /></div>
               {data.data.unbilled.map((a) => (
                 <div key={a.id} className="adm"><div className="grow name">{`${a.patientName} · ${a.mrn}`}</div><button className="btn btn-sm" type="button" disabled={busy} onClick={() => sendInvoice(a)}>إرسال للخزنة</button></div>
               ))}
