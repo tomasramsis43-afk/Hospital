@@ -21,7 +21,7 @@ export const SCREENS: ScreenRow[] = [
   ['suppliers', 'الموردون والمشتريات', 'Suppliers & Procurement', ['pharmacist', 'storekeeper', 'accountant', 'financial_director', 'general_manager', 'admin_director']],
   ['supplier-reports', 'تقارير الموردين', 'Supplier reports', ['storekeeper', 'accountant', 'financial_director', 'general_manager']],
   ['pharmacy', 'الصيدلية', 'Pharmacy', ['pharmacist', 'storekeeper']],
-  ['equipment', 'صيانة الأجهزة', 'Equipment', ['biomedical', 'it_admin', 'general_manager', 'admin_director']],
+  ['equipment', 'صيانة الأجهزة', 'Equipment', ['biomedical', 'it_admin', 'general_manager', 'admin_director', 'facility_engineer']],
   ['contracts', 'التعاقدات', 'Contracts', ['financial_director', 'accountant', 'contracts_officer', 'general_manager']],
   ['blood-bank', 'بنك الدم', 'Blood Bank', ['lab_tech', 'blood_bank', 'medical_director', 'nurse']],
   ['quality', 'الجودة', 'Quality', ['quality', 'medical_director', 'general_manager', 'admin_director']],
@@ -35,7 +35,17 @@ export const SCREENS: ScreenRow[] = [
   ['reports', 'التقارير', 'Reports', ['general_manager', 'medical_director', 'financial_director', 'accountant', 'quality']],
   ['services', 'إدارة الخدمات والأسعار', 'Services & pricing', ['financial_director', 'general_manager']],
   ['settings', 'الإعدادات والموظفين', 'Settings & HR', ['general_manager', 'it_admin']],
-  ['admin-daily', 'التقرير الإداري اليومي', 'Administrative daily report', ['admin_director', 'general_manager']]
+  ['admin-daily', 'التقرير الإداري اليومي', 'Administrative daily report', ['admin_director', 'general_manager']],
+  ['admin-kpis', 'مؤشرات الإدارة', 'Administrative indicators', ['admin_director', 'general_manager', 'financial_director']],
+  ['maintenance', 'الصيانة والمرافق', 'Maintenance & utilities', '*'],
+  ['complaints', 'الشكاوى والمقترحات', 'Complaints & suggestions', ['reception', 'reception_supervisor', 'nurse', 'quality', 'admin_director', 'general_manager', 'medical_director', 'services_supervisor', 'security_officer']],
+  ['security', 'الأمن والزوار', 'Security & visitors', ['security_officer', 'admin_director', 'general_manager']],
+  ['compliance', 'التراخيص والعقود والتفتيش', 'Licenses, contracts & inspections', ['admin_director', 'general_manager', 'quality']],
+  ['hotel-services', 'الخدمات الفندقية', 'Hotel services', ['services_supervisor', 'admin_director', 'general_manager']],
+  ['fleet', 'الحركة والإسعاف', 'Fleet & ambulance', ['services_supervisor', 'admin_director', 'general_manager']],
+  ['fixed-assets', 'الأصول الثابتة', 'Fixed assets', ['admin_director', 'general_manager', 'financial_director', 'accountant', 'storekeeper']],
+  ['admin-purchasing', 'المشتريات الإدارية والعهد', 'Admin purchasing & petty cash', ['admin_director', 'general_manager', 'financial_director', 'accountant', 'storekeeper', 'facility_engineer', 'services_supervisor']],
+  ['transactions', 'المعاملات بين الأقسام', 'Inter-department transactions', '*']
 ];
 
 export const GROUPS: Array<[string, string, string[]]> = [
@@ -44,7 +54,8 @@ export const GROUPS: Array<[string, string, string[]]> = [
   ['العيادات والخدمات الطبية', 'Clinical services', ['doctor', 'lab', 'radiology', 'pharmacy', 'blood-bank']],
   ['الطوارئ والتنويم والعمليات', 'Acute care', ['er', 'ward', 'or']],
   ['المالية', 'Finance', ['cashier', 'cash-statement', 'accounting', 'doctor-statement', 'contracts', 'services']],
-  ['الإدارة والدعم', 'Operations', ['admin-daily', 'inventory', 'suppliers', 'supplier-reports', 'equipment', 'quality', 'hr', 'reports', 'settings']]
+  ['الشؤون الإدارية', 'Administrative affairs', ['admin-daily', 'admin-kpis', 'maintenance', 'complaints', 'transactions', 'security', 'compliance', 'hotel-services', 'fleet', 'fixed-assets', 'admin-purchasing']],
+  ['الإدارة والدعم', 'Operations', ['inventory', 'suppliers', 'supplier-reports', 'equipment', 'quality', 'hr', 'reports', 'settings']]
 ];
 
 /** The dock shows the first four of these that the user may open. */
@@ -82,7 +93,10 @@ export const ROLE_NAMES: Record<string, [string, string]> = {
   data_protection_officer: ['حماية البيانات', 'Data Protection'],
   internal_auditor: ['مراجع داخلي', 'Internal Auditor'],
   it_admin: ['مسؤول تقنية المعلومات', 'IT Admin'],
-  admin_director: ['مدير إداري', 'Administrative Director']
+  admin_director: ['مدير إداري', 'Administrative Director'],
+  facility_engineer: ['مهندس صيانة ومرافق', 'Facilities Engineer'],
+  services_supervisor: ['مشرف الخدمات الفندقية والحركة', 'Hotel Services Supervisor'],
+  security_officer: ['مسؤول الأمن', 'Security Officer']
 };
 
 /** SVG content (24×24 viewBox) per screen. */
@@ -117,6 +131,16 @@ export const ICONS: Record<string, string> = {
   accounting: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 8h10M7 12h6M7 16h8"/>',
   management: '<rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/>',
   'admin-daily': '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 3v3h8V3"/><path d="M8 12l2 2 4-4M8 17h8"/>',
+  'admin-kpis': '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/><circle cx="19" cy="6" r="2"/>',
+  maintenance: '<path d="M14.7 6.3a1 1 0 000 1.4l1.6 1.6a1 1 0 001.4 0l3.77-3.77a6 6 0 01-7.94 7.94l-6.91 6.91a2.12 2.12 0 01-3-3l6.91-6.91a6 6 0 017.94-7.94l-3.76 3.76z"/>',
+  complaints: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M12 7v4M12 14h.01"/>',
+  security: '<path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7l8-4z"/><circle cx="12" cy="11" r="2.5"/>',
+  compliance: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><circle cx="12" cy="14" r="3"/><path d="M10.5 16.5 9 20l3-1 3 1-1.5-3.5"/>',
+  'hotel-services': '<path d="M3 11h18M5 11V7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v4M4 11v8M20 11v8M4 16h16"/>',
+  fleet: '<rect x="1" y="7" width="14" height="10" rx="2"/><path d="M15 10h4l3 3v4h-7z"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="18" r="2"/><path d="M8 10v4M6 12h4"/>',
+  'fixed-assets': '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18"/>',
+  'admin-purchasing': '<path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><path d="M3 6h18M16 10a4 4 0 0 1-8 0"/>',
+  transactions: '<path d="M17 3l4 4-4 4"/><path d="M3 7h18"/><path d="M7 21l-4-4 4-4"/><path d="M21 17H3"/>',
   reports: '<path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/><path d="M22 20H2"/>',
   services: '<path d="M12 2v4M12 18v4M2 12h4M18 12h4"/><circle cx="12" cy="12" r="4"/><path d="M19.1 4.9l-2.8 2.8M7.7 16.3l-2.8 2.8M19.1 19.1l-2.8-2.8M7.7 7.7L4.9 4.9"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="M12 1v2M12 21v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M1 12h2M21 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4"/>'

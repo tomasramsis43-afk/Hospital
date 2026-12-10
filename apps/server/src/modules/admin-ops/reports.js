@@ -336,4 +336,4 @@ async function report(area, query, user) {
   return { area, ...p, generatedAt: new Date().toISOString(), ...(await AREAS[area](branchOf(user), p)) };
 }
 
-module.exports = { report, AREAS, period };
+module.exports = { report, AREAS, AREA_PERMS, period };

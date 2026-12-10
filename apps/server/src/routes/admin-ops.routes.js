@@ -7,7 +7,7 @@ const { requireAnyPermission } = require('../middleware/rbac');
 const { getPool } = require('../core/db/pool');
 const { makeEngine, guard, allowed, branchOf, requireDb } = require('../modules/admin-ops/engine');
 const { registers } = require('../modules/admin-ops/registers');
-const { report } = require('../modules/admin-ops/reports');
+const { report, AREA_PERMS } = require('../modules/admin-ops/reports');
 const acc = require('../modules/admin-ops/accounting');
 const { intParam, wrap } = require('./helpers');
 
@@ -41,6 +41,19 @@ function registerAdminOpsRoutes(r) {
     }
     if (allowed(req.user, ['pettycash:use', 'pettycash:manage'])) out.expenseAccounts = await acc.expenseAccounts(req.user);
     res.json(out);
+  }));
+
+  // Which registers and reports this user may open, so screens show only those tabs.
+  r.get(`${base}/access`, ...auth, wrap(async (req, res) => {
+    const regs = Object.entries(registers).filter(([, reg]) => allowed(req.user, [].concat(reg.perms.read, reg.perms.create || [])))
+      .map(([k]) => k);
+    const reports = Object.entries(AREA_PERMS).filter(([, p]) => allowed(req.user, p)).map(([k]) => k);
+    const ops = {
+      depreciation: allowed(req.user, 'accounting:manage'), dispose: allowed(req.user, 'asset:dispose'),
+      pettyManage: allowed(req.user, 'pettycash:manage'), pettyUse: allowed(req.user, ['pettycash:use', 'pettycash:manage']),
+      supplyIssue: allowed(req.user, 'supply:issue')
+    };
+    res.json({ registers: regs, reports, ops });
   }));
 
   r.get(`${base}/reports/:area`, ...auth, wrap(async (req, res) => res.json(await report(req.params.area, req.query, req.user))));

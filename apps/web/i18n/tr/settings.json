@@ -125,5 +125,11 @@
  "حدود الخزنة والبنك (صفر = بدون حد)": "Treasury and bank limits (zero = no limit)",
  "أقصى رصيد في درج الوردية": "Maximum shift drawer balance",
  "صرف من الخزنة يعتمده المدير المالي فوق": "Treasury payouts the finance director approves above",
- "حد السحب على المكشوف من البنك (صفر = لا سحب فوق الرصيد)": "Bank overdraft limit (zero = no withdrawals beyond the balance)"
+ "حد السحب على المكشوف من البنك (صفر = لا سحب فوق الرصيد)": "Bank overdraft limit (zero = no withdrawals beyond the balance)",
+ "مهندس صيانة ومرافق": "Facilities engineer",
+ "أوامر الشغل والصيانة الوقائية والمرافق": "Work orders, preventive maintenance and utilities",
+ "مشرف الخدمات الفندقية والحركة": "Hotel services and fleet supervisor",
+ "التغذية والمغسلة والنظافة والنفايات والسيارات": "Catering, laundry, cleaning, waste and vehicles",
+ "مسؤول الأمن": "Security officer",
+ "سجل الزوار والبلاغات الأمنية": "Visitor log and security incidents"
 }

@@ -7,9 +7,18 @@ import { SCREENS } from '../../shell/nav-data';
 type Shift = { id: number; name: string; start: string; end: string; started: boolean; assigned: number; present: number; absent: number; onLeave: number; shortage: number };
 type Report = {
   date: string; isToday: boolean; liveOnly: string[]; generatedAt: string;
-  summary: { activeStaff: number; attendancePct: number | null; shortage: number; bedsAvailable: number; faults: number; incidents: number; urgentPending: number };
+  summary: { activeStaff: number; attendancePct: number | null; shortage: number; bedsAvailable: number; faults: number; incidents: number; workOrders: number; complaints: number; urgentPending: number };
   staff: { active: number; shifts: Shift[]; absentees: Array<{ name: string; department: string; shift: string; recorded: boolean }> };
   faults: Array<{ code: string; name: string; location: string; reason: 'maintenance' | 'overdue'; since: string | null }>;
+  workOrders: {
+    open: Array<{ number: string; title: string; category: string; priority: string; status: string; location: string; department: string; assignee: string; reportedAt: string }>;
+    openTotal: number; reported: number; completed: number;
+  };
+  complaints: { items: Array<{ number: string; kind: string; category: string; priority: string; status: string; department: string; receivedAt: string }>; overdue: number };
+  alerts: {
+    licenses: Array<{ name: string; authority: string; expiry: string; daysLeft: number; renewing: boolean }>;
+    visitorsInside: number; pmOverdue: number; vehiclesOut: number; findingsOverdue: number;
+  };
   beds: { total: number; byStatus: Record<string, number>; byWard: Array<{ ward: string; available: number; total: number }> };
   incidents: { items: Array<{ id: number; title: string; category: string; severity: string; status: string; createdAt: string }>; byCategory: Record<string, number>; complaints: number };
   pending: {
@@ -24,7 +33,14 @@ const CATEGORY: Record<string, string> = { clinical: 'سريري', medication: '
 const SEVERITY: Record<string, string> = { sentinel: 'جسيم', major: 'كبير', moderate: 'متوسط', minor: 'بسيط' };
 const STATUS: Record<string, string> = { open: 'مفتوح', investigating: 'قيد التحقيق', resolved: 'تم الحل', closed: 'مغلق' };
 const BED: Array<[string, string]> = [['available', 'متاح'], ['occupied', 'مشغول'], ['reserved', 'محجوز'], ['cleaning', 'تنظيف'], ['maintenance', 'صيانة']];
-const PRIORITY: Record<string, string> = { urgent: 'عاجل', high: 'عالي' };
+const PRIORITY: Record<string, string> = { urgent: 'عاجل', high: 'عالي', normal: 'عادي' };
+const WO_STATUS: Record<string, string> = { open: 'مفتوح', assigned: 'مُسند لفني', in_progress: 'جاري التنفيذ', on_hold: 'معلق' };
+const KIND: Record<string, string> = { complaint: 'شكوى', suggestion: 'مقترح', praise: 'شكر' };
+const C_STATUS: Record<string, string> = { new: 'جديدة', assigned: 'محولة للمسؤول', resolved: 'تم الحل', closed: 'مغلق' };
+const C_CATEGORY: Record<string, string> = {
+  waiting: 'الانتظار', staff_behavior: 'تعامل الموظفين', medical: 'الرعاية الطبية', nursing: 'التمريض', cleanliness: 'النظافة', food: 'الطعام',
+  billing: 'الحسابات والفواتير', facility: 'المبنى والمرافق', appointments: 'المواعيد', security: 'الأمن', other: 'أخرى'
+};
 
 const n0 = (n: unknown) => Number(n || 0).toLocaleString('ar-EG-u-nu-latn', { maximumFractionDigits: 0 });
 const egp = (n: unknown) => `${n0(n)} ج.م`;
@@ -97,8 +113,9 @@ export function Screen() {
               ['نسبة الحضور', d.summary.attendancePct == null ? '—' : `${d.summary.attendancePct}%`, ''],
               ['عجز الورديات', n0(d.summary.shortage), d.summary.shortage ? 'warn' : ''],
               ['أسرّة جاهزة', n0(d.summary.bedsAvailable), ''],
+              ['أوامر شغل مفتوحة', n0(d.summary.workOrders), d.summary.workOrders ? 'warn' : ''],
               ['أعطال الأجهزة', n0(d.summary.faults), d.summary.faults ? 'warn' : ''],
-              ['الشكاوى والأحداث', n0(d.summary.incidents), ''],
+              ['الشكاوى والأحداث', n0(d.summary.incidents + d.summary.complaints), ''],
               ['طلبات معلقة', n0(d.summary.urgentPending), d.summary.urgentPending ? 'warn' : '']
             ] as Array<[string, string, string]>).map(([l, v, c]) => (
               <div className={`panel kpi ${c}`} key={l}><div className="label">{l}</div><div className="value">{v}</div></div>
@@ -133,7 +150,7 @@ export function Screen() {
 
           <div className="cols">
             <Section id="faults" title="أعطال الأجهزة" live={live('faults')} open="equipment">
-              <p className="muted">الأجهزة المسجلة في شاشة صيانة الأجهزة فقط؛ أعطال المرافق ليست مسجلة في النظام بعد.</p>
+              <p className="muted">الأجهزة الطبية في الصيانة أو التي فات موعد صيانتها. أعطال المبنى والمرافق في أوامر الشغل.</p>
               {d.faults.length ? (
                 <div className="scroll"><table>
                   <thead><tr><th>الكود</th><th>الجهاز</th><th>المكان</th><th>الحالة</th><th>منذ</th></tr></thead>
@@ -163,7 +180,35 @@ export function Screen() {
             </Section>
           </div>
 
-          <Section id="incidents" title={d.isToday ? 'الشكاوى والأحداث — آخر 24 ساعة' : 'الشكاوى والأحداث'} open="quality">
+          <Section id="work-orders" title="أعطال المرافق وأوامر الشغل" live={live('workOrders')} open="maintenance">
+            <p className="muted">{`بلاغات اليوم: ${n0(d.workOrders.reported)} · تم إصلاحها اليوم: ${n0(d.workOrders.completed)} · المفتوحة الآن: ${n0(d.workOrders.openTotal)}`}</p>
+            {d.workOrders.open.length ? (
+              <div className="scroll"><table>
+                <thead><tr><th>الرقم</th><th>العطل</th><th>المكان</th><th>الأولوية</th><th>الحالة</th><th>الفني</th><th>منذ</th></tr></thead>
+                <tbody>{d.workOrders.open.map((w) => (
+                  <tr key={w.number}><td><bdi>{w.number}</bdi></td><td>{w.title}</td><td>{[w.department, w.location].filter(Boolean).join(' — ') || '—'}</td>
+                    <td className={w.priority === 'urgent' ? 'bad' : w.priority === 'high' ? 'warn' : ''}>{PRIORITY[w.priority] || w.priority}</td>
+                    <td>{WO_STATUS[w.status] || w.status}</td><td>{w.assignee || '—'}</td><td>{when(w.reportedAt)}</td></tr>
+                ))}</tbody>
+              </table></div>
+            ) : <Empty text="لا توجد أوامر شغل مفتوحة." />}
+          </Section>
+
+          <Section id="complaints" title={d.isToday ? 'الشكاوى والمقترحات — آخر 24 ساعة' : 'الشكاوى والمقترحات'} open="complaints">
+            {!!d.complaints.overdue && <p className="bad-note">{`شكاوى مفتوحة منذ أكثر من 72 ساعة: ${n0(d.complaints.overdue)}`}</p>}
+            {d.complaints.items.length ? (
+              <div className="scroll"><table>
+                <thead><tr><th>الرقم</th><th>النوع</th><th>التصنيف</th><th>القسم</th><th>الأولوية</th><th>الحالة</th><th>الوقت</th></tr></thead>
+                <tbody>{d.complaints.items.map((c) => (
+                  <tr key={c.number}><td><bdi>{c.number}</bdi></td><td>{KIND[c.kind] || c.kind}</td><td>{C_CATEGORY[c.category] || c.category}</td>
+                    <td>{c.department || '—'}</td><td className={c.priority === 'urgent' ? 'bad' : ''}>{PRIORITY[c.priority] || c.priority}</td>
+                    <td>{C_STATUS[c.status] || c.status}</td><td>{when(c.receivedAt)}</td></tr>
+                ))}</tbody>
+              </table></div>
+            ) : <Empty text="لا توجد شكاوى أو مقترحات." />}
+          </Section>
+
+          <Section id="incidents" title={d.isToday ? 'أحداث الجودة — آخر 24 ساعة' : 'أحداث الجودة'} open="quality">
             <p className="muted">{`الشكاوى: ${n0(d.incidents.complaints)} · تظهر أيضاً البلاغات الجسيمة والكبيرة التي ما زالت مفتوحة.`}</p>
             {d.incidents.items.length ? (
               <div className="scroll"><table>
@@ -175,6 +220,26 @@ export function Screen() {
                 ))}</tbody>
               </table></div>
             ) : <Empty text="لا توجد شكاوى أو أحداث." />}
+          </Section>
+
+          <Section id="alerts" title="تنبيهات إدارية" live={live('alerts')} open="compliance">
+            <ul className="alert-counts">
+              <li className={d.alerts.pmOverdue ? 'warn' : ''}><b>{n0(d.alerts.pmOverdue)}</b>صيانة وقائية متأخرة</li>
+              <li className={d.alerts.findingsOverdue ? 'warn' : ''}><b>{n0(d.alerts.findingsOverdue)}</b>ملاحظات تفتيش متأخرة</li>
+              <li><b>{n0(d.alerts.visitorsInside)}</b>زوار داخل المستشفى</li>
+              <li><b>{n0(d.alerts.vehiclesOut)}</b>مركبات في الطريق</li>
+            </ul>
+            <h3>تراخيص منتهية أو تقترب من الانتهاء</h3>
+            {d.alerts.licenses.length ? (
+              <div className="scroll"><table>
+                <thead><tr><th>الترخيص</th><th>الجهة</th><th>الانتهاء</th><th>المتبقي</th><th>التجديد</th></tr></thead>
+                <tbody>{d.alerts.licenses.map((l, i) => (
+                  <tr key={i}><td>{l.name}</td><td>{l.authority}</td><td>{l.expiry}</td>
+                    <td className={l.daysLeft < 0 ? 'bad' : 'warn'}>{l.daysLeft < 0 ? `منتهي منذ ${n0(-l.daysLeft)} يوم` : `${n0(l.daysLeft)} يوم`}</td>
+                    <td>{l.renewing ? 'جاري التجديد' : 'لم يبدأ'}</td></tr>
+                ))}</tbody>
+              </table></div>
+            ) : <Empty text="كل التراخيص سارية." />}
           </Section>
 
           <Section id="pending" title="طلبات الشراء والصرف العاجلة المعلقة للاعتماد" open="suppliers">

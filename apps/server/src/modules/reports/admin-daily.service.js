@@ -33,7 +33,8 @@ async function adminDaily(dateStr, user) {
   const { day, isToday } = await resolveDay(pool, dateStr);
   const p = [branchId, day];
 
-  const [active, roster, faults, beds, incidents, purchase, expenses, supplierPayments, approvals] = await Promise.all([
+  const [active, roster, faults, beds, incidents, purchase, expenses, supplierPayments, approvals,
+    workOrders, woDay, complaints, complaintsOverdue, licenses, ops] = await Promise.all([
     pool.query('SELECT COUNT(*)::int AS n FROM employees WHERE branch_id = $1 AND is_active', [branchId]),
     // One row per active employee assigned to a shift that day, with what happened.
     pool.query(
@@ -91,7 +92,43 @@ async function adminDaily(dateStr, user) {
       `SELECT ar.id, ar.entity_type, ar.amount, ar.created_at, w.name_ar AS workflow
          FROM approval_requests ar JOIN approval_workflows w ON w.id = ar.workflow_id
         WHERE ar.branch_id = $1 AND ar.status = 'pending' AND (ar.created_at AT TIME ZONE 'Africa/Cairo')::date <= $2::date
-        ORDER BY ar.created_at LIMIT ${LIST_LIMIT}`, p)
+        ORDER BY ar.created_at LIMIT ${LIST_LIMIT}`, p),
+    // Facility faults: every work order still open now.
+    pool.query(
+      `SELECT w.number, w.title, w.category, w.priority, w.status, w.location, w.assignee, w.reported_at,
+              COALESCE(d.name_ar, '') AS department
+         FROM work_orders w LEFT JOIN departments d ON d.id = w.department_id
+        WHERE w.branch_id = $1 AND w.status IN ('open', 'assigned', 'in_progress', 'on_hold')
+        ORDER BY CASE w.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 ELSE 2 END, w.reported_at
+        LIMIT ${LIST_LIMIT}`, [branchId]),
+    pool.query(
+      `SELECT COUNT(*) FILTER (WHERE (reported_at AT TIME ZONE 'Africa/Cairo')::date = $2::date)::int AS reported,
+              COUNT(*) FILTER (WHERE (completed_at AT TIME ZONE 'Africa/Cairo')::date = $2::date)::int AS completed,
+              COUNT(*) FILTER (WHERE status IN ('open', 'assigned', 'in_progress', 'on_hold'))::int AS open
+         FROM work_orders WHERE branch_id = $1`, p),
+    // Complaints and suggestions received that day (the last 24 hours when the day is today).
+    pool.query(
+      `SELECT c.number, c.kind, c.category, c.priority, c.status, c.received_at, COALESCE(d.name_ar, '') AS department
+         FROM complaints c LEFT JOIN departments d ON d.id = c.department_id
+        WHERE c.branch_id = $1
+          AND (CASE WHEN $3::boolean THEN c.received_at >= NOW() - INTERVAL '24 hours'
+                    ELSE (c.received_at AT TIME ZONE 'Africa/Cairo')::date = $2::date END)
+        ORDER BY c.received_at DESC LIMIT 100`, [branchId, day, isToday]),
+    pool.query(
+      `SELECT COUNT(*)::int AS n FROM complaints
+        WHERE branch_id = $1 AND kind = 'complaint' AND status IN ('new', 'assigned') AND received_at < NOW() - INTERVAL '72 hours'`, [branchId]),
+    // Licenses expired or inside their renewal window.
+    pool.query(
+      `SELECT name, authority, expiry_date::text AS expiry, (expiry_date - ${CAIRO_TODAY})::int AS days_left, renewal_status
+         FROM facility_licenses
+        WHERE branch_id = $1 AND expiry_date <= ${CAIRO_TODAY} + renewal_lead_days
+        ORDER BY expiry_date LIMIT ${LIST_LIMIT}`, [branchId]),
+    pool.query(
+      `SELECT (SELECT COUNT(*)::int FROM visitor_log WHERE branch_id = $1 AND status = 'in') AS visitors_inside,
+              (SELECT COUNT(*)::int FROM pm_plans WHERE branch_id = $1 AND is_active AND next_due < ${CAIRO_TODAY}) AS pm_overdue,
+              (SELECT COUNT(*)::int FROM vehicles WHERE branch_id = $1 AND status = 'on_trip') AS vehicles_out,
+              (SELECT COUNT(*)::int FROM inspection_findings
+                WHERE branch_id = $1 AND status <> 'closed' AND due_date < ${CAIRO_TODAY}) AS findings_overdue`, [branchId])
   ]);
 
   // Staff: per shift, present / on leave / absent; a shift that has not started yet has no shortage.
@@ -149,10 +186,15 @@ async function adminDaily(dateStr, user) {
     approvals: approvals.rows.map((r) => ({ id: Number(r.id), workflow: r.workflow, entityType: r.entity_type, amount: r.amount == null ? null : Number(r.amount), since: r.created_at }))
   };
 
+  const complaintItems = complaints.rows.map((r) => ({
+    number: r.number, kind: r.kind, category: r.category, priority: r.priority, status: r.status, department: r.department, receivedAt: r.received_at
+  }));
+  const o = ops.rows[0];
+
   return {
     date: day,
     isToday,
-    liveOnly: isToday ? [] : ['beds', 'faults'],
+    liveOnly: isToday ? [] : ['beds', 'faults', 'workOrders', 'alerts'],
     generatedAt: new Date().toISOString(),
     summary: {
       activeStaff: active.rows[0].n,
@@ -161,10 +203,29 @@ async function adminDaily(dateStr, user) {
       bedsAvailable: byStatus.available,
       faults: faultList.length,
       incidents: items.length,
+      workOrders: woDay.rows[0].open,
+      complaints: complaintItems.filter((c) => c.kind === 'complaint').length,
       urgentPending: pending.purchase.length + pending.expenses.length + pending.supplierPayments.length + pending.approvals.length
     },
     staff: { active: active.rows[0].n, shifts: shiftList, absentees },
     faults: faultList,
+    workOrders: {
+      open: workOrders.rows.map((r) => ({
+        number: r.number, title: r.title, category: r.category, priority: r.priority, status: r.status,
+        location: r.location || '', department: r.department, assignee: r.assignee || '', reportedAt: r.reported_at
+      })),
+      openTotal: woDay.rows[0].open,
+      reported: woDay.rows[0].reported,
+      completed: woDay.rows[0].completed
+    },
+    complaints: { items: complaintItems, overdue: complaintsOverdue.rows[0].n },
+    alerts: {
+      licenses: licenses.rows.map((r) => ({ name: r.name, authority: r.authority, expiry: r.expiry, daysLeft: r.days_left, renewing: r.renewal_status === 'in_progress' })),
+      visitorsInside: o.visitors_inside,
+      pmOverdue: o.pm_overdue,
+      vehiclesOut: o.vehicles_out,
+      findingsOverdue: o.findings_overdue
+    },
     beds: { total: bedTotal, byStatus, byWard: [...wards.values()].sort((a, b) => a.ward.localeCompare(b.ward, 'ar')) },
     incidents: { items, byCategory, complaints: byCategory.complaint || 0 },
     pending

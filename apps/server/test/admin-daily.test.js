@@ -141,7 +141,7 @@ test('a past date marks beds and faults as live only', async (t) => {
   if (skip(t)) return;
   const r = await report(`?date=${cairoDay(-1)}`);
   assert.equal(r.isToday, false);
-  assert.deepEqual(r.liveOnly.sort(), ['beds', 'faults']);
+  assert.deepEqual(r.liveOnly.sort(), ['alerts', 'beds', 'faults', 'workOrders']);
   const today = await report();
   assert.deepEqual(today.liveOnly, []);
 });
@@ -178,4 +178,45 @@ test('pending: only urgent or high submitted purchase requests', async (t) => {
   const numbers = r.pending.purchase.map((p) => p.number);
   assert.ok(numbers.includes(`AD-PR-U-${sfx}`));
   assert.ok(!numbers.includes(`AD-PR-N-${sfx}`));
+});
+
+test('facility work orders: open ones listed (urgent first), completed ones not', async (t) => {
+  if (skip(t)) return;
+  const wo = (n, priority, status) => pool.query(
+    `INSERT INTO work_orders (number, title, priority, status, branch_id, completed_at)
+     VALUES ($1, $2, $3, $4::varchar, 1, CASE WHEN $4::varchar = 'completed' THEN NOW() END)`, [`ADW-${n}-${sfx}`, `عطل ${n} ${sfx}`, priority, status]);
+  await wo('N', 'normal', 'open');
+  await wo('U', 'urgent', 'in_progress');
+  await wo('C', 'urgent', 'completed');
+  const r = await report();
+  const mine = r.workOrders.open.filter((w) => w.number.endsWith(sfx)).map((w) => w.number);
+  assert.deepEqual(mine, [`ADW-U-${sfx}`, `ADW-N-${sfx}`]);
+  assert.ok(r.workOrders.reported >= 3);
+  assert.ok(r.workOrders.completed >= 1);
+  assert.equal(r.summary.workOrders, r.workOrders.openTotal);
+});
+
+test("complaints: today's are listed; an old open complaint counts as overdue", async (t) => {
+  if (skip(t)) return;
+  const c = (n, ago) => pool.query(
+    `INSERT INTO complaints (number, description, branch_id, received_at) VALUES ($1, 'وصف', 1, NOW() - $2::interval)`, [`ADC-${n}-${sfx}`, ago]);
+  const before = (await report()).complaints.overdue;
+  await c('NEW', '1 hour');
+  await c('OLD', '5 days');
+  const r = await report();
+  const mine = r.complaints.items.map((x) => x.number).filter((n) => n.endsWith(sfx));
+  assert.deepEqual(mine, [`ADC-NEW-${sfx}`]);
+  assert.equal(r.complaints.overdue, before + 1);
+});
+
+test('alerts: an expiring license shows with days left', async (t) => {
+  if (skip(t)) return;
+  await pool.query(
+    `INSERT INTO facility_licenses (name, authority, expiry_date, renewal_lead_days, branch_id)
+     VALUES ($1, 'وزارة الصحة', (NOW() AT TIME ZONE 'Africa/Cairo')::date + 10, 60, 1),
+            ($2, 'وزارة الصحة', (NOW() AT TIME ZONE 'Africa/Cairo')::date + 200, 60, 1)`, [`ترخيص قريب ${sfx}`, `ترخيص بعيد ${sfx}`]);
+  const r = await report();
+  const mine = r.alerts.licenses.filter((l) => l.name.endsWith(sfx));
+  assert.deepEqual(mine.map((l) => [l.name, l.daysLeft]), [[`ترخيص قريب ${sfx}`, 10]]);
+  assert.equal(typeof r.alerts.visitorsInside, 'number');
 });
