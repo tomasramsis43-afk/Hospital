@@ -217,6 +217,8 @@
   (async () => {
     $('day').value = todayCairo();
     $('fWeekday').innerHTML = Object.entries(WEEKDAYS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
+    // Default to today's weekday (ISO: 1 = Monday … 7 = Sunday) in Cairo
+    $('fWeekday').value = String(new Date(`${todayCairo()}T12:00:00Z`).getUTCDay() || 7);
     let loadErr = null;
     const [systemDoctors, hrDoctors] = await Promise.all([
       api('/users/doctors').catch((e) => { loadErr = e; return []; }),
