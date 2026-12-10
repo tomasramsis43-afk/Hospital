@@ -242,5 +242,8 @@
  "يقفل الوردية مشرف الخزينة (فصل مهام)": "The cashier supervisor closes the shift (segregation of duties)",
  "— طلبه": "— requested by",
  "— طلبه {0}": "— requested by {0}",
- "— مصروف عادي (ليس لطبيب) —": "— Regular expense (not for a doctor) —"
+ "— مصروف عادي (ليس لطبيب) —": "— Regular expense (not for a doctor) —",
+ "لا يوجد مبلغ على المريض (تعاقد أو إعفاء)، تُعتمد الفاتورة بدون تحصيل ولا سند قبض.": "The patient owes nothing (contract or exemption): the invoice is approved with no collection and no receipt book number.",
+ "اعتماد بدون تحصيل": "Approve without collection",
+ "تم اعتماد الفاتورة بدون تحصيل{0}": "Invoice approved without collection{0}"
 }

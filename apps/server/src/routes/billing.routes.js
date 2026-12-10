@@ -63,6 +63,10 @@ function registerBillingRoutes(r) {
   r.post('/invoices/:id/pay', authenticate, requirePermission('invoice:pay'), intParam, idempotent, validate('payment'), wrap(async (req, res) => {
     res.json(await billing.pay(req.params.id, req.body, req.user));
   }));
+  // Contract/exemption covers it all: close the approved invoice with no collection
+  r.post('/invoices/:id/settle', authenticate, requirePermission('invoice:pay'), intParam, idempotent, wrap(async (req, res) => {
+    res.json(await billing.settleNothingDue(req.params.id, req.user));
+  }));
   r.post('/invoices/:id/void', authenticate, requirePermission('invoice:void'), intParam, idempotent, validate('voidInvoice'), wrap(async (req, res) => {
     res.json(await billing.voidInvoice(req.params.id, req.body.reason, req.user, ifMatch(req)));
   }));

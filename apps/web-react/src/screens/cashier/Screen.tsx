@@ -211,10 +211,12 @@ function Detail({ id, hasShift, onChanged, onClose }: { id: number; hasShift: bo
   const own = me != null && d?.createdBy === me;
   const awaiting = d?.status === 'sent';
   const collectable = d ? ['approved', 'partial'].includes(d.status) : false;
+  // Contract or exemption covers everything: nothing to collect, so no amount or book receipt
+  const nothingDue = !!d && (awaiting || collectable) && !(Math.round(remaining * 100) > 0);
   const lastPayment = d?.payments?.length ? d.payments[d.payments.length - 1] : null;
   const canRefund = hasRole('super_admin', 'financial_director', 'cashier_supervisor');
   const canVoid = canRefund;
-  useEffect(() => { if (awaiting || collectable) bookRef.current?.focus(); }, [awaiting, collectable]);
+  useEffect(() => { if ((awaiting || collectable) && !nothingDue) bookRef.current?.focus(); }, [awaiting, collectable, nothingDue]);
   const after = async () => { setAmount(null); setBook(''); setReceived(''); setAmount2(''); await Promise.all([inv.reload(), onChanged()]); };
 
   const validate = () => {
@@ -257,7 +259,23 @@ function Detail({ id, hasShift, onChanged, onClose }: { id: number; hasShift: bo
     try { await collect(a, b, part, 'تم الاعتماد والتحصيل'); } catch (e) { toast.error(`تم الاعتماد لكن التحصيل لم يتم: ${(e as Error).message}`); }
     await after();
   });
-  const primary = awaiting ? (own ? null : approvePay) : collectable ? pay : null;
+  const printWaiting = async () => {
+    try { print('printWaitingReceipt', await api(`/invoices/${id}/waiting-receipt`)); } catch (e) { toast.error(`تعذرت طباعة الإيصال: ${(e as Error).message}`); }
+  };
+  const routed = (r?: PayResult['routing']) => `${r?.clinicQueued ? ' · أُضيف لطابور العيادة' : ''}${r?.orders?.length ? ` · طلبات: ${r.orders.map((o) => o.orderType).join(', ')}` : ''}`;
+  const approveFree = () => void run(async () => {
+    const out = await api<{ status: string; routing?: PayResult['routing'] }>(`/invoices/${id}/approve`, {}, { idempotencyKey: newKey(), ifMatch: d!.version });
+    toast.success(`تم اعتماد الفاتورة بدون تحصيل${routed(out.routing)}`, { duration: 7000 });
+    if (out.status === 'paid') await printWaiting();
+    await after();
+  });
+  const settleFree = () => void run(async () => {
+    const out = await api<{ status: string; routing?: PayResult['routing'] }>(`/invoices/${id}/settle`, {}, { idempotencyKey: newKey() });
+    toast.success(`تم اعتماد الفاتورة بدون تحصيل${routed(out.routing)}`, { duration: 7000 });
+    await printWaiting();
+    await after();
+  });
+  const primary = nothingDue ? (awaiting ? (own ? null : approveFree) : settleFree) : awaiting ? (own ? null : approvePay) : collectable ? pay : null;
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       if (e.key === 'Enter' && e.ctrlKey && primary) { e.preventDefault(); primary(); }
@@ -312,7 +330,8 @@ function Detail({ id, hasShift, onChanged, onClose }: { id: number; hasShift: bo
           {d.status === 'voided' && <KV k="السبب" v={d.voidReason || ''} />}
         </div>
         <div className="pay-box">
-          {(awaiting || collectable) && (
+          {nothingDue && <p className="muted">لا يوجد مبلغ على المريض (تعاقد أو إعفاء)، تُعتمد الفاتورة بدون تحصيل ولا سند قبض.</p>}
+          {(awaiting || collectable) && !nothingDue && (
             <div className="pay-fields">
               <div className="field"><label htmlFor="pay-method">طريقة الدفع</label><select id="pay-method" data-no-search value={method} onChange={(e) => setMethod(e.target.value)}>{Object.entries(METHOD).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>
               <div className="field"><label htmlFor="pay-amount">المبلغ المدفوع</label><input id="pay-amount" inputMode="decimal" value={amt} onChange={(e) => setAmount(e.target.value)} /></div>
@@ -331,8 +350,9 @@ function Detail({ id, hasShift, onChanged, onClose }: { id: number; hasShift: bo
             </div>
           )}
           {awaiting && own && <p className="muted">لا يمكنك اعتماد فاتورة أنشأتها بنفسك، يعتمدها موظف خزنة آخر.</p>}
-          {awaiting && <button className="btn btn-primary big" type="button" disabled={busy || own} onClick={approvePay}>اعتماد وتحصيل</button>}
-          {collectable && <button className="btn btn-primary big" type="button" disabled={busy} onClick={pay}>تأكيد السداد</button>}
+          {nothingDue && <button className="btn btn-primary big" type="button" disabled={busy || (awaiting && own)} onClick={awaiting ? approveFree : settleFree}>اعتماد بدون تحصيل</button>}
+          {awaiting && !nothingDue && <button className="btn btn-primary big" type="button" disabled={busy || own} onClick={approvePay}>اعتماد وتحصيل</button>}
+          {collectable && !nothingDue && <button className="btn btn-primary big" type="button" disabled={busy} onClick={pay}>تأكيد السداد</button>}
           {d.status === 'paid' && <button className="btn btn-primary big" type="button" disabled={busy} onClick={() => void run(async () => print('printWaitingReceipt', await api(`/invoices/${id}/waiting-receipt`)))}>طباعة إيصال الانتظار</button>}
         </div>
       </div>
