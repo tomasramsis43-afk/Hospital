@@ -1,0 +1,177 @@
+import { useEffect, useRef, useState } from 'react';
+import { toast } from '../../lib/legacy';
+import { askOpenPrice, money, splitShares, type Contract, type DraftLine, type Service } from './shared';
+
+export type BillFields = { discount: string; reason: string; approver: string; pass: string; approvalOpen: boolean };
+export const EMPTY_BILL: BillFields = { discount: '0', reason: '', approver: '', pass: '', approvalOpen: false };
+
+/** Searchable service list that opens under its input (combobox). */
+function ServicePicker({ services, category, onPick }: { services: Service[]; category: string; onPick(s: Service): void }) {
+  const [q, setQ] = useState('');
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const close = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener('click', close);
+    return () => document.removeEventListener('click', close);
+  }, []);
+  const term = q.trim().toLowerCase();
+  const list = services.filter((s) => (category === 'all' || s.category === category) && (!term || `${s.nameAr || ''} ${s.code || ''}`.toLowerCase().includes(term)));
+  return (
+    <div className={`svc-combo${open ? ' open' : ''}`} ref={box}>
+      <div className="field">
+        <label htmlFor="svcFilter">بحث خدمة</label>
+        <input id="svcFilter" placeholder="اختر أو اكتب اسم الخدمة…" autoComplete="off" role="combobox" aria-expanded={open} aria-controls="svcList" value={q}
+          onChange={(e) => { setQ(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)} onClick={() => setOpen(true)}
+          onKeyDown={(e) => { if (e.key === 'Escape') setOpen(false); }} />
+      </div>
+      <div className="svc-list" id="svcList">
+        {!services.length ? <div className="muted">لا توجد خدمات. ادخل كمدير وافتح «إدارة الخدمات والأسعار» أو أعد docker compose مع seed.</div>
+          : !list.length ? <div className="muted">لا نتائج لهذا التصنيف</div>
+            : list.slice(0, 40).map((s) => (
+              <div className="svc-item" key={s.id} onClick={() => { setQ(''); setOpen(false); onPick(s); }}>
+                <div>
+                  <div dir="auto">{s.nameAr}</div>
+                  <div className="muted">
+                    {s.category || ''} · <bdi>{s.code || ''}</bdi>
+                    {s.priceMode === 'open' && ' · سعر يحدده الطبيب'}
+                    {s.priceMode === 'variable' && ' · قيمة متغيرة'}
+                  </div>
+                </div>
+                <div className="price"><bdi>{s.priceMode === 'open' ? `${money(s.minPrice)} – ${money(s.maxPrice)}` : money(s.price)}</bdi></div>
+              </div>
+            ))}
+      </div>
+    </div>
+  );
+}
+
+type Props = {
+  title: string; category: string; er: boolean; services: Service[]; contract: Contract | null; unitPrice(s: Service): number;
+  draft: DraftLine[]; setDraft(fn: (d: DraftLine[]) => DraftLine[]): void;
+  bill: BillFields; setBill(fn: (b: BillFields) => BillFields): void;
+  editingNumber: string | null; busy: boolean; onSend(): void; onClear(): void; onCancelEdit(): void;
+};
+
+let lineSeq = 0;
+export const lineKey = () => `l${++lineSeq}`;
+
+/** The display price of a draft line: fixed lines follow the catalog (or the patient's contract) price. */
+export function linePrice(d: DraftLine, services: Service[], unitPrice: (s: Service) => number) {
+  const svc = services.find((x) => x.id === d.serviceId);
+  return !d.open && !d.variable && svc ? unitPrice(svc) : d.price;
+}
+
+export function Bill({ title, category, er, services, contract, unitPrice, draft, setDraft, bill, setBill, editingNumber, busy, onSend, onClear, onCancelEdit }: Props) {
+  async function add(s: Service) {
+    if (s.priceMode === 'open') {
+      // Each open-price line has its own price, doctor and note, so lines are never merged
+      const got = await askOpenPrice(s);
+      if (!got) return;
+      setDraft((d) => [...d, { key: lineKey(), serviceId: s.id, nameAr: s.nameAr, quantity: 1, specialty: s.specialty || null, open: true, minPrice: s.minPrice, maxPrice: s.maxPrice, ...got }]);
+      return;
+    }
+    setDraft((d) => (d.some((x) => x.serviceId === s.id && !x.open)
+      ? d.map((x) => (x.serviceId === s.id && !x.open ? { ...x, quantity: x.quantity + 1 } : x))
+      : [...d, { key: lineKey(), serviceId: s.id, variable: s.priceMode === 'variable', nameAr: s.nameAr, price: unitPrice(s), quantity: 1, specialty: s.specialty || null }]));
+  }
+  const update = (key: string, patch: Partial<DraftLine>) => setDraft((d) => d.map((x) => (x.key === key ? { ...x, ...patch } : x)));
+  const remove = (key: string) => setDraft((d) => d.filter((x) => x.key !== key));
+
+  let total = 0;
+  let vatRaw = 0;
+  for (const d of draft) {
+    const svc = services.find((x) => x.id === d.serviceId);
+    const line = linePrice(d, services, unitPrice) * d.quantity;
+    total += line;
+    vatRaw += line * Number(svc?.vatRate || 0) / 100;
+  }
+  const pct = Math.min(100, Math.max(0, Number(bill.discount || 0)));
+  const disc = total * pct / 100;
+  const vat = vatRaw * (100 - pct) / 100;
+  const net = total - disc + vat;
+  const sh = splitShares(contract, net);
+  const sum: Array<[string, string, string?]> = [];
+  if (disc) sum.push([`خصم ${pct}%`, '−' + money(disc)]);
+  if (vat) sum.push(['الضريبة', '+' + money(vat)]);
+  if (sh && contract) {
+    sum.push(['إجمالي الفاتورة', money(net)]);
+    sum.push([`حصة جهة التعاقد (${Number(contract.coveragePercent || 0)}%)`, '−' + money(sh.company)]);
+    if (sh.hospital) sum.push([`حصة المستشفى (${Number(contract.hospitalSharePercent || 0)}%)`, '−' + money(sh.hospital)]);
+  }
+  sum.push(['المستحق على المريض', money(sh ? sh.patient : net), 'tot']);
+
+  return (
+    <div className="box-section">
+      <div className="panel-title"><span>{title}</span></div>
+      <ServicePicker services={services} category={category} onPick={(s) => { add(s).catch((e: Error) => toast.error(e.message || 'تعذر إضافة الخدمة')); }} />
+
+      <h3 className="draft-title" id="draftTitle">{editingNumber ? `تعديل بنود ${editingNumber}` : 'بنود الفاتورة'}</h3>
+      <div className="draft-list" id="draftList">
+        {!draft.length && <div className="muted">أضف خدمة من القائمة أعلاه</div>}
+        {draft.map((d) => {
+          const price = linePrice(d, services, unitPrice);
+          return (
+            <div className="draft-item" key={d.key}>
+              <div dir="auto">
+                {d.nameAr}
+                {d.open && <div className="muted">سعر الطبيب: <bdi>{money(d.price)}</bdi> · <span translate="no">{d.priceDoctorName || ''}</span> · {d.priceNote || ''}</div>}
+              </div>
+              <div className="step">
+                <button type="button" aria-label="إنقاص" onClick={() => (d.quantity <= 1 ? remove(d.key) : update(d.key, { quantity: d.quantity - 1 }))}>−</button>
+                <b><bdi>{d.quantity}</bdi></b>
+                <button type="button" aria-label="زيادة" onClick={() => update(d.key, { quantity: d.quantity + 1 })}>+</button>
+              </div>
+              {d.variable
+                ? <input type="number" min="0.01" step="0.01" className="draft-price" aria-label={`قيمة ${d.nameAr}`} defaultValue={d.price}
+                  onChange={(e) => { if (Number(e.target.value) > 0) update(d.key, { price: Number(e.target.value) }); }} />
+                : <div><bdi>{money(price * d.quantity)}</bdi></div>}
+              {d.open && (
+                <button className="btn" type="button" onClick={() => {
+                  askOpenPrice({ nameAr: d.nameAr, minPrice: d.minPrice, maxPrice: d.maxPrice }, d)
+                    .then((got) => { if (got) update(d.key, got); })
+                    .catch((e: Error) => toast.error(e.message || 'تعذر تعديل السعر'));
+                }}>تعديل السعر</button>
+              )}
+              <button className="btn" type="button" onClick={() => remove(d.key)}>حذف</button>
+            </div>
+          );
+        })}
+      </div>
+      <div className="totals"><span>الإجمالي قبل الخصم</span><span><bdi>{money(total)}</bdi></span></div>
+      {draft.length > 0 && (
+        <div className="sumbox">
+          {sum.map(([k, v, cls]) => <div key={k} className={cls}><span>{k}</span><span><bdi>{v}</bdi></span></div>)}
+        </div>
+      )}
+      {!er && (
+        <div>
+          <div className="field-row">
+            <div className="field"><label htmlFor="discount">خصم %</label>
+              <input id="discount" type="number" min="0" max="100" step="0.01" value={bill.discount} onChange={(e) => setBill((b) => ({ ...b, discount: e.target.value }))} />
+            </div>
+            <div className="field"><label htmlFor="discountReason">سبب الخصم</label>
+              <input id="discountReason" maxLength={200} value={bill.reason} onChange={(e) => setBill((b) => ({ ...b, reason: e.target.value }))} />
+            </div>
+          </div>
+          <details open={bill.approvalOpen} onToggle={(e) => { const o = (e.currentTarget as HTMLDetailsElement).open; setBill((b) => (b.approvalOpen === o ? b : { ...b, approvalOpen: o })); }}>
+            <summary className="muted">خصم أعلى من حدك؟ بيانات مشرف الاعتماد</summary>
+            <div className="field-row">
+              <div className="field"><label htmlFor="approver">مشرف</label>
+                <input id="approver" name="approver-name" autoComplete="off" data-lpignore="true" value={bill.approver} onChange={(e) => setBill((b) => ({ ...b, approver: e.target.value }))} />
+              </div>
+              <div className="field"><label htmlFor="approverPass">كلمة المرور</label>
+                <input id="approverPass" name="approver-code" type="password" autoComplete="one-time-code" data-lpignore="true" value={bill.pass} onChange={(e) => setBill((b) => ({ ...b, pass: e.target.value }))} />
+              </div>
+            </div>
+          </details>
+          <div className="actions confirm-bar">
+            <button className="btn btn-primary" type="button" id="sendBill" disabled={busy} onClick={onSend}>{editingNumber ? 'حفظ وإعادة الإرسال للخزنة' : 'إرسال الفاتورة للخزنة'}</button>
+            <button className="btn" type="button" onClick={onClear}>تفريغ البنود</button>
+            {editingNumber && <button className="btn" type="button" onClick={onCancelEdit}>إلغاء تعديل الفاتورة</button>}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

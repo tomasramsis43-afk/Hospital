@@ -114,7 +114,9 @@ test('a price outside management range needs a supervisor, who cannot be the one
   assert.equal(wrongPassword.status, 401);
 
   const noPermission = await invoice([openItem({ unitPrice: '5000' })], { priceApprovalUsername: `op_rec_${sfx}`, priceApprovalPassword: password });
-  assert.equal(noPermission.status, 403);
+  // Same 401 as a wrong password, so approval cannot be used to test whether a password is right
+  assert.equal(noPermission.status, 401);
+  assert.equal(noPermission.body.error?.message, wrongPassword.body.error?.message);
 
   const approved = await invoice([openItem({ unitPrice: '5000' })], { priceApprovalUsername: `op_sup_${sfx}`, priceApprovalPassword: password });
   assert.equal(approved.status, 201, JSON.stringify(approved.body));

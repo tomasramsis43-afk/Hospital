@@ -35,6 +35,16 @@
   --color-warning-soft: #fff1e0;
   --color-danger-soft: #fdecec;
 
+  /* Solid fills that carry white text in both themes */
+  --color-accent-fill: #0a63d1;
+  --color-on-accent: #ffffff;
+  --triage-1: #a4161a;
+  --triage-2: #c2410c;
+  --triage-3: #8a4b00;
+  --triage-4: #1b6b34;
+  --triage-5: #0a63d1;
+  --triage-none: #636366;
+
   /* Sidebar (translucent, like a macOS source list) */
   --sidebar-width: 248px;
   --sidebar-bg: rgba(255, 255, 255, 0.38);
@@ -76,10 +86,10 @@
   --space-10: 40px;
 
   /* Typography */
-  --font-ar: "Cairo", -apple-system, BlinkMacSystemFont, "Segoe UI", Tahoma, sans-serif;
+  --font-ar: "IBM Plex Sans Arabic", -apple-system, BlinkMacSystemFont, "Segoe UI", Tahoma, sans-serif;
   --font-en: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
   --font-family: var(--font-ar);
-  --font-display: "Cairo", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-display: "IBM Plex Sans Arabic", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --weight-regular: 700;
   --weight-medium: 700;
   --weight-semibold: 800;

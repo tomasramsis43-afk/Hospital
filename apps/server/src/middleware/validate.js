@@ -48,6 +48,24 @@ const schemas = {
     branchId: id.default(1)
   }),
   login: z.object({ username: text(50), password: z.string().min(1).max(200) }),
+  pharmacySale: z.object({
+    items: z.array(z.object({
+      itemId: optional(id),
+      sku: optional(text(60)),
+      quantity: z.coerce.number().positive().max(100000),
+      unitPrice: optional(moneyOrZero)
+    })).min(1).max(200),
+    patientId: optional(id),
+    customerName: optional(text(200)),
+    discount: optional(moneyOrZero),
+    discountReason: optional(text(300)),
+    approvalUsername: optional(text(50)),
+    approvalPassword: optional(z.string().min(1).max(200)),
+    paymentMethod: z.enum(['cash', 'card', 'transfer', 'credit']).default('cash'),
+    paidAmount: optional(moneyOrZero),
+    notes: optional(text(500))
+  }),
+  pharmacyVoid: z.object({ reason: text(500) }),
   user: z.object({
     username: text(50),
     password: z.string().min(12).max(200),
@@ -210,6 +228,17 @@ const schemas = {
     amount: money,
     note: optional(text(300))
   }),
+  employeeLoan: z.object({
+    employeeId: id,
+    kind: z.enum(['advance', 'loan']),
+    principal: money,
+    installments: z.coerce.number().int().min(1).max(60).optional(),
+    startYear: z.coerce.number().int().min(2020).max(2100),
+    startMonth: z.coerce.number().int().min(1).max(12),
+    reason: optional(text(300))
+  }),
+  loanDecision: z.object({ decision: z.enum(['approve', 'reject']), note: optional(text(300)) }),
+  loanDisburse: z.object({ method: z.enum(['cash', 'bank']) }),
   serviceVat: z.object({ vatRate: z.number().min(0).max(100), reason: text(300) }),
   payment: z.object({ amount: money, method, bookReceiptNumber: text(60) }),
   voidInvoice: z.object({ reason: text(500) }),
@@ -224,12 +253,13 @@ const schemas = {
   // openingBalance remains accepted as a legacy alias for older clients.
   shiftOpen: z.object({
     countedBalance: optional(moneyOrZero), openingBalance: optional(moneyOrZero),
-    counts: optional(cashCounts), varianceReason: optional(text(500))
+    counts: optional(cashCounts), varianceReason: optional(text(500)),
+    drawer: optional(z.enum(['treasury', 'pharmacy']))
   })
     .refine((v) => v.countedBalance !== undefined || v.openingBalance !== undefined,
       { message: 'أدخل المبلغ الفعلي المستلم والمعدود' }),
   shiftClose: z.object({ closingBalance: moneyOrZero, counts: optional(cashCounts), varianceReason: optional(text(500)) }),
-  shiftHandover: z.object({ countedBalance: moneyOrZero, counts: optional(cashCounts) }),
+  shiftHandover: z.object({ countedBalance: moneyOrZero, counts: optional(cashCounts), varianceReason: optional(text(500)) }),
   shiftReceive: z.object({ countedBalance: moneyOrZero, counts: optional(cashCounts), varianceReason: optional(text(500)) }),
   cashDeposit: z.object({
     amount: money, destination: z.enum(['bank', 'main_safe']), slipNumber: text(60), notes: optional(text(500))

@@ -1,0 +1,3 @@
+.server-status { margin-block-start: 12px; text-align: center; }
+.server-status.ok { color: var(--color-success); }
+.server-status.bad { color: var(--color-danger); }

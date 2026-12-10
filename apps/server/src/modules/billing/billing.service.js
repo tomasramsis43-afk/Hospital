@@ -136,6 +136,33 @@ async function resolvePriceDoctor(client, key, branchId) {
 }
 
 /**
+ * A typed price outside the service's min/max needs another user with price:approve
+ * (one approval covers the whole invoice). Returns the approver id, or null when no
+ * approval was needed. A service without bounds needs none.
+ */
+async function approvePriceOutsideRange(service, unitPrice, { user, approval, state }) {
+  const price = Number(unitPrice);
+  const min = service.min_price != null ? Number(service.min_price) : null;
+  const max = service.max_price != null ? Number(service.max_price) : null;
+  const outside = (min != null && price < min) || (max != null && price > max);
+  if (!outside) return null;
+  if (!state.approver) {
+    if (!approval?.username || !approval?.password) {
+      const range = `${min ?? '—'} – ${max ?? '—'}`;
+      throw new AppError(ErrorCodes.INSUFFICIENT_PERMISSION,
+        `سعر "${service.name_ar}" خارج الحدود المسموحة (${range}) ويحتاج موافقة مشرف`,
+        403, { requiresApproval: true, requiresPriceApproval: true, serviceId: service.id, minPrice: service.min_price, maxPrice: service.max_price });
+    }
+    const approver = await auth.verifyCredentials(approval.username, approval.password, 'price:approve');
+    if (approver.id === userId(user)) {
+      throw new AppError(ErrorCodes.FORBIDDEN, 'لا يمكنك اعتماد سعر أدخلته بنفسك', 403);
+    }
+    state.approver = approver;
+  }
+  return state.approver.id;
+}
+
+/**
  * Open-price service: the doctor decides the price and reception enters it. The server requires the price,
  * the deciding doctor and a note, keeps the price inside the range management set, and asks for a
  * supervisor (price:approve, never the person who entered it) when it falls outside that range.
@@ -148,23 +175,7 @@ async function priceOpenItem(client, { service, item, branchId, user, approval, 
     throw new AppError(ErrorCodes.VALIDATION_ERROR, `اكتب ملاحظة السعر لخدمة "${service.name_ar}"`, 400, { fields: ['items'] });
   }
   const doctor = await resolvePriceDoctor(client, item.priceDoctor, branchId);
-  const price = Number(item.unitPrice);
-  let approvedBy = null;
-  if (price < Number(service.min_price) || price > Number(service.max_price)) {
-    if (!state.approver) {
-      if (!approval?.username || !approval?.password) {
-        throw new AppError(ErrorCodes.INSUFFICIENT_PERMISSION,
-          `سعر "${service.name_ar}" خارج الحدود المسموحة (${service.min_price} – ${service.max_price}) ويحتاج موافقة مشرف`,
-          403, { requiresApproval: true, requiresPriceApproval: true, serviceId: service.id, minPrice: service.min_price, maxPrice: service.max_price });
-      }
-      const approver = await auth.verifyCredentials(approval.username, approval.password, 'price:approve');
-      if (approver.id === userId(user)) {
-        throw new AppError(ErrorCodes.FORBIDDEN, 'لا يمكنك اعتماد سعر أدخلته بنفسك', 403);
-      }
-      state.approver = approver;
-    }
-    approvedBy = state.approver.id;
-  }
+  const approvedBy = await approvePriceOutsideRange(service, item.unitPrice, { user, approval, state });
   return {
     serviceId: service.id, description: service.name_ar, amount: item.unitPrice, quantity: item.quantity, vatRate: service.vat_rate,
     priceSource: 'doctor', priceDoctorUserId: doctor.userId, priceDoctorEmployeeId: doctor.employeeId, priceDoctorName: doctor.name,
@@ -245,8 +256,9 @@ async function writeItemsAndTotals(client, { invoiceId, patientId, branchId, ite
       throw new AppError(ErrorCodes.VALIDATION_ERROR, `الخدمة "${service.name_ar}" بسعر ثابت ولا يمكن تحديد سعر لها`, 400, { fields: ['items'] });
     }
     if (item.unitPrice) {
+      const approvedBy = await approvePriceOutsideRange(service, item.unitPrice, { user, approval: priceApproval, state: approvalState });
       resolved.push({ serviceId: service.id, description: service.name_ar, amount: item.unitPrice, quantity: item.quantity,
-        vatRate: service.vat_rate, priceSource: 'reception', priceEnteredBy: userId(user) });
+        vatRate: service.vat_rate, priceSource: 'reception', priceEnteredBy: userId(user), priceApprovedBy: approvedBy });
       continue;
     }
     // Price from the services catalog (إدارة الخدمات والأسعار); a price agreed in the patient's contract overrides it.
@@ -463,12 +475,17 @@ async function getInvoice(id, user) {
   });
 }
 
-async function listInvoices({ visitId, patientId, status, limit = 50 }, user) {
+async function listInvoices({ visitId, patientId, status, number, limit = 50 }, user) {
   requireDb();
   const where = ['i.branch_id = $1'];
   const params = [branchOf(user)];
   if (visitId) { params.push(visitId); where.push(`i.visit_id = $${params.length}`); }
   if (patientId) { params.push(patientId); where.push(`i.patient_id = $${params.length}`); }
+  if (number) {
+    // Invoice number search for the command palette: prefix match, case-insensitive.
+    params.push(String(number).trim().slice(0, 40).replace(/[\\%_]/g, '\\$&') + '%');
+    where.push(`i.invoice_number ILIKE $${params.length}`);
+  }
   if (status) {
     params.push(String(status).split(',').filter(Boolean));
     where.push(`i.status = ANY($${params.length}::text[])`);
@@ -662,7 +679,7 @@ async function voidInvoice(invoiceId, reason, user, ifMatch) {
        WHERE id = $1 RETURNING *, total - paid_amount AS remaining`, [invoiceId, reason, userId(user)]);
     await ledger.reverseInvoiceAccrual(client, {
       invoiceId, invoiceNumber: inv.invoice_number, total: inv.total, vatTotal: inv.vat_total, branchId: inv.branch_id, createdBy: userId(user) });
-    await releaseVoidedInvoice(client, inv);
+    await releaseVoidedInvoice(client, inv, user);
     await audit.record(client, { user, action: 'invoice.void', entity: 'invoice', entityId: invoiceId,
       before: { status: inv.status }, after: { status: 'voided', reason } });
     await outbox.enqueue(client, DomainEvents.INVOICE_VOIDED, {
@@ -680,6 +697,10 @@ async function refund(invoiceId, { amount, method, reason }, user, ifMatch) {
     const shift = await lockOpenShift(client, user.id);
     const inv = await lockInvoice(client, invoiceId, user, ifMatch);
     if (inv.status === 'voided') throw new AppError(ErrorCodes.CONFLICT, 'الفاتورة ملغاة', 409);
+    // Cash refunds are paid out of the treasury officer's drawer, so it must be open to show the cash leaving.
+    if (method === 'cash' && !shift) {
+      throw new AppError(ErrorCodes.FINANCIAL_LOCK, 'افتح وردية أولاً قبل رد أي مبلغ نقدي', 409);
+    }
     const over = await client.query('SELECT $1::numeric > $2::numeric AS over', [amount, inv.paid_amount]);
     if (over.rows[0].over) {
       throw new AppError(ErrorCodes.CONFLICT, 'مبلغ الاسترداد أكبر من المدفوع', 409, { paidAmount: inv.paid_amount });
@@ -715,14 +736,27 @@ async function approve(invoiceId, user, ifMatch) {
     if (inv.created_by != null && inv.created_by === userId(user)) {
       throw new AppError(ErrorCodes.FORBIDDEN, 'لا يمكنك اعتماد فاتورة أنشأتها بنفسك', 403);
     }
+    // Nothing left for the patient to pay (contract covers it all): there is no
+    // collection step, so the invoice is settled on approval and the patient is
+    // routed now. Otherwise it would sit at 'approved' and never reach the clinic.
+    const nothingDue = !(patientDueAmount(inv) > 0);
     const { rows } = await client.query(
-      `UPDATE invoices SET status = 'approved', approved_at = NOW(), approved_by = $2, version = version + 1
-       WHERE id = $1 RETURNING *, total - paid_amount AS remaining`, [invoiceId, userId(user)]);
+      `UPDATE invoices SET status = $3, approved_at = NOW(), approved_by = $2, version = version + 1
+       WHERE id = $1 RETURNING *, total - paid_amount AS remaining`,
+      [invoiceId, userId(user), nothingDue ? 'paid' : 'approved']);
     await audit.record(client, { user, action: 'invoice.approve', entity: 'invoice', entityId: invoiceId,
-      before: { status: 'sent' }, after: { status: 'approved', total: inv.total } });
+      before: { status: 'sent' }, after: { status: rows[0].status, total: inv.total } });
     await outbox.enqueue(client, DomainEvents.INVOICE_APPROVED, {
       invoiceId, invoiceNumber: inv.invoice_number, total: inv.total, patientId: inv.patient_id, visitId: inv.visit_id });
-    return rowToInvoice(rows[0]);
+    // Settled on approval: the doctor's share and provider costs are earned now, not when the company pays its claim.
+    if (nothingDue) await doctorStatement.releaseForInvoice(client, rows[0], user);
+    const out = rowToInvoice(rows[0]);
+    if (nothingDue && inv.visit_id) {
+      out.routing = await routeAfterPayment(client, {
+        invoiceId, visitId: inv.visit_id, patientId: inv.patient_id, branchId: inv.branch_id, user
+      });
+    }
+    return out;
   }, user);
   outbox.notify();
   return result;
@@ -749,7 +783,9 @@ async function returnInvoice(invoiceId, reason, user, ifMatch) {
 }
 
 /** Undo what an invoice set in motion, so nothing is served or stuck after it is voided. */
-async function releaseVoidedInvoice(client, inv) {
+async function releaseVoidedInvoice(client, inv, user = null) {
+  // Reverse any doctor share / provider cost released for it (an invoice settled with nothing due has some).
+  await doctorStatement.releaseForInvoice(client, { ...inv, status: 'voided' }, user);
   const note = `auto from invoice:${inv.id}`;
   const started = await client.query(
     "SELECT 1 FROM clinical_orders WHERE visit_id = $1 AND notes = $2 AND status NOT IN ('pending','paid','cancelled')",
@@ -860,7 +896,7 @@ async function decideCancellation(requestId, { approve, note = null, refundMetho
           invoiceId: inv.id, invoiceNumber: inv.invoice_number, receiptNumber: refundPayment.receipt_number,
           amount: inv.paid_amount, reason: req.reason });
       }
-      await releaseVoidedInvoice(client, inv);
+      await releaseVoidedInvoice(client, inv, user);
       const upd = await client.query(
         `UPDATE invoices SET status = 'voided', voided_at = NOW(), void_reason = $2, voided_by = $3, version = version + 1
          WHERE id = $1 RETURNING *, total - paid_amount AS remaining`, [inv.id, req.reason, userId(user)]);
@@ -1004,5 +1040,5 @@ async function listCollections({ from, to, method, kind, q, limit = 100 } = {}, 
   });
 }
 
-module.exports = { createInvoice, getInvoice, listInvoices, approve, returnInvoice, editReturned, resendReturned, pay, voidInvoice, refund, listCollections,
+module.exports = { resolveDiscount, createInvoice, getInvoice, listInvoices, approve, returnInvoice, editReturned, resendReturned, pay, voidInvoice, refund, listCollections,
   requestCancellation, listCancelRequests, decideCancellation };

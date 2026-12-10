@@ -63,7 +63,7 @@ h1, h2, h3, .page-title, .panel-title, .metric-value, .top-header h1 {
   box-shadow: none;
 }
 .search-box { background: var(--glass-field); border: 1px solid transparent; border-radius: 8px; }
-.search-box:focus-within, .field input:focus, .field select:focus, .field textarea:focus {
+.search-box:focus-within, .field input:not([type="checkbox"]):not([type="radio"]):focus, .field select:focus, .field textarea:focus {
   border-color: var(--color-accent);
   box-shadow: 0 0 0 3px rgba(10, 99, 209, 0.25);
   outline: 0;
@@ -119,7 +119,7 @@ tbody tr:hover { background: var(--color-accent-soft); }
 
 /* Inputs */
 input:not([type="checkbox"]):not([type="radio"]), select, textarea { background: var(--glass-control); }
-.field input, .field select, .field textarea {
+.field input:not([type="checkbox"]):not([type="radio"]), .field select, .field textarea {
   background: var(--glass-control);
   border: 1px solid var(--color-border-strong);
   border-radius: 8px;

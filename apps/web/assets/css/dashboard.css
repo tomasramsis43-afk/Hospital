@@ -1479,3 +1479,39 @@ div[id$="Box"]:not(.panel):not(.pf-end):not(.sumbox) > *,
 /* All UI text is bold (no thin weights): form controls and tables included */
 body, button, input, select, textarea, table, th, td, label { font-weight: 700; }
 h1, h2, h3, h4, th, strong, b { font-weight: 800; }
+
+/* List and details: a work list on the start side, the open record beside it.
+   Rows are hairline-separated inside the list's panel (no second glass layer). */
+.ld { display: grid; grid-template-columns: var(--ld-list, 340px) minmax(0, 1fr); gap: var(--space-4); align-items: start; }
+.ld-detail { position: sticky; inset-block-start: var(--space-4); min-inline-size: 0; }
+.ld-row {
+  display: flex; justify-content: space-between; align-items: center; gap: var(--space-3);
+  padding: 10px var(--space-2); border-block-end: 1px solid var(--color-border); border-radius: 8px;
+  cursor: pointer; transition: background-color 140ms ease;
+}
+.ld-row.stack { display: block; }
+.ld-row:hover { background: var(--color-surface-soft); }
+.ld-row.active, .ld-row[aria-selected="true"] { background: var(--color-accent-soft); }
+.ld-row:focus-visible { outline: 3px solid rgba(10, 99, 209, 0.45); outline-offset: -3px; }
+.ld-row .name { font-weight: 700; }
+.ld-row .meta { color: var(--color-text-muted); font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+.ld-empty { text-align: center; padding: var(--space-10) var(--space-5); color: var(--color-text-muted); }
+@media (max-width: 900px) {
+  .ld { grid-template-columns: 1fr; }
+  .ld-detail { position: static; }
+}
+
+/* Offline bar (offline.js): above everything, one line when only the connection is down,
+   a short list when something waits to be sent. */
+.offline-bar {
+  position: sticky; inset-block-start: 0; z-index: 900;
+  padding: 10px var(--space-5); font-size: 14px;
+  background: var(--color-warning-soft); color: var(--color-warning);
+  border-block-end: 1px solid var(--color-border);
+}
+.offline-bar[hidden] { display: none; }
+.offline-list { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; color: var(--color-text-primary); }
+.offline-list li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.offline-wait { color: var(--color-text-muted); font-size: 13px; }
+.offline-error { color: var(--color-danger); font-size: 13px; }
+.offline-list .btn { min-block-size: 32px; padding: 2px 10px; }

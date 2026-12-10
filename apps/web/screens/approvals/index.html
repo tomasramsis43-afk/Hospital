@@ -5,7 +5,7 @@
   <title>الاعتمادات | المستشفى التخصصي</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
 <link rel="stylesheet" href="../../assets/css/tokens.css" /><link rel="stylesheet" href="../../assets/css/dashboard.css" /><link rel="stylesheet" href="../../assets/css/forms.css" /><link rel="stylesheet" href="../../assets/css/theme.css" /><link rel="stylesheet" href="../../assets/css/shell.css" />
   <style>
     .approval-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}.approval-card{background:var(--color-surface);border:1px solid var(--color-border);border-radius:16px;padding:18px}.approval-card h2{margin-top:0}.approval-list{display:grid;gap:10px}.approval-item{border:1px solid var(--border,var(--color-surface-soft));border-radius:12px;padding:12px}.approval-item header{display:flex;justify-content:space-between;gap:12px;align-items:center}.approval-item small{color:var(--color-text-muted)}.approval-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.approval-actions button{font-size:.86rem}.muted{color:var(--color-text-muted)}.error{color:var(--color-danger)}.success{color:var(--color-success)}
@@ -17,7 +17,7 @@
   <section class="approval-grid"><article class="approval-card"><h2>مسارات الاعتماد</h2><div id="workflows" class="approval-list"><div>جارٍ التحميل…</div></div></article><article class="approval-card"><h2>الطلبات قيد المراجعة</h2><div id="requests" class="approval-list"><div>جارٍ التحميل…</div></div></article></section>
   </div>
 </main></div>
-<script src="../../assets/js/i18n.js"></script><script src="../../assets/js/api.js"></script><script src="../../assets/js/edit-dialog.js"></script><script src="../../assets/js/nav.js"></script>
+<script src="../../assets/js/i18n.js"></script><script src="../../assets/js/api.js"></script><script src="../../assets/js/offline.js"></script><script src="../../assets/js/edit-dialog.js"></script><script src="../../assets/js/nav.js"></script>
 <script>
   const $ = (id) => document.getElementById(id); const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const say = (text, kind='success') => { $('message').className=kind; $('message').textContent=text; setTimeout(()=>{$('message').textContent='';},4000); };

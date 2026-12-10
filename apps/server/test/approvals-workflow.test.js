@@ -125,3 +125,15 @@ test('every decision is in the audit log', async () => {
     assert.ok(actions.includes(a), `missing audit action ${a}`);
   }
 });
+
+test('the pending list carries each request: number, entity, stage and amount', async () => {
+  const r = await open('PR-LIST', 'PURCHASE_REQ', 'purchase_request', 750);
+  assert.equal(r.status, 201);
+  const list = await call('/api/approvals/requests?status=pending', null, tok.acc);
+  assert.equal(list.status, 200, JSON.stringify(list.body));
+  const row = list.body.find((x) => String(x.id) === String(r.body.id));
+  assert.ok(row, 'the new request is listed with its id');
+  assert.equal(row.entityId, 'PR-LIST');
+  assert.equal(row.currentStepNo, 1);
+  assert.equal(Number(row.amount), 750);
+});

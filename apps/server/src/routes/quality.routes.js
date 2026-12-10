@@ -9,6 +9,8 @@ const quality = require('../modules/quality/quality.service');
 const bloodBank = require('../modules/blood-bank/blood-bank.service');
 const equipment = require('../modules/equipment/equipment.service');
 const reports = require('../modules/reports/reports.service');
+const home = require('../modules/reports/home.service');
+const live = require('../modules/live/live.service');
 const { dailyMovementReport } = require('../modules/reports/daily-movement.service');
 const management = require('../modules/reports/management.service');
 const { intParam, wrap, limitOf } = require('./helpers');
@@ -17,6 +19,10 @@ function registerQualityRoutes(r) {
   // Equipment
   r.get('/equipment', authenticate, requirePermission('inventory:read'), wrap(async (req, res) => {
     res.json(await equipment.listAssets(req.user));
+  }));
+  // Before /equipment/:id, or "maintenance" is taken as an id.
+  r.get('/equipment/maintenance', authenticate, requirePermission('inventory:read'), wrap(async (req, res) => {
+    res.json(await equipment.listMaintenance(req.user));
   }));
   r.get('/equipment/:id', authenticate, requirePermission('inventory:read'), intParam, wrap(async (req, res) => {
     res.json(await equipment.getAsset(req.params.id, req.user));
@@ -29,9 +35,6 @@ function registerQualityRoutes(r) {
   }));
   r.post('/equipment/maintenance', authenticate, requirePermission('inventory:manage'), validate('maintenanceRecord'), wrap(async (req, res) => {
     res.status(201).json(await equipment.recordMaintenance(req.body, req.user));
-  }));
-  r.get('/equipment/maintenance', authenticate, requirePermission('inventory:read'), wrap(async (req, res) => {
-    res.json(await equipment.listMaintenance(req.user));
   }));
 
   // ---------- Quality & Accreditation (Phase 10) ----------
@@ -105,12 +108,21 @@ function registerQualityRoutes(r) {
     res.json(await reports.stockAlertsReport(req.user));
   }));
 
+  // Any signed-in user: each section is filtered by permission inside the service.
+  // Live change signals for open screens (topic only; screens re-read through the normal API).
+  r.get('/live', authenticate, (req, res) => live.stream(req, res));
+  r.get('/home/workspace', authenticate, wrap(async (req, res) => {
+    res.json(await home.workspace(req.user));
+  }));
   r.get('/reports/kpis', authenticate, requireAnyPermission('report:financial', 'report:operational'), wrap(async (req, res) => {
     res.json(await reports.kpis(req.user));
   }));
 
   r.get('/reports/management', authenticate, requirePermission('report:financial'), wrap(async (req, res) => {
     res.json(await management.managementDashboard(String(req.query.period || 'day'), req.user));
+  }));
+  r.get('/reports/group', authenticate, requirePermission('report:financial'), wrap(async (req, res) => {
+    res.json(await management.groupDashboard(String(req.query.period || 'day'), req.user));
   }));
 
   r.get('/reports/dashboard', authenticate, requireAnyPermission('report:financial', 'report:operational'), wrap(async (req, res) => {

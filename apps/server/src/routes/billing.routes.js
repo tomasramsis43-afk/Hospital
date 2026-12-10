@@ -20,9 +20,9 @@ function registerBillingRoutes(r) {
     res.status(201).json(await billing.createInvoice(req.body, req.user));
   }));
   r.get('/invoices', authenticate, requirePermission('invoice:read'), wrap(async (req, res) => {
-    const { visitId, patientId, status, limit } = req.query;
+    const { visitId, patientId, status, number, limit } = req.query;
     res.json(await billing.listInvoices({ visitId: parseInt(visitId, 10) || undefined,
-      patientId: parseInt(patientId, 10) || undefined, status, limit }, req.user));
+      patientId: parseInt(patientId, 10) || undefined, status, number: typeof number === 'string' ? number : undefined, limit }, req.user));
   }));
   r.get('/payments', authenticate, requirePermission('invoice:pay'), wrap(async (req, res) => {
     const { from, to, method, kind, q, limit } = req.query;
@@ -76,7 +76,9 @@ function registerBillingRoutes(r) {
   }));
   r.get('/shifts/current', authenticate, requirePermission('shift:open'), wrap(async (req, res) => {
     const shift = await cashier.getCurrentShift(req.user);
-    res.json({ shift, cashBalance: shift?.cashBalance ?? await cashier.getBranchCashBalance(req.user) });
+    const drawer = shift ? null : await cashier.drawerBalance(req.user, req.query.drawer || null);
+    res.json({ shift, cashBalance: shift?.cashBalance ?? await cashier.getBranchCashBalance(req.user),
+      drawerBalance: shift ? shift.expectedBalance : drawer.balance, drawerHolder: drawer?.holder || null });
   }));
   r.get('/shifts/handovers', authenticate, requirePermission('shift:open'), wrap(async (req, res) => {
     res.json(await cashier.listPendingHandovers(req.user));

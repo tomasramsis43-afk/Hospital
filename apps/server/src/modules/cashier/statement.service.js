@@ -5,7 +5,7 @@
 const { AppError, ErrorCodes } = require('../../core/errors/AppError');
 const { getPool, isDatabaseMock } = require('../../core/db/pool');
 const ledger = require('../ledger/ledger.service');
-const { BRANCH_CASH_SQL, EXPECTED_SQL } = require('./cashier.service');
+const { BRANCH_CASH_SQL, EXPECTED_SQL, FIRST_FLOAT_SQL } = require('./cashier.service');
 
 const branchOf = (user) => user.branchId || 1;
 const round = (n) => Math.round(n * 100) / 100;
@@ -81,7 +81,7 @@ async function today(user) {
   if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'الخزينة تحتاج قاعدة بيانات', 503);
   const { rows: [r] } = await getPool().query(
     `SELECT CURRENT_DATE::text AS day,
-            COALESCE((SELECT opening_balance FROM shifts WHERE branch_id = $1 ORDER BY opened_at, id LIMIT 1), 0) AS first_float`,
+            ${FIRST_FLOAT_SQL} AS first_float`,
     [branchOf(user)]);
   const s = await ledger.accountStatement(ledger.Accounts.CASH, { from: r.day, to: r.day }, user);
   const float = Number(r.first_float);
@@ -138,7 +138,7 @@ async function statement({ from, to } = {}, user) {
   const [{ rows: [drawer] }, ledgerNow] = await Promise.all([
     getPool().query(
       `SELECT (${BRANCH_CASH_SQL}) AS balance,
-              COALESCE((SELECT opening_balance FROM shifts WHERE branch_id = $1 ORDER BY opened_at, id LIMIT 1), 0) AS first_float`,
+              ${FIRST_FLOAT_SQL} AS first_float`,
       [branchOf(user)]),
     ledger.accountStatement(ledger.Accounts.CASH, {}, user)
   ]);

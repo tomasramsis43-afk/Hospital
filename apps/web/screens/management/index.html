@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>لوحة الإدارة | Management Dashboard</title>
-  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="../../assets/css/tokens.css" />
   <link rel="stylesheet" href="../../assets/css/dashboard.css" />
   <link rel="stylesheet" href="../../assets/css/forms.css" />
@@ -38,6 +38,10 @@
     th, td { text-align: start; padding: 8px 6px; border-bottom: 1px solid var(--color-border); }
     th { color: var(--color-text-muted); font-weight: 600; }
     td.n, th.n { text-align: end; font-variant-numeric: tabular-nums; }
+    td .delta { margin-inline-start: 6px; }
+    #groupView th, #groupView td { white-space: nowrap; }
+    tfoot td { font-weight: 800; border-bottom: 0; border-top: 2px solid var(--color-border-strong); }
+    td.warn { color: var(--color-warning); } td.bad { color: var(--color-danger); }
     .scroll { overflow-x: auto; }
     .aging { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; text-align: center; margin: 8px 0 var(--space-4); }
     .aging div { background: var(--color-surface-tint); border-radius: 10px; padding: 8px 4px; font-size: 0.75rem; color: var(--color-text-muted); }
@@ -57,7 +61,6 @@
     <main class="main-content">
       <div class="page-content">
         <div class="page-header">
-          <span class="eyebrow">الإدارة</span>
           <h1 class="page-title">لوحة متابعة الإدارة</h1>
           <p class="page-subtitle">الإيراد والتحصيل والإشغال وأداء الأطباء ومستحقات التعاقدات في مكان واحد.</p>
         </div>
@@ -68,10 +71,33 @@
             <button type="button" data-p="week" aria-pressed="false">آخر 7 أيام</button>
             <button type="button" data-p="month" aria-pressed="false">آخر 30 يوماً</button>
           </div>
+          <div class="seg" role="group" aria-label="النطاق" id="scope" hidden>
+            <button type="button" data-s="branch" aria-pressed="true">هذا الفرع</button>
+            <button type="button" data-s="group" aria-pressed="false">كل الفروع</button>
+          </div>
           <span class="muted" id="stamp"></span>
         </div>
         <p class="message error" id="message" role="status"></p>
 
+        <div id="groupView" hidden>
+          <section class="kpis" id="groupKpis" aria-label="إجمالي المجموعة"></section>
+          <section class="panel">
+            <h2>مقارنة الفروع</h2>
+            <div class="scroll">
+              <table data-no-search>
+                <thead><tr>
+                  <th>الفرع</th><th class="n">الإيراد</th><th class="n">المحصّل</th><th class="n">الفواتير</th>
+                  <th class="n">مرضى جدد</th><th class="n">الزيارات</th><th class="n">متوسط الانتظار</th>
+                  <th class="n">إشغال الأسرّة</th><th class="n">طوارئ مفتوحة</th><th class="n">أصناف تحت الحد</th><th class="n">عجز الخزنة (48 ساعة)</th>
+                </tr></thead>
+                <tbody id="groupRows"></tbody>
+                <tfoot id="groupTotal"></tfoot>
+              </table>
+            </div>
+          </section>
+        </div>
+
+        <div id="branchView">
         <section class="kpis" id="kpis" aria-label="المؤشرات الرئيسية"></section>
 
         <div class="cols">
@@ -112,12 +138,14 @@
             <div id="alerts"></div>
           </section>
         </div>
+        </div>
       </div>
     </main>
   </div>
 
   <script src="../../assets/js/i18n.js"></script>
   <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/offline.js"></script>
   <script src="../../assets/js/theme.js"></script>
   <script>
     const $ = (id) => document.getElementById(id);
@@ -133,6 +161,9 @@
     let period = 'day';
     let category = null;
     let data = null;
+    let scope = 'branch';
+    const isAdmin = (session.user?.roles || []).includes('super_admin');
+    $('scope').hidden = !isAdmin;
 
     function deltaBadge(v) {
       if (v === null || v === undefined) return html`<span class="delta none">لا مقارنة</span>`;
@@ -189,9 +220,44 @@
         : '<div class="muted">لا توجد تنبيهات الآن.</div>';
     }
 
+    function renderGroup(g) {
+      $('stamp').textContent = `${PERIOD_LABEL[period]} · آخر تحديث ${new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}`;
+      const t = g.totals;
+      $('groupKpis').innerHTML = [
+        ['إيراد كل الفروع', egp(t.revenue)],
+        ['المحصّل في كل الفروع', egp(t.cash)],
+        ['مرضى جدد', fmt(t.newPatients)],
+        ['إشغال الأسرّة', t.beds.rate == null ? '—' : `${t.beds.rate}%`]
+      ].map(([l, v]) => html`<div class="panel kpi"><div class="label">${l}</div><div class="value">${v}</div></div>`).join('');
+      const pct = (b) => (b.rate == null ? '—' : `${b.rate}% (${fmt(b.occupied)}/${fmt(b.total)})`);
+      const wait = (m) => (m == null ? '—' : `${fmt(m)} د`);
+      const short = (c) => (c.count ? `${egp(c.amount)} في ${fmt(c.count)} وردية` : '—');
+      $('groupRows').innerHTML = g.branches.length ? g.branches.map((b) => html`<tr>
+        <td><b>${b.name}</b> <bdi class="muted">${b.code}</bdi></td>
+        <td class="n">${egp(b.revenue.value)}${raw(deltaBadge(b.revenue.delta))}</td>
+        <td class="n">${egp(b.cash.value)}</td>
+        <td class="n">${fmt(b.invoices)}</td>
+        <td class="n">${fmt(b.newPatients.value)}</td>
+        <td class="n">${fmt(b.visits)}</td>
+        <td class="n">${wait(b.avgWaitMin)}</td>
+        <td class="n">${pct(b.beds)}</td>
+        <td class="n ${b.erOpen ? 'warn' : ''}">${fmt(b.erOpen)}</td>
+        <td class="n ${b.lowStock ? 'warn' : ''}">${fmt(b.lowStock)}</td>
+        <td class="n ${b.cashShortage.count ? 'bad' : ''}">${short(b.cashShortage)}</td>
+      </tr>`).join('') : '<tr><td colspan="11">لا توجد فروع مفعّلة.</td></tr>';
+      $('groupTotal').innerHTML = g.branches.length > 1 ? html`<tr>
+        <td>الإجمالي</td><td class="n">${egp(t.revenue)}</td><td class="n">${egp(t.cash)}</td><td class="n">${fmt(t.invoices)}</td>
+        <td class="n">${fmt(t.newPatients)}</td><td class="n">${fmt(t.visits)}</td><td class="n">—</td><td class="n">${pct(t.beds)}</td>
+        <td class="n">${fmt(t.erOpen)}</td><td class="n">${fmt(t.lowStock)}</td><td class="n">${short(t.cashShortage)}</td>
+      </tr>` : '';
+    }
+
     async function load() {
       $('message').textContent = '';
+      $('groupView').hidden = scope !== 'group';
+      $('branchView').hidden = scope === 'group';
       try {
+        if (scope === 'group') { renderGroup(await api(`/reports/group?period=${period}`)); return; }
         data = await api(`/reports/management?period=${period}`);
         render();
       } catch (e) {
@@ -204,6 +270,13 @@
       if (!b) return;
       period = b.dataset.p;
       document.querySelectorAll('#periods button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      load();
+    });
+    $('scope').addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-s]');
+      if (!b) return;
+      scope = b.dataset.s;
+      document.querySelectorAll('#scope button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
       load();
     });
     $('depts').addEventListener('click', (e) => {

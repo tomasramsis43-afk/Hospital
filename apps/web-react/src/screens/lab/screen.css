@@ -1,0 +1,49 @@
+.lab-grid { --ld-list: 350px; gap: var(--space-5); }
+.lab-grid .panel { margin-block-end: var(--space-4); }
+.lab-grid .panel-title.sub { margin-block-start: 10px; }
+.order-row { padding: 10px 8px; border-block-end: 1px solid var(--color-border); cursor: pointer; border-radius: 8px; }
+.order-row.static { cursor: default; }
+.order-row:not(.active):not(.static):hover { background: var(--color-surface-soft); }
+.order-row .name { font-weight: 700; }
+.order-row .meta { color: var(--color-text-muted); font-size: .8rem; }
+.lab-grid .muted { color: var(--color-text-muted); font-size: .85rem; }
+.lab-grid .actions, .page-header-row .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-block-start: 8px; }
+.lab-grid .order-items { margin-block-end: 10px; }
+.lab-grid .sample { margin-block-end: 6px; }
+.test-row { display: grid; grid-template-columns: 1.4fr 1fr .7fr 1fr .9fr 30px; gap: 6px; align-items: end; margin-block-end: 6px; }
+.test-row input, .test-row select { padding: 7px 8px; inline-size: 100%; }
+.test-row label { display: block; font-size: .7rem; color: var(--color-text-muted); margin-block-end: 2px; }
+.test-row .remove { padding-inline: 6px; }
+.test-row.flag-low .value input, .test-row.flag-high .value input { border-color: var(--color-warning); color: var(--color-warning); font-weight: 700; }
+.test-row.flag-critical .value input { border-color: var(--color-danger); color: var(--color-danger); font-weight: 800; }
+.lab-grid table { inline-size: 100%; border-collapse: collapse; font-size: .85rem; }
+.lab-grid th, .lab-grid td { text-align: start; padding: 6px 8px; border-block-end: 1px solid var(--color-border); }
+.critical { color: var(--color-danger); font-weight: 800; }
+.out-of-range { color: var(--color-warning); font-weight: 700; }
+.lab-grid .badge, .page-header-row .badge { font-size: .72rem; padding: 2px 9px; border-radius: 20px; font-weight: 700; }
+.badge-paid, .badge-final { background: var(--color-accent-soft); color: var(--color-accent); }
+.badge-in_progress { background: var(--color-warning-soft); color: var(--color-warning); }
+.badge-completed, .badge-verified { background: var(--color-success-soft); color: var(--color-success); }
+.badge-rejected { background: var(--color-danger-soft); color: var(--color-danger); }
+.badge-corrected { background: var(--color-surface-soft); color: var(--color-text-muted); }
+.crit-box { background: var(--color-danger-soft); border: 1px solid var(--color-danger); border-radius: var(--card-radius); padding: var(--space-3) var(--space-4); margin-block-end: var(--space-4); }
+.crit-box .crit-title { color: var(--color-danger); font-weight: 800; margin-block-end: 6px; }
+.crit-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 4px 0; font-size: .85rem; }
+.hist-filters { display: grid; grid-template-columns: 1.4fr 1fr 1fr 1fr auto; gap: 6px; margin-block-end: 10px; }
+.hist-filters input { padding: 7px 8px; inline-size: 100%; }
+.hist-row { padding: 8px 0; border-block-end: 1px solid var(--color-border); font-size: .85rem; }
+.link-btn { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; text-decoration: underline dotted; }
+/* lab-dialogs.js (test, panel, trend and timeline dialogs) */
+.lab-dialog { inline-size: min(900px, 96vw); max-inline-size: 96vw; }
+.lab-form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+.table-scroll { overflow-x: auto; }
+.range-table input, .range-table select { inline-size: 100%; min-inline-size: 64px; padding: 6px; }
+.range-table td:first-child input { min-inline-size: 130px; }
+.reagent-row { display: grid; grid-template-columns: 1fr 120px 30px; gap: 6px; margin-block-end: 6px; }
+.reagent-row select, .reagent-row input { padding: 7px 8px; }
+.check-row { display: flex; gap: 8px; align-items: center; padding: 4px 0; }
+.trend-chart { inline-size: 100%; color: var(--color-accent); direction: ltr; }
+.trend-chart text { font-size: 11px; fill: var(--color-text-muted); }
+.trend-chart .dot { fill: var(--color-accent); }
+.trend-chart .dot.out { fill: var(--color-danger); }
+@media (max-width: 900px) { .hist-filters, .test-row { grid-template-columns: 1fr 1fr; } }

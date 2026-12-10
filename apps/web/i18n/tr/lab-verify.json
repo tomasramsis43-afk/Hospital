@@ -1,0 +1,13 @@
+{
+ "اعتمدها": "Approved by",
+ "التحقق من نتيجة المعمل": "Lab result verification",
+ "الرابط صالح حتى {0}. هذه النتيجة لا تغني عن استشارة الطبيب.": "The link is valid until {0}. This result does not replace a doctor's consultation.",
+ "الرابط غير صالح أو منتهي. اطلب رابطاً جديداً من المعمل.": "The link is invalid or expired. Ask the lab for a new link.",
+ "المريض": "Patient",
+ "المعدل": "Range",
+ "النتيجة غير متاحة الآن": "The result is not available right now",
+ "جارٍ التحقق…": "Verifying…",
+ "رابط غير صالح": "Invalid link",
+ "نتيجة معمل معتمدة": "Approved lab result",
+ "نسخة معدّلة {0}": "amended version {0}"
+}

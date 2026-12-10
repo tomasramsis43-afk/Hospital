@@ -7,6 +7,7 @@ const audit = require('../../core/audit/audit');
 const auth = require('../auth/auth.service');
 const ledger = require('../ledger/ledger.service');
 const egyptPayroll = require('../../core/egypt/payrollRules');
+const loans = require('./loans.service');
 const { encrypt, decrypt, blindIndex } = require('../../core/crypto/fieldCrypto');
 const { parseNationalId } = require('../../core/egypt/nationalId');
 
@@ -581,6 +582,9 @@ async function generatePayroll({ year, month, workingDays = 30 }, user) {
     if (existing.rows[0]) {
       runId = existing.rows[0].id;
       await client.query('DELETE FROM payroll_lines WHERE run_id = $1', [runId]);
+      await client.query('DELETE FROM employee_loan_repayments WHERE run_id = $1', [runId]);
+      // Whoever regenerated the figures last is their author for the approval check.
+      await client.query('UPDATE payroll_runs SET created_by = $2 WHERE id = $1', [runId, user?.id ?? null]);
     } else {
       const ins = await client.query(
         `INSERT INTO payroll_runs (period_year, period_month, status, branch_id, created_by)
@@ -631,17 +635,31 @@ async function generatePayroll({ year, month, workingDays = 30 }, user) {
       // Insurance is on the basic wage only; variable pay is taxable but not insurable.
       const { insuranceEmployee, insuranceEmployer, incomeTax } = egyptPayroll.calculate({ base, earned, insured: e.is_insured !== false });
       const gross = egyptPayroll.round2(base + variablePay);
-      const deductions = egyptPayroll.round2(absenceDeduction + penaltyDeduction + insuranceEmployee + incomeTax);
+      const statutory = egyptPayroll.round2(absenceDeduction + penaltyDeduction + insuranceEmployee + incomeTax);
+      // Advance and loan installments come out of what is left after statutory deductions, never below zero.
+      const installments = await loans.installmentsFor(client, {
+        employeeId: e.id, runId, year: y, month: m, available: egyptPayroll.round2(gross - statutory) });
+      let loanDeduction = 0;
+      for (const inst of installments) {
+        await client.query(
+          'INSERT INTO employee_loan_repayments (loan_id, run_id, amount, branch_id) VALUES ($1,$2,$3,$4)',
+          [inst.loanId, runId, inst.amount, branchOf(user)]);
+        loanDeduction += Number(inst.amount);
+      }
+      loanDeduction = egyptPayroll.round2(loanDeduction);
+      const deductions = egyptPayroll.round2(statutory + loanDeduction);
       const net = egyptPayroll.round2(gross - deductions);
       totalGross += gross;
       totalDed += deductions;
       totalNet += net;
       await client.query(
         `INSERT INTO payroll_lines (run_id, employee_id, base_salary, present_days, absent_days, gross, deductions, net,
-           absence_deduction, insurance_employee, insurance_employer, income_tax, variable_pay, penalty_deduction)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+           absence_deduction, insurance_employee, insurance_employer, income_tax, variable_pay, penalty_deduction,
+           loan_deduction)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
         [runId, e.id, base, presentDays, absentDays, gross, deductions, net,
-          absenceDeduction, insuranceEmployee, insuranceEmployer, incomeTax, variablePay, penaltyDeduction]
+          absenceDeduction, insuranceEmployee, insuranceEmployer, incomeTax, variablePay, penaltyDeduction,
+          loanDeduction]
       );
     }
     const { rows } = await client.query(
@@ -686,7 +704,8 @@ async function getPayrollRun(id, user) {
         gross: Number(l.gross), deductions: Number(l.deductions), net: Number(l.net),
         absenceDeduction: Number(l.absence_deduction), insuranceEmployee: Number(l.insurance_employee),
         insuranceEmployer: Number(l.insurance_employer), incomeTax: Number(l.income_tax),
-        variablePay: Number(l.variable_pay), penaltyDeduction: Number(l.penalty_deduction)
+        variablePay: Number(l.variable_pay), penaltyDeduction: Number(l.penalty_deduction),
+        loanDeduction: Number(l.loan_deduction)
       }))
     };
   });
@@ -703,6 +722,11 @@ async function approvePayroll(id, user) {
     if (!run || run.status !== 'draft') {
       throw new AppError(ErrorCodes.CONFLICT, 'لا يمكن اعتماد هذا المسير', 409);
     }
+    // Segregation of duties: the person who generated the run does not approve it.
+    if (run.created_by != null && Number(run.created_by) === Number(user?.id)
+        && !(user?.roles || []).includes('super_admin')) {
+      throw new AppError(ErrorCodes.FORBIDDEN, 'لا يمكنك اعتماد مسير رواتب ولّدته بنفسك؛ يعتمده مسؤول آخر', 403);
+    }
     const gross = money(run.total_gross);
     const deductions = money(run.total_deductions);
     const net = money(run.total_net);
@@ -712,8 +736,9 @@ async function approvePayroll(id, user) {
     const parts = (await client.query(
       `SELECT COALESCE(SUM(absence_deduction),0) AS absence, COALESCE(SUM(penalty_deduction),0) AS penalty,
               COALESCE(SUM(insurance_employee + income_tax),0) AS withheld,
-              COALESCE(SUM(insurance_employer),0) AS employer
+              COALESCE(SUM(insurance_employer),0) AS employer, COALESCE(SUM(loan_deduction),0) AS loan
          FROM payroll_lines WHERE run_id = $1`, [id])).rows[0];
+    const loan = money(parts.loan);
     const absence = money(parts.absence);
     const penalty = money(parts.penalty);
     const withheld = money(parts.withheld);
@@ -725,6 +750,8 @@ async function approvePayroll(id, user) {
       const lines = [{ accountCode: '5300', debit: expense, memo: 'مصروف رواتب وأجور' }];
       if (net > 0) lines.push({ accountCode: '2410', credit: net, memo: 'مستحقات رواتب الموظفين' });
       if (withheld > 0) lines.push({ accountCode: '2420', credit: withheld, memo: 'تأمينات وضريبة كسب العمل المستقطعة' });
+      // Installments recovered from salaries reduce the advances receivable.
+      if (loan > 0) lines.push({ accountCode: '1500', credit: loan, memo: 'أقساط سلف وقروض الموظفين' });
       if (employer > 0) {
         lines.push({ accountCode: '5310', debit: employer, memo: 'حصة صاحب العمل في التأمينات' });
         lines.push({ accountCode: '2430', credit: employer, memo: 'تأمينات اجتماعية مستحقة' });
@@ -748,6 +775,7 @@ async function approvePayroll(id, user) {
         WHERE id = $1 RETURNING *`,
       [id, user?.id ?? null, journal?.entryNumber || null]
     );
+    await loans.settleRecovered(client, id);
     await audit.record(client, {
       user, action: 'hr.payroll_approve', entity: 'payroll_run', entityId: id,
       after: { journal: journal?.entryNumber || null, totalNet: net, totalGross: gross }
@@ -759,9 +787,10 @@ async function approvePayroll(id, user) {
 async function payPayroll(id, { method = 'bank' } = {}, user) {
   requireDb();
   if (method !== 'cash' && method !== 'bank') {
-    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'طريقة الصرف: صندوق أو بنك', 400);
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'طريقة الصرف: الخزينة الرئيسية أو البنك', 400);
   }
-  const creditAccount = method === 'cash' ? '1100' : '1200';
+  // Cash salaries leave the main safe (1110), never a cashier's drawer (1100).
+  const creditAccount = method === 'cash' ? '1110' : '1200';
   return withTransaction(async (client) => {
     const { rows } = await client.query(
       `SELECT * FROM payroll_runs WHERE id = $1 AND branch_id = $2 FOR UPDATE`,
@@ -778,10 +807,10 @@ async function payPayroll(id, { method = 'bank' } = {}, user) {
         throw new AppError(ErrorCodes.CONFLICT, 'لا يوجد قيد استحقاق لهذا المسير — أعد الاعتماد بعد ترحيل دليل الحسابات', 409);
       }
       journal = await ledger.postBalancedJournal(client, {
-        description: `صرف رواتب ${run.period_year}-${String(run.period_month).padStart(2, '0')} من ${method === 'cash' ? 'الصندوق' : 'البنك'}`,
+        description: `صرف رواتب ${run.period_year}-${String(run.period_month).padStart(2, '0')} من ${method === 'cash' ? 'الخزينة الرئيسية' : 'البنك'}`,
         lines: [
           { accountCode: '2410', debit: net, memo: 'تسوية مستحقات الرواتب' },
-          { accountCode: creditAccount, credit: net, memo: method === 'cash' ? 'صرف من الصندوق' : 'صرف من البنك' }
+          { accountCode: creditAccount, credit: net, memo: method === 'cash' ? 'صرف من الخزينة الرئيسية' : 'صرف من البنك' }
         ],
         branchId: branchOf(user),
         createdBy: user?.id ?? null,

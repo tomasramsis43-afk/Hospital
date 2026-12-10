@@ -4,6 +4,7 @@
  * Requires a migrated DATABASE_URL (skips on the mock DB).
  */
 const test = require('node:test');
+const { freeTreasury } = require('./helpers/drawers');
 const assert = require('node:assert');
 const crypto = require('crypto');
 
@@ -86,6 +87,7 @@ test('doctor statement: pending -> released by payment -> payout needs approval 
   assert.equal(s.summary.closing, '0.00');
   assert.equal(s.pending.length, 1);
 
+  await freeTreasury();
   assert.equal((await call('/api/shifts/open', { body: { openingBalance: 0, varianceReason: 'فرق اختبار' }, token: tokens.cashier })).status, 201);
   assert.equal((await call(`/api/invoices/${inv.body.id}/approve`, { body: {}, token: tokens.cashier })).status, 200);
   const p1 = await call(`/api/invoices/${inv.body.id}/pay`, { token: tokens.cashier, body: { amount: 400, method: 'cash', bookReceiptNumber: 'D-1' } });

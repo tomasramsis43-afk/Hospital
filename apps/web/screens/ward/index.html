@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>القسم الداخلي | Inpatient</title>
-  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="../../assets/css/tokens.css" />
   <link rel="stylesheet" href="../../assets/css/dashboard.css" />
   <link rel="stylesheet" href="../../assets/css/forms.css" />
@@ -36,6 +36,20 @@
     .note { border: 1px solid var(--color-border); border-radius: 10px; padding: 8px; margin-bottom: 6px; background: var(--color-bg); }
     .note .head { font-size: 0.76rem; color: var(--color-text-muted); margin-bottom: 4px; }
     .allergy { background: var(--color-danger-soft); border: 1px solid var(--color-danger); color: var(--color-danger); border-radius: 10px; padding: 6px 10px; font-size: 0.84rem; margin-bottom: 8px; }
+    .mar-state { margin-top: 6px; padding: 6px 10px; border-radius: 8px; font-size: 0.84rem; font-weight: 600; }
+    .mar-state.ok { background: var(--color-success-soft); color: var(--color-success); }
+    .mar-state.bad { background: var(--color-danger-soft); color: var(--color-danger); }
+    #marList { max-height: 62vh; overflow: auto; padding-inline-end: 2px; }
+    .mar-item { border: 1px solid var(--color-border); border-radius: 10px; padding: 10px; margin-bottom: 8px; }
+    .mar-item.due { border-inline-start: 3px solid var(--color-warning); }
+    .mar-item .drug { font-weight: 700; }
+    .mar-item .dose { font-size: 0.85rem; }
+    .mar-badge { display: inline-block; font-size: 0.75rem; font-weight: 600; padding: 1px 8px; border-radius: 999px; margin-inline-start: 6px; }
+    .mar-badge.due { background: var(--color-warning-soft); color: var(--color-warning); }
+    .mar-badge.given { background: var(--color-success-soft); color: var(--color-success); }
+    .mar-hist { list-style: none; margin: 6px 0 0; padding: 0; font-size: 0.8rem; color: var(--color-text-muted); }
+    .mar-hist .held, .mar-hist .refused { color: var(--color-warning); }
+    .mar-form { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--color-border); }
     @media (max-width: 900px) { .ward-grid { grid-template-columns: 1fr; } }
   </style>
   <link rel="stylesheet" href="../../assets/css/theme.css" />
@@ -112,6 +126,16 @@
               </div>
             </section>
 
+            <section class="panel" id="marPanel" hidden aria-labelledby="marTitle">
+              <div class="panel-title"><span id="marTitle">إعطاء الأدوية</span><button class="mini" id="refreshMar" type="button">تحديث</button></div>
+              <div class="field mar-scan">
+                <label for="marPatientScan">امسح سوار المريض</label>
+                <input id="marPatientScan" autocomplete="off" placeholder="رقم الملف من السوار" />
+                <div id="marPatientState" role="status"></div>
+              </div>
+              <div id="marList"></div>
+            </section>
+
             <section class="panel" id="chargesPanel" hidden>
               <div class="panel-title"><span>الرسوم التراكمية</span></div>
               <div class="row3">
@@ -152,7 +176,9 @@
 
   <script src="../../assets/js/i18n.js"></script>
   <script>document.getElementById('printPageBtn')?.addEventListener('click',()=>window.print());</script>
-  <script src="../../assets/js/api.js"></script><script src="../../assets/js/edit-dialog.js"></script>
+  <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/offline.js"></script>
+  <script src="../../assets/js/live.js"></script><script src="../../assets/js/edit-dialog.js"></script>
   <script src="../../assets/js/edit.js"></script>
   <script src="../../assets/js/theme.js"></script>
   <script src="../../assets/js/print.js"></script>
@@ -163,6 +189,8 @@
     const canAdmit = roles.some((r) => ['super_admin', 'doctor', 'medical_director', 'general_manager'].includes(r));
     const canDischarge = canAdmit;
     const canNurse = roles.some((r) => ['super_admin', 'nurse', 'doctor', 'medical_director'].includes(r));
+    const canReadRx = roles.some((r) => ['super_admin', 'nurse', 'doctor', 'medical_director', 'pharmacist'].includes(r));
+    const canGive = roles.some((r) => ['super_admin', 'nurse'].includes(r));
     let beds = [];
     let admissions = [];
     let current = null;
@@ -362,11 +390,108 @@
       $('detailMeta').textContent = `${detail.bedCode || ''} · ${detail.ward || ''} · ${new Date(detail.admittedAt).toLocaleString('ar-EG-u-nu-latn')} · ${detail.doctorName || ''}`;
       const allergy = $('detailAllergy');
       allergy.replaceChildren();
-      if (detail.allergies?.length) allergy.append(el('div', 'allergy', `⚠ حساسية: ${detail.allergies.join('، ')}`));
+      if (detail.allergies?.length) allergy.append(el('div', 'allergy', `حساسية: ${detail.allergies.join('، ')}`));
       $('dischargeBtn').disabled = !canDischarge;
+      $('marPanel').hidden = !canReadRx;
+      $('marPatientScan').value = '';
+      $('marPatientState').replaceChildren();
+      if (canReadRx) loadMar().catch((e) => notify(e.message, true));
       renderNotes(notes);
       renderAdmissions();
     }
+
+    // ---------- Medication administration (eMAR) ----------
+    const ROUTE_LABEL = { oral: 'بالفم', iv: 'وريدي', im: 'عضلي', sc: 'تحت الجلد', topical: 'موضعي', inhaled: 'استنشاق', rectal: 'شرجي', sublingual: 'تحت اللسان', ophthalmic: 'قطرة عين', otic: 'قطرة أذن', nasal: 'بالأنف', other: 'أخرى' };
+    const MAR_ST = { given: 'أُعطيت', held: 'أُجّلت', refused: 'رفض المريض' };
+    const t2 = (d) => new Date(d).toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit' });
+    function scannedPatient() { return $('marPatientScan').value.trim(); }
+    function checkPatientScan() {
+      const code = scannedPatient();
+      const box = $('marPatientState');
+      if (!code || !current) { box.replaceChildren(); return; }
+      const ok = code === String(current.mrn) || code === String(current.patientId);
+      box.replaceChildren(el('div', 'mar-state ' + (ok ? 'ok' : 'bad'), ok ? `تم التحقق من هوية المريض: ${current.patientName}` : 'السوار لا يطابق المريض المفتوح. توقف وتحقق من هوية المريض'));
+    }
+    $('marPatientScan').addEventListener('change', checkPatientScan);
+    $('marPatientScan').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); checkPatientScan(); } });
+    function doseDue(item) {
+      const last = item.administrations.find((a) => a.status === 'given');
+      if (!last) return true;
+      const every = 24 / (Number(item.timesPerDay) || 1);
+      return Date.now() - new Date(last.givenAt).getTime() >= every * 3600e3 * 0.9;
+    }
+    async function loadMar() {
+      if (!current) return;
+      const list = await api(`/prescriptions/mar?patientId=${current.patientId}`);
+      const items = list.flatMap((rx) => rx.items.map((i) => ({ ...i, rx })));
+      const box = $('marList');
+      if (!items.length) { box.replaceChildren(el('div', 'muted', 'لا أدوية موصوفة نشطة لهذا المريض')); return; }
+      box.replaceChildren(...items.map(renderMarItem));
+    }
+    function renderMarItem(item) {
+      const due = doseDue(item);
+      const card = el('div', 'mar-item' + (due ? ' due' : ''));
+      const head = el('div', 'drug');
+      const name = el('bdi', null, item.drugName);
+      name.translate = false;
+      head.append(name, ' ');
+      head.append(el('span', 'mar-badge ' + (due ? 'due' : 'given'), due ? 'جرعة مستحقة' : 'أُعطيت في موعدها'));
+      card.append(head);
+      const dose = [item.doseText, ROUTE_LABEL[item.route] || item.route, item.timesPerDay ? `${item.timesPerDay} مرات يومياً` : '', item.instructions].filter(Boolean).join(' · ');
+      if (dose) { const d = el('div', 'dose muted', dose); card.append(d); }
+      card.append(el('div', 'muted', `${item.rx.rxNumber} · ${item.rx.prescriberName || ''}`));
+      if (item.administrations.length) {
+        const ul = el('ul', 'mar-hist');
+        for (const a of item.administrations.slice(0, 4)) {
+          const scans = a.patientScanned && a.drugScanned ? 'بالمسح' : 'بدون مسح';
+          ul.append(el('li', a.status, `${t2(a.givenAt)} · ${MAR_ST[a.status]} · ${a.givenBy || ''} · ${scans}${a.note ? ' · ' + a.note : ''}`));
+        }
+        card.append(ul);
+      }
+      if (canGive) {
+        const actions = el('div', 'actions');
+        for (const [status, label] of [['given', 'إعطاء'], ['held', 'تأجيل'], ['refused', 'رفض المريض']]) {
+          const b = el('button', 'btn' + (status === 'given' ? ' btn-primary' : ''), label);
+          b.type = 'button';
+          b.addEventListener('click', () => openMarForm(card, item, status));
+          actions.append(b);
+        }
+        card.append(actions);
+      }
+      return card;
+    }
+    function openMarForm(card, item, status) {
+      card.querySelector('.mar-form')?.remove();
+      const form = el('div', 'mar-form');
+      const id = 'mar' + item.id;
+      if (status === 'given') {
+        form.innerHTML = html`<div class="field"><label for="${id}d">${'امسح باركود الدواء'}</label><input id="${id}d" autocomplete="off" /></div>`;
+      }
+      form.insertAdjacentHTML('beforeend', html`<div class="field"><label for="${id}n">${status === 'given' ? 'ملاحظة (مطلوبة عند الإعطاء بدون مسح)' : 'السبب'}</label><input id="${id}n" /></div>`);
+      const actions = el('div', 'actions');
+      const ok = el('button', 'btn btn-primary', status === 'given' ? 'تأكيد الإعطاء' : 'تسجيل');
+      ok.type = 'button';
+      const cancel = el('button', 'btn', 'إلغاء');
+      cancel.type = 'button';
+      cancel.addEventListener('click', () => form.remove());
+      ok.addEventListener('click', async () => {
+        ok.disabled = true;
+        try {
+          await api('/prescriptions/mar', {
+            prescriptionItemId: item.id, status, patientBarcode: scannedPatient() || undefined,
+            drugBarcode: form.querySelector(`#${id}d`)?.value.trim() || undefined,
+            note: form.querySelector(`#${id}n`).value.trim() || undefined, doseText: item.doseText || undefined
+          });
+          notify(`تم تسجيل ${MAR_ST[status]}: ${item.drugName}`);
+          await loadMar();
+        } catch (e) { notify(e.message, true); ok.disabled = false; }
+      });
+      actions.append(ok, cancel);
+      form.append(actions);
+      card.append(form);
+      (form.querySelector('input'))?.focus();
+    }
+    $('refreshMar').addEventListener('click', () => loadMar().catch((e) => notify(e.message, true)));
 
     function renderNotes(notes) {
       const box = $('nursingList');
@@ -465,6 +590,9 @@
     $('unitSelect').addEventListener('change', renderBedSelect);
     $('svcSelect').addEventListener('change', suggestChargeType);
     $('refreshBeds').addEventListener('click', (e) => run(e.currentTarget, load));
+    // Live: re-read when another desk changes something this screen shows.
+    live.on('rx', () => { if (current && canReadRx) loadMar().catch(() => {}); });
+    live.on(['beds', 'billing'], () => Promise.resolve().then(() => load()).catch(() => {}));
     $('admitBtn').addEventListener('click', (e) => run(e.currentTarget, admit));
     $('dischargeBtn').addEventListener('click', (e) => run(e.currentTarget, discharge));
     $('addChargeBtn').addEventListener('click', (e) => run(e.currentTarget, addCharge));

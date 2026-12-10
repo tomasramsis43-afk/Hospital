@@ -1,0 +1,10 @@
+.rad-grid { --ld-list: 350px; gap: var(--space-5); }
+.order-row { padding: 10px 8px; border-block-end: 1px solid var(--color-border); cursor: pointer; border-radius: 8px; }
+.order-row .name { font-weight: 700; }
+.order-row .meta { color: var(--color-text-muted); font-size: .8rem; }
+.muted { color: var(--color-text-muted); font-size: .85rem; }
+.report { border: 1px solid var(--color-border); border-radius: 10px; padding: 10px; margin-block-end: 10px; background: var(--color-surface-soft); }
+.report .head { display: flex; justify-content: space-between; gap: 8px; align-items: center; margin-block-end: 6px; flex-wrap: wrap; }
+.badge-draft, .badge-in_progress { background: var(--color-warning-soft); color: var(--color-warning); }
+.badge-final, .badge-paid { background: var(--color-accent-soft); color: var(--color-accent); }
+.badge-verified { background: var(--color-success-soft); color: var(--color-success); }

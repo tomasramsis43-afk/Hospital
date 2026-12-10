@@ -6,14 +6,12 @@
     if (!container) return;
     const title = opts.title || (typeof translate === 'function' ? translate('empty.title', 'لا توجد بيانات') : 'لا توجد بيانات');
     const hint = opts.hint || '';
-    const action = opts.actionHtml || '';
     const esc = (typeof escapeHtml === 'function') ? escapeHtml : (v) => String(v ?? '');
     container.innerHTML = `
       <div class="empty-state">
-        <div class="empty-icon" aria-hidden="true">${opts.icon || '📋'}</div>
+        <svg class="empty-icon" viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>
         <h3 class="empty-title">${esc(title)}</h3>
         ${hint ? `<p class="empty-hint">${esc(hint)}</p>` : ''}
-        ${action}
       </div>
     `;
   }
@@ -102,12 +100,68 @@
     return Boolean(first);
   }
 
+  /**
+   * Keyboard access for a list-and-details work list. Call after every render of `box`.
+   * Rows are its `.ld-row` children; the open one carries `.active`. Arrow keys, Home and End
+   * move between rows, Enter or Space opens the focused row (its own click handler runs).
+   * opts.from: a search input; ArrowDown in it moves into the list.
+   */
+  function listNav(box, opts = {}) {
+    if (!box) return;
+    const rows = [...box.querySelectorAll('.ld-row')];
+    box.setAttribute('role', 'listbox');
+    const current = rows.find((r) => r.classList.contains('active')) || rows[0];
+    for (const row of rows) {
+      row.setAttribute('role', 'option');
+      row.setAttribute('aria-selected', row.classList.contains('active') ? 'true' : 'false');
+      row.tabIndex = row === current ? 0 : -1;
+    }
+    if (box.dataset.listNav) return;
+    box.dataset.listNav = '1';
+    if (opts.from) {
+      opts.from.addEventListener('keydown', (e) => {
+        if (e.key !== 'ArrowDown') return;
+        const target = box.querySelector('.ld-row[tabindex="0"]');
+        if (target) { e.preventDefault(); target.focus(); }
+      });
+    }
+    box.addEventListener('click', (e) => {
+      const row = e.target.closest('.ld-row');
+      if (!row || !box.contains(row)) return;
+      for (const r of box.querySelectorAll('.ld-row')) {
+        const on = r === row;
+        r.classList.toggle('active', on);
+        r.setAttribute('aria-selected', on ? 'true' : 'false');
+        r.tabIndex = on ? 0 : -1;
+      }
+    });
+    box.addEventListener('keydown', (e) => {
+      const row = e.target.closest('.ld-row');
+      if (!row || !box.contains(row)) return;
+      const all = [...box.querySelectorAll('.ld-row')];
+      const i = all.indexOf(row);
+      let next = null;
+      if (e.key === 'ArrowDown') next = all[i + 1];
+      else if (e.key === 'ArrowUp') next = all[i - 1];
+      else if (e.key === 'Home') next = all[0];
+      else if (e.key === 'End') next = all[all.length - 1];
+      else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); row.click(); return; }
+      else return;
+      e.preventDefault();
+      if (!next) return;
+      row.tabIndex = -1;
+      next.tabIndex = 0;
+      next.focus();
+    });
+  }
+
   window.ui = {
     emptyState,
     confirmDialog,
     renderTable,
     setFieldError,
     clearFormErrors,
-    applyApiErrors
+    applyApiErrors,
+    listNav
   };
 })();

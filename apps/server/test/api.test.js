@@ -2,6 +2,7 @@
  * Integration tests. Needs an empty, migrated database in DATABASE_URL.
  */
 const test = require('node:test');
+const { freeTreasury } = require('./helpers/drawers');
 const assert = require('node:assert');
 const crypto = require('crypto');
 
@@ -331,9 +332,9 @@ test('patient records cannot be read across branches', async () => {
   assert.strictEqual((await call('/api/blood/issue', {
     unitId: bloodUnit.body.id, patientId: created.body.id
   }, branch1PharmacistToken)).status, 404);
-  const crossBranchPharmacySale = await call('/api/pharmacy/sales', {
+  const crossBranchPharmacySale = await callMoney('/api/pharmacy/sales', {
     patientId: created.body.id, items: [{ itemId: 999999, quantity: 1 }]
-  }, branch1PharmacistToken);
+  }, branch1PharmacistToken, crypto.randomUUID());
   assert.strictEqual(crossBranchPharmacySale.status, 404);
 
   await auth.createUser({
@@ -648,6 +649,7 @@ test('invoice, payment, refund and shift close: money rules hold end to end', as
 
   // no shift, no money
   assert.strictEqual((await callMoney(`/api/invoices/${id}/pay`, { amount: '100', method: 'cash', bookReceiptNumber: 'T-1' }, cash, newKey())).status, 409);
+  await freeTreasury();
   const shift = await callMoney('/api/shifts/open', { openingBalance: '100', varianceReason: 'فرق اختبار' }, cash, newKey());
   assert.strictEqual(shift.status, 201);
   assert.strictEqual((await callMoney('/api/shifts/open', { openingBalance: '0', varianceReason: 'فرق اختبار' }, cash, newKey())).status, 409);
@@ -678,7 +680,11 @@ test('invoice, payment, refund and shift close: money rules hold end to end', as
   assert.strictEqual((await callMoney(`/api/invoices/${id}/refund`, refundBody, cash, newKey())).status, 403);
   assert.strictEqual((await callMoney(`/api/invoices/${id}/refund`, { ...refundBody, amount: '999' }, fin, newKey())).status, 409);
   assert.strictEqual((await callMoney(`/api/invoices/${id}/refund`, refundBody, fin, newKey(), { 'If-Match': '1' })).status, 412);
-  const refund = await callMoney(`/api/invoices/${id}/refund`, refundBody, fin, newKey());
+  // Cash comes out of a drawer: without an open shift finance cannot pay it out; a card refund needs no drawer.
+  const noDrawer = await callMoney(`/api/invoices/${id}/refund`, refundBody, fin, newKey());
+  assert.strictEqual(noDrawer.status, 409);
+  assert.strictEqual(noDrawer.body.error.code, 'FINANCIAL_LOCK');
+  const refund = await callMoney(`/api/invoices/${id}/refund`, { ...refundBody, method: 'card' }, fin, newKey());
   assert.strictEqual(refund.status, 200);
   assert.strictEqual(refund.body.invoice.paidAmount, '130.80');
   assert.strictEqual(refund.body.invoice.status, 'partial');
@@ -698,7 +704,7 @@ test('invoice, payment, refund and shift close: money rules hold end to end', as
   assert.strictEqual((await callMoney(`/api/shifts/${shift.body.id}/close`, { closingBalance: '250.80' }, cash, newKey())).status, 403);
   const close = await callMoney(`/api/shifts/${shift.body.id}/close`, { closingBalance: '250.00', varianceReason: 'فرق اختبار' }, sup, newKey());
   assert.strictEqual(close.status, 200);
-  assert.strictEqual(close.body.expectedBalance, '250.80'); // 100 opening + 150.80 cash taken (finance refund is on finance's own drawer)
+  assert.strictEqual(close.body.expectedBalance, '250.80'); // 100 opening + 150.80 cash taken (the refund went back by card)
   assert.strictEqual(close.body.variance, '-0.80');
   assert.strictEqual((await callMoney(`/api/shifts/${shift.body.id}/close`, { closingBalance: '1' }, sup, newKey())).status, 409);
 });
@@ -716,6 +722,7 @@ test('cancelling: reception asks, the treasury decides, no approval means no can
   const approve = (invoice) => callMoney(`/api/invoices/${invoice.body.id}/approve`, {}, cash, newKey());
   const ask = (invoice, reason = 'طلب المريض') => callMoney(`/api/invoices/${invoice.body.id}/cancel-request`, { reason }, rec, newKey());
   const decide = (request, verb, body, token = cash) => callMoney(`/api/invoices/cancel-requests/${request.body.id}/${verb}`, body, token, newKey());
+  await freeTreasury();
   const shift = await callMoney('/api/shifts/open', { openingBalance: '0', varianceReason: 'فرق اختبار' }, cash, newKey());
   assert.strictEqual(shift.status, 201);
 
@@ -780,7 +787,7 @@ test('cancelling: reception asks, the treasury decides, no approval means no can
   // approval is blocked while money is still on the invoice (treasury must refund first)
   assert.strictEqual((await decide(askE, 'approve', {})).status, 409, 'refund required before approval');
   assert.strictEqual((await decide(askE, 'approve', { refundMethod: 'cash' })).status, 400, 'original receipt must be back');
-  const refund = await callMoney(`/api/invoices/${e.body.id}/refund`, { amount: '10', method: 'cash', reason: 'إلغاء بعد الدفع' }, fin, newKey());
+  const refund = await callMoney(`/api/invoices/${e.body.id}/refund`, { amount: '10', method: 'card', reason: 'إلغاء بعد الدفع' }, fin, newKey()); // finance has no drawer: card
   assert.strictEqual(refund.status, 200);
   const approvedAfterRefund = await decide(askE, 'approve', { note: 'تم الاسترداد ثم الإلغاء' });
   assert.strictEqual(approvedAfterRefund.status, 200);
@@ -896,6 +903,7 @@ test('payment and shift close serialize on the same shift row', async () => {
     { visitId: visit.body.id, items: [{ description: 'اختبار تزامن', amount: '25' }] }, rec, newKey());
   assert.strictEqual(invoice.status, 201);
   assert.strictEqual((await callMoney(`/api/invoices/${invoice.body.id}/approve`, {}, cash, newKey())).status, 200);
+  await freeTreasury();
   const shift = await callMoney('/api/shifts/open', { openingBalance: '10', varianceReason: 'فرق اختبار' }, cash, newKey());
   assert.strictEqual(shift.status, 201);
 
@@ -1384,6 +1392,7 @@ test('waiting receipt: printed by the treasury only after full collection, with 
   assert.strictEqual(p.status, 201, JSON.stringify(p.body));
   const visit = await call('/api/visits', { patientId: p.body.id, specialty: 'باطنة' }, admin);
   assert.strictEqual(visit.status, 201, JSON.stringify(visit.body));
+  await freeTreasury();
   assert.strictEqual((await callMoney('/api/shifts/open', { openingBalance: '0', varianceReason: 'فرق اختبار' }, tre, newKey())).status, 201);
 
   const inv = await callMoney('/api/invoices', { visitId: visit.body.id, items: [{ description: 'كشف', amount: '200' }] }, rec, newKey());

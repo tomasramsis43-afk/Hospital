@@ -1,5 +1,6 @@
 /** External cost comes off before the split; several providers wait for a choice; a doctor can waive his share. */
 const test = require('node:test');
+const { freeTreasury } = require('./helpers/drawers');
 const assert = require('node:assert');
 const crypto = require('crypto');
 
@@ -60,6 +61,7 @@ test.before(async () => {
     { code: `${code}-${sfx}`, nameAr: `${code} ${sfx}`, category: 'procedure', price })).id;
   crown = await service('EC-CROWN', '2000');
   exam = await service('EC-EXAM', '100');
+  await freeTreasury();
   await ok('/api/shifts/open', 'cash', { countedBalance: '0', varianceReason: 'اختبار' });
 });
 test.after(() => server.close());

@@ -46,8 +46,12 @@ async function api(path, body, options = {}) {
       body: body !== undefined && body !== null ? JSON.stringify(body) : undefined
     });
   } catch (e) {
-    throw new Error(translate('error.network', 'تعذر الاتصال بالخادم'));
+    const err = new Error(translate('error.network', 'تعذر الاتصال بالخادم'));
+    err.offline = true;
+    if (window.offline) window.offline.markUnreachable();
+    throw err;
   }
+  if (window.offline) window.offline.markReachable();
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && session.token) session.logout();
   if (!res.ok) {
@@ -107,3 +111,6 @@ function initTheme(button) {
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
+
+// React screens read these from window (a top-level const is not a window property).
+window.session = session;

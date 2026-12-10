@@ -1,0 +1,9 @@
+.org-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: var(--space-4); }
+.org-list { display: grid; gap: 8px; padding: 0; margin: 0; list-style: none; max-block-size: min(65vh, 560px); overflow-y: auto; overscroll-behavior: contain; }
+.org-list > li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px; border-block-end: 1px solid var(--color-border); flex-shrink: 0; }
+.org-list small { display: block; color: var(--color-text-muted); }
+.org-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; align-items: end; }
+.org-form label { display: grid; gap: 4px; font-size: 13px; color: var(--color-text-secondary); }
+.org-form label.checkbox { display: flex; align-items: center; gap: 8px; }
+.assignment-table td, .assignment-table th { white-space: nowrap; }
+.org-grid + .panel, .panel + .panel { margin-block-start: var(--space-4); }

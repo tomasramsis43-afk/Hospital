@@ -137,18 +137,24 @@ async function moveReleased(client, inv, line, target, user) {
  */
 async function releaseForInvoice(client, inv, user) {
   const due = Number(inv.patient_share != null && inv.patient_share !== '' ? inv.patient_share : inv.total) || 0;
-  if (!(due > 0)) return;
+  // Share earned = what the patient paid of what the patient owes. Nothing due from the patient
+  // (contract covers it all): the whole share is earned once the invoice is settled, the doctor does
+  // not wait for the company's claim. A voided invoice earns nothing, so anything released is reversed.
+  let paidPart; let duePart;
+  if (inv.status === 'voided') { paidPart = '0'; duePart = '1'; }
+  else if (due > 0) { paidPart = String(inv.paid_amount ?? 0); duePart = String(due); }
+  else { paidPart = inv.status === 'paid' ? '1' : '0'; duePart = '1'; }
   const { rows: lines } = await client.query(
     `SELECT id, employee_id, description, released_amount,
             round(share_amount * LEAST(1, GREATEST(0, $2::numeric) / $3::numeric), 2) AS target
        FROM doctor_share_lines WHERE invoice_id = $1 ORDER BY id FOR UPDATE`,
-    [inv.id, inv.paid_amount, String(due)]);
+    [inv.id, paidPart, duePart]);
   for (const line of lines) await moveReleased(client, inv, line, line.target, user);
   const { rows: costs } = await client.query(
     `SELECT id, description, cost_released,
             round(COALESCE(external_cost, 0) * LEAST(1, GREATEST(0, $2::numeric) / $3::numeric), 2) AS target
        FROM invoice_items WHERE invoice_id = $1 AND (external_cost > 0 OR cost_released <> 0) ORDER BY id FOR UPDATE`,
-    [inv.id, inv.paid_amount, String(due)]);
+    [inv.id, paidPart, duePart]);
   for (const item of costs) {
     const delta = Math.round((Number(item.target) - Number(item.cost_released)) * 100) / 100;
     if (!delta) continue;

@@ -439,105 +439,157 @@ async function getPatientCard(id, user) {
 
 
 /**
- * Unified patient timeline for the patient file screen.
+ * Unified patient profile for the patient file screen: header facts, safety flags, money owed,
+ * what is happening now (admission, next appointment) and one timeline of everything.
+ * Clinical content (notes, results, diagnoses, vitals) is returned only to users who may read
+ * the medical record; front-desk users still see visits, appointments and invoices.
  */
+const { hasPermission } = require('../../../../../packages/shared/roles');
+const can = (user, perm) => hasPermission(user?.roles || [], perm) || (user?.tempPermissions || []).includes(perm);
+
+function ageOf(dob, now = new Date()) {
+  if (!dob) return null;
+  const d = new Date(dob);
+  if (Number.isNaN(d.getTime())) return null;
+  let years = now.getFullYear() - d.getFullYear();
+  const m = now.getMonth() - d.getMonth();
+  if (m < 0 || (m === 0 && now.getDate() < d.getDate())) years -= 1;
+  if (years >= 2) return { years, label: `${years} سنة` };
+  const months = Math.max(0, years * 12 + m - (now.getDate() < d.getDate() ? 1 : 0));
+  return { years, months, label: `${months} شهر` };
+}
+
+const VISIT_STATUS = { open: 'مفتوحة', closed: 'مغلقة', completed: 'مكتملة', cancelled: 'ملغاة', waiting: 'انتظار' };
+const INVOICE_STATUS = { draft: 'مسودة', sent: 'بانتظار الخزينة', approved: 'معتمدة', partial: 'مدفوعة جزئياً', paid: 'مسددة', voided: 'ملغاة', returned: 'مرتجعة', cancelled: 'ملغاة' };
+const LAB_STATUS = { pending: 'قيد التنفيذ', entered: 'بانتظار الاعتماد', verified: 'معتمدة', corrected: 'مصححة' };
+const APPT_STATUS = { booked: 'محجوز', checked_in: 'حضر', cancelled: 'ملغي', no_show: 'لم يحضر' };
+
 async function getTimeline(id, user) {
-  if (isDatabaseMock()) return { patient: await getPatientByIdMem(id), events: [] };
+  if (isDatabaseMock()) return { patient: await getPatientByIdMem(id), events: [], summary: {} };
   const patient = await getPatientByIdDb(id, user);
   await audit.recordAccess(user, [patient.id], 'patient.timeline');
   const pid = patient.id;
   const branch = user?.branchId || 1;
+  const clinical = can(user, 'emr:read');
+  const none = { rows: [] };
+  const q = (client, sql, params) => client.query(sql, params);
 
-  const [visits, notes, labs, rads, invoices, admissions, attachments] = await withUserContext(user, async (client) => Promise.all([
-    client.query(
-      `SELECT id, visit_number, specialty, status, opened_at, closed_at, queue_number
-         FROM visits WHERE patient_id = $1 ORDER BY opened_at DESC LIMIT 50`, [pid]),
-    client.query(
-      `SELECT id, visit_id, note_type, content, created_at, doctor_id
-         FROM emr_notes WHERE patient_id = $1 AND is_active = true ORDER BY created_at DESC LIMIT 40`, [pid]).catch(() => ({ rows: [] })),
-    client.query(
-      `SELECT id, visit_id, tests, status, critical, entered_at, verified_at
-         FROM lab_results WHERE patient_id = $1 ORDER BY entered_at DESC LIMIT 40`, [pid]).catch(() => ({ rows: [] })),
-    client.query(
-      `SELECT id, visit_id, modality, body_part, impression, status, reported_at
-         FROM radiology_reports WHERE patient_id = $1 ORDER BY reported_at DESC LIMIT 40`, [pid]).catch(() => ({ rows: [] })),
-    client.query(
-      `SELECT id, invoice_number, total, paid_amount, status, created_at, company_share, patient_share
-         FROM invoices WHERE patient_id = $1 AND branch_id = $2 ORDER BY created_at DESC LIMIT 40`, [pid, branch]).catch(() => ({ rows: [] })),
-    client.query(
-      `SELECT id, bed_id, admitted_at, discharged_at, status
-         FROM admissions WHERE patient_id = $1 ORDER BY admitted_at DESC LIMIT 20`, [pid]).catch(() => ({ rows: [] })),
-    client.query(
-      `SELECT id, file_name, content_type, description, created_at
-         FROM emr_attachments WHERE patient_id = $1 ORDER BY created_at DESC LIMIT 30`, [pid]).catch(() => ({ rows: [] }))
-  ]));
+  const [visits, notes, labs, rads, invoices, admissions, attachments, appts, sales, nursing, owed] =
+    await withUserContext(user, async (client) => Promise.all([
+      q(client, `SELECT id, visit_number, specialty, status, visit_type, opened_at, closed_at, queue_number
+                   FROM visits WHERE patient_id = $1 ORDER BY opened_at DESC LIMIT 60`, [pid]),
+      clinical ? q(client, `SELECT n.id, n.visit_id, n.chief_complaint, n.diagnosis, n.plan, n.specialty, n.created_at,
+                                   u.full_name AS doctor_name
+                              FROM emr_notes n LEFT JOIN users u ON u.id = n.doctor_id
+                             WHERE n.patient_id = $1 AND n.is_active = true ORDER BY n.created_at DESC LIMIT 60`, [pid]) : none,
+      clinical ? q(client, `SELECT id, visit_id, tests, status, critical, entered_at, verified_at
+                              FROM lab_results WHERE patient_id = $1 ORDER BY entered_at DESC LIMIT 60`, [pid]) : none,
+      clinical ? q(client, `SELECT id, visit_id, modality, body_part, impression, status, reported_at
+                              FROM radiology_reports WHERE patient_id = $1 ORDER BY reported_at DESC LIMIT 40`, [pid]) : none,
+      q(client, `SELECT id, invoice_number, total, paid_amount, status, created_at, company_share, patient_share, contract_id
+                   FROM invoices WHERE patient_id = $1 AND branch_id = $2 ORDER BY created_at DESC LIMIT 60`, [pid, branch]),
+      q(client, `SELECT a.id, a.ward, a.diagnosis, a.status, a.admitted_at, a.discharged_at, b.code AS bed_code, b.room_name
+                   FROM admissions a LEFT JOIN beds b ON b.id = a.bed_id
+                  WHERE a.patient_id = $1 ORDER BY a.admitted_at DESC LIMIT 20`, [pid]),
+      clinical ? q(client, `SELECT id, file_name, content_type, description, created_at
+                              FROM emr_attachments WHERE patient_id = $1 ORDER BY created_at DESC LIMIT 30`, [pid]) : none,
+      q(client, `SELECT a.id, a.specialty, a.scheduled_at, a.status, u.full_name AS doctor_name
+                   FROM appointments a LEFT JOIN users u ON u.id = a.doctor_id
+                  WHERE a.patient_id = $1 ORDER BY a.scheduled_at DESC LIMIT 40`, [pid]),
+      q(client, `SELECT s.id, s.invoice_number, s.total, s.status, s.created_at,
+                        COALESCE((SELECT json_agg(ii.name ORDER BY si.id) FROM pharmacy_sale_items si JOIN inventory_items ii ON ii.id = si.item_id WHERE si.sale_id = s.id), '[]') AS items
+                   FROM pharmacy_sales s WHERE s.patient_id = $1 ORDER BY s.created_at DESC LIMIT 40`, [pid]),
+      clinical ? q(client, `SELECT id, note, vitals, created_at FROM nursing_notes
+                             WHERE patient_id = $1 ORDER BY created_at DESC LIMIT 30`, [pid]) : none,
+      q(client, `SELECT COALESCE(SUM(GREATEST(COALESCE(patient_share, total) - COALESCE(paid_amount, 0), 0)), 0)::numeric AS due
+                   FROM invoices WHERE patient_id = $1 AND branch_id = $2 AND status IN ('sent', 'approved', 'partial', 'returned')`, [pid, branch])
+    ]));
 
   const events = [];
+  const push = (e) => { if (e.at) events.push(e); };
   for (const v of visits.rows) {
-    events.push({
-      type: 'visit', at: v.opened_at, id: v.id,
-      title: `زيارة ${v.visit_number || v.id}`,
-      detail: `${v.specialty || '—'} · ${v.status}${v.queue_number ? ' · طابور ' + v.queue_number : ''}`
-    });
+    push({ type: 'visit', at: v.opened_at, id: v.id, title: `زيارة ${v.specialty || ''}`.trim(),
+      detail: [v.visit_number, VISIT_STATUS[v.status] || v.status, v.queue_number ? `دور ${v.queue_number}` : null].filter(Boolean).join(' · ') });
   }
   for (const n of notes.rows) {
-    events.push({
-      type: 'note', at: n.created_at, id: n.id, visitId: n.visit_id,
-      title: `ملاحظة ${n.note_type || 'طبية'}`,
-      detail: String(n.content || '').slice(0, 180)
-    });
+    const dx = (n.diagnosis || []).filter(Boolean);
+    push({ type: 'note', at: n.created_at, id: n.id, visitId: n.visit_id,
+      title: dx.length ? `تشخيص: ${dx.slice(0, 2).join('، ')}` : `كشف ${n.specialty || ''}`.trim(),
+      detail: [n.chief_complaint, n.plan].filter(Boolean).join(' — ').slice(0, 220),
+      by: n.doctor_name || null });
   }
   for (const l of labs.rows) {
     const tests = Array.isArray(l.tests) ? l.tests : [];
-    const label = tests.map((x) => x.code || x.name || x).filter(Boolean).slice(0, 3).join(', ') || ('#' + l.id);
-    events.push({
-      type: 'lab', at: l.entered_at || l.verified_at, id: l.id,
-      title: `معمل: ${label}`,
-      detail: `${l.status || ''}${l.critical ? ' · حرج' : ''}`
-    });
+    const names = tests.map((x) => x?.name || x?.code || (typeof x === 'string' ? x : null)).filter(Boolean);
+    const abnormal = tests.filter((x) => x && x.flag && !['N', 'normal', ''].includes(String(x.flag))).length;
+    push({ type: 'lab', at: l.verified_at || l.entered_at, id: l.id, critical: !!l.critical,
+      title: `تحليل: ${names.slice(0, 3).join('، ') || '#' + l.id}${names.length > 3 ? ` +${names.length - 3}` : ''}`,
+      detail: [LAB_STATUS[l.status] || l.status, l.critical ? 'نتيجة حرجة' : null, abnormal ? `${abnormal} خارج المعدل` : null].filter(Boolean).join(' · ') });
   }
   for (const r of rads.rows) {
-    events.push({
-      type: 'radiology', at: r.reported_at, id: r.id,
-      title: `أشعة: ${r.modality || ''}${r.body_part ? ' — ' + r.body_part : ''}`,
-      detail: `${r.status || ''} ${r.impression ? '— ' + String(r.impression).slice(0, 120) : ''}`
-    });
+    push({ type: 'radiology', at: r.reported_at, id: r.id,
+      title: `أشعة ${r.modality || ''}${r.body_part ? ' — ' + r.body_part : ''}`.trim(),
+      detail: r.impression ? String(r.impression).slice(0, 200) : (r.status || '') });
   }
   for (const inv of invoices.rows) {
-    events.push({
-      type: 'invoice', at: inv.created_at, id: inv.id,
+    push({ type: 'invoice', at: inv.created_at, id: inv.id, amount: Number(inv.total),
       title: `فاتورة ${inv.invoice_number}`,
-      detail: `${inv.status} · ${inv.total} ج.م (مدفوع ${inv.paid_amount || 0})`
-    });
+      detail: [INVOICE_STATUS[inv.status] || inv.status, inv.contract_id ? 'تعاقد' : null].filter(Boolean).join(' · '),
+      status: inv.status });
   }
   for (const a of admissions.rows) {
-    events.push({
-      type: 'admission', at: a.admitted_at, id: a.id,
-      title: 'إقامة داخلية',
-      detail: a.discharged_at ? `خروج ${a.discharged_at}` : (a.status || 'نشطة')
-    });
+    push({ type: 'admission', at: a.admitted_at, id: a.id, title: `دخول ${a.ward || ''}`.trim(),
+      detail: [a.bed_code ? `سرير ${a.bed_code}` : null, clinical ? a.diagnosis : null, a.discharged_at ? 'خرج' : 'مقيم حالياً'].filter(Boolean).join(' · ') });
   }
   for (const f of attachments.rows) {
-    events.push({
-      type: 'attachment', at: f.created_at, id: f.id,
-      title: `مرفق: ${f.file_name}`,
-      detail: f.description || f.content_type || ''
-    });
+    push({ type: 'attachment', at: f.created_at, id: f.id, title: `مرفق: ${f.file_name}`, detail: f.description || '' });
   }
-  events.sort((a, b) => new Date(b.at) - new Date(a.at));
+  for (const a of appts.rows) {
+    push({ type: 'appointment', at: a.scheduled_at, id: a.id, title: `موعد ${a.specialty || ''}`.trim(),
+      detail: [a.doctor_name, APPT_STATUS[a.status] || a.status].filter(Boolean).join(' · ') });
+  }
+  for (const s of sales.rows) {
+    const items = Array.isArray(s.items) ? s.items : [];
+    push({ type: 'pharmacy', at: s.created_at, id: s.id, amount: Number(s.total),
+      title: `صيدلية ${s.invoice_number || ''}`.trim(),
+      detail: items.slice(0, 4).join('، ') + (items.length > 4 ? ` +${items.length - 4}` : '') + (s.status === 'voided' ? ' · ملغاة' : '') });
+  }
+  for (const n of nursing.rows) {
+    push({ type: 'nursing', at: n.created_at, id: n.id, title: 'ملاحظة تمريض', detail: String(n.note || '').slice(0, 200) });
+  }
+  const now = Date.now();
+  const past = events.filter((e) => new Date(e.at).getTime() <= now || e.type !== 'appointment');
+  past.sort((a, b) => new Date(b.at) - new Date(a.at));
+
+  const upcoming = appts.rows
+    .filter((a) => new Date(a.scheduled_at).getTime() > now && a.status === 'booked')
+    .sort((a, b) => new Date(a.scheduled_at) - new Date(b.scheduled_at))
+    .map((a) => ({ id: a.id, at: a.scheduled_at, specialty: a.specialty, doctor: a.doctor_name, status: a.status }));
+  const current = admissions.rows.find((a) => !a.discharged_at && a.status !== 'discharged');
+  const latestVitals = nursing.rows.find((n) => n.vitals && Object.keys(n.vitals).length);
+  const diagnoses = [];
+  for (const n of notes.rows) for (const d of n.diagnosis || []) if (d && !diagnoses.includes(d)) diagnoses.push(d);
+  const lastVisit = visits.rows[0] || null;
 
   return {
-    patient,
-    summary: {
-      visits: visits.rows.length,
-      notes: notes.rows.length,
-      labs: labs.rows.length,
-      radiology: rads.rows.length,
-      invoices: invoices.rows.length,
-      admissions: admissions.rows.length,
-      attachments: attachments.rows.length
+    patient: { ...patient, age: ageOf(patient.dateOfBirth) },
+    clinical,
+    header: {
+      outstanding: Number(owed.rows[0]?.due || 0),
+      lastVisitAt: lastVisit ? lastVisit.opened_at : null,
+      nextAppointment: upcoming[0] || null,
+      admission: current ? { id: current.id, ward: current.ward, bed: current.bed_code, room: current.room_name, since: current.admitted_at } : null,
+      criticalResults: labs.rows.filter((l) => l.critical).length,
+      diagnoses: diagnoses.slice(0, 8),
+      vitals: latestVitals ? { at: latestVitals.created_at, values: latestVitals.vitals } : null
     },
-    events: events.slice(0, 100),
+    summary: {
+      visits: visits.rows.length, notes: notes.rows.length, labs: labs.rows.length, radiology: rads.rows.length,
+      invoices: invoices.rows.length, admissions: admissions.rows.length, attachments: attachments.rows.length,
+      appointments: appts.rows.length, pharmacy: sales.rows.length
+    },
+    upcoming,
+    events: past.slice(0, 200),
     visits: visits.rows,
     invoices: invoices.rows,
     attachments: attachments.rows

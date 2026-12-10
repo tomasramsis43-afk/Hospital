@@ -24,6 +24,11 @@ function errorHandler(err, req, res, next) {
     return res.status(err.statusCode).json(err.toJSON(requestId));
   }
 
+  // The closed-period trigger (migration 0080) stops any journal path the service check missed.
+  if (err.code === 'P0001' && err.message === 'الفترة المحاسبية مقفلة') {
+    return res.status(409).json({ error: { code: ErrorCodes.CONFLICT, message: err.message, details: null, requestId } });
+  }
+
   const status = dbInputErrors[err.code];
   if (status) {
     logger.warn('Rejected by database', { dbCode: err.code, detail: err.message, requestId, path: req.path });

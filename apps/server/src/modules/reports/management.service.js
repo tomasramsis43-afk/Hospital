@@ -34,7 +34,7 @@ async function managementDashboard(period, user) {
               COALESCE(SUM(company_share) FILTER (WHERE ${PREV('created_at')} AND contract_id IS NOT NULL), 0) AS credit_prev,
               COUNT(*) FILTER (WHERE ${CUR('created_at')})::int AS invoices
          FROM invoices
-        WHERE branch_id = $1 AND status <> 'voided'
+        WHERE branch_id = $1 AND status NOT IN ('voided', 'draft')
           AND ${DAY('created_at')} >= ${TODAY} - (2 * $2::int - 1)`, p),
     pool.query(
       `SELECT COALESCE(SUM(CASE WHEN kind = 'payment' THEN amount ELSE -amount END) FILTER (WHERE ${CUR('created_at')}), 0) AS cash,
@@ -51,7 +51,7 @@ async function managementDashboard(period, user) {
          FROM invoice_items ii
          JOIN invoices i ON i.id = ii.invoice_id
          LEFT JOIN services s ON s.id = ii.service_id
-        WHERE i.branch_id = $1 AND i.status <> 'voided' AND ${CUR('i.created_at')}
+        WHERE i.branch_id = $1 AND i.status NOT IN ('voided', 'draft') AND ${CUR('i.created_at')}
         GROUP BY 1 ORDER BY 2 DESC`, p),
     pool.query(
       `SELECT e.id, e.full_name, e.department, COALESCE(s.category, 'other') AS category,
@@ -60,7 +60,7 @@ async function managementDashboard(period, user) {
          JOIN invoices i ON i.id = l.invoice_id
          JOIN employees e ON e.id = l.employee_id
          LEFT JOIN services s ON s.id = l.service_id
-        WHERE i.branch_id = $1 AND i.status <> 'voided' AND ${CUR('i.created_at')}
+        WHERE i.branch_id = $1 AND i.status NOT IN ('voided', 'draft') AND ${CUR('i.created_at')}
         GROUP BY e.id, e.full_name, e.department, 4`, p),
     pool.query(
       `SELECT doctor_employee_id AS id, COUNT(*)::int AS visits
@@ -86,7 +86,7 @@ async function managementDashboard(period, user) {
                    ON c.contract_id = i.contract_id AND c.branch_id = i.branch_id
                   AND c.period_year = EXTRACT(YEAR FROM i.created_at AT TIME ZONE 'Africa/Cairo')::int
                   AND c.period_month = EXTRACT(MONTH FROM i.created_at AT TIME ZONE 'Africa/Cairo')::int
-                WHERE i.branch_id = $1 AND i.status <> 'voided' AND i.contract_id IS NOT NULL
+                WHERE i.branch_id = $1 AND i.status NOT IN ('voided', 'draft') AND i.contract_id IS NOT NULL
                   AND i.company_share > 0 AND c.status IS DISTINCT FROM 'paid') t
         GROUP BY 1`, [branchId]),
     pool.query(
@@ -149,4 +149,107 @@ async function managementDashboard(period, user) {
   };
 }
 
-module.exports = { managementDashboard, PERIOD_DAYS };
+/**
+ * Group dashboard (لوحة المجموعة): the same period figures for every active branch side by side,
+ * plus group totals. Only a super admin sees across branches; everyone else is refused, because
+ * each branch's figures are otherwise private to that branch.
+ */
+async function groupDashboard(period, user) {
+  if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'لوحة المجموعة تحتاج قاعدة بيانات', 503);
+  if (!(user?.roles || []).includes('super_admin')) {
+    throw new AppError(ErrorCodes.FORBIDDEN, 'لوحة كل الفروع لمدير النظام فقط', 403);
+  }
+  const key = Object.prototype.hasOwnProperty.call(PERIOD_DAYS, period) ? period : 'day';
+  const days = PERIOD_DAYS[key];
+  const pool = getPool();
+  // Here the period length is $1 (no branch filter): reuse CUR/PREV with the placeholder moved.
+  const p = [days];
+  const cur = (col) => CUR(col).replace(/\$2/g, '$1');
+  const prev = (col) => PREV(col).replace(/\$2/g, '$1');
+  const since = (col) => `${DAY(col)} >= ${TODAY} - (2 * $1::int - 1)`;
+  const byBranch = (rows) => new Map(rows.map((r) => [Number(r.branch_id), r]));
+
+  const [branches, money, pay, patients, visits, beds, er, stock, shifts] = await Promise.all([
+    pool.query('SELECT id, code, name FROM branches WHERE is_active = true ORDER BY id'),
+    pool.query(
+      `SELECT branch_id,
+              COALESCE(SUM(total) FILTER (WHERE ${cur('created_at')}), 0) AS rev,
+              COALESCE(SUM(total) FILTER (WHERE ${prev('created_at')}), 0) AS rev_prev,
+              COUNT(*) FILTER (WHERE ${cur('created_at')})::int AS invoices
+         FROM invoices WHERE status NOT IN ('voided', 'draft') AND ${since('created_at')}
+        GROUP BY branch_id`, p),
+    pool.query(
+      `SELECT branch_id,
+              COALESCE(SUM(CASE WHEN kind = 'payment' THEN amount ELSE -amount END) FILTER (WHERE ${cur('created_at')}), 0) AS cash,
+              COALESCE(SUM(CASE WHEN kind = 'payment' THEN amount ELSE -amount END) FILTER (WHERE ${prev('created_at')}), 0) AS cash_prev
+         FROM payments WHERE ${since('created_at')}
+        GROUP BY branch_id`, p),
+    pool.query(
+      `SELECT branch_id, COUNT(*) FILTER (WHERE ${cur('created_at')})::int AS n,
+              COUNT(*) FILTER (WHERE ${prev('created_at')})::int AS n_prev
+         FROM patients WHERE ${since('created_at')}
+        GROUP BY branch_id`, p),
+    pool.query(
+      `SELECT branch_id, COUNT(*)::int AS n,
+              AVG(EXTRACT(EPOCH FROM (called_at - opened_at)) / 60)
+                FILTER (WHERE called_at IS NOT NULL AND called_at >= opened_at) AS wait_min
+         FROM visits WHERE ${cur('opened_at')}
+        GROUP BY branch_id`, p),
+    pool.query(
+      `SELECT branch_id, COUNT(*)::int AS total, COUNT(*) FILTER (WHERE status = 'occupied')::int AS occupied
+         FROM beds GROUP BY branch_id`),
+    pool.query(
+      `SELECT branch_id, COUNT(*)::int AS n FROM er_tickets
+        WHERE status IN ('waiting', 'triaged', 'in_treatment', 'active') GROUP BY branch_id`),
+    pool.query(
+      `SELECT branch_id, COUNT(*)::int AS n FROM inventory_items
+        WHERE is_active = true AND quantity <= min_stock GROUP BY branch_id`),
+    pool.query(
+      `SELECT branch_id, COUNT(*)::int AS n, COALESCE(SUM(-variance), 0) AS short FROM shifts
+        WHERE status = 'closed' AND variance < 0 AND closed_at >= NOW() - INTERVAL '48 hours' GROUP BY branch_id`)
+  ]);
+
+  const maps = {
+    money: byBranch(money.rows), pay: byBranch(pay.rows), patients: byBranch(patients.rows), visits: byBranch(visits.rows),
+    beds: byBranch(beds.rows), er: byBranch(er.rows), stock: byBranch(stock.rows), shifts: byBranch(shifts.rows)
+  };
+  const rows = branches.rows.map((b) => {
+    const id = Number(b.id);
+    const m = maps.money.get(id) || {};
+    const c = maps.pay.get(id) || {};
+    const pt = maps.patients.get(id) || {};
+    const v = maps.visits.get(id) || {};
+    const bd = maps.beds.get(id) || { total: 0, occupied: 0 };
+    const sh = maps.shifts.get(id) || { n: 0, short: 0 };
+    return {
+      id, code: b.code, name: b.name,
+      revenue: { value: num(m.rev), delta: delta(m.rev, m.rev_prev) },
+      cash: { value: num(c.cash), delta: delta(c.cash, c.cash_prev) },
+      invoices: m.invoices || 0,
+      newPatients: { value: pt.n || 0, delta: delta(pt.n, pt.n_prev) },
+      visits: v.n || 0,
+      avgWaitMin: v.wait_min == null ? null : Math.round(Number(v.wait_min)),
+      beds: { total: bd.total, occupied: bd.occupied, rate: bd.total ? Math.round((bd.occupied / bd.total) * 100) : null },
+      erOpen: (maps.er.get(id) || {}).n || 0,
+      lowStock: (maps.stock.get(id) || {}).n || 0,
+      cashShortage: { count: sh.n, amount: num(sh.short) }
+    };
+  });
+  const sum = (f) => num(rows.reduce((s, r) => s + Number(f(r) || 0), 0));
+  const bedTotal = sum((r) => r.beds.total);
+  const bedOcc = sum((r) => r.beds.occupied);
+  const totals = {
+    revenue: sum((r) => r.revenue.value),
+    cash: sum((r) => r.cash.value),
+    invoices: sum((r) => r.invoices),
+    newPatients: sum((r) => r.newPatients.value),
+    visits: sum((r) => r.visits),
+    beds: { total: bedTotal, occupied: bedOcc, rate: bedTotal ? Math.round((bedOcc / bedTotal) * 100) : null },
+    erOpen: sum((r) => r.erOpen),
+    lowStock: sum((r) => r.lowStock),
+    cashShortage: { count: sum((r) => r.cashShortage.count), amount: sum((r) => r.cashShortage.amount) }
+  };
+  return { period: key, days, currency: 'EGP', branches: rows, totals };
+}
+
+module.exports = { managementDashboard, groupDashboard, PERIOD_DAYS };

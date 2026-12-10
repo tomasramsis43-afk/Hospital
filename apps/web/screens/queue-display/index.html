@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>شاشة الانتظار</title>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../assets/css/tokens.css" />
+  <link rel="stylesheet" href="../../assets/css/forms.css" />
+  <link rel="stylesheet" href="../../assets/css/theme.css" />
+  <style>
+    html, body { margin: 0; min-block-size: 100dvh; }
+    body { background: var(--wallpaper); background-attachment: fixed; color: var(--color-text-primary); font-family: var(--font-ar); overflow: hidden; }
+    .board { display: grid; grid-template-rows: auto 1fr; gap: 2vh; block-size: 100dvh; box-sizing: border-box; padding: 3vh 3vw; }
+    .top { display: flex; align-items: center; justify-content: space-between; gap: 2vw; }
+    .top h1 { margin: 0; font-size: clamp(22px, 2.6vw, 44px); font-weight: 700; }
+    .clock { font-size: clamp(22px, 2.6vw, 44px); font-weight: 600; font-variant-numeric: tabular-nums; }
+    .top-tools { display: flex; gap: 8px; align-items: center; }
+    .main { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 2vw; min-block-size: 0; }
+    .glass { border-radius: 24px; padding: 3vh 2.4vw; min-block-size: 0; overflow: hidden;
+      background: var(--glass-fill, var(--color-surface)); border: 1px solid var(--glass-edge, var(--color-border));
+      box-shadow: var(--glass-shadow, var(--card-shadow)); }
+    @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+      .glass { -webkit-backdrop-filter: blur(28px) saturate(180%); backdrop-filter: blur(28px) saturate(180%); }
+    }
+    .now { display: grid; grid-template-rows: auto 1fr auto; text-align: center; }
+    .label { font-size: clamp(16px, 1.6vw, 28px); color: var(--color-text-secondary); font-weight: 600; margin: 0; }
+    .now-number { font-size: clamp(120px, 20vw, 360px); font-weight: 700; line-height: 1; color: var(--color-accent); font-variant-numeric: tabular-nums; align-self: center; }
+    .now-clinic { font-size: clamp(28px, 3.6vw, 64px); font-weight: 700; }
+    .now-name { font-size: clamp(20px, 2.2vw, 40px); color: var(--color-text-secondary); margin-block-start: 1vh; }
+    .now.flash .now-number { animation: flash 1.2s ease-in-out 3; }
+    @keyframes flash { 50% { opacity: .25; } }
+    .side { display: grid; grid-template-rows: auto auto 1fr; gap: 2vh; min-block-size: 0; }
+    .recent, .clinics { list-style: none; margin: 0; padding: 0; }
+    .recent li, .clinics li { display: flex; align-items: baseline; justify-content: space-between; gap: 1vw; padding: 1.4vh 0; border-block-end: 1px solid var(--color-border); }
+    .recent li:last-child, .clinics li:last-child { border-block-end: 0; }
+    .recent .n { font-size: clamp(28px, 3vw, 54px); font-weight: 700; font-variant-numeric: tabular-nums; min-inline-size: 3ch; }
+    .recent .c { flex: 1; text-align: start; }
+    .recent .c, .clinics .c { font-size: clamp(18px, 1.8vw, 32px); font-weight: 600; }
+    .recent .t, .clinics .w { font-size: clamp(14px, 1.3vw, 24px); color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
+    .empty { color: var(--color-text-secondary); font-size: clamp(18px, 1.8vw, 30px); text-align: center; align-self: center; }
+    .status { inline-size: 10px; block-size: 10px; border-radius: 50%; background: var(--color-text-muted); }
+    html[data-live="on"] .status { background: var(--color-success); }
+    .sound-gate { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(0, 0, 0, .45); z-index: 10; }
+    .sound-gate[hidden] { display: none; }
+    .sound-gate .glass { text-align: center; max-inline-size: 560px; }
+    .sound-gate p { font-size: 20px; margin: 0 0 20px; }
+    .picker { position: fixed; inset-block-start: 10vh; inset-inline-end: 3vw; z-index: 11; inline-size: min(420px, 90vw); max-block-size: 70vh; overflow: auto; }
+    .picker[hidden] { display: none; }
+    .picker label { display: flex; gap: 10px; align-items: center; padding: 8px 0; font-size: 16px; }
+    .picker .actions { display: flex; gap: 8px; margin-block-start: 12px; }
+    .btn-ghost svg { inline-size: 18px; block-size: 18px; }
+    @media (max-width: 900px) { body { overflow: auto; } .board { block-size: auto; } .main { grid-template-columns: minmax(0, 1fr); } }
+    @media (prefers-reduced-motion: reduce) { .now.flash .now-number { animation: none; } }
+  </style>
+</head>
+<body>
+  <div class="board">
+    <header class="top">
+      <h1 id="title">مواعيد الدخول للعيادات</h1>
+      <div class="top-tools">
+        <span class="status" id="liveDot" title="اتصال مباشر"></span>
+        <button class="btn btn-ghost" type="button" id="pickClinics" aria-label="اختيار العيادات"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg></button>
+        <button class="btn btn-ghost" type="button" id="fullscreen" aria-label="ملء الشاشة"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+        <span class="clock" id="clock"></span>
+      </div>
+    </header>
+    <main class="main">
+      <section class="glass now" id="now" aria-live="assertive">
+        <p class="label">الرقم الحالي</p>
+        <div class="now-number" id="nowNumber">—</div>
+        <div>
+          <div class="now-clinic" id="nowClinic"></div>
+          <div class="now-name" translate="no"><bdi id="nowName"></bdi></div>
+        </div>
+      </section>
+      <div class="side">
+        <section class="glass">
+          <p class="label">تم النداء مؤخراً</p>
+          <ul class="recent" id="recent"></ul>
+        </section>
+        <section class="glass">
+          <p class="label">في الانتظار</p>
+          <ul class="clinics" id="clinics"></ul>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <div class="sound-gate" id="soundGate">
+    <div class="glass">
+      <p>اضغط لتفعيل النداء الصوتي على هذه الشاشة</p>
+      <button class="btn btn-primary" type="button" id="enableSound">تفعيل الصوت</button>
+      <button class="btn" type="button" id="noSound">بدون صوت</button>
+    </div>
+  </div>
+
+  <form class="glass picker" id="picker" hidden>
+    <p class="label">العيادات المعروضة على هذه الشاشة</p>
+    <div id="pickList"></div>
+    <div class="actions">
+      <button class="btn btn-primary" type="submit">حفظ</button>
+      <button class="btn" type="button" id="pickAll">كل العيادات</button>
+      <button class="btn" type="button" id="pickClose">إغلاق</button>
+    </div>
+  </form>
+
+  <script src="../../assets/js/i18n.js"></script>
+  <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/offline.js"></script>
+  <script src="../../assets/js/live.js"></script>
+  <script src="../../assets/js/format.js"></script>
+  <script src="../../assets/js/theme.js"></script>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    initTheme();
+    if (!session.token) location.href = '../login/?next=' + encodeURIComponent(location.pathname + location.search);
+    const STORE = 'queueDisplay.clinics';
+    const params = new URLSearchParams(location.search);
+    let clinics = (params.get('clinics') || localStorage.getItem(STORE) || '').split(',').map((s) => s.trim()).filter(Boolean);
+    let soundOn = localStorage.getItem('queueDisplay.sound') === 'on';
+    let lastCall = null;
+    let known = [];
+
+    // Patient privacy on a public screen: first name and the first letter of the second.
+    const shortName = (full) => {
+      const parts = String(full || '').trim().split(/\s+/);
+      return parts.length > 1 ? `${parts[0]} ${parts[1][0]}.` : parts[0] || '';
+    };
+    const clinicLabel = (s) => i18n.lang === 'en' ? `${i18n.tx(s)} clinic` : `عيادة ${s}`;
+
+    function tick() { $('clock').textContent = fmt.time(new Date()); }
+    tick(); setInterval(tick, 15000);
+
+    function chime() {
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        [[880, 0], [660, 0.28]].forEach(([f, at]) => {
+          const o = ctx.createOscillator(); const g = ctx.createGain();
+          o.frequency.value = f; o.connect(g); g.connect(ctx.destination);
+          g.gain.setValueAtTime(0.0001, ctx.currentTime + at);
+          g.gain.exponentialRampToValueAtTime(0.3, ctx.currentTime + at + 0.02);
+          g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + at + 0.5);
+          o.start(ctx.currentTime + at); o.stop(ctx.currentTime + at + 0.55);
+        });
+        setTimeout(() => ctx.close(), 1500);
+      } catch (_) { /* no audio */ }
+    }
+    function announce(v) {
+      $('now').classList.remove('flash'); void $('now').offsetWidth; $('now').classList.add('flash');
+      if (!soundOn) return;
+      chime();
+      if (!('speechSynthesis' in window)) return;
+      const text = i18n.lang === 'en'
+        ? `Number ${v.queueNumber}, ${clinicLabel(v.specialty)}`
+        : `رقم ${v.queueNumber}، ${clinicLabel(v.specialty)}`;
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = i18n.lang === 'en' ? 'en-GB' : 'ar-EG';
+      const voice = speechSynthesis.getVoices().find((x) => x.lang.toLowerCase().startsWith(i18n.lang === 'en' ? 'en' : 'ar'));
+      if (voice) u.voice = voice;
+      u.rate = 0.9;
+      setTimeout(() => { speechSynthesis.speak(u); speechSynthesis.speak(Object.assign(new SpeechSynthesisUtterance(text), { lang: u.lang, voice: u.voice, rate: u.rate })); }, 900);
+    }
+
+    async function load() {
+      const all = await api('/visits/open?limit=200');
+      known = [...new Set(all.map((v) => v.specialty).filter(Boolean))].sort();
+      const mine = clinics.length ? all.filter((v) => clinics.includes(v.specialty)) : all;
+      const called = mine.filter((v) => v.calledAt && v.queueNumber != null).sort((a, b) => new Date(b.calledAt) - new Date(a.calledAt));
+      const current = called[0];
+      if (current) {
+        $('nowNumber').textContent = current.queueNumber;
+        $('nowClinic').textContent = clinicLabel(current.specialty);
+        $('nowName').textContent = shortName(current.patientName);
+      } else {
+        $('nowNumber').textContent = '—';
+        $('nowClinic').textContent = '';
+        $('nowName').textContent = '';
+      }
+      const key = current && `${current.id}:${current.calledAt}`;
+      if (key && lastCall !== null && key !== lastCall) announce(current);
+      lastCall = key || '';
+
+      $('recent').replaceChildren(...called.slice(1, 6).map((v) => {
+        const li = document.createElement('li');
+        li.innerHTML = html`<span class="n">${v.queueNumber}</span><span class="c">${clinicLabel(v.specialty)}</span><span class="t">${fmt.time(v.calledAt)}</span>`;
+        return li;
+      }));
+      if (!$('recent').children.length) $('recent').innerHTML = html`<li class="empty">${'لا يوجد'}</li>`;
+
+      const waiting = new Map();
+      for (const v of mine) if (v.queueStatus === 'waiting') waiting.set(v.specialty, (waiting.get(v.specialty) || 0) + 1);
+      $('clinics').replaceChildren(...[...waiting].sort((a, b) => b[1] - a[1]).map(([s, n]) => {
+        const li = document.createElement('li');
+        li.innerHTML = html`<span class="c">${clinicLabel(s)}</span><span class="w">${n}</span>`;
+        return li;
+      }));
+      if (!waiting.size) $('clinics').innerHTML = html`<li class="empty">${'لا يوجد'}</li>`;
+      $('title').textContent = clinics.length === 1 ? clinicLabel(clinics[0]) : 'مواعيد الدخول للعيادات';
+    }
+
+    function openPicker() {
+      $('pickList').replaceChildren(...known.map((s) => {
+        const l = document.createElement('label');
+        l.innerHTML = html`<input type="checkbox" value="${s}" ${raw(clinics.includes(s) ? 'checked' : '')} /> <span>${clinicLabel(s)}</span>`;
+        return l;
+      }));
+      if (!known.length) $('pickList').innerHTML = html`<p class="muted">${'لا توجد عيادات بها زيارات مفتوحة الآن'}</p>`;
+      $('picker').hidden = false;
+    }
+    $('pickClinics').addEventListener('click', openPicker);
+    $('pickClose').addEventListener('click', () => { $('picker').hidden = true; });
+    $('pickAll').addEventListener('click', () => { clinics = []; localStorage.removeItem(STORE); $('picker').hidden = true; load(); });
+    $('picker').addEventListener('submit', (e) => {
+      e.preventDefault();
+      clinics = [...$('pickList').querySelectorAll('input:checked')].map((i) => i.value);
+      if (clinics.length) localStorage.setItem(STORE, clinics.join(',')); else localStorage.removeItem(STORE);
+      $('picker').hidden = true; load();
+    });
+    $('fullscreen').addEventListener('click', () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}));
+    const gate = (on) => {
+      soundOn = on; localStorage.setItem('queueDisplay.sound', on ? 'on' : 'off'); $('soundGate').hidden = true;
+      if (on && 'speechSynthesis' in window) speechSynthesis.getVoices();
+    };
+    $('enableSound').addEventListener('click', () => gate(true));
+    $('noSound').addEventListener('click', () => gate(false));
+    // A browser blocks sound until someone touches the page once, so ask on every fresh start.
+    if (localStorage.getItem('queueDisplay.sound') === 'off') $('soundGate').hidden = true;
+
+    Promise.resolve(i18n.ready).catch(() => {}).then(load).catch((e) => { $('nowClinic').textContent = e.message; });
+    live.on('queue', () => load().catch(() => {}));
+    setInterval(() => load().catch(() => {}), 20000);
+  </script>
+</body>
+</html>

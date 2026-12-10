@@ -1,6 +1,6 @@
 /**
  * Search on every table and every long dropdown, on every screen: one box over each table that filters its rows,
- * a column filter row under the headings, and a search box before a select with many options.
+ * a column filter row under the headings, and a long select turns into a searchable combobox.
  * Matching ignores diacritics, hamza forms, teh marbuta, alef maqsura and Arabic-Indic digits.
  * Tables and selects added later (rendered by screen code) are picked up automatically.
  */
@@ -23,8 +23,26 @@
     .tt-count { color: var(--color-text-muted, #636366); font-size: .8rem; }
     tr.tt-filters th { padding: 2px 4px; background: transparent; position: static; }
     tr.tt-filters input { width: 100%; min-width: 64px; font-size: .8rem; padding: 4px 6px; box-sizing: border-box; }
-    .tt-select { display: block; width: 100%; margin-bottom: 4px; box-sizing: border-box; }
-    @media print { .tt-bar, tr.tt-filters, .tt-select { display: none !important; } }`;
+    .cbx { position: relative; display: inline-block; vertical-align: middle; min-inline-size: 180px; }
+    .cbx.cbx-block { display: block; inline-size: 100%; min-inline-size: 0; }
+    .cbx[hidden] { display: none; }
+    .cbx > input { inline-size: 100%; box-sizing: border-box; padding-inline-end: 32px; cursor: pointer; text-overflow: ellipsis; }
+    .cbx > input:focus { cursor: text; }
+    .cbx-icon { position: absolute; inset-inline-end: 10px; inset-block-start: 50%; transform: translateY(-50%); display: flex; color: var(--color-text-secondary); pointer-events: none; }
+    .cbx-list { position: absolute; z-index: 60; inset-inline: 0; inset-block-start: calc(100% + 4px); min-inline-size: 220px;
+      max-block-size: 300px; overflow: auto; overscroll-behavior: contain; padding: 4px; box-sizing: border-box;
+      background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 10px;
+      box-shadow: 0 12px 32px rgba(10, 30, 60, .18); }
+    .cbx-list[hidden] { display: none; }
+    .cbx-option { padding: 7px 10px; border-radius: 6px; cursor: pointer; font-size: 14px; line-height: 1.45; color: var(--color-text-primary); }
+    .cbx-option.is-current { font-weight: 600; }
+    .cbx-option[aria-selected="true"] { background: var(--color-accent); color: var(--color-on-accent, #fff); }
+    .cbx-option[aria-disabled="true"] { color: var(--color-text-muted); cursor: not-allowed; }
+    .cbx-group { padding: 8px 10px 4px; font-size: 12px; font-weight: 600; color: var(--color-text-muted); }
+    .cbx-empty { padding: 8px 10px; color: var(--color-text-muted); font-size: 14px; }
+    .cbx-native { position: absolute !important; inline-size: 1px !important; block-size: 1px !important; padding: 0 !important; margin: -1px !important;
+      overflow: hidden !important; clip: rect(0 0 0 0) !important; border: 0 !important; opacity: 0; pointer-events: none; }
+    @media print { .tt-bar, tr.tt-filters, .cbx-list, .cbx-icon { display: none !important; } }`;
   document.head.append(style);
 
   const enhanceTable = (table) => {
@@ -94,24 +112,147 @@
       .observe(body, { childList: true });
   };
 
+  // A long dropdown becomes one searchable combobox. The native select stays in the form (visually hidden) as the
+  // source of truth, so screen code that reads or sets select.value, refills its options or listens for change keeps working.
+  let cbxSeq = 0;
+  const chevron = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
   const enhanceSelect = (select) => {
-    if (select.dataset.tt || select.multiple || select.size > 1 || select.hasAttribute('data-no-search')) return;
+    if (select.dataset.tt || select.multiple || select.size > 1 || select.hasAttribute('data-no-search') || select.closest('[data-no-search]')) return;
     if (select.options.length < 8) return;
     select.dataset.tt = '1';
-    const box = Object.assign(document.createElement('input'), { type: 'search', className: 'tt-select noprint', placeholder: label.select, autocomplete: 'off' });
-    box.setAttribute('aria-label', label.select);
-    select.before(box);
-    box.addEventListener('input', () => {
-      const q = norm(box.value);
-      let first = null;
-      for (const o of select.options) {
-        const hit = !q || o.value === '' || norm(o.textContent).includes(q);
-        o.hidden = !hit;
-        o.disabled = !hit;
-        if (hit && q && !first && o.value !== '') first = o;
+    const n = ++cbxSeq;
+    const wrap = document.createElement('div');
+    wrap.className = 'cbx' + (select.closest('.field') ? ' cbx-block' : '');
+    if (!select.closest('.field') && select.offsetWidth) wrap.style.minInlineSize = select.offsetWidth + 'px';
+    const input = Object.assign(document.createElement('input'), { type: 'text', autocomplete: 'off', spellcheck: false });
+    input.setAttribute('role', 'combobox');
+    input.setAttribute('aria-autocomplete', 'list');
+    input.setAttribute('aria-expanded', 'false');
+    const list = document.createElement('div');
+    list.className = 'cbx-list';
+    list.id = `cbx-list-${n}`;
+    list.setAttribute('role', 'listbox');
+    list.hidden = true;
+    input.setAttribute('aria-controls', list.id);
+    const icon = document.createElement('span');
+    icon.className = 'cbx-icon';
+    icon.innerHTML = chevron;
+    wrap.append(input, icon, list);
+    select.before(wrap);
+    select.classList.add('cbx-native');
+    select.tabIndex = -1;
+    select.setAttribute('aria-hidden', 'true');
+    if (select.id) {
+      input.id = `${select.id}__cbx`;
+      document.querySelectorAll(`label[for="${CSS.escape(select.id)}"]`).forEach((l) => { l.htmlFor = input.id; });
+    }
+    input.style.fontWeight = getComputedStyle(select).fontWeight;
+    const aria = select.getAttribute('aria-label');
+    if (aria) input.setAttribute('aria-label', aria);
+
+    let items = [];
+    let active = -1;
+    let typed = false;
+    const selectable = () => [...select.options].filter((o) => !o.hidden);
+    const sync = () => {
+      const o = select.selectedOptions[0];
+      input.value = o ? o.textContent.trim() : '';
+      input.disabled = select.disabled;
+      wrap.hidden = select.hidden || select.style.display === 'none';
+      typed = false;
+    };
+    const setActive = (i) => {
+      items.forEach((el, k) => el.setAttribute('aria-selected', String(k === i)));
+      active = i;
+      if (i >= 0 && items[i]) { input.setAttribute('aria-activedescendant', items[i].id); items[i].scrollIntoView({ block: 'nearest' }); }
+      else input.removeAttribute('aria-activedescendant');
+    };
+    const render = () => {
+      const q = typed ? norm(input.value) : '';
+      list.replaceChildren();
+      items = [];
+      let group = null;
+      for (const o of selectable()) {
+        if (q && (o.value === '' || !norm(o.textContent).includes(q))) continue;
+        const g = o.parentElement.tagName === 'OPTGROUP' ? o.parentElement : null;
+        if (g && g !== group) list.append(Object.assign(document.createElement('div'), { className: 'cbx-group', textContent: g.label }));
+        group = g;
+        const el = document.createElement('div');
+        el.className = 'cbx-option';
+        el.id = `cbx-${n}-${items.length}`;
+        el.setAttribute('role', 'option');
+        el.textContent = o.textContent.trim();
+        if (o.disabled) el.setAttribute('aria-disabled', 'true');
+        if (o.selected && o.value !== '') el.classList.add('is-current');
+        el._option = o;
+        el.addEventListener('mousedown', (e) => { e.preventDefault(); if (!o.disabled) choose(o); });
+        list.append(el);
+        items.push(el);
       }
-      if (first && select.selectedOptions[0]?.disabled) { select.value = first.value; select.dispatchEvent(new Event('change', { bubbles: true })); }
+      if (!items.length) list.append(Object.assign(document.createElement('div'), { className: 'cbx-empty', textContent: label.none }));
+      const cur = items.findIndex((el) => el.classList.contains('is-current'));
+      setActive(q ? items.findIndex((el) => !el._option.disabled) : cur);
+    };
+    const open = () => {
+      if (input.disabled) return;
+      render();
+      list.hidden = false;
+      input.setAttribute('aria-expanded', 'true');
+    };
+    const close = () => {
+      list.hidden = true;
+      input.setAttribute('aria-expanded', 'false');
+      input.removeAttribute('aria-activedescendant');
+    };
+    const choose = (o) => {
+      const changed = select.value !== o.value;
+      setValue.call(select, o.value);
+      close();
+      sync();
+      if (changed) {
+        select.dispatchEvent(new Event('input', { bubbles: true }));
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    };
+    const move = (step) => {
+      if (list.hidden) { open(); return; }
+      let i = active;
+      for (let k = 0; k < items.length; k++) {
+        i = (i + step + items.length) % items.length;
+        if (!items[i]._option.disabled) break;
+      }
+      setActive(i);
+    };
+
+    input.addEventListener('focus', () => input.select());
+    input.addEventListener('click', () => (list.hidden ? open() : close()));
+    input.addEventListener('input', () => { typed = true; open(); });
+    input.addEventListener('blur', () => { close(); sync(); });
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown') { e.preventDefault(); move(1); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); move(-1); }
+      else if (e.key === 'Enter' && !list.hidden) {
+        e.preventDefault();
+        if (items[active] && !items[active]._option.disabled) choose(items[active]._option); else close();
+      }
+      else if (e.key === 'Escape' && !list.hidden) { e.preventDefault(); e.stopPropagation(); close(); sync(); }
+      else if (e.key === 'Tab' && !list.hidden && typed && items[active]) choose(items[active]._option);
     });
+
+    // Keep the control in step with the select whatever the screen does to it.
+    const proto = HTMLSelectElement.prototype;
+    const valueDesc = Object.getOwnPropertyDescriptor(proto, 'value');
+    const indexDesc = Object.getOwnPropertyDescriptor(proto, 'selectedIndex');
+    const setValue = valueDesc.set;
+    Object.defineProperty(select, 'value', { configurable: true, get() { return valueDesc.get.call(this); }, set(v) { valueDesc.set.call(this, v); sync(); } });
+    Object.defineProperty(select, 'selectedIndex', { configurable: true, get() { return indexDesc.get.call(this); }, set(v) { indexDesc.set.call(this, v); sync(); } });
+    select.focus = () => input.focus();
+    select.addEventListener('change', sync);
+    select.addEventListener('invalid', () => input.focus());
+    select.form?.addEventListener('reset', () => setTimeout(sync));
+    new MutationObserver(() => { sync(); if (!list.hidden) render(); })
+      .observe(select, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['disabled', 'hidden', 'style', 'selected'] });
+    sync();
   };
 
   const scan = (root) => {

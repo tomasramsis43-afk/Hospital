@@ -6,22 +6,33 @@
   <meta name="robots" content="noindex, nofollow" />
   <meta name="referrer" content="no-referrer" />
   <title>التحقق من نتيجة المعمل</title>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script>document.documentElement.dataset.theme = localStorage.getItem('theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');</script>
+  <link rel="stylesheet" href="../../assets/css/tokens.css" />
+  <link rel="stylesheet" href="../../assets/css/dashboard.css" />
+  <link rel="stylesheet" href="../../assets/css/forms.css" />
+  <link rel="stylesheet" href="../../assets/css/theme.css" />
   <style>
-    body { font-family: 'Cairo', Tahoma, sans-serif; background: #f4f7fb; color: #1a1a1a; margin: 0; padding: 16px; }
-    .card { max-width: 720px; margin: 0 auto; background: #fff; border: 1px solid #dde3ec; border-radius: 14px; padding: 20px; }
-    h1 { font-size: 1.2rem; margin: 0 0 4px; color: #0A63D1; }
-    .muted { color: #666; font-size: 0.85rem; }
-    .ok { display: inline-block; background: #e6f6ec; color: #17803d; border-radius: 999px; padding: 2px 12px; font-weight: 700; font-size: 0.85rem; }
-    .err { color: #b42318; font-weight: 700; }
-    table { width: 100%; border-collapse: collapse; margin-top: 14px; font-size: 0.9rem; }
-    th, td { text-align: right; padding: 8px 6px; border-bottom: 1px solid #e5e9f0; }
-    th { background: #E6F0FD; color: #0A63D1; }
-    .critical { color: #b42318; font-weight: 800; }
-    .wide { overflow-x: auto; }
+    .login-page .panel.verify { max-width: 720px; width: 100%; }
+    .verify-top { display: flex; justify-content: flex-end; margin-bottom: var(--space-2); }
+    .verify h1 { font-size: 1.25rem; margin: 0 0 var(--space-2); }
+    .verify .ok { display: inline-block; background: var(--color-success-soft); color: var(--color-success); border-radius: var(--radius-pill); padding: 2px 12px; font-weight: 700; font-size: .85rem; }
+    .verify .err { color: var(--color-danger); font-weight: 700; }
+    .verify .muted { color: var(--color-text-muted); font-size: .88rem; }
+    .verify table { width: 100%; border-collapse: collapse; margin-top: var(--space-3); font-size: .9rem; font-variant-numeric: tabular-nums; }
+    .verify th, .verify td { text-align: start; padding: 8px 6px; border-bottom: 1px solid var(--color-border); }
+    .verify th { color: var(--color-text-muted); font-size: .78rem; font-weight: 600; }
+    .verify .critical { color: var(--color-danger); font-weight: 700; }
+    .verify .wide { overflow-x: auto; }
   </style>
 </head>
-<body>
-  <div class="card" id="card"><div class="muted">جارٍ التحقق…</div></div>
+<body class="login-page">
+  <main class="panel verify">
+    <div class="verify-top"><button class="btn btn-ghost" type="button" id="langBtn"></button></div>
+    <div id="card" role="status"><div class="muted">جارٍ التحقق…</div></div>
+  </main>
+  <script src="../../assets/js/i18n.js"></script>
+  <script>i18n.initToggle(document.getElementById('langBtn'));</script>
   <script>
     (function () {
       var card = document.getElementById('card');

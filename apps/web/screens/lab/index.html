@@ -4,16 +4,16 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>المعمل | Laboratory</title>
-  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="../../assets/css/tokens.css" />
   <link rel="stylesheet" href="../../assets/css/dashboard.css" />
   <link rel="stylesheet" href="../../assets/css/forms.css" />
   <style>
-    .lab-grid { display: grid; grid-template-columns: 350px 1fr; gap: var(--space-5); align-items: start; }
+    .lab-grid { --ld-list: 350px; gap: var(--space-5); }
     .panel { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--card-radius); box-shadow: var(--card-shadow); padding: var(--space-5); margin-bottom: var(--space-4); }
     .panel-title { font-size: 1rem; font-weight: 700; margin-bottom: var(--space-3); padding-bottom: var(--space-3); border-bottom: 1px solid var(--color-border); display: flex; justify-content: space-between; align-items: center; gap: 8px; }
     .order-row { padding: 10px 8px; border-bottom: 1px solid var(--color-border); cursor: pointer; border-radius: 8px; }
-    .order-row:hover, .order-row.active { background: var(--color-bg); }
+    .order-row:not(.active):hover { background: var(--color-surface-soft); }
     .order-row .name { font-weight: 700; }
     .order-row .meta { color: var(--color-text-muted); font-size: 0.8rem; }
     .field { margin-bottom: 10px; }
@@ -27,7 +27,7 @@
     .test-row input, .test-row select { padding: 7px 8px; border: 1px solid var(--color-border); border-radius: 8px; font: inherit; background: var(--color-bg); color: var(--color-text-primary); width: 100%; }
     .test-row label { display: block; font-size: 0.7rem; color: var(--color-text-muted); margin-bottom: 2px; }
     table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
-    th, td { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--color-border); }
+    th, td { text-align:start; padding: 6px 8px; border-bottom: 1px solid var(--color-border); }
     .critical { color: var(--color-danger); font-weight: 800; }
     .badge { font-size: 0.72rem; padding: 2px 9px; border-radius: 20px; font-weight: 700; }
     .badge-paid { background: var(--color-accent-soft); color: var(--color-accent); }
@@ -36,13 +36,13 @@
     .badge-final { background: var(--color-accent-soft); color: var(--color-accent); }
     .badge-verified { background: var(--color-success-soft); color: var(--color-success); }
     .mini { padding: 4px 10px; font-size: 0.78rem; border-radius: 8px; border: 1px solid var(--color-border); background: var(--color-surface); cursor: pointer; }
-    .crit-box { background: var(--color-danger-soft, #fdecec); border: 1px solid var(--color-danger); border-radius: var(--card-radius); padding: var(--space-3) var(--space-4); margin-bottom: var(--space-4); }
+    .crit-box { background: var(--color-danger-soft); border: 1px solid var(--color-danger); border-radius: var(--card-radius); padding: var(--space-3) var(--space-4); margin-bottom: var(--space-4); }
     .crit-box .crit-title { color: var(--color-danger); font-weight: 800; margin-bottom: 6px; }
     .crit-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 4px 0; font-size: 0.85rem; }
     .hist-filters { display: grid; grid-template-columns: 1.4fr 1fr 1fr 1fr auto; gap: 6px; margin-bottom: 10px; }
     .hist-filters input { padding: 7px 8px; border: 1px solid var(--color-border); border-radius: 8px; font: inherit; background: var(--color-bg); color: var(--color-text-primary); width: 100%; }
     .hist-row { padding: 8px 0; border-bottom: 1px solid var(--color-border); font-size: 0.85rem; }
-    .badge-rejected { background: var(--color-danger-soft, #fdecec); color: var(--color-danger); }
+    .badge-rejected { background: var(--color-danger-soft); color: var(--color-danger); }
     .badge-corrected { background: var(--color-bg); color: var(--color-text-muted); }
     .test-row.flag-low input:nth-of-type(1), .test-row.flag-high input:nth-of-type(1) { color: var(--color-warning); }
     .test-row.flag-low > div:nth-child(2) input, .test-row.flag-high > div:nth-child(2) input { border-color: var(--color-warning); color: var(--color-warning); font-weight: 700; }
@@ -62,7 +62,7 @@
     .trend-chart .dot { fill: var(--color-accent); }
     .trend-chart .dot.out { fill: var(--color-danger); }
     @media (max-width: 900px) { .hist-filters { grid-template-columns: 1fr 1fr; } }
-    @media (max-width: 900px) { .lab-grid { grid-template-columns: 1fr; } .test-row { grid-template-columns: 1fr 1fr; } }
+    @media (max-width: 900px) { .test-row { grid-template-columns: 1fr 1fr; } }
   </style>
   <link rel="stylesheet" href="../../assets/css/theme.css" />
   <link rel="stylesheet" href="../../assets/css/shell.css" />
@@ -77,7 +77,7 @@
           <button class="btn" id="catalogNew" type="button">دليل التحاليل</button>
           <button class="btn" id="panelNew" type="button">الباقات</button>
         </div>
-        <div class="lab-grid">
+        <div class="ld lab-grid">
           <div>
             <section class="panel">
               <div class="panel-title"><span>طلبات المعمل</span><button class="mini" id="refresh" type="button">تحديث</button></div>
@@ -155,7 +155,10 @@
   </div>
 
   <script src="../../assets/js/i18n.js"></script>
+  <script src="../../assets/js/ui.js"></script>
   <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/offline.js"></script>
+  <script src="../../assets/js/live.js"></script>
   <script src="../../assets/js/print.js"></script>
   <script src="../../assets/js/edit-dialog.js"></script>
   <script src="../../assets/js/code128.js"></script>
@@ -366,7 +369,7 @@
     function renderOrders() {
       const box = $('orderList');
       box.replaceChildren(...(orders.length ? orders.map((o) => {
-        const row = el('div', 'order-row');
+        const row = el('div', 'order-row ld-row stack');
         if (selected?.id === o.id) row.classList.add('active');
         row.append(el('div', 'name', `${o.patientName || ''} · ${o.mrn || ''}`));
         const names = (o.items || []).map((i) => i.name).filter(Boolean).join('، ');
@@ -376,6 +379,7 @@
         row.addEventListener('click', () => run(null, () => selectOrder(o)));
         return row;
       }) : [el('div', 'muted', 'لا توجد طلبات مدفوعة — بعد تحصيل فاتورة تحاليل من الخزنة تظهر هنا بانتظار المعمل')]));
+      ui.listNav(box);
     }
 
     function renderSamples() {
@@ -690,6 +694,8 @@
     }
 
     $('refresh').addEventListener('click', (e) => run(e.currentTarget, load));
+    // Live: re-read when another desk changes something this screen shows.
+    live.on(['lab', 'billing', 'orders'], () => Promise.resolve().then(() => { refreshOrders().catch(() => {}); loadAwaiting(); loadCritical(); }).catch(() => {}));
     $('addTest').addEventListener('click', () => addTestRow());
     $('catalogPick').addEventListener('change', addFromCatalog);
     $('catalogNew').addEventListener('click', defineTest);
@@ -712,7 +718,7 @@
         head.append(el('strong', null, `${r.patientName} · ${r.mrn || ''}`),
           el('span', `badge badge-${r.status}`, r.status === 'verified' ? 'معتمدة' : 'نهائية'));
         head.lastChild.style.marginInlineStart = '8px';
-        if (r.critical) head.append(el('span', 'critical', ' ⚠ حرجة'));
+        if (r.critical) head.append(el('span', 'critical', ' حرجة'));
         const who = [`الباركود: ${r.barcode || '—'}`, r.receivedBy && `استلم: ${r.receivedBy}`, r.enteredBy && `أدخل: ${r.enteredBy}`, r.verifiedBy && `اعتمد: ${r.verifiedBy}`]
           .filter(Boolean).join(' · ');
         row.append(head, el('div', 'muted', `${new Date(r.enteredAt).toLocaleString('ar-EG-u-nu-latn')} · نسخة ${r.version}`), el('div', 'muted', who));

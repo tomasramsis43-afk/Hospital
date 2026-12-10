@@ -3,6 +3,7 @@
  * and ages unpaid insurance shares. Requires a migrated DATABASE_URL (skips on the mock DB).
  */
 const test = require('node:test');
+const { freeTreasury } = require('./helpers/drawers');
 const assert = require('node:assert');
 const crypto = require('crypto');
 
@@ -12,7 +13,7 @@ const { createApp } = require('../src/app');
 
 const password = 'Mgmt-dash-1234';
 const sfx = Date.now().toString(36);
-const names = { reception: `md_recp_${sfx}`, cashier: `md_cash_${sfx}`, accountant: `md_acct_${sfx}` };
+const names = { reception: `md_recp_${sfx}`, cashier: `md_cash_${sfx}`, accountant: `md_acct_${sfx}`, admin: `md_admin_${sfx}` };
 let server, base, pool, doctorId, serviceId, contractId;
 const tokens = {};
 
@@ -34,6 +35,7 @@ test.before(async () => {
   await auth.createUser({ username: names.reception, password, fullName: 'MD Reception', roles: ['reception'] });
   await auth.createUser({ username: names.cashier, password, fullName: 'MD Cashier', roles: ['cashier'] });
   await auth.createUser({ username: names.accountant, password, fullName: 'MD Accountant', roles: ['accountant'] });
+  await auth.createUser({ username: names.admin, password, fullName: 'MD Admin', roles: ['super_admin'] });
   server = createApp().listen(0);
   base = `http://127.0.0.1:${server.address().port}`;
   for (const [k, u] of Object.entries(names)) {
@@ -84,6 +86,7 @@ test('management dashboard: revenue, collection, department, doctor and aging', 
   const inv = await call('/api/invoices', { token: tokens.reception,
     body: { patientId, specialty: 'باطنة', doctorEmployeeId: doctorId, items: [{ serviceId, quantity: 1 }] } });
   assert.equal(inv.status, 201, JSON.stringify(inv.body));
+  await freeTreasury();
   assert.equal((await call('/api/shifts/open', { body: { openingBalance: 0, varianceReason: 'فرق اختبار' }, token: tokens.cashier })).status, 201);
   assert.equal((await call(`/api/invoices/${inv.body.id}/approve`, { body: {}, token: tokens.cashier })).status, 200);
   assert.equal((await call(`/api/invoices/${inv.body.id}/pay`, { token: tokens.cashier,
@@ -133,4 +136,26 @@ test('management dashboard: waiting time and bed occupancy', async (t) => {
   assert.ok(row, 'specialty appears in the waiting list');
   assert.equal(row.avgMinutes, 30);
   assert.ok(s.beds.percent >= 0 && s.beds.percent <= 100);
+});
+
+test('group dashboard: every branch side by side, only for the system admin', async (t) => {
+  if (isDatabaseMock() || !base) return t.skip('requires real DATABASE_URL');
+  assert.equal((await call('/api/reports/group', { token: tokens.reception })).status, 403);
+  // An accountant reads their own branch's dashboard, not the other branches'.
+  assert.equal((await call('/api/reports/group', { token: tokens.accountant })).status, 403);
+  const r = await call('/api/reports/group?period=month', { token: tokens.admin });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.period, 'month');
+  const main = r.body.branches.find((b) => b.id === 1);
+  assert.ok(main, 'the main branch is listed');
+  // The main branch's row matches its own management dashboard for the same period.
+  const own = await snapshot('month');
+  assert.equal(main.revenue.value, own.kpis.revenue.value);
+  assert.equal(main.cash.value, own.kpis.cash.value);
+  assert.equal(main.newPatients.value, own.kpis.newPatients.value);
+  // Totals are the sum of the branch rows.
+  const sum = (f) => Math.round(r.body.branches.reduce((s, b) => s + f(b), 0) * 100) / 100;
+  assert.equal(r.body.totals.revenue, sum((b) => b.revenue.value));
+  assert.equal(r.body.totals.visits, sum((b) => b.visits));
+  assert.equal(r.body.totals.beds.total, sum((b) => b.beds.total));
 });

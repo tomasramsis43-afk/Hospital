@@ -1,0 +1,8 @@
+/** Display formatting shared by the screens; the legacy screens use the same locales and output. */
+const NUM = 'ar-EG-u-nu-latn';
+export const money = (v: unknown): string =>
+  `${Number(v || 0).toLocaleString(NUM, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ج.م`;
+export const num = (v: unknown, digits = 0): string => Number(v || 0).toLocaleString(NUM, { maximumFractionDigits: digits });
+export const dateTime = (v: unknown): string => (v ? new Date(String(v)).toLocaleString(NUM, { timeZone: 'Africa/Cairo', dateStyle: 'short', timeStyle: 'short' }) : '—');
+export const date = (v: unknown): string => (v ? String(v).slice(0, 10) : '—');
+export const time = (v: unknown): string => (v ? new Date(String(v)).toLocaleTimeString(NUM, { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit' }) : '—');

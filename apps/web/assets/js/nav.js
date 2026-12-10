@@ -16,26 +16,28 @@
 
   // path, ar, en, allowed roles (empty = admin only via isAdmin checks above)
   const allScreens = [
+    ['home', 'مساحة عملي', 'My workspace', '*'],
     ['reception', 'الاستقبال', 'Reception', ['reception', 'reception_supervisor', 'general_manager']],
     ['patient-file', 'ملف المريض', 'Patient file', ['reception', 'reception_supervisor', 'doctor', 'nurse', 'medical_director', 'general_manager']],
     ['clinic-schedules', 'جداول العيادات', 'Clinic schedules', ['reception_supervisor', 'medical_director', 'general_manager']],
     ['dashboard', 'لوحة القيادة', 'Dashboard', ['general_manager', 'medical_director', 'financial_director', 'accountant', 'it_admin']],
     ['cashier', 'الخزينة', 'Cashier', ['cashier', 'cashier_supervisor', 'financial_director', 'accountant']],
     ['waiting-receipt', 'إيصال الانتظار', 'Waiting receipt', ['cashier', 'cashier_supervisor', 'reception', 'reception_supervisor']],
+    ['queue-display', 'شاشة الانتظار', 'Waiting room display', ['reception', 'reception_supervisor', 'nurse', 'general_manager']],
     ['doctor', 'العيادات', 'Clinics', ['doctor', 'medical_director', 'nurse']],
     ['lab', 'المعمل', 'Laboratory', ['lab_tech', 'medical_director', 'doctor']],
     ['radiology', 'الأشعة', 'Radiology', ['radiology_tech', 'medical_director', 'doctor']],
     ['er', 'الطوارئ', 'Emergency', ['doctor', 'nurse', 'reception', 'reception_supervisor', 'medical_director', 'er_physician']],
     ['ward', 'الداخلي', 'Inpatient', ['nurse', 'doctor', 'medical_director', 'ward_clerk']],
     ['or', 'العمليات', 'Operating Rooms', ['doctor', 'medical_director', 'nurse', 'or_nurse']],
-    ['inventory', 'المخازن', 'Inventory', ['pharmacist', 'store_keeper', 'inventory_manager', 'general_manager']],
-    ['suppliers', 'الموردون والمشتريات', 'Suppliers & Procurement', ['pharmacist', 'storekeeper', 'store_keeper', 'inventory_manager', 'accountant', 'financial_director', 'general_manager']],
-    ['supplier-reports', 'تقارير الموردين', 'Supplier reports', ['storekeeper', 'store_keeper', 'inventory_manager', 'accountant', 'financial_director', 'general_manager']],
+    ['inventory', 'المخازن', 'Inventory', ['pharmacist', 'storekeeper', 'general_manager']],
+    ['suppliers', 'الموردون والمشتريات', 'Suppliers & Procurement', ['pharmacist', 'storekeeper', 'accountant', 'financial_director', 'general_manager']],
+    ['supplier-reports', 'تقارير الموردين', 'Supplier reports', ['storekeeper', 'accountant', 'financial_director', 'general_manager']],
     ['pharmacy', 'الصيدلية', 'Pharmacy', ['pharmacist', 'pharmacy_manager']],
     ['equipment', 'صيانة الأجهزة', 'Equipment', ['biomedical', 'it_admin', 'general_manager']],
     ['contracts', 'التعاقدات', 'Contracts', ['financial_director', 'accountant', 'contracts_officer', 'general_manager']],
     ['blood-bank', 'بنك الدم', 'Blood Bank', ['lab_tech', 'blood_bank', 'medical_director', 'nurse']],
-    ['quality', 'الجودة', 'Quality', ['quality_officer', 'medical_director', 'general_manager']],
+    ['quality', 'الجودة', 'Quality', ['quality', 'medical_director', 'general_manager']],
     ['hr', 'الموارد البشرية', 'HR', ['general_manager', 'it_admin']],
     ['organization', 'الهيكل والتكليفات', 'Organization & assignments', ['general_manager', 'it_admin', 'medical_director', 'reception_supervisor']],
     ['approvals', 'الاعتمادات', 'Approvals', ['general_manager', 'medical_director', 'financial_director', 'accountant', 'internal_auditor']],
@@ -43,14 +45,14 @@
     ['doctor-statement', 'كشف حساب الطبيب', 'Doctor statement', ['accountant', 'financial_director']],
     ['cash-statement', 'كشف حساب الخزنة', 'Cash statement', ['cashier', 'cashier_supervisor', 'accountant', 'financial_director', 'general_manager']],
     ['management', 'لوحة الإدارة', 'Management', ['general_manager', 'medical_director', 'financial_director', 'accountant']],
-    ['reports', 'التقارير', 'Reports', ['general_manager', 'medical_director', 'financial_director', 'accountant', 'quality_officer']],
+    ['reports', 'التقارير', 'Reports', ['general_manager', 'medical_director', 'financial_director', 'accountant', 'quality']],
     ['services', 'إدارة الخدمات والأسعار', 'Services & pricing', ['financial_director', 'general_manager']],
     ['settings', 'الإعدادات والموظفين', 'Settings & HR', ['general_manager', 'it_admin']]
   ];
 
   const screens = allScreens.filter((row) => {
     const allowed = row[3] || [];
-    return hasRole(...allowed);
+    return allowed === '*' || hasRole(...allowed);
   });
 
   const currentPath = location.pathname.split('/').filter((p) => p && p !== 'index.html').pop() || '';
@@ -64,11 +66,13 @@
   }
 
   const icons = {
+    home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>',
     'clinic-schedules': '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M8 15l2 2 4-4"/>',
     reception: '<path d="M15 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/>',
     'patient-file': '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8M8 9h2"/>',
     dashboard: '<rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/>',
     cashier: '<rect x="2" y="5" width="20" height="14" rx="3"/><path d="M2 10h20"/><path d="M6 15h4"/>',
+    'queue-display': '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
     'waiting-receipt': '<path d="M6 3h12a1 1 0 0 1 1 1v17l-3-2-2 2-2-2-2 2-3-2V4a1 1 0 0 1 1-1z"/><path d="M9 8h6M9 12h6"/>',
     doctor: '<path d="M4 3v5a4 4 0 0 0 8 0V3"/><path d="M8 12v3a5 5 0 0 0 10 0v-2"/><circle cx="19" cy="10" r="2"/>',
     lab: '<path d="M9 3h6"/><path d="M10 3v6l-5.5 9a2 2 0 0 0 1.7 3h11.6a2 2 0 0 0 1.7-3L14 9V3"/><path d="M7.5 15h9"/>',
@@ -181,8 +185,8 @@
 
   const nav = aside.querySelector('.app-nav');
   const groups = [
-    ['نظرة عامة', 'Overview', ['dashboard', 'management']],
-    ['الاستقبال والمرضى', 'Front desk & patients', ['reception', 'patient-file', 'clinic-schedules', 'waiting-receipt']],
+    ['نظرة عامة', 'Overview', ['home', 'dashboard', 'management']],
+    ['الاستقبال والمرضى', 'Front desk & patients', ['reception', 'patient-file', 'clinic-schedules', 'waiting-receipt', 'queue-display']],
     ['العيادات والخدمات الطبية', 'Clinical services', ['doctor', 'lab', 'radiology', 'pharmacy', 'blood-bank']],
     ['الطوارئ والتنويم والعمليات', 'Acute care', ['er', 'ward', 'or']],
     ['المالية', 'Finance', ['cashier', 'cash-statement', 'accounting', 'doctor-statement', 'contracts', 'services']],
@@ -301,7 +305,7 @@
   const MENU_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
   const SEARCH_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>';
 
-  const PINNED = ['reception', 'patient-file', 'doctor', 'lab', 'radiology', 'pharmacy', 'cashier', 'dashboard', 'er', 'ward'];
+  const PINNED = ['home', 'reception', 'patient-file', 'doctor', 'lab', 'radiology', 'pharmacy', 'cashier', 'dashboard', 'er', 'ward'];
   const pinned = PINNED.map((p) => byPath.get(p)).filter(Boolean).slice(0, 4);
   if (!pinned.length) screens.slice(0, 4).forEach((row) => pinned.push(row));
 
@@ -358,7 +362,7 @@
   input.className = 'cmdk-input';
   input.type = 'text';
   input.autocomplete = 'off';
-  input.placeholder = tr('اكتب اسم قسم…', 'Type a section name…');
+  input.placeholder = tr('ابحث عن مريض أو فاتورة أو قسم أو إجراء…', 'Find a patient, invoice, section or action…');
   const list = document.createElement('div');
   list.className = 'cmdk-list';
   list.setAttribute('role', 'listbox');
@@ -369,34 +373,94 @@
   overlay.append(box);
   document.body.append(overlay);
 
+  // Results: quick actions and sections match locally; patients and invoices come from the API
+  // as the person types. Each item is { group, label, sub, icon, href }.
   let results = [];
   let active = 0;
-  const norm = (x) => String(x || '').toLowerCase().replace(/[\u064B-\u065F\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه');
+  let seq = 0;
+  const norm = (x) => String(x || '').toLowerCase().replace(/[ً-ٟـ]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه');
+  const ACTIONS = [
+    ['reception', 'تسجيل مريض جديد وفتح زيارة', 'Register a patient and open a visit'],
+    ['patient-file', 'فتح ملف مريض', 'Open a patient file'],
+    ['cashier', 'طلبات الدفع في الخزينة', 'Payment requests at the cashier'],
+    ['doctor', 'قائمة مرضى العيادة', 'Clinic patient list'],
+    ['lab', 'عينات بانتظار النتيجة', 'Samples awaiting results'],
+    ['hr', 'مسير الرواتب والسلف', 'Payroll and advances'],
+    ['reports', 'التقارير اليومية', 'Daily reports']
+  ].filter((a) => byPath.has(a[0]));
+  const G = { actions: tr('إجراءات سريعة', 'Quick actions'), sections: tr('الأقسام', 'Sections'), patients: tr('المرضى', 'Patients'), invoices: tr('الفواتير', 'Invoices') };
+  const PERSON = 'M4 21v-2a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z';
+  const RECEIPT = 'M6 2h12v20l-3-2-3 2-3-2-3 2zM9 7h6M9 11h6M9 15h4';
+  const pathIcon = (d) => { const w = document.createElement('span'); w.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`; return w.firstElementChild; };
+
   const paintList = () => {
     list.replaceChildren();
     if (!results.length) {
       const e = document.createElement('div'); e.className = 'cmdk-empty'; e.textContent = tr('لا توجد نتائج', 'No results'); list.append(e); return;
     }
-    const g = document.createElement('div'); g.className = 'cmdk-group'; g.textContent = tr('الأقسام', 'Sections'); list.append(g);
-    results.forEach((row, i) => {
+    let group = '';
+    results.forEach((item, i) => {
+      if (item.group !== group) {
+        group = item.group;
+        const g = document.createElement('div'); g.className = 'cmdk-group'; g.textContent = G[group]; list.append(g);
+      }
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'cmdk-item';
       b.setAttribute('role', 'option');
       b.setAttribute('aria-selected', String(i === active));
-      b.append(mkIcon(row[0]));
-      const sp = document.createElement('span'); sp.textContent = labelOf(row); b.append(sp);
-      b.addEventListener('click', () => { location.href = `../${row[0]}/`; });
+      b.append(item.svg ? pathIcon(item.svg) : mkIcon(item.icon));
+      const sp = document.createElement('span'); sp.className = 'cmdk-label'; sp.textContent = item.label; b.append(sp);
+      if (item.sub) { const sub = document.createElement('small'); sub.className = 'cmdk-sub'; sub.textContent = item.sub; b.append(sub); }
+      b.addEventListener('click', () => { location.href = item.href; });
       b.addEventListener('mousemove', () => { if (active !== i) { active = i; paintList(); } });
       list.append(b);
     });
     list.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
   };
+  const localResults = (q) => {
+    const match = (...texts) => !q || texts.some((x) => norm(x).includes(q));
+    const actions = ACTIONS.filter((a) => match(a[1], a[2])).map((a) => ({ group: 'actions', label: tr(a[1], a[2]), icon: a[0], href: `../${a[0]}/` }));
+    const sections = screens.filter((row) => match(labelOf(row), row[1], row[2], row[0])).map((row) => ({ group: 'sections', label: labelOf(row), icon: row[0], href: `../${row[0]}/` }));
+    return [...actions.slice(0, q ? 4 : 3), ...sections];
+  };
+  const remoteResults = async (raw) => {
+    if (typeof api !== 'function' || raw.length < 2) return [];
+    const out = [];
+    const jobs = [];
+    if (byPath.has('patient-file') || byPath.has('reception')) {
+      jobs.push(api('/patients?q=' + encodeURIComponent(raw) + '&limit=6').then((list) => list.forEach((p) => out.push({
+        group: 'patients', label: p.fullName, sub: [p.mrn, p.phone].filter(Boolean).join(' · '), svg: PERSON,
+        href: byPath.has('patient-file') ? `../patient-file/?id=${p.id}` : `../reception/?patientId=${p.id}`
+      }))).catch(() => {}));
+    }
+    if (/\d/.test(raw) && byPath.has('cashier')) {
+      jobs.push(api('/invoices?number=' + encodeURIComponent(raw) + '&limit=5').then((list) => list.forEach((inv) => out.push({
+        group: 'invoices', label: inv.invoiceNumber, sub: [inv.patientName, inv.total != null ? Number(inv.total).toLocaleString() + ' ' + tr('ج.م', 'EGP') : null].filter(Boolean).join(' · '), svg: RECEIPT,
+        href: byPath.has('patient-file') ? `../patient-file/?id=${inv.patientId}` : '../cashier/'
+      }))).catch(() => {}));
+    }
+    await Promise.all(jobs);
+    return out.sort((a, b) => (a.group === b.group ? 0 : a.group === 'patients' ? -1 : 1));
+  };
+  let remoteTimer;
   const filter = () => {
-    const q = norm(input.value.trim());
-    results = !q ? screens.slice() : screens.filter((row) => norm(labelOf(row)).includes(q) || norm(row[1]).includes(q) || norm(row[2]).includes(q) || row[0].includes(q));
+    const raw = input.value.trim();
+    const q = norm(raw);
+    const mine = ++seq;
+    results = localResults(q);
     active = 0;
     paintList();
+    clearTimeout(remoteTimer);
+    if (raw.length < 2) return;
+    remoteTimer = setTimeout(async () => {
+      const found = await remoteResults(raw);
+      if (mine !== seq || !found.length) return;
+      // People and invoices first: typing a name means "find this person".
+      results = [...found, ...localResults(q)];
+      active = 0;
+      paintList();
+    }, 200);
   };
   const openPalette = () => { setSidebar(false); overlay.classList.add('open'); input.value = ''; filter(); input.focus(); };
   const closePalette = () => overlay.classList.remove('open');
@@ -406,11 +470,15 @@
   input.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); active = Math.min(active + 1, results.length - 1); paintList(); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); active = Math.max(active - 1, 0); paintList(); }
-    else if (e.key === 'Enter') { e.preventDefault(); const row = results[active]; if (row) location.href = `../${row[0]}/`; }
+    else if (e.key === 'Enter') { e.preventDefault(); const item = results[active]; if (item) location.href = item.href; }
     else if (e.key === 'Escape') { e.preventDefault(); closePalette(); }
   });
   document.addEventListener('keydown', (e) => {
-    if ((e.ctrlKey || e.metaKey) && e.key === '/') { e.preventDefault(); overlay.classList.contains('open') ? closePalette() : openPalette(); }
+    const k = e.key.toLowerCase();
+    // Ctrl+/ always; Ctrl+K too unless the screen has its own search box.
+    if ((e.ctrlKey || e.metaKey) && (k === '/' || (k === 'k' && !document.querySelector('.search-box input')))) {
+      e.preventDefault(); overlay.classList.contains('open') ? closePalette() : openPalette();
+    }
     else if (e.key === 'Escape' && overlay.classList.contains('open')) closePalette();
   });
 
@@ -437,7 +505,8 @@ document.addEventListener('keydown', (e) => {
 
 (() => {
   const wrap = (table) => {
-    if (table.closest('.table-wrap, .scroll-wrap')) return;
+    // React owns its DOM: moving a table it rendered breaks its next update (removeChild on a moved node).
+    if (table.closest('.table-wrap, .scroll-wrap, [data-react-root]')) return;
     const parent = table.parentElement;
     if (parent && /(auto|scroll)/.test(getComputedStyle(parent).overflowY + getComputedStyle(parent).overflowX)) return;
     const box = document.createElement('div');

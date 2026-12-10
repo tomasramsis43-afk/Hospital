@@ -21,6 +21,7 @@ const { registerInventoryRoutes } = require('./inventory.routes');
 const { registerContractsRoutes } = require('./contracts.routes');
 const { registerQualityRoutes } = require('./quality.routes');
 const { registerSuppliersRoutes } = require('./suppliers.routes');
+const { registerPrescriptionRoutes } = require('./prescriptions.routes');
 
 function buildApiRouter() {
   const r = express.Router();
@@ -37,6 +38,7 @@ function buildApiRouter() {
   registerServicesRoutes(r);
   registerAdminRoutes(r);
   registerPharmacyRoutes(r);
+  registerPrescriptionRoutes(r);
   registerInventoryRoutes(r);
   registerContractsRoutes(r);
   registerQualityRoutes(r);

@@ -1,0 +1,189 @@
+import { useState, type FormEvent } from 'react';
+import { api, editRecord, patch, toast } from '../../lib/legacy';
+import { useAction, useLoad } from '../../lib/hooks';
+import { date, money } from '../../lib/format';
+import { PatientPicker, type PatientHit } from '../../components/PatientPicker';
+
+type Contract = { id: number; companyName: string; contractNumber: string; startDate: string; endDate: string; coveragePercent?: number; hospitalSharePercent?: number; patientSharePercent?: number; maxCoverageAmount?: string; requiresApprovalAbove?: string; active: boolean };
+type Claim = { id: number; companyName: string; year: number; month: number; totalInvoices: number; totalCompanyShare: string; status: string };
+type Service = { id: number; name: string; price?: string };
+
+const CLAIM_STATUS: Record<string, string> = { draft: 'مسودة', submitted: 'مُرسلة', paid: 'محصّلة', rejected: 'مرفوضة' };
+const NEXT: Record<string, string[]> = { draft: ['submitted', 'paid', 'rejected'], submitted: ['paid', 'rejected'], rejected: ['draft'], paid: [] };
+const ACTION: Record<string, string> = { submitted: 'إرسال', paid: 'تحصيل', rejected: 'رفض', draft: 'إرجاع لمسودة' };
+
+function ContractSelect({ id, name, list }: { id: string; name: string; list: Contract[] }) {
+  return (
+    <div className="field"><label htmlFor={id}>العقد *</label>
+      <select id={id} name={name} required defaultValue="">
+        <option value="" disabled>اختر العقد</option>
+        {list.map((c) => <option key={c.id} value={c.id}>{`${c.companyName} — ${c.contractNumber}`}</option>)}
+      </select></div>
+  );
+}
+
+export function Screen() {
+  const { data, error, reload } = useLoad(() => Promise.all([
+    api<Contract[]>('/contracts'),
+    api<Claim[]>('/contracts/claims').catch(() => [] as Claim[]),
+    api<Service[]>('/services').catch(() => [] as Service[])
+  ]));
+  const { busy, run } = useAction();
+  const [contracts, claims, services] = data || [[], [], []];
+  const [cov, setCov] = useState(70);
+  const [hosp, setHosp] = useState(10);
+  const [patient, setPatient] = useState<PatientHit | null>(null);
+  const active = contracts.filter((c) => c.active);
+
+  const v = (f: FormData, k: string) => String(f.get(k) || '').trim();
+  const submit = (fn: (f: FormData) => Promise<string | void>) => (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const f = new FormData(form);
+    void run(async () => { const m = await fn(f); if (m) toast.success(m); form.reset(); await reload(); });
+  };
+
+  const edit = (c: Contract) => run(async () => {
+    const saved = await editRecord({
+      title: 'تعديل التعاقد ' + c.contractNumber,
+      values: c,
+      fields: [
+        { key: 'companyName', label: 'اسم الشركة', required: true, maxLength: 200 },
+        { key: 'startDate', label: 'بداية العقد', type: 'date', required: true },
+        { key: 'endDate', label: 'نهاية العقد', type: 'date', required: true },
+        { key: 'coveragePercent', label: 'تحمل الشركة %', type: 'number', min: 0, max: 100 },
+        { key: 'hospitalSharePercent', label: 'تحمل المستشفى %', type: 'number', min: 0, max: 100 },
+        { key: 'maxCoverageAmount', label: 'سقف التغطية', type: 'number', min: 0 },
+        { key: 'requiresApprovalAbove', label: 'يحتاج موافقة فوق مبلغ', type: 'number', min: 0 },
+        { key: 'active', label: 'العقد نشط', type: 'checkbox', wide: true }
+      ],
+      save: (payload) => patch('/contracts/' + c.id, payload)
+    });
+    if (saved) { toast.success('تم تعديل التعاقد'); await reload(); }
+  });
+
+  const setStatus = (c: Claim, status: string) => run(async () => {
+    const r = await api<{ journalId?: number }>('/contracts/claims/' + c.id + '/status', { status });
+    toast.success(status === 'paid' && r.journalId ? `تم التحصيل وقيد محاسبي #${r.journalId}` : `تم تحديث الحالة: ${CLAIM_STATUS[status]}`);
+    await reload();
+  });
+
+  const now = new Date();
+
+  return (
+    <>
+      <div className="page-header"><h1 className="page-title">التعاقدات</h1></div>
+      {error && <p className="message error" role="alert">{error.message}</p>}
+      <div className="two-col">
+        <div className="stack">
+          <section className="panel">
+            <div className="panel-title"><span>عقد جديد</span></div>
+            <form onSubmit={submit(async (f) => {
+              await api('/contracts', { companyName: v(f, 'companyName'), contractNumber: v(f, 'contractNumber'), startDate: v(f, 'startDate'), endDate: v(f, 'endDate'), coveragePercent: cov, hospitalSharePercent: hosp, maxCoverageAmount: v(f, 'maxCoverageAmount') || undefined });
+              setCov(70); setHosp(10);
+              return 'تم الحفظ';
+            })}>
+              <div className="field-row">
+                <div className="field"><label htmlFor="c-company">اسم الشركة *</label><input id="c-company" name="companyName" required maxLength={200} /></div>
+                <div className="field"><label htmlFor="c-number">رقم العقد *</label><input id="c-number" name="contractNumber" required maxLength={100} /></div>
+              </div>
+              <div className="field-row">
+                <div className="field"><label htmlFor="c-start">من *</label><input id="c-start" name="startDate" type="date" required /></div>
+                <div className="field"><label htmlFor="c-end">إلى *</label><input id="c-end" name="endDate" type="date" required /></div>
+              </div>
+              <div className="field-row">
+                <div className="field"><label htmlFor="c-cov">تحمل الشركة %</label><input id="c-cov" type="number" min={0} max={100} value={cov} onChange={(e) => setCov(Number(e.target.value || 0))} /></div>
+                <div className="field"><label htmlFor="c-hosp">تحمل المستشفى %</label><input id="c-hosp" type="number" min={0} max={100} value={hosp} onChange={(e) => setHosp(Number(e.target.value || 0))} /></div>
+                <div className="field"><label htmlFor="c-pat">تحمل المريض % (تلقائي)</label><input id="c-pat" type="number" value={Math.max(0, 100 - cov - hosp)} readOnly /></div>
+              </div>
+              <div className="field"><label htmlFor="c-max">حد أقصى لتحمل الشركة</label><input id="c-max" name="maxCoverageAmount" inputMode="decimal" /></div>
+              <div className="actions"><button className="btn btn-primary" type="submit" disabled={busy}>حفظ</button></div>
+            </form>
+          </section>
+
+          <section className="panel">
+            <div className="panel-title"><span>ربط مريض</span></div>
+            <form onSubmit={(e) => {
+              e.preventDefault();
+              if (!patient) { toast.error('اختر المريض من نتائج البحث'); return; }
+              submit(async (f) => {
+                await api('/contracts/link-patient', { patientId: patient.id, contractId: Number(v(f, 'contractId')), membershipNumber: v(f, 'membershipNumber') || undefined });
+                setPatient(null);
+                return 'تم الربط';
+              })(e);
+            }}>
+              <PatientPicker key={patient ? 'set' : 'empty'} required value={patient} onChange={setPatient} />
+              <div className="field-row">
+                <ContractSelect id="l-contract" name="contractId" list={active} />
+                <div className="field"><label htmlFor="l-member">رقم العضوية</label><input id="l-member" name="membershipNumber" maxLength={100} /></div>
+              </div>
+              <div className="actions"><button className="btn btn-primary" type="submit" disabled={busy}>ربط</button></div>
+            </form>
+          </section>
+
+          <section className="panel">
+            <div className="panel-title"><span>سعر خدمة للعقد</span></div>
+            <form onSubmit={submit(async (f) => { await api('/contracts/' + v(f, 'contractId') + '/prices', { serviceId: Number(v(f, 'serviceId')), price: v(f, 'price') }); return 'تم حفظ سعر الخدمة'; })}>
+              <div className="field-row">
+                <ContractSelect id="p-contract" name="contractId" list={active} />
+                <div className="field"><label htmlFor="p-service">الخدمة *</label>
+                  <select id="p-service" name="serviceId" required defaultValue="">
+                    <option value="" disabled>اختر الخدمة</option>
+                    {services.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                  </select></div>
+              </div>
+              <div className="field"><label htmlFor="p-price">السعر *</label><input id="p-price" name="price" required inputMode="decimal" /></div>
+              <div className="actions"><button className="btn btn-primary" type="submit" disabled={busy}>حفظ السعر</button></div>
+            </form>
+          </section>
+
+          <section className="panel">
+            <div className="panel-title"><span>مطالبة شهرية</span></div>
+            <form onSubmit={submit(async (f) => {
+              const r = await api<{ totalInvoices: number; totalCompanyShare: string }>('/contracts/' + v(f, 'contractId') + '/claims', { year: Number(v(f, 'year')), month: Number(v(f, 'month')) });
+              return `مطالبة: فواتير ${r.totalInvoices} | حصة الشركة ${r.totalCompanyShare}`;
+            })}>
+              <div className="field-row">
+                <ContractSelect id="m-contract" name="contractId" list={active} />
+                <div className="field"><label htmlFor="m-year">السنة *</label><input id="m-year" name="year" required type="number" defaultValue={now.getFullYear()} /></div>
+                <div className="field"><label htmlFor="m-month">الشهر *</label><input id="m-month" name="month" required type="number" min={1} max={12} defaultValue={now.getMonth() + 1} /></div>
+              </div>
+              <div className="actions"><button className="btn btn-primary" type="submit" disabled={busy}>إنشاء / تحديث المطالبة</button></div>
+            </form>
+          </section>
+        </div>
+
+        <div className="stack">
+          <section className="panel">
+            <div className="panel-title"><span>العقود</span><button className="btn" type="button" onClick={() => void reload()}>تحديث</button></div>
+            <div className="table-wrap scroll-y"><table className="plain-table">
+              <thead><tr><th>الشركة</th><th>الرقم</th><th>الفترة</th><th>شركة / مستشفى / مريض</th><th>الحالة</th><th /></tr></thead>
+              <tbody>{contracts.length ? contracts.map((c) => (
+                <tr key={c.id}>
+                  <td>{c.companyName}</td><td className="num">{c.contractNumber}</td>
+                  <td className="num">{`${date(c.startDate)} → ${date(c.endDate)}`}</td>
+                  <td className="num">{`${c.coveragePercent || 0}% / ${c.hospitalSharePercent || 0}% / ${c.patientSharePercent ?? '—'}%`}</td>
+                  <td><span className={`badge${c.active ? ' active' : ''}`}>{c.active ? 'نشط' : 'موقوف'}</span></td>
+                  <td><button className="btn btn-sm" type="button" onClick={() => void edit(c)}>تعديل</button></td>
+                </tr>
+              )) : <tr><td colSpan={6} className="empty">لا توجد عقود</td></tr>}</tbody>
+            </table></div>
+          </section>
+          <section className="panel">
+            <div className="panel-title"><span>المطالبات</span></div>
+            <div className="table-wrap scroll-y"><table className="plain-table">
+              <thead><tr><th>شركة</th><th>فترة</th><th>فواتير</th><th>حصة الشركة</th><th>حالة</th><th /></tr></thead>
+              <tbody>{claims.length ? claims.map((c) => (
+                <tr key={c.id}>
+                  <td>{c.companyName}</td><td className="num">{`${c.year}-${String(c.month).padStart(2, '0')}`}</td><td className="num">{c.totalInvoices}</td>
+                  <td className="num">{money(c.totalCompanyShare)}</td><td><span className="badge">{CLAIM_STATUS[c.status] || c.status}</span></td>
+                  <td className="row-actions">{(NEXT[c.status] || []).map((st) => <button key={st} className="btn btn-sm" type="button" disabled={busy} onClick={() => void setStatus(c, st)}>{ACTION[st]}</button>)}</td>
+                </tr>
+              )) : <tr><td colSpan={6} className="empty">لا مطالبات</td></tr>}</tbody>
+            </table></div>
+          </section>
+        </div>
+      </div>
+    </>
+  );
+}

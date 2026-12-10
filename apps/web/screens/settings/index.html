@@ -4,14 +4,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>الإعدادات والموارد البشرية | Settings & HR</title>
-  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="../../assets/css/tokens.css" />
   <link rel="stylesheet" href="../../assets/css/dashboard.css" />
   <link rel="stylesheet" href="../../assets/css/forms.css" />
   <style>
     .two-col{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1.2fr);gap:var(--space-6);align-items:start}
     table{width:100%;border-collapse:collapse}
-    th,td{padding:10px 8px;border-bottom:1px solid var(--color-border);text-align:right;font-size:.88rem;vertical-align:top}
+    th,td{padding:10px 8px;border-bottom:1px solid var(--color-border);text-align:start;font-size:.88rem;vertical-align:top}
     th{color:var(--color-text-muted);font-size:.75rem}
     .role-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:6px}
     .role-grid label{display:flex;gap:6px;align-items:center;font-size:.85rem;padding:6px 8px;border:1px solid var(--color-border);border-radius:8px;cursor:pointer}
@@ -76,11 +76,11 @@
             <form id="staffForm">
               <input type="hidden" id="editId" />
               <div class="field-row">
-                <div class="field"><label>اسم المستخدم *</label><input id="username" required autocomplete="off" /></div>
+                <div class="field"><label>اسم المستخدم *</label><input id="username" name="new-user-login" required autocomplete="off" data-lpignore="true" /></div>
                 <div class="field"><label>الاسم الكامل *</label><input id="fullName" required /></div>
               </div>
               <div class="field-row">
-                <div class="field"><label id="passwordLabel">كلمة المرور * (12+)</label><input id="password" type="password" minlength="12" autocomplete="new-password" /></div>
+                <div class="field"><label id="passwordLabel">كلمة المرور * (12+)</label><input id="password" name="new-user-secret" type="password" minlength="12" autocomplete="one-time-code" data-lpignore="true" /></div>
                 <div class="field"><label>الموظف المرتبط والتخصصات</label><div id="employeeInfo" class="list-meta">يُربط الحساب بالموظف من شاشة الموارد البشرية، والتخصصات تؤخذ منه تلقائيًا.</div></div>
               </div>
               <div class="field">
@@ -137,6 +137,7 @@
   <script src="../../assets/js/i18n.js"></script>
   <script>document.getElementById('printPageBtn')?.addEventListener('click',()=>window.print());</script>
   <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/offline.js"></script>
   <script src="../../assets/js/theme.js"></script>
   <script src="../../assets/js/print.js"></script>
   <script>

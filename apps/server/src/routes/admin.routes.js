@@ -7,10 +7,13 @@ const { authenticate } = require('../middleware/authenticate');
 const { requirePermission, requireAnyPermission } = require('../middleware/rbac');
 const { validate } = require('../middleware/validate');
 const ledger = require('../modules/ledger/ledger.service');
+const finance = require('../modules/ledger/finance.service');
 const hr = require('../modules/hr/hr.service');
 const employeeFiles = require('../modules/hr/employee-files.service');
 const leaves = require('../modules/hr/leaves.service');
 const payrollAdjustments = require('../modules/hr/payroll-adjustments.service');
+const loans = require('../modules/hr/loans.service');
+const overtime = require('../modules/hr/overtime.service');
 const shifts = require('../modules/hr/shifts.service');
 const organization = require('../modules/organization/organization.service');
 const approvals = require('../modules/approvals/approval.service');
@@ -209,6 +212,33 @@ function registerAdminRoutes(r) {
   r.delete('/hr/payroll-adjustments/:id', authenticate, requirePermission('hr:manage'), intParam, wrap(async (req, res) => {
     res.json(await payrollAdjustments.voidAdjustment(req.params.id, req.user));
   }));
+  r.get('/hr/overtime', authenticate, requirePermission('hr:read'), wrap(async (req, res) => {
+    res.json(await overtime.calculate({ year: req.query.year, month: req.query.month }, req.user));
+  }));
+  r.post('/hr/overtime/apply', authenticate, requirePermission('hr:manage'), wrap(async (req, res) => {
+    res.json(await overtime.apply(req.body || {}, req.user));
+  }));
+  r.get('/hr/overtime/rules', authenticate, requirePermission('hr:read'), wrap(async (req, res) => {
+    res.json(await overtime.getRules(req.user));
+  }));
+  r.put('/hr/overtime/rules', authenticate, requirePermission('hr:manage'), wrap(async (req, res) => {
+    res.json(await overtime.updateRules(req.body || {}, req.user));
+  }));
+  r.get('/hr/loans', authenticate, requirePermission('hr:read'), wrap(async (req, res) => {
+    res.json(await loans.listLoans(req.user, { status: req.query.status || null, employeeId: req.query.employeeId || null }));
+  }));
+  r.post('/hr/loans', authenticate, requirePermission('hr:manage'), validate('employeeLoan'), wrap(async (req, res) => {
+    res.status(201).json(await loans.requestLoan(req.body, req.user));
+  }));
+  r.post('/hr/loans/:id/decision', authenticate, requirePermission('hr:manage'), intParam, validate('loanDecision'), wrap(async (req, res) => {
+    res.json(await loans.decideLoan(req.params.id, req.body, req.user));
+  }));
+  r.post('/hr/loans/:id/cancel', authenticate, requirePermission('hr:manage'), intParam, wrap(async (req, res) => {
+    res.json(await loans.cancelLoan(req.params.id, req.user));
+  }));
+  r.post('/hr/loans/:id/disburse', authenticate, requirePermission('accounting:manage'), intParam, validate('loanDisburse'), wrap(async (req, res) => {
+    res.json(await loans.disburseLoan(req.params.id, req.body, req.user));
+  }));
   r.get('/hr/payroll/:id', authenticate, requirePermission('hr:read'), intParam, wrap(async (req, res) => {
     res.json(await hr.getPayrollRun(req.params.id, req.user));
   }));
@@ -254,6 +284,33 @@ function registerAdminRoutes(r) {
   }));
   r.get('/accounting/accounts/:code/statement', authenticate, requireAnyPermission('report:financial', 'accounting:manage'), wrap(async (req, res) => {
     res.json(await ledger.accountStatement(req.params.code, { from: req.query.from, to: req.query.to }, req.user));
+  }));
+
+  // Finance: balance sheet, cash flow, period closing, team fees, revenue breakdown
+  const finRead = requireAnyPermission('report:financial', 'accounting:manage');
+  r.get('/accounting/balance-sheet', authenticate, finRead, wrap(async (req, res) => {
+    res.json(await finance.balanceSheet({ asOf: req.query.asOf }, req.user));
+  }));
+  r.get('/accounting/cash-flow', authenticate, finRead, wrap(async (req, res) => {
+    res.json(await finance.cashFlow({ from: req.query.from, to: req.query.to }, req.user));
+  }));
+  r.get('/accounting/revenue-breakdown', authenticate, finRead, wrap(async (req, res) => {
+    res.json(await finance.revenueBreakdown({ by: req.query.by, from: req.query.from, to: req.query.to }, req.user));
+  }));
+  r.get('/accounting/periods', authenticate, finRead, wrap(async (req, res) => {
+    res.json(await finance.listPeriods(req.user));
+  }));
+  r.post('/accounting/periods/close', authenticate, requirePermission('accounting:manage'), wrap(async (req, res) => {
+    res.json(await finance.closePeriod(req.body || {}, req.user));
+  }));
+  r.post('/accounting/periods/reopen', authenticate, requirePermission('accounting:manage'), wrap(async (req, res) => {
+    res.json(await finance.reopenPeriod(req.body || {}, req.user));
+  }));
+  r.get('/accounting/team-fees', authenticate, finRead, wrap(async (req, res) => {
+    res.json(await finance.teamFeeBalances(req.user));
+  }));
+  r.post('/accounting/team-fees/pay', authenticate, requirePermission('accounting:manage'), wrap(async (req, res) => {
+    res.status(201).json(await finance.payTeamFee(req.body || {}, req.user));
   }));
 
 // ---------- Pharmacy ----------

@@ -4,16 +4,15 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>الأشعة | Radiology</title>
-  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="../../assets/css/tokens.css" />
   <link rel="stylesheet" href="../../assets/css/dashboard.css" />
   <link rel="stylesheet" href="../../assets/css/forms.css" />
   <style>
-    .rad-grid { display: grid; grid-template-columns: 350px 1fr; gap: var(--space-5); align-items: start; }
+    .rad-grid { --ld-list: 350px; gap: var(--space-5); }
     .panel { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--card-radius); box-shadow: var(--card-shadow); padding: var(--space-5); margin-bottom: var(--space-4); }
     .panel-title { font-size: 1rem; font-weight: 700; margin-bottom: var(--space-3); padding-bottom: var(--space-3); border-bottom: 1px solid var(--color-border); display: flex; justify-content: space-between; align-items: center; gap: 8px; }
     .order-row { padding: 10px 8px; border-bottom: 1px solid var(--color-border); cursor: pointer; border-radius: 8px; }
-    .order-row:hover, .order-row.active { background: var(--color-bg); }
     .order-row .name { font-weight: 700; }
     .order-row .meta { color: var(--color-text-muted); font-size: 0.8rem; }
     .field { margin-bottom: 10px; }
@@ -34,7 +33,7 @@
     .badge-paid { background: var(--color-accent-soft); color: var(--color-accent); }
     .badge-in_progress { background: var(--color-warning-soft); color: var(--color-warning); }
     .mini { padding: 4px 10px; font-size: 0.78rem; border-radius: 8px; border: 1px solid var(--color-border); background: var(--color-surface); cursor: pointer; }
-    @media (max-width: 900px) { .rad-grid { grid-template-columns: 1fr; } .row2 { grid-template-columns: 1fr; } }
+    @media (max-width: 900px) { .row2 { grid-template-columns: 1fr; } }
   </style>
   <link rel="stylesheet" href="../../assets/css/theme.css" />
   <link rel="stylesheet" href="../../assets/css/shell.css" />
@@ -44,7 +43,7 @@
     <main class="main-content">
       <div class="page-content">
         <p class="message" id="message" role="status"></p>
-        <div class="rad-grid">
+        <div class="ld rad-grid">
           <section class="panel">
             <div class="panel-title"><span>طلبات الأشعة</span><button class="mini" id="refresh" type="button">تحديث</button></div>
             <div id="orderList"><div class="muted">جارٍ التحميل…</div></div>
@@ -90,7 +89,10 @@
   </div>
 
   <script src="../../assets/js/i18n.js"></script>
+  <script src="../../assets/js/ui.js"></script>
   <script src="../../assets/js/api.js"></script>
+  <script src="../../assets/js/offline.js"></script>
+  <script src="../../assets/js/live.js"></script>
   <script src="../../assets/js/edit.js"></script>
   <script src="../../assets/js/print.js"></script>
   <script>
@@ -128,7 +130,7 @@
     function render() {
       const box = $('orderList');
       box.replaceChildren(...(orders.length ? orders.map((o) => {
-        const row = el('div', 'order-row');
+        const row = el('div', 'order-row ld-row stack');
         if (selected?.id === o.id) row.classList.add('active');
         row.append(el('div', 'name', `${o.patientName || ''} · ${o.mrn || ''}`));
         const names = (o.items || []).map((i) => i.name).filter(Boolean).join('، ');
@@ -137,6 +139,7 @@
         row.addEventListener('click', () => select(o));
         return row;
       }) : [el('div', 'muted', 'لا توجد طلبات أشعة')]));
+      ui.listNav(box);
     }
 
     async function select(order) {
@@ -230,6 +233,8 @@
     }
 
     $('refresh').addEventListener('click', (e) => run(e.currentTarget, load));
+    // Live: re-read when another desk changes something this screen shows.
+    live.on(['radiology', 'billing', 'orders'], () => Promise.resolve().then(() => load()).catch(() => {}));
     $('printRadBtn')?.addEventListener('click', () => {
       const list = window.__radLastReports || [];
       if (!list.length) return notify('لا يوجد تقرير للطباعة', true);

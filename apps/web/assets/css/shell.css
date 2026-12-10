@@ -167,6 +167,9 @@ html[dir="rtl"] .dock-btn .dock-tip { transform: translateX(50%); }
 .cmdk-item svg { width: 18px; height: 18px; color: var(--color-text-muted); flex: none; }
 .cmdk-item[aria-selected="true"] { background: var(--color-accent); color: #fff; }
 .cmdk-item[aria-selected="true"] svg { color: #fff; }
+.cmdk-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmdk-sub { color: var(--color-text-muted); font-size: 0.8rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cmdk-item[aria-selected="true"] .cmdk-sub { color: rgba(255, 255, 255, 0.85); }
 .cmdk-empty { padding: 22px; text-align: center; color: var(--color-text-muted); font-size: 0.9rem; }
 .cmdk-foot {
   display: flex;

@@ -161,6 +161,19 @@ async function upsertAccount(data, user) {
   return { code: r.code, nameAr: r.name_ar, type: r.account_type, active: r.active };
 }
 
+/** Refuses entries dated inside a closed accounting period (no date means today). */
+async function assertPeriodOpen(client, branchId, entryDate) {
+  const { rows } = await client.query(
+    `SELECT period_year, period_month FROM accounting_periods
+      WHERE branch_id = $1 AND status = 'closed'
+        AND period_year = EXTRACT(YEAR FROM COALESCE($2::date, CURRENT_DATE))::int
+        AND period_month = EXTRACT(MONTH FROM COALESCE($2::date, CURRENT_DATE))::int`,
+    [branchId, entryDate || null]);
+  if (rows[0]) {
+    throw new AppError(ErrorCodes.CONFLICT, `الفترة المحاسبية ${rows[0].period_year}/${rows[0].period_month} مقفلة`, 409);
+  }
+}
+
 /**
  * Post balanced multi-line journal inside an existing transaction client.
  * lines: [{ accountCode, debit?, credit?, memo? }]
@@ -170,25 +183,26 @@ async function postBalancedJournal(client, {
 }) {
   if (!client) throw new Error('client required');
   if (!lines || lines.length < 2) return null;
-  let totalDebit = 0;
-  let totalCredit = 0;
+  let totalDebit = '0.00';
+  let totalCredit = '0.00';
   const cleaned = [];
   for (const ln of lines) {
-    const d = Number(Money.normalize(ln.debit || 0));
-    const c = Number(Money.normalize(ln.credit || 0));
-    if (d <= 0 && c <= 0) continue;
-    if (d > 0 && c > 0) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'سطر قيد لا يكون مدين ودائن معاً', 400);
-    totalDebit += d;
-    totalCredit += c;
-    cleaned.push({ accountCode: ln.accountCode, debit: d, credit: c, memo: ln.memo || null });
+    const d = Money.normalize(ln.debit || 0);
+    const c = Money.normalize(ln.credit || 0);
+    const dPos = Money.isPositive(d);
+    const cPos = Money.isPositive(c);
+    if (!dPos && !cPos) continue;
+    if (dPos && cPos) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'سطر قيد لا يكون مدين ودائن معاً', 400);
+    totalDebit = Money.add(totalDebit, dPos ? d : 0);
+    totalCredit = Money.add(totalCredit, cPos ? c : 0);
+    cleaned.push({ accountCode: ln.accountCode, debit: dPos ? d : '0.00', credit: cPos ? c : '0.00', memo: ln.memo || null });
   }
-  totalDebit = Money.normalize(totalDebit);
-  totalCredit = Money.normalize(totalCredit);
   if (cleaned.length < 2) return null;
   if (!Money.equals(totalDebit, totalCredit)) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR,
       `قيد غير متوازن: مدين ${totalDebit} ≠ دائن ${totalCredit}`, 400);
   }
+  await assertPeriodOpen(client, branchId, entryDate);
   try {
     const { rows: je } = await client.query(
       `INSERT INTO journal_entries (entry_number, entry_date, description, reference_type, reference_id, status, branch_id, created_by)
@@ -216,25 +230,27 @@ async function postJournal(data, user) {
   if (!lines.length || lines.length < 2) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'القيد يحتاج سطرين على الأقل', 400);
   }
-  let totalDebit = 0;
-  let totalCredit = 0;
+  let totalDebit = '0.00';
+  let totalCredit = '0.00';
   for (const ln of lines) {
-    const d = Number(ln.debit || 0);
-    const c = Number(ln.credit || 0);
     if (!ln.accountCode) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'حساب غير محدد', 400);
-    if (d < 0 || c < 0 || (d > 0 && c > 0) || (d === 0 && c === 0)) {
+    let d; let c;
+    try { d = Money.normalize(ln.debit || 0); c = Money.normalize(ln.credit || 0); } catch {
+      throw new AppError(ErrorCodes.VALIDATION_ERROR, 'مبلغ غير صالح في سطر القيد', 400);
+    }
+    const dSign = Money.compare(d, 0); const cSign = Money.compare(c, 0);
+    if (dSign < 0 || cSign < 0 || (dSign > 0 && cSign > 0) || (dSign === 0 && cSign === 0)) {
       throw new AppError(ErrorCodes.VALIDATION_ERROR, 'كل سطر يجب أن يكون مدين أو دائن فقط', 400);
     }
-    totalDebit += d;
-    totalCredit += c;
+    totalDebit = Money.add(totalDebit, d);
+    totalCredit = Money.add(totalCredit, c);
   }
-  totalDebit = Money.normalize(totalDebit);
-  totalCredit = Money.normalize(totalCredit);
   if (!Money.equals(totalDebit, totalCredit)) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, `القيد غير متوازن: مدين ${totalDebit} ≠ دائن ${totalCredit}`, 400);
   }
 
   return withTransaction(async (client) => {
+    await assertPeriodOpen(client, branchOf(user), entryDate);
     const { rows: je } = await client.query(
       `INSERT INTO journal_entries (entry_number, entry_date, description, reference_type, reference_id, status, branch_id, created_by)
        VALUES ('JV' || lpad(nextval('journal_entry_seq')::text, 8, '0'), COALESCE($1::date, CURRENT_DATE), $2, $3, $4, 'posted', $5, $6)
@@ -435,7 +451,7 @@ const REFERENCE_LABELS = {
   payment: 'تحصيل / استرداد', invoice_issue: 'إصدار فاتورة', invoice_void: 'إلغاء فاتورة', invoice_adjust: 'تعديل فاتورة',
   insurance_claim: 'مطالبة تأمين', pharmacy_sale: 'بيع صيدلية', pharmacy_sale_void: 'إلغاء بيع صيدلية',
   pharmacy_purchase: 'شراء صيدلية', payroll_accrual: 'استحقاق مرتبات', payroll_payment: 'صرف مرتبات',
-  surgery: 'عملية جراحية', other_income: 'إيراد آخر', cash_expense: 'مصروف خزنة', cash_deposit: 'توريد نقدية', shift_variance: 'عجز أو زيادة وردية', manual: 'قيد يدوي'
+  surgery: 'عملية جراحية', other_income: 'إيراد آخر', cash_expense: 'مصروف خزنة', cash_deposit: 'توريد نقدية', shift_variance: 'عجز أو زيادة وردية', team_fee_payment: 'صرف أتعاب فريق طبي', manual: 'قيد يدوي'
 };
 const referenceLabel = (type) => REFERENCE_LABELS[type] || (type ? type : REFERENCE_LABELS.manual);
 
@@ -553,5 +569,5 @@ module.exports = {
   Accounts, accountForMethod, postEntry, postBalancedJournal, getEntriesByReference,
   hasAccrual, postInvoiceAccrual, reverseInvoiceAccrual, adjustInvoiceAccrual,
   listAccounts, upsertAccount, postJournal, getJournal, listJournals, listTransactions, getTransaction,
-  trialBalance, incomeStatement, accountStatement, dashboard
+  trialBalance, incomeStatement, accountStatement, dashboard, assertPeriodOpen
 };
