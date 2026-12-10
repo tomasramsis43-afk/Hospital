@@ -1,14 +1,14 @@
 /**
  * The React screens run inside the same page shell as the legacy screens: i18n.js, api.js,
- * offline.js, nav.js, live.js, toast.js, print.js and the edit dialogs are loaded as plain scripts
+ * offline.js, nav.js, live.js, print.js and the edit dialogs are loaded as plain scripts
  * (see screens/<name>/index.html). This module gives them types, so a React screen and a legacy
  * screen share one session, one API client (with the offline bar), one translation pass and one
  * sidebar, and behave the same.
  */
 
 export type ApiOptions = { method?: string; idempotencyKey?: string; ifMatch?: string | number; headers?: Record<string, string> };
-/** toast.js options: how long the message stays, in ms (receipt numbers deserve longer). */
-export type ToastOptions = { duration?: number };
+import { toast, type ToastOptions } from '../components/Toaster';
+export type { ToastOptions };
 export type ApiError = Error & { status?: number; details?: { fields?: string[]; [k: string]: unknown }; offline?: boolean };
 
 export type SessionUser = { id: number; username: string; fullName?: string; roles: string[]; permissions?: string[]; branchId?: number; [k: string]: unknown };
@@ -119,12 +119,8 @@ export function fmt(): NonNullable<Window['fmt']> {
   return window.fmt;
 }
 
-export const toast = {
-  success: (m: string, o?: ToastOptions) => window.toast?.success(m, o),
-  error: (m: string, o?: ToastOptions) => window.toast?.error(m, o),
-  info: (m: string, o?: ToastOptions) => window.toast?.info(m, o),
-  warning: (m: string, o?: ToastOptions) => window.toast?.warning(m, o)
-};
+/** Toast notifications (src/components/Toaster.tsx, also on window.toast for the plain scripts). */
+export { toast };
 const dialogs = () => {
   if (!window.HospitalEdit) throw new Error('edit-dialog.js not loaded');
   return window.HospitalEdit;
