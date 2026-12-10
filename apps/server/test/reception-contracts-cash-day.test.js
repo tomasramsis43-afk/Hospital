@@ -5,7 +5,8 @@ const crypto = require('crypto');
 
 process.env.JWT_SECRET = process.env.JWT_SECRET || crypto.randomBytes(32).toString('hex');
 
-const { initDb, isDatabaseMock } = require('../src/core/db/pool');
+const { initDb, isDatabaseMock, getPool } = require('../src/core/db/pool');
+const query = (sql, params) => getPool().query(sql, params);
 const { createApp } = require('../src/app');
 const auth = require('../src/modules/auth/auth.service');
 
@@ -77,6 +78,36 @@ test('a contract picked at reception applies to that invoice only, never to the 
 
   const bad = await call('/api/invoices', reception, { patientId: patient.body.id, contractId: 999999999, items: [{ serviceId: svc.body.id }] });
   assert.equal(bad.status, 404);
+});
+
+test('a fully covered invoice is approved without an amount or book receipt, and a stuck one can be settled', async () => {
+  const made = await call('/api/contracts', admin, { companyName: 'تعاقد كامل', contractNumber: `CF-${sfx}`, startDate: '2020-01-01', endDate: '2099-01-01', coveragePercent: 100 });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  const svc = await call('/api/services', admin, { code: `CF-${sfx}`, nameAr: `خدمة تعاقد كامل ${sfx}`, category: 'procedure', price: '110' });
+  assert.equal(svc.status, 201, JSON.stringify(svc.body));
+  const patient = await call('/api/patients', reception, { fullName: `مريض تعاقد كامل ${sfx}`, phone: `012${sfx}3` });
+  const bill = () => call('/api/invoices', reception, { patientId: patient.body.id, contractId: made.body.id, items: [{ serviceId: svc.body.id }] });
+
+  const fresh = await bill();
+  assert.equal(fresh.status, 201, JSON.stringify(fresh.body));
+  const approved = await call(`/api/invoices/${fresh.body.id}/approve`, cashier, {});
+  assert.equal(approved.status, 200, JSON.stringify(approved.body));
+  assert.equal(approved.body.status, 'paid');
+
+  // An invoice left at 'approved' with nothing due (approved before that rule) closes with no collection
+  const stuck = await bill();
+  await query(`UPDATE invoices SET status = 'approved', approved_at = NOW() WHERE id = $1`, [stuck.body.id]);
+  const settled = await call(`/api/invoices/${stuck.body.id}/settle`, cashier, {});
+  assert.equal(settled.status, 200, JSON.stringify(settled.body));
+  assert.equal(settled.body.status, 'paid');
+  assert.equal((await call(`/api/invoices/${stuck.body.id}/settle`, cashier, {})).status, 409);
+  const pays = await query('SELECT count(*)::int AS n FROM payments WHERE invoice_id = $1', [stuck.body.id]);
+  assert.equal(pays.rows[0].n, 0);
+
+  // Something still due for the patient: settle refuses
+  const plain = await call('/api/invoices', reception, { patientId: patient.body.id, contractId: null, items: [{ serviceId: svc.body.id }] });
+  await query(`UPDATE invoices SET status = 'approved', approved_at = NOW() WHERE id = $1`, [plain.body.id]);
+  assert.equal((await call(`/api/invoices/${plain.body.id}/settle`, cashier, {})).status, 409);
 });
 
 test('cashier reads the four figures of today', async () => {
