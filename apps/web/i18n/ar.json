@@ -221,7 +221,7 @@
   "sidebar.ready": "كل الأقسام تحت السيطرة",
   "cs.title": "كشف حساب الخزنة",
   "cs.limits": "حدود الخزنة",
-  "cs.export": "تصدير Excel (CSV)",
+  "cs.export": "تصدير Excel",
   "cs.print": "طباعة الكشف",
   "cs.tab.statement": "الكشف",
   "cs.tab.analysis": "التحليل",

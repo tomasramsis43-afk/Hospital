@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { api, downloadCsv, editRecord, hasRole, lang, print, session } from '../../lib/legacy';
+import { api, editRecord, hasRole, lang, print, session } from '../../lib/legacy';
+import { runExport } from '../../components/ExportButtons';
 import { useT } from '../../lib/hooks';
 import { html, raw } from '../../lib/html';
 import { Segmented } from '../../components/Segmented';
@@ -225,11 +226,17 @@ export function Screen() {
       + signatures(['أمين الخزنة', 'المحاسب', 'المدير المالي'])
       + docFooter([html`طبعه ${session().user?.fullName || ''}`, 'تقرير سري — للاستخدام الداخلي فقط']));
   };
-  const exportCsv = () => {
+  const exportExcel = () => {
     if (!data) return;
-    const head = ['date', 'time', 'type', 'reference', 'receipt', 'book', 'party', 'details', 'clinic', 'doctor', 'payMethod', 'by', 'approvedBy', 'shift', 'debit', 'credit', 'balance'].map(t);
-    downloadCsv(`cash-statement-${data.from}-${data.to}.csv`, [head, ...visible.map((l) => [l.entryDate, time(l.createdAt), t(`cat.${l.category}`), l.reference, l.receiptNumber, l.bookReceiptNumber,
-      l.party, l.item || l.description, l.clinic, l.doctor, l.method && t(`method.${l.method}`), l.actor, l.approver, l.shiftId, l.debit, l.credit, l.balance])]);
+    const cols = ['date', 'time', 'type', 'reference', 'receipt', 'book', 'party', 'details', 'clinic', 'doctor', 'payMethod', 'by', 'approvedBy', 'shift'].map((k) => ({ label: t(k) }));
+    const n = (label: string, total?: boolean) => ({ label: t(label), type: 'money' as const, total });
+    runExport('excel', {
+      title: t('title'), filename: `cash-statement-${data.from}-${data.to}`,
+      meta: [[t('from'), data.from], [t('to'), data.to], ['رصيد أول المدة', money(data.openingBalance)], ['رصيد آخر المدة', money(data.closingBalance)]],
+      columns: [...cols, n('debit', true), n('credit', true), n('balance')],
+      rows: visible.map((l) => [l.entryDate, time(l.createdAt), t(`cat.${l.category}`), l.reference, l.receiptNumber, l.bookReceiptNumber,
+        l.party, l.item || l.description, l.clinic, l.doctor, l.method && t(`method.${l.method}`), l.actor, l.approver, l.shiftId, l.debit, l.credit, l.balance])
+    });
   };
   const editLimits = async () => {
     const current = await api<Record<string, number>>('/cashbox/settings');
@@ -314,7 +321,7 @@ export function Screen() {
         <h1>{t('title')}</h1>
         <div className="actions">
           {canLimits && <button className="btn" type="button" onClick={() => void editLimits().catch(fail)}>{t('limits')}</button>}
-          {canStatement && <button className="btn" type="button" onClick={exportCsv}>{t('export')}</button>}
+          {canStatement && <button className="btn" type="button" onClick={exportExcel}>{t('export')}</button>}
           {canStatement && <button className="btn btn-primary" type="button" onClick={printStatement}>{t('print')}</button>}
         </div>
       </div>

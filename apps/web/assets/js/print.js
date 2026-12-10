@@ -130,6 +130,8 @@ ${slip ? '' : '<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+San
   .bar-co { background: #0A63D1; }
   .rep th, .rep td { font-size: 11.5px; padding: 5px 7px; }
   .rep tfoot td { background: #EEF4FC; border-top: 1.5px solid #9FB8DA; }
+  .rep tr.sec th { background: none; color: #0A63D1; font-size: 12.5px; padding-top: 12px; border-bottom: 1.5px solid #0A63D1; }
+  .rep tr.sub-h th { background: #F5F5F7; }
   .bar-ho { background: #6FA3E6; }
   .bar-pa { background: #EEF4FC; }
   .legend { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 14px; margin-top: 5px; font-size: 11.5px; }

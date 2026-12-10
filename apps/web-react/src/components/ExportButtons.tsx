@@ -4,24 +4,32 @@ import { lang, toast, tx, type ExportColumn, type ExportSpec } from '../lib/lega
 /** tr: the values are fixed Arabic labels (status, method, …) that follow the interface language. */
 export type ExportCol<T> = ExportColumn & { value(row: T): unknown; tr?: boolean };
 
-type Props<T> = {
+type Common = {
   title: string;
-  rows: readonly T[] | null | undefined;
-  columns: Array<ExportCol<T>>;
   subtitle?: string;
   meta?: Array<[string, unknown]>;
   filename?: string;
   /** Extra rows after the list (already formatted), on top of the automatic totals. */
   foot?: unknown[][];
 };
+type ListProps<T> = Common & { rows: readonly T[] | null | undefined; columns: Array<ExportCol<T>> };
+/** Or the rows are read when the button is pressed (e.g. HospitalExport.fromContainer on a rendered report). */
+type SourceProps = Common & { source(): Pick<ExportSpec, 'columns' | 'rows'> & { foot?: unknown[][] } };
+type Props<T> = ListProps<T> | SourceProps;
 
 const LABEL = { ar: { pdf: 'طباعة PDF', excel: 'تصدير Excel', failed: 'تعذر التصدير' }, en: { pdf: 'Print PDF', excel: 'Export Excel', failed: 'Export failed' } };
 
 /** Builds the export spec for a list (also used by screens that export from their own buttons). */
-export function exportSpec<T>({ title, rows, columns, subtitle, meta, filename, foot }: Props<T>): ExportSpec {
+export function exportSpec<T>(props: Props<T>): ExportSpec {
+  const { title, subtitle, meta, filename, foot } = props;
+  if ('source' in props) {
+    const got = props.source();
+    return { title, subtitle, meta, filename, ...got, foot: [...(got.foot || []), ...(foot || [])] };
+  }
+  const { rows, columns } = props;
   return {
     title, subtitle, meta, filename, foot,
-    columns: columns.map(({ value: _value, tr: _tr, ...c }) => c),
+    columns: columns.map((c): ExportColumn => ({ label: c.label, type: c.type, total: c.total })),
     rows: (rows || []).map((r) => columns.map((c) => {
       const v = c.value(r) ?? '';
       return c.tr && typeof v === 'string' && lang() === 'en' ? tx(v) : v;
@@ -46,7 +54,9 @@ const SHEET = <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke
 /** "Print PDF" and "Export Excel" for a list that is not a table (cards, rows of divs). Put it in the panel title. */
 export function ExportButtons<T>(props: Props<T>) {
   const l = LABEL[lang()];
-  const go = (kind: 'pdf' | 'excel') => () => runExport(kind, exportSpec(props));
+  const go = (kind: 'pdf' | 'excel') => () => {
+    try { runExport(kind, exportSpec(props)); } catch (e) { toast.error(`${l.failed}: ${(e as Error).message}`); }
+  };
   return (
     <span className="tt-export export-buttons noprint">
       <button type="button" className="btn btn-sm" onClick={go('pdf')} translate="no">{PRINT}<span>{l.pdf}</span></button>

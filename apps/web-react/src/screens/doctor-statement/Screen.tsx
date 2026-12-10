@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { api, ask, downloadCsv, newKey, reasonField, toast } from '../../lib/legacy';
+import { api, ask, newKey, reasonField, toast, type ExportSpec } from '../../lib/legacy';
+import { runExport } from '../../components/ExportButtons';
 import { useAction, useLoad } from '../../lib/hooks';
 import { Segmented } from '../../components/Segmented';
 
@@ -30,11 +31,15 @@ function StatementTab({ docs, doctorId, setDoctorId }: { docs: Doc[]; doctorId: 
   const { busy, run } = useAction();
   const s = st.data;
 
-  const exportCsv = () => {
-    if (!s) return;
-    downloadCsv(`doctor-statement-${s.doctor.id}.csv`, [['التاريخ', 'البيان', 'الفاتورة', 'المريض', 'المبلغ الأصلي', 'مستحق', 'مدفوع/مخصوم', 'الرصيد'],
-      ...s.movements.map((r) => [day(r.date), r.description, r.invoiceNumber, r.patientName, r.baseAmount, r.credit, r.debit, r.balance])]);
-  };
+  const spec = (): ExportSpec | null => (!s ? null : {
+    title: `كشف حساب ${s.doctor.name}`, filename: `doctor-statement-${s.doctor.id}${range !== '|' ? `-${range.replace('|', '-')}` : ''}`,
+    meta: [['من', range.split('|')[0]], ['إلى', range.split('|')[1]], ['رصيد أول المدة', money(s.summary.opening)], ['إجمالي المستحق', money(s.summary.due)],
+      ['المدفوع', money(s.summary.paid)], ['عكس وخصومات', money(s.summary.otherDebits)], ['الرصيد الحالي', money(s.summary.closing)], ['معلّق', money(s.summary.pending)]],
+    columns: [{ label: 'التاريخ' }, { label: 'البيان' }, { label: 'الفاتورة' }, { label: 'المريض' }, { label: 'المبلغ الأصلي', type: 'money' }, { label: 'نسبة / قيمة' },
+      { label: 'مستحق', type: 'money', total: true }, { label: 'مدفوع / مخصوم', type: 'money', total: true }, { label: 'الرصيد', type: 'money' }],
+    rows: s.movements.map((r) => [day(r.date), r.description, r.invoiceNumber, r.patientName, r.baseAmount ?? '', shareText(r.shareType, r.shareValue), r.credit, r.debit, r.balance])
+  });
+  const doExport = (kind: 'pdf' | 'excel') => { const x = spec(); if (x) runExport(kind, x); };
   const post = (path: string, done: string) => (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const form = e.currentTarget;
@@ -56,8 +61,8 @@ function StatementTab({ docs, doctorId, setDoctorId }: { docs: Doc[]; doctorId: 
         <label>إلى <input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
         <div className="actions">
           <button className="btn btn-primary" type="button" onClick={() => (range === `${from}|${to}` ? void st.reload() : setRange(`${from}|${to}`))}>عرض</button>
-          <button className="btn" type="button" disabled={!s} onClick={exportCsv}>تصدير Excel</button>
-          <button className="btn" type="button" onClick={() => window.print()}>طباعة</button>
+          <button className="btn" type="button" disabled={!s} onClick={() => doExport('excel')}>تصدير Excel</button>
+          <button className="btn" type="button" disabled={!s} onClick={() => doExport('pdf')}>طباعة PDF</button>
         </div>
       </div>
       {st.error && <p className="message error" role="alert">{st.error.message}</p>}
@@ -68,7 +73,7 @@ function StatementTab({ docs, doctorId, setDoctorId }: { docs: Doc[]; doctorId: 
             {([['رصيد أول المدة', s.summary.opening, ''], ['إجمالي المستحق', s.summary.due, ''], ['المدفوع', s.summary.paid, ''], ['عكس وخصومات', s.summary.otherDebits, ''], ['الرصيد الحالي', s.summary.closing, 'bal'], ['معلّق لم يُسدَّد', s.summary.pending, 'pend']] as Array<[string, string, string]>)
               .map(([k, v, c]) => <div className={`metric ${c}`} key={k}><b>{money(v)}</b>{k}</div>)}
           </div>
-          <div className="wrap"><table data-no-search>
+          <div className="wrap"><table data-no-search data-no-export>
             <thead><tr><th>التاريخ</th><th>البيان</th><th>الفاتورة</th><th>المريض</th><th>المبلغ الأصلي</th><th>نسبة / قيمة</th><th>مستحق</th><th>مدفوع / مخصوم</th><th>الرصيد</th></tr></thead>
             <tbody>{s.movements.length ? s.movements.map((r, i) => (
               <tr key={i}>
@@ -80,7 +85,7 @@ function StatementTab({ docs, doctorId, setDoctorId }: { docs: Doc[]; doctorId: 
             )) : <tr><td colSpan={9} className="muted">لا حركات في هذه الفترة</td></tr>}</tbody>
           </table></div>
           <h3>مستحق معلّق (لم يسدده المريض بعد)</h3>
-          <div className="wrap"><table data-no-search>
+          <div className="wrap"><table data-no-search data-export-title={`مستحق معلّق — ${s.doctor.name}`}>
             <thead><tr><th>التاريخ</th><th>الخدمة</th><th>الفاتورة</th><th>المريض</th><th>حصة الطبيب</th><th>المحرَّر</th><th>المعلّق</th></tr></thead>
             <tbody>{s.pending.length ? s.pending.map((r, i) => (
               <tr key={i}><td className="num">{day(r.date)}</td><td>{r.description}</td><td className="num">{r.invoiceNumber}</td><td>{r.patientName}</td>

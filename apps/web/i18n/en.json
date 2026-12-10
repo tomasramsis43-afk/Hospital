@@ -228,7 +228,7 @@
   "sidebar.ready": "All departments under control",
   "cs.title": "Cash statement",
   "cs.limits": "Treasury limits",
-  "cs.export": "Export CSV",
+  "cs.export": "Export Excel",
   "cs.print": "Print statement",
   "cs.tab.statement": "Statement",
   "cs.tab.analysis": "Breakdown",

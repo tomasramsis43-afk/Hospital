@@ -19,9 +19,18 @@ export type ExportSpec = {
   title: string; subtitle?: string; filename?: string;
   meta?: Array<[string, unknown]>;
   columns: Array<string | ExportColumn>;
-  rows: unknown[][];
+  /** A row is a list of cells; { section } and { head } mark headings inside a report made of several tables. */
+  rows: Array<unknown[] | { section: string } | { head: string[] }>;
   foot?: unknown[][];
 };
+
+/** Reads a rendered report (headings and tables) for export. */
+export function exportFromContainer(el: Element | null): Pick<ExportSpec, 'columns' | 'rows'> {
+  const x = window.HospitalExport;
+  if (!x) throw new Error('export.js not loaded');
+  if (!el || !el.querySelector('table')) throw new Error(lang() === 'en' ? 'Show the report first' : 'اعرض التقرير أولاً');
+  return x.fromContainer(el);
+}
 
 /** Field for Edit.open (edit.js): options are [value, label] pairs. */
 export type EditFormField = {
@@ -53,7 +62,11 @@ declare global {
       patch(path: string, payload: unknown): Promise<unknown>;
     };
     HospitalPrint?: Record<string, (...args: any[]) => unknown>; // eslint-disable-line @typescript-eslint/no-explicit-any
-    HospitalExport?: { excel(spec: ExportSpec): void; pdf(spec: ExportSpec): unknown };
+    HospitalExport?: {
+      excel(spec: ExportSpec): void; pdf(spec: ExportSpec): unknown;
+      fromTable(table: HTMLTableElement): Pick<ExportSpec, 'columns' | 'rows'> & { foot: unknown[][] };
+      fromContainer(el: Element): Pick<ExportSpec, 'columns' | 'rows'>;
+    };
     offline?: { enqueue(item: { path: string; body: unknown; label: string }): void };
     fmt?: {
       money(n: unknown, o?: { currency?: boolean; always?: boolean }): string; num(n: unknown, digits?: number): string;

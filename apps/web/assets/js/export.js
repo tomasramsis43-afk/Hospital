@@ -47,6 +47,7 @@
       let seen = 0;
       let money = false;
       for (const r of rows) {
+        if (!Array.isArray(r)) continue;
         const v = r[i];
         if (v == null || EMPTY.has(String(v).trim())) continue;
         const n = parseNumber(v);
@@ -63,14 +64,15 @@
     if (!columns.some((c) => c.total)) return null;
     const out = columns.map((c) => {
       if (!c.total) return '';
-      return rows.reduce((sum, r) => sum + (parseNumber(r[columns.indexOf(c)])?.value || 0), 0);
+      return rows.reduce((sum, r) => sum + (Array.isArray(r) ? parseNumber(r[columns.indexOf(c)])?.value || 0 : 0), 0);
     });
     if (out[0] === '') out[0] = 'الإجمالي';
     return out;
   }
 
   function normalize(spec) {
-    const rows = (spec.rows || []).map((r) => (Array.isArray(r) ? r : []));
+    // A row is an array of cells, or { section: 'heading' } / { head: [...] } inside a report made of several tables.
+    const rows = (spec.rows || []).map((r) => (Array.isArray(r) || (r && (r.section != null || r.head)) ? r : []));
     const columns = inferTypes((spec.columns || []).map((c) => (typeof c === 'string' ? { label: c } : { ...c })), rows);
     const foot = [...(spec.foot || [])];
     const tot = totalsRow(columns, rows);
@@ -87,6 +89,7 @@
   }
 
   // ---------- reading a table on screen ----------
+  const INLINE = new Set(['B', 'STRONG', 'I', 'EM', 'BDI', 'BDO', 'SUP', 'SUB', 'SMALL', 'U', 'MARK', 'ABBR', 'A']);
   function cellText(cell) {
     const clone = cell.cloneNode(true);
     // Form controls keep what they show; buttons and icons are dropped.
@@ -100,6 +103,9 @@
       twin.replaceWith(document.createTextNode(v));
     });
     clone.querySelectorAll('button, svg, .no-print, .noprint, [data-no-export], [hidden], .sr-only').forEach((n) => n.remove());
+    // Separate pieces that sit in their own elements ("Clinics" + badge "4 services"), but not inline text formatting.
+    clone.querySelectorAll('*').forEach((n) => { if (!INLINE.has(n.tagName)) { n.before(' '); n.after(' '); } });
+    clone.querySelectorAll('br').forEach((n) => n.replaceWith(' '));
     return clone.textContent.replace(/\s+/g, ' ').trim();
   }
 
@@ -132,8 +138,9 @@
     for (let i = 0; i < width; i += 1) {
       const th = head[i]?.cell;
       if (th?.hasAttribute('data-no-export')) continue;
-      const hasText = head[i]?.text || body.some((r) => r[i]?.text) || foot.some((r) => r[i]?.text);
-      if (hasText) keep.push(i);
+      // A column of buttons only (actions) has a heading but no data: leave it out when there are rows.
+      const data = body.some((r) => r[i]?.text) || foot.some((r) => r[i]?.text);
+      if (data || (!body.length && head[i]?.text)) keep.push(i);
     }
     const value = (c) => (c?.value != null && c.value !== '' ? c.value : c?.text ?? '');
     const columns = keep.map((i) => {
@@ -148,15 +155,42 @@
     };
   }
 
+  /** One sheet from a report made of headings and several tables (financial statements and the like). */
+  function fromContainer(root) {
+    const rows = [];
+    let width = 0;
+    root.querySelectorAll('h2, h3, h4, table').forEach((el) => {
+      const off = el.closest('[data-no-export]');
+      if ((off && off !== root && root.contains(off)) || el.parentElement?.closest('table')) return;
+      if (el.tagName !== 'TABLE') { const t = cellText(el); if (t) rows.push({ section: t }); return; }
+      const t = fromTable(el);
+      width = Math.max(width, t.columns.length);
+      if (t.columns.some((c) => c.label)) rows.push({ head: t.columns.map((c) => c.label) });
+      rows.push(...t.rows, ...t.foot);
+    });
+    return { columns: Array.from({ length: width }, () => ({ label: '' })), rows };
+  }
+
   /** The title of the panel a table sits in. */
   function titleFor(el) {
     const own = el.closest('[data-export-title]')?.dataset.exportTitle;
     if (own) return own;
     const cap = el.querySelector?.('caption')?.textContent.trim();
     if (cap) return cap;
+    // The nearest heading before the table, inside its panel (a panel can hold several titled tables).
     const panel = el.closest('.panel, section, .card, .modal, dialog, .drawer');
-    const heading = panel?.querySelector('.panel-title span, .panel-title, h2, h3');
-    const text = heading ? cellText(heading) : '';
+    const isHeading = (n) => n.matches('h1, h2, h3, h4, .panel-title, .h2-row, .section-head');
+    let text = '';
+    for (let node = el; node && !text; node = node.parentElement) {
+      for (let sib = node.previousElementSibling; sib && !text; sib = sib.previousElementSibling) {
+        const h = isHeading(sib) ? sib : [...(sib.querySelectorAll?.('h1, h2, h3, h4, .panel-title') || [])].pop();
+        if (h && !h.closest('table')) {
+          const span = h.matches('.panel-title, .h2-row, .section-head') ? h.querySelector('span, h2, h3') || h : h;
+          text = cellText(span);
+        }
+      }
+      if (node === panel) break;
+    }
     return text || document.querySelector('.page-title, h1')?.textContent.trim() || document.title || 'تقرير';
   }
 
@@ -278,13 +312,19 @@
       widths[i] = Math.max(widths[i] || 8, Math.min(60, text.length + 2));
       return `<c r="${ref}" t="inlineStr" s="${total ? 4 : 0}"><is><t xml:space="preserve">${xml(text)}</t></is></c>`;
     };
-    for (const row of spec.rows) { lines.push(`<row r="${r}">${row.map((v, i) => cell(v, i, r, false)).join('')}</row>`); r += 1; }
+    const band = (row, text, style) => `<row r="${row}"><c r="A${row}" t="inlineStr" s="${style}"><is><t xml:space="preserve">${xml(text)}</t></is></c></row>`;
+    for (const row of spec.rows) {
+      if (row.section != null) { lines.push(band(r, row.section, 1)); merges.push(`A${r}:${last}${r}`); }
+      else if (row.head) lines.push(`<row r="${r}">${row.head.map((v, i) => `<c r="${colName(i)}${r}" t="inlineStr" s="4"><is><t xml:space="preserve">${xml(v)}</t></is></c>`).join('')}</row>`);
+      else lines.push(`<row r="${r}">${row.map((v, i) => cell(v, i, r, false)).join('')}</row>`);
+      r += 1;
+    }
     const lastData = r - 1;
     for (const row of spec.foot) {
       const full = spec.columns.map((_, i) => row[i] ?? '');
       lines.push(`<row r="${r}">${full.map((v, i) => cell(v, i, r, true)).join('')}</row>`); r += 1;
     }
-    const filter = spec.rows.length && hasHead ? `<autoFilter ref="A${headerRow}:${last}${lastData}"/>` : '';
+    const filter = spec.rows.length && hasHead && spec.rows.every(Array.isArray) ? `<autoFilter ref="A${headerRow}:${last}${lastData}"/>` : '';
     const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
 <sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>
@@ -349,10 +389,15 @@ ${filter}
     };
     const cls = (c) => (c?.type === 'money' || c?.type === 'number' ? ' class="num"' : '');
     const head = spec.columns.map((c) => `<th${cls(c)}>${esc(c.label)}</th>`).join('');
-    const rows = spec.rows.map((r) => `<tr>${spec.columns.map((c, i) => `<td${cls(c)}>${fmtCell(r[i], c)}</td>`).join('')}</tr>`).join('')
-      || `<tr><td colspan="${Math.max(1, spec.columns.length)}">${esc(tx('لا توجد بيانات'))}</td></tr>`;
+    const span = Math.max(1, spec.columns.length);
+    const rows = spec.rows.map((r) => {
+      if (r.section != null) return `<tr class="sec"><th colspan="${span}">${esc(r.section)}</th></tr>`;
+      if (r.head) return `<tr class="sub-h">${spec.columns.map((c, i) => `<th${cls(c)}>${esc(r.head[i] ?? '')}</th>`).join('')}</tr>`;
+      return `<tr>${spec.columns.map((c, i) => `<td${cls(c)}>${fmtCell(r[i], c)}</td>`).join('')}</tr>`;
+    }).join('')
+      || `<tr><td colspan="${span}">${esc(tx('لا توجد بيانات'))}</td></tr>`;
     const foot = spec.foot.map((r) => `<tr class="strong">${spec.columns.map((c, i) => `<td${cls(c)}>${fmtCell(r[i], c)}</td>`).join('')}</tr>`).join('');
-    const meta = [...spec.meta, [tx('عدد السجلات'), String(spec.rows.length)]];
+    const meta = [...spec.meta, [tx('عدد السجلات'), String(spec.rows.filter(Array.isArray).length)]];
     const who = global.session?.user?.fullName || global.session?.user?.name || global.session?.user?.username || '';
     return P.parts.letterhead({ title: spec.title, lines: spec.subtitle ? [esc(spec.subtitle)] : [] })
       + P.parts.strip(meta.map(([k, v]) => [esc(k), `<bdi>${esc(v)}</bdi>`]))
@@ -368,5 +413,5 @@ ${filter}
     return P.openPrintWindow(tx(spec.title || 'تقرير'), reportHtml(spec), { landscape: cols > 7, lang: isEn() ? 'en' : 'ar' });
   }
 
-  global.HospitalExport = { excel, pdf, fromTable, titleFor, buildXlsx, parseNumber, reportHtml };
+  global.HospitalExport = { excel, pdf, fromTable, fromContainer, titleFor, buildXlsx, parseNumber, reportHtml };
 })(typeof window !== 'undefined' ? window : globalThis);
