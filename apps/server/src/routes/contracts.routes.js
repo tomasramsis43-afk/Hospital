@@ -26,6 +26,10 @@ function registerContractsRoutes(r) {
   r.put('/contracts/:id/category-rates', authenticate, requirePermission('contracts:manage'), intParam, wrap(async (req, res) => {
     res.json(await contracts.setCategoryRates(Number(req.params.id), req.body?.rates, req.user));
   }));
+  // Statement for the contracted party: every patient billed under the contract in a period, line by line
+  r.get('/contracts/:id/statement', authenticate, requirePermission('contracts:read'), intParam, wrap(async (req, res) => {
+    res.json(await contracts.getContractStatement(Number(req.params.id), { from: req.query.from, to: req.query.to }, req.user));
+  }));
   r.get('/contracts/:id/prices', authenticate, requireAnyPermission('contracts:read', 'contracts:link'), intParam, wrap(async (req, res) => {
     res.json(await contracts.listServicePrices(Number(req.params.id), req.user));
   }));

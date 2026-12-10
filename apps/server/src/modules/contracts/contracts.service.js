@@ -562,8 +562,106 @@ async function updateClaimStatus(id, status, user, { receivedAmount, reason } = 
   }, user);
 }
 
+const isoDay = (v) => (v && /^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? String(v) : null);
+
+/** Split an invoice-level amount (piasters) over lines by weight; the last line takes the rounding. */
+function spread(totalCents, weights) {
+  const sum = weights.reduce((a, w) => a + w, 0);
+  let left = totalCents;
+  return weights.map((w, i) => {
+    if (i === weights.length - 1) return left;
+    const part = sum > 0 ? Math.round((totalCents * w) / sum) : 0;
+    left -= part;
+    return part;
+  });
+}
+
+/**
+ * Statement of a contract for a period: every patient who was billed under it, each service line with its
+ * department and the company / hospital / patient shares, totals per patient, per department and overall.
+ * Counts invoices the treasury approved (approved, partial, paid) dated (Cairo) within from..to, like the
+ * monthly claim. Lines of invoices issued before department rates have their invoice's shares spread by value.
+ */
+async function getContractStatement(contractId, { from, to } = {}, user) {
+  requireDb();
+  const f = isoDay(from);
+  const t = isoDay(to);
+  if ((from && !f) || (to && !t) || (f && t && f > t)) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'الفترة غير صحيحة', 400, { fields: ['from', 'to'] });
+  }
+  const pool = getPool();
+  const { rows: [c] } = await pool.query(
+    `SELECT c.*, ${RATES_SQL} FROM contracts c WHERE c.id = $1 AND c.branch_id = $2`, [contractId, branchOf(user)]);
+  if (!c) throw new AppError(ErrorCodes.NOT_FOUND, 'العقد غير موجود', 404);
+
+  const { rows } = await pool.query(
+    `SELECT i.id AS invoice_id, i.invoice_number, i.status, i.created_at, i.total, i.paid_amount,
+            i.company_share AS inv_company, i.hospital_share AS inv_hospital,
+            COALESCE(i.patient_share, i.total - i.company_share - i.hospital_share) AS inv_patient,
+            p.id AS patient_id, p.full_name, p.mrn, pc.membership_number,
+            it.id AS item_id, it.description, it.quantity, it.amount, s.category,
+            it.company_share, it.hospital_share, it.patient_share, it.coverage_percent
+       FROM invoices i
+       JOIN patients p ON p.id = i.patient_id
+       JOIN invoice_items it ON it.invoice_id = i.id
+       LEFT JOIN services s ON s.id = it.service_id
+       LEFT JOIN patient_contracts pc ON pc.patient_id = p.id AND pc.contract_id = i.contract_id
+      WHERE i.contract_id = $1 AND i.branch_id = $2 AND i.status IN ('approved', 'partial', 'paid')
+        AND ($3::date IS NULL OR (i.created_at AT TIME ZONE 'Africa/Cairo')::date >= $3::date)
+        AND ($4::date IS NULL OR (i.created_at AT TIME ZONE 'Africa/Cairo')::date <= $4::date)
+      ORDER BY p.full_name, i.created_at, i.id, it.id`,
+    [contractId, branchOf(user), f, t]);
+
+  // Group the lines by invoice, filling in shares for lines billed before they were kept per line
+  const invoices = new Map();
+  for (const r of rows) {
+    if (!invoices.has(r.invoice_id)) invoices.set(r.invoice_id, { head: r, lines: [] });
+    invoices.get(r.invoice_id).lines.push(r);
+  }
+  const patients = new Map();
+  const byCategory = new Map();
+  const totals = { invoices: 0, total: 0, company: 0, hospital: 0, patient: 0, paid: 0 };
+  for (const { head, lines } of invoices.values()) {
+    const kept = lines.every((l) => l.company_share != null);
+    const gross = lines.map((l) => Number(l.amount) * Number(l.quantity));
+    const share = (k, invK) => (kept ? lines.map((l) => toCents(l[k])) : spread(toCents(head[invK]), gross));
+    const co = share('company_share', 'inv_company');
+    const ho = share('hospital_share', 'inv_hospital');
+    const pa = share('patient_share', 'inv_patient');
+    if (!patients.has(head.patient_id)) {
+      patients.set(head.patient_id, { patientId: head.patient_id, name: head.full_name, mrn: head.mrn, membershipNumber: head.membership_number,
+        invoices: 0, total: 0, company: 0, hospital: 0, patient: 0, lines: [] });
+    }
+    const pt = patients.get(head.patient_id);
+    pt.invoices += 1;
+    totals.invoices += 1;
+    totals.paid += toCents(head.paid_amount);
+    lines.forEach((l, i) => {
+      const net = co[i] + ho[i] + pa[i];
+      const cat = l.category || 'other';
+      pt.lines.push({ date: head.created_at, invoiceNumber: head.invoice_number, invoiceStatus: head.status, description: l.description,
+        category: cat, quantity: Number(l.quantity), coveragePercent: l.coverage_percent,
+        total: fromCents(net), companyShare: fromCents(co[i]), hospitalShare: fromCents(ho[i]), patientShare: fromCents(pa[i]) });
+      for (const acc of [pt, totals]) { acc.total += net; acc.company += co[i]; acc.hospital += ho[i]; acc.patient += pa[i]; }
+      if (!byCategory.has(cat)) byCategory.set(cat, { category: cat, lines: 0, total: 0, company: 0, hospital: 0, patient: 0 });
+      const bc = byCategory.get(cat);
+      bc.lines += 1; bc.total += net; bc.company += co[i]; bc.hospital += ho[i]; bc.patient += pa[i];
+    });
+  }
+  const money = (o) => ({ ...o, total: fromCents(o.total), company: fromCents(o.company), hospital: fromCents(o.hospital), patient: fromCents(o.patient) });
+  const patientList = [...patients.values()].map(money);
+  if (patientList.length) await audit.recordAccess(user, patientList.map((p) => p.patientId), 'contract.statement');
+  return {
+    contract: mapContract(c),
+    from: f, to: t,
+    summary: { ...money(totals), paid: fromCents(totals.paid), patients: patientList.length },
+    byCategory: RATE_CATEGORIES.filter((k) => byCategory.has(k)).map((k) => money(byCategory.get(k))),
+    patients: patientList
+  };
+}
+
 module.exports = {
   createContract, linkPatientToContract, calculateCoverage, splitCoverage, setCategoryRates, RATE_CATEGORIES, getPatientContract, getContractById, listContracts,
   setServicePrice, listServicePrices, resolveServicePrice, generateMonthlyClaim, listClaims,
-  updateClaimStatus
+  updateClaimStatus, getContractStatement
 };
