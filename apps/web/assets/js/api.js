@@ -53,6 +53,8 @@ async function api(path, body, options = {}) {
     throw err;
   }
   if (window.offline) window.offline.markReachable();
+  // Mark again on the answer: the live signal for this change follows it, and must not ring as someone else's.
+  if (method !== 'GET' && window.sound) window.sound.noteWrite();
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && session.token) session.logout();
   if (!res.ok) {
