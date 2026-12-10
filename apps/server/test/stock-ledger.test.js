@@ -203,6 +203,89 @@ test('lab reagents are taken from their lots and costed; expired reagents are a 
   assert.deepEqual(await itemState(item.id), { item: 7, lots: 7 });
 });
 
+test('purchase orders follow their states and are not approved by whoever raised them', async (t) => {
+  if (isDatabaseMock()) { t.skip('requires a real PostgreSQL database'); return; }
+  const drug = await mkDrug(0);
+  const { orderId } = await mkOrder({ status: 'pending_approval', itemId: drug.id });
+  await rejects(() => suppliers.updateOrderStatus(orderId, 'approved', U.buyer), 403);
+  await rejects(() => suppliers.updateOrderStatus(orderId, 'closed', U.finance), 409);
+  await suppliers.updateOrderStatus(orderId, 'approved', U.finance);
+  await suppliers.updateOrderStatus(orderId, 'cancelled', U.finance);
+  await rejects(() => suppliers.updateOrderStatus(orderId, 'approved', U.finance), 409);
+});
+
+test('goods are received only on an approved order, for its lines, within what is open', async (t) => {
+  if (isDatabaseMock()) { t.skip('requires a real PostgreSQL database'); return; }
+  const drug = await mkDrug(0);
+  const other = await mkDrug(0);
+  const cancelled = await mkOrder({ status: 'cancelled', qty: 5, itemId: drug.id });
+  await rejects(() => suppliers.receiveOrder({ orderId: cancelled.orderId, items: [{ orderItemId: cancelled.lineId, quantity: 1, lotNumber: 'X' }] }, U.buyer), 409);
+  const o = await mkOrder({ qty: 10, cost: 20, itemId: drug.id });
+  const foreign = await mkOrder({ qty: 10, itemId: drug.id });
+  await rejects(() => suppliers.receiveOrder({ orderId: o.orderId, items: [{ orderItemId: foreign.lineId, quantity: 1, lotNumber: 'X' }] }, U.buyer), 400);
+  await rejects(() => suppliers.receiveOrder({ orderId: o.orderId, items: [{ orderItemId: o.lineId, itemId: other.id, quantity: 1, lotNumber: 'X' }] }, U.buyer), 400);
+  await rejects(() => suppliers.receiveOrder({ orderId: o.orderId, items: [{ orderItemId: o.lineId, quantity: 11, lotNumber: 'X' }] }, U.buyer), 409);
+  // The order price is used, whatever cost the client sends.
+  const before = await snap(['1400', '2150']);
+  const r = await suppliers.receiveOrder({ orderId: o.orderId, items: [{ orderItemId: o.lineId, quantity: 6, unitCost: 1, lotNumber: uniq('L') }] }, U.buyer);
+  assert.equal(r.value, 120);
+  assert.deepEqual(delta(await snap(['1400', '2150']), before), { 1400: 120, 2150: -120 });
+  await rejects(() => suppliers.receiveOrder({ orderId: o.orderId, items: [{ orderItemId: o.lineId, quantity: 5, lotNumber: 'X' }] }, U.buyer), 409);
+  const { rows: [st] } = await pool.query('SELECT status FROM purchase_orders WHERE id = $1', [o.orderId]);
+  assert.equal(st.status, 'partially_received');
+});
+
+test('a supplier invoice is posted with server totals and matched to its receipt', async (t) => {
+  if (isDatabaseMock()) { t.skip('requires a real PostgreSQL database'); return; }
+  const drug = await mkDrug(0);
+  const o = await mkOrder({ qty: 10, cost: 20, itemId: drug.id });
+  const r = await suppliers.receiveOrder({ orderId: o.orderId, items: [{ orderItemId: o.lineId, quantity: 10, lotNumber: uniq('L') }] }, U.buyer);
+  const before = await snap(['2150', '2100', '2200']);
+  const inv = await suppliers.createInvoice({ supplierId: o.supplierId, orderId: o.orderId, receiptId: r.id, invoiceNumber: uniq('SI'), subtotal: 200, vatAmount: 28, total: 1 }, U.accountant);
+  assert.equal(inv.total, 228);
+  assert.equal(inv.status, 'matched');
+  assert.deepEqual(delta(await snap(['2150', '2100', '2200']), before), { 2150: 200, 2100: -228, 2200: 28 });
+  // The receipt cannot be billed twice, and an invoice that disagrees with its receipt is flagged.
+  await rejects(() => suppliers.createInvoice({ supplierId: o.supplierId, receiptId: r.id, invoiceNumber: uniq('SI'), subtotal: 200 }, U.accountant), 409);
+  const o2 = await mkOrder({ qty: 10, cost: 20, itemId: drug.id });
+  const r2 = await suppliers.receiveOrder({ orderId: o2.orderId, items: [{ orderItemId: o2.lineId, quantity: 10, lotNumber: uniq('L') }] }, U.buyer);
+  const ex = await suppliers.createInvoice({ supplierId: o2.supplierId, receiptId: r2.id, invoiceNumber: uniq('SI'), subtotal: 250 }, U.accountant);
+  assert.equal(ex.status, 'exception');
+  assert.match(ex.matchNote, /200\.00/);
+  await rejects(() => suppliers.createInvoice({ supplierId: o.supplierId, receiptId: r2.id, invoiceNumber: uniq('SI'), subtotal: 200 }, U.accountant), 400);
+  await rejects(() => suppliers.createInvoice({ supplierId: o.supplierId, invoiceNumber: uniq('SI'), subtotal: 100, discount: 150 }, U.accountant), 400);
+});
+
+test('a supplier is paid only after someone else approves, never above what is owed', async (t) => {
+  if (isDatabaseMock()) { t.skip('requires a real PostgreSQL database'); return; }
+  const supplierId = await mkSupplier();
+  const inv = await suppliers.createInvoice({ supplierId, invoiceNumber: uniq('SI'), subtotal: 1000, vatAmount: 140 }, U.accountant);
+  await rejects(() => suppliers.requestPayment({ supplierId, invoiceId: inv.id, amount: '1200' }, U.accountant), 409);
+  const first = await suppliers.requestPayment({ supplierId, invoiceId: inv.id, amount: '700', paymentMethod: 'transfer' }, U.accountant);
+  // An open request counts against what may still be requested.
+  await rejects(() => suppliers.requestPayment({ supplierId, invoiceId: inv.id, amount: '500' }, U.accountant), 409);
+  await rejects(() => suppliers.payPayment(first.id, {}, U.finance), 409);
+  await rejects(() => suppliers.approvePayment(first.id, U.accountant), 403);
+  await suppliers.approvePayment(first.id, U.finance);
+  let before = await snap(['2100', '1200', '1110']);
+  const paid = await suppliers.payPayment(first.id, { reference: 'TRX-1' }, U.finance);
+  assert.equal(paid.documentRemaining, 440);
+  assert.deepEqual(delta(await snap(['2100', '1200', '1110']), before), { 2100: 700, 1200: -700, 1110: 0 });
+  await rejects(() => suppliers.payPayment(first.id, {}, U.finance), 409);
+  // The rest, in cash from the main safe.
+  const second = await suppliers.requestPayment({ supplierId, invoiceId: inv.id, amount: '440', paymentMethod: 'cash' }, U.accountant);
+  await suppliers.approvePayment(second.id, U.finance);
+  before = await snap(['2100', '1110']);
+  await suppliers.payPayment(second.id, {}, U.finance);
+  assert.deepEqual(delta(await snap(['2100', '1110']), before), { 2100: 440, 1110: -440 });
+  const { rows: [s] } = await pool.query('SELECT status, paid_amount::text AS paid FROM supplier_invoices WHERE id = $1', [inv.id]);
+  assert.deepEqual(s, { status: 'paid', paid: '1140.00' });
+  // An invoice from before invoices were posted cannot be paid: it was never in 2100.
+  const { rows: [legacy] } = await pool.query(
+    "INSERT INTO supplier_invoices (invoice_number, supplier_id, branch_id, status, subtotal, total) VALUES ($1, $2, 1, 'pending_match', 50, 50) RETURNING id", [uniq('OLD'), supplierId]);
+  await rejects(() => suppliers.requestPayment({ supplierId, invoiceId: legacy.id, amount: '50' }, U.accountant), 409, /أعد إدخالها/);
+});
+
 test('the books still agree with the stock after every movement in this file', async (t) => {
   if (isDatabaseMock()) { t.skip('requires a real PostgreSQL database'); return; }
   const gap = (await gl('1400')) - (await lotsValue());

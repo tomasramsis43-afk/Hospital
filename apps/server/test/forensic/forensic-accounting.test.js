@@ -249,13 +249,16 @@ async function mkDrug(vatRate) {
 test('S05 [F-AP-01] buy supplies for 10,000 and pay 4,000: supplier balance must show 6,000', async () => {
   const drug = await mkDrug(0);
   const before = await glSnapshot(['1400', '2100', '1200', '2200']);
-  await pharmacy.createPurchase({ supplierInvoiceNo: uniq('SINV'), items: [{ itemId: drug.id, quantity: 1000, unitCost: '10', lotNumber: uniq('L'), vatRate: 0 }] }, U.admin);
-  const d = delta(await glSnapshot(['1400', '2100', '1200', '2200']), before);
-  assert.deepStrictEqual(d, { 1400: 10000, 2100: -10000, 1200: 0, 2200: 0 });
-  // There is no service anywhere that debits 2100 (accounts payable): a supplier payment of 4,000 cannot be recorded.
-  const src = require('child_process').execSync(`grep -rln --include=*.js "Accounts.AP\\|'2100'" ${require('path').join(__dirname, '../../src')}`).toString();
-  const payers = src.split('\n').filter((f) => f && !/ledger\.service|pharmacy\.service/.test(f));
-  assert.ok(payers.length > 0, 'no code path pays a supplier against accounts payable (2100)');
+  const p = await pharmacy.createPurchase({ supplierInvoiceNo: uniq('SINV'), items: [{ itemId: drug.id, quantity: 1000, unitCost: '10', lotNumber: uniq('L'), vatRate: 0 }] }, U.admin);
+  assert.deepStrictEqual(delta(await glSnapshot(['1400', '2100', '1200', '2200']), before), { 1400: 10000, 2100: -10000, 1200: 0, 2200: 0 });
+  // Pay 4,000: requested by one person, approved and paid by another, by bank transfer.
+  const req = await suppliers.requestPayment({ pharmacyPurchaseId: p.id, amount: '4000', paymentMethod: 'transfer' }, U.admin);
+  await suppliers.approvePayment(req.id, U.accountant);
+  await suppliers.payPayment(req.id, { reference: uniq('TRX') }, U.accountant);
+  assert.deepStrictEqual(delta(await glSnapshot(['1400', '2100', '1200', '2200']), before), { 1400: 10000, 2100: -6000, 1200: -4000, 2200: 0 });
+  const open = await suppliers.payablesOutstanding(U.accountant);
+  const row = open.items.find((x) => x.kind === 'purchase' && x.id === Number(p.id));
+  assert.strictEqual(row && row.remaining, 6000, `the purchase still owes ${row && row.remaining}`);
 });
 
 test('S05b [F-AP-02] an exempt (0% VAT) drug bought without a line vatRate gets 14% VAT added to the payable', async () => {
@@ -287,7 +290,7 @@ test('S05d [F-INV-01] receiving stock outside a purchase (pharmacy receive) rais
 
 test('S05e [F-INV-02] procurement goods receipt raises stock with no journal and no payable', async () => {
   const drug = await mkDrug(0);
-  const before = await glSnapshot(['1400', '2100']);
+  const before = await glSnapshot(['1400', '2150', '2100']);
   const { rows: [sup] } = await pool.query(
     `INSERT INTO suppliers (code, trade_name, branch_id, status) VALUES ($1, $2, 1, 'active') RETURNING id`, [uniq('SUP'), uniq('مورد')]);
   const { rows: [po] } = await pool.query(
@@ -295,8 +298,9 @@ test('S05e [F-INV-02] procurement goods receipt raises stock with no journal and
   const { rows: [poi] } = await pool.query(
     `INSERT INTO purchase_order_items (order_id, item_id, description, quantity, unit_cost) VALUES ($1, $2, 'بند', 50, 20) RETURNING id`, [po.id, drug.id]);
   await suppliers.receiveOrder({ orderId: po.id, items: [{ itemId: drug.id, orderItemId: poi.id, quantity: 50, unitCost: 20, lotNumber: uniq('L') }] }, U.admin);
-  const d = delta(await glSnapshot(['1400', '2100']), before);
-  assert.deepStrictEqual(d, { 1400: 1000, 2100: -1000 });
+  // Received, not yet invoiced: the stock is owed to the supplier in 2150 until the invoice moves it to 2100.
+  const d = delta(await glSnapshot(['1400', '2150', '2100']), before);
+  assert.deepStrictEqual(d, { 1400: 1000, 2150: -1000, 2100: 0 });
 });
 
 test('S05h [F-PROC-02] goods can be received against a cancelled order and above the ordered quantity', async () => {

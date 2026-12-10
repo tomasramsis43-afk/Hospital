@@ -1,6 +1,11 @@
 const { AppError, ErrorCodes } = require('../../core/errors/AppError');
 const { getPool, isDatabaseMock, withTransaction, withUserContext } = require('../../core/db/pool');
 const audit = require('../../core/audit/audit');
+const { Money } = require('../../core/money/Money');
+const { businessToday } = require('../../core/time/businessDay');
+const stock = require('../inventory/stock');
+// Required lazily: the ledger service pulls in many modules.
+const ledger = () => require('../ledger/ledger.service');
 
 const branchOf = (user) => Number(user?.branchId || user?.branch_id || 1);
 function requireDb() { if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'هذه العملية تحتاج قاعدة بيانات', 503); }
@@ -112,7 +117,361 @@ async function createOrder(data, user) {
   }, user);
 }
 async function listOrders(user) { requireDb(); return withUserContext(user, async client => { const {rows}=await client.query(`SELECT o.*,s.trade_name supplier_name FROM purchase_orders o JOIN suppliers s ON s.id=o.supplier_id WHERE o.branch_id=$1 ORDER BY o.created_at DESC LIMIT 300`,[branchOf(user)]); return rows.map(mapOrder); }); }
-async function updateOrderStatus(id,status,user){ requireDb(); const allowed=['approved','sent','confirmed','cancelled','closed']; if(!allowed.includes(status)) throw new AppError(ErrorCodes.VALIDATION_ERROR,'حالة الأمر غير صالحة',400); return withTransaction(async client=>{const q=await client.query('UPDATE purchase_orders SET status=$1,updated_at=NOW(),approved_by=CASE WHEN $1=\'approved\' THEN $2 ELSE approved_by END WHERE id=$3 AND branch_id=$4 RETURNING *',[status,user.id,id,branchOf(user)]); if(!q.rows[0])throw new AppError(ErrorCodes.NOT_FOUND,'أمر الشراء غير موجود',404); await audit.record(client,{user,action:`procurement.order.${status}`,entity:'purchase_order',entityId:id,after:{status}}); return mapOrder(q.rows[0]);},user);}
+// ---------------------------------------------------------------- purchase orders
+// Allowed status changes (F-PROC-03). Receipts move an order to partially_received / completed.
+const ORDER_TRANSITIONS = {
+  draft: ['pending_approval', 'cancelled'],
+  pending_approval: ['approved', 'cancelled'],
+  approved: ['sent', 'confirmed', 'cancelled'],
+  sent: ['confirmed', 'cancelled'],
+  confirmed: ['cancelled'],
+  partially_received: ['closed'],
+  completed: ['closed'],
+  closed: [],
+  cancelled: []
+};
+const RECEIVABLE_ORDER = ['approved', 'sent', 'confirmed', 'partially_received'];
+
+async function updateOrderStatus(id, status, user) {
+  requireDb();
+  if (!Object.prototype.hasOwnProperty.call(ORDER_TRANSITIONS, status) || ['draft', 'partially_received', 'completed'].includes(status)) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'حالة الأمر غير صالحة', 400);
+  }
+  return withTransaction(async (client) => {
+    const { rows: [o] } = await client.query('SELECT * FROM purchase_orders WHERE id = $1 AND branch_id = $2 FOR UPDATE', [id, branchOf(user)]);
+    if (!o) throw new AppError(ErrorCodes.NOT_FOUND, 'أمر الشراء غير موجود', 404);
+    if (!ORDER_TRANSITIONS[o.status]?.includes(status)) {
+      throw new AppError(ErrorCodes.CONFLICT, `لا يمكن نقل أمر الشراء من «${o.status}» إلى «${status}»`, 409);
+    }
+    // Whoever raised the order does not approve it.
+    if (status === 'approved' && o.created_by != null && Number(o.created_by) === Number(user.id)) {
+      throw new AppError(ErrorCodes.FORBIDDEN, 'لا يعتمد أمر الشراء من أنشأه؛ يعتمده مسؤول آخر', 403);
+    }
+    const { rows: [u] } = await client.query(
+      `UPDATE purchase_orders SET status = $1::text, updated_at = NOW(), approved_by = CASE WHEN $1::text = 'approved' THEN $2 ELSE approved_by END
+        WHERE id = $3 RETURNING *`, [status, user.id, id]);
+    await audit.record(client, { user, action: `procurement.order.${status}`, entity: 'purchase_order', entityId: id, before: { status: o.status }, after: { status } });
+    return mapOrder(u);
+  }, user);
+}
+
+// ---------------------------------------------------------------- goods receipts
+/**
+ * Receive goods against an approved order (F-PROC-02, F-INV-02). Each line names an order line of
+ * this order, for its item, within what is still open on it. The goods enter at the order price,
+ * into their lots, and are booked Dr 1400 / Cr 2150 until the supplier invoice arrives.
+ */
+async function receiveOrder(data, user) {
+  requireDb();
+  if (!data.orderId || !Array.isArray(data.items) || !data.items.length) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'أمر الشراء وبنود الاستلام مطلوبان', 400);
+  }
+  return withTransaction(async (client) => {
+    const { rows: [o] } = await client.query(
+      'SELECT * FROM purchase_orders WHERE id = $1 AND branch_id = $2 FOR UPDATE', [data.orderId, branchOf(user)]);
+    if (!o) throw new AppError(ErrorCodes.NOT_FOUND, 'أمر الشراء غير موجود', 404);
+    if (!RECEIVABLE_ORDER.includes(o.status)) {
+      throw new AppError(ErrorCodes.CONFLICT, `لا يُستلم على أمر شراء حالته «${o.status}»؛ الاستلام على أمر معتمد فقط`, 409);
+    }
+    const { rows: [h] } = await client.query(
+      `INSERT INTO goods_receipts (receipt_number, order_id, supplier_id, branch_id, status, received_by, notes)
+       VALUES ('GR' || lpad(nextval('goods_receipt_seq')::text, 8, '0'), $1, $2, $3, 'accepted', $4, $5) RETURNING *`,
+      [o.id, o.supplier_id, branchOf(user), user.id, text(data.notes, 1000) || null]);
+    let value = '0.00';
+    let lines = 0;
+    for (const x of data.items) {
+      const q = num(x.quantity);
+      if (!(q > 0)) continue;
+      if (!x.orderItemId) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'حدد بند أمر الشراء لكل صنف مستلم', 400, { fields: ['orderItemId'] });
+      const { rows: [line] } = await client.query(
+        'SELECT * FROM purchase_order_items WHERE id = $1 AND order_id = $2 FOR UPDATE', [x.orderItemId, o.id]);
+      if (!line) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'البند ليس من أمر الشراء هذا', 400, { fields: ['orderItemId'] });
+      const itemId = line.item_id || x.itemId;
+      if (!itemId) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'بند أمر الشراء غير مربوط بصنف مخزني', 400);
+      if (x.itemId && line.item_id && Number(x.itemId) !== Number(line.item_id)) {
+        throw new AppError(ErrorCodes.VALIDATION_ERROR, 'الصنف المستلم غير صنف بند أمر الشراء', 400, { fields: ['itemId'] });
+      }
+      const open = Math.round((Number(line.quantity) - Number(line.received_quantity)) * 1000) / 1000;
+      if (q > open) {
+        throw new AppError(ErrorCodes.CONFLICT, `الكمية المستلمة (${q}) أكبر من المتبقي على البند (${open})`, 409);
+      }
+      const item = await stock.lockItem(client, itemId, branchOf(user));
+      const lotNumber = text(x.lotNumber || 'NO-LOT', 100);
+      const added = await stock.addToLot(client, {
+        item, lotNumber, expiryDate: x.expiryDate || null, quantity: q, unitCost: line.unit_cost, userId: user.id
+      });
+      await client.query(
+        `INSERT INTO goods_receipt_items (receipt_id, order_item_id, item_id, received_quantity, accepted_quantity, lot_number, expiry_date, inspection_status)
+         VALUES ($1,$2,$3,$4,$4,$5,$6,'accepted')`, [h.id, line.id, itemId, q, lotNumber, x.expiryDate || null]);
+      await stock.recordMovement(client, {
+        itemId, lotId: added.lotId, type: 'in', quantity: q, balanceAfter: added.balanceAfter,
+        reason: 'استلام ' + h.receipt_number, referenceType: 'goods_receipt', referenceId: h.id, branchId: branchOf(user), userId: user.id
+      });
+      await client.query('UPDATE purchase_order_items SET received_quantity = received_quantity + $1 WHERE id = $2', [q, line.id]);
+      value = Money.add(value, added.value);
+      lines += 1;
+    }
+    if (!lines) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'لا توجد كميات مستلمة', 400);
+    await stock.postStock(client, {
+      amount: value, debit: stock.StockAccounts.INVENTORY, credit: stock.StockAccounts.GOODS_NOT_INVOICED,
+      description: `استلام ${h.receipt_number} على أمر الشراء ${o.order_number}`, memo: 'بضاعة مستلمة لم ترد فاتورتها',
+      branchId: branchOf(user), userId: user.id, referenceType: 'goods_receipt', referenceId: h.id
+    });
+    await client.query(
+      `UPDATE purchase_orders SET status = CASE WHEN EXISTS (SELECT 1 FROM purchase_order_items WHERE order_id = $1 AND received_quantity < quantity)
+         THEN 'partially_received' ELSE 'completed' END, updated_at = NOW() WHERE id = $1`, [o.id]);
+    await audit.record(client, { user, action: 'procurement.receipt.create', entity: 'goods_receipt', entityId: h.id, after: { receiptNumber: h.receipt_number, value } });
+    return { id: h.id, receiptNumber: h.receipt_number, status: 'accepted', value: Number(value) };
+  }, user);
+}
+
+// ---------------------------------------------------------------- supplier invoices
+/** Value at order price of what a receipt accepted. */
+async function receiptValue(client, receiptId) {
+  const { rows: [r] } = await client.query(
+    `SELECT COALESCE(SUM(ROUND(gi.accepted_quantity * oi.unit_cost, 2)), 0)::numeric(14,2)::text AS v
+       FROM goods_receipt_items gi JOIN purchase_order_items oi ON oi.id = gi.order_item_id WHERE gi.receipt_id = $1`, [receiptId]);
+  return r.v;
+}
+
+/**
+ * Enter a supplier invoice (F-PROC-01). The totals are worked out here: total = subtotal - discount
+ * + VAT; a total sent by the client is not used. The invoice is posted at once:
+ *   Dr 2150 goods received not invoiced (subtotal - discount), Dr 2200 input VAT / Cr 2100 payable.
+ * Matched to a receipt, its net must equal what the receipt accepted at the order price; a
+ * difference is posted all the same and marked as an exception for review.
+ */
+async function createInvoice(data, user) {
+  requireDb();
+  if (!data.supplierId || !data.invoiceNumber) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'المورد ورقم الفاتورة مطلوبان', 400);
+  let subtotal; let discount; let vat;
+  try {
+    subtotal = Money.normalize(data.subtotal ?? 0);
+    discount = Money.normalize(data.discount ?? 0);
+    vat = Money.normalize(data.vatAmount ?? 0);
+  } catch {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'مبالغ الفاتورة غير صالحة', 400);
+  }
+  if (!Money.isPositive(subtotal) || Money.compare(discount, 0) < 0 || Money.compare(discount, subtotal) > 0 || Money.compare(vat, 0) < 0) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'قيمة الفاتورة موجبة، والخصم بين صفر وقيمة الفاتورة، والضريبة ليست سالبة', 400);
+  }
+  const net = Money.subtract(subtotal, discount);
+  const total = Money.add(net, vat);
+  return withTransaction(async (client) => {
+    const { rows: [sup] } = await client.query('SELECT id FROM suppliers WHERE id = $1 AND branch_id = $2', [data.supplierId, branchOf(user)]);
+    if (!sup) throw new AppError(ErrorCodes.NOT_FOUND, 'المورد غير موجود', 404);
+    const { rows: dup } = await client.query(
+      'SELECT id FROM supplier_invoices WHERE supplier_id = $1 AND lower(btrim(invoice_number)) = lower(btrim($2))', [data.supplierId, text(data.invoiceNumber, 80)]);
+    if (dup[0]) throw new AppError(ErrorCodes.CONFLICT, `فاتورة المورد رقم ${data.invoiceNumber} مسجلة من قبل`, 409);
+    let status = 'pending_match';
+    let matchNote = null;
+    if (data.receiptId) {
+      const { rows: [r] } = await client.query(
+        'SELECT * FROM goods_receipts WHERE id = $1 AND branch_id = $2', [data.receiptId, branchOf(user)]);
+      if (!r || Number(r.supplier_id) !== Number(data.supplierId)) {
+        throw new AppError(ErrorCodes.VALIDATION_ERROR, 'الاستلام ليس لهذا المورد', 400, { fields: ['receiptId'] });
+      }
+      if (data.orderId && Number(data.orderId) !== Number(r.order_id)) {
+        throw new AppError(ErrorCodes.VALIDATION_ERROR, 'الاستلام ليس على أمر الشراء المذكور', 400, { fields: ['orderId'] });
+      }
+      const { rows: billed } = await client.query(
+        "SELECT invoice_number FROM supplier_invoices WHERE receipt_id = $1 AND status <> 'voided'", [r.id]);
+      if (billed[0]) throw new AppError(ErrorCodes.CONFLICT, `الاستلام مفوتر من قبل بالفاتورة ${billed[0].invoice_number}`, 409);
+      const received = await receiptValue(client, r.id);
+      if (Money.equals(received, net)) status = 'matched';
+      else { status = 'exception'; matchNote = `قيمة الاستلام بسعر أمر الشراء ${received} وصافي الفاتورة ${net}`; }
+    }
+    const { rows: [inv] } = await client.query(
+      `INSERT INTO supplier_invoices (invoice_number, supplier_id, order_id, receipt_id, branch_id, invoice_date, due_date, status,
+                                     subtotal, discount, vat_amount, total, notes, created_by, posted_at, match_note)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,NOW(),$15) RETURNING *`,
+      [text(data.invoiceNumber, 80), data.supplierId, data.orderId || null, data.receiptId || null, branchOf(user),
+       data.invoiceDate || businessToday(), data.dueDate || null, status, subtotal, discount, vat, total,
+       text(data.notes, 1000) || null, user.id, matchNote]);
+    await ledger().postBalancedJournal(client, {
+      description: `فاتورة مورد ${inv.invoice_number}`,
+      lines: [
+        { accountCode: stock.StockAccounts.GOODS_NOT_INVOICED, debit: net, memo: 'بضاعة مفوترة' },
+        { accountCode: '2200', debit: vat, memo: 'ضريبة مشتريات (قابلة للخصم)' },
+        { accountCode: '2100', credit: total, memo: 'ذمم موردين' }
+      ],
+      branchId: branchOf(user), createdBy: user.id, referenceType: 'supplier_invoice', referenceId: inv.id
+    });
+    await audit.record(client, { user, action: 'supplier.invoice.create', entity: 'supplier_invoice', entityId: inv.id, after: { invoiceNumber: inv.invoice_number, total, status } });
+    return { id: inv.id, invoiceNumber: inv.invoice_number, status, total: Number(total), matchNote };
+  }, user);
+}
+
+// ---------------------------------------------------------------- supplier payments
+/**
+ * Supplier payments (F-AP-01): requested against one document (a supplier invoice or a pharmacy
+ * purchase), approved by someone other than the requester, then paid. Paying posts
+ * Dr 2100 / Cr 1200 (bank, card, cheque) or Cr 1110 (main safe, cash) and reduces what the
+ * document still owes. A request never exceeds what is owed less other open requests.
+ */
+async function lockPayable(client, { invoiceId, pharmacyPurchaseId }, branchId) {
+  if (invoiceId) {
+    const { rows: [d] } = await client.query('SELECT * FROM supplier_invoices WHERE id = $1 AND branch_id = $2 FOR UPDATE', [invoiceId, branchId]);
+    if (!d) throw new AppError(ErrorCodes.NOT_FOUND, 'فاتورة المورد غير موجودة', 404);
+    if (d.status === 'voided') throw new AppError(ErrorCodes.CONFLICT, 'فاتورة المورد ملغاة', 409);
+    if (!d.posted_at) {
+      throw new AppError(ErrorCodes.CONFLICT, 'فاتورة المورد سُجلت قبل ربط الفواتير بالدفاتر ولم تُقيَّد؛ أعد إدخالها ثم ادفعها', 409);
+    }
+    return { kind: 'invoice', row: d, supplierId: d.supplier_id, number: d.invoice_number, total: d.total, paid: d.paid_amount };
+  }
+  if (pharmacyPurchaseId) {
+    const { rows: [d] } = await client.query('SELECT * FROM pharmacy_purchases WHERE id = $1 AND branch_id = $2 FOR UPDATE', [pharmacyPurchaseId, branchId]);
+    if (!d) throw new AppError(ErrorCodes.NOT_FOUND, 'فاتورة الشراء غير موجودة', 404);
+    if (d.status !== 'posted') throw new AppError(ErrorCodes.CONFLICT, 'فاتورة الشراء غير مرحّلة', 409);
+    return { kind: 'purchase', row: d, supplierId: null, number: d.purchase_number, total: d.total, paid: d.paid_amount };
+  }
+  throw new AppError(ErrorCodes.VALIDATION_ERROR, 'حدد فاتورة المورد أو فاتورة شراء الصيدلية المطلوب دفعها', 400);
+}
+
+async function openRequests(client, doc, exceptId = null) {
+  const col = doc.kind === 'invoice' ? 'invoice_id' : 'pharmacy_purchase_id';
+  const { rows: [r] } = await client.query(
+    `SELECT COALESCE(SUM(amount), 0)::numeric(14,2)::text AS v FROM supplier_payment_requests
+      WHERE ${col} = $1 AND status IN ('requested', 'approved') AND id IS DISTINCT FROM $2::bigint`, [doc.row.id, exceptId]);
+  return r.v;
+}
+
+async function requestPayment(data, user) {
+  requireDb();
+  let amount;
+  try { amount = Money.normalize(data.amount ?? 0); } catch { throw new AppError(ErrorCodes.VALIDATION_ERROR, 'المبلغ غير صالح', 400); }
+  if (!Money.isPositive(amount)) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'المبلغ مطلوب', 400);
+  const method = ['cash', 'card', 'transfer', 'cheque'].includes(data.paymentMethod) ? data.paymentMethod : 'transfer';
+  return withTransaction(async (client) => {
+    const doc = await lockPayable(client, { invoiceId: data.invoiceId, pharmacyPurchaseId: data.pharmacyPurchaseId }, branchOf(user));
+    if (data.supplierId && doc.supplierId && Number(data.supplierId) !== Number(doc.supplierId)) {
+      throw new AppError(ErrorCodes.VALIDATION_ERROR, 'الفاتورة ليست لهذا المورد', 400, { fields: ['supplierId'] });
+    }
+    const owed = Money.subtract(Money.subtract(doc.total, doc.paid), await openRequests(client, doc));
+    if (Money.compare(amount, owed) > 0) {
+      throw new AppError(ErrorCodes.CONFLICT, `المبلغ أكبر من المتبقي على ${doc.number} بعد الطلبات المفتوحة (${owed})`, 409);
+    }
+    const { rows: [q] } = await client.query(
+      `INSERT INTO supplier_payment_requests (supplier_id, invoice_id, pharmacy_purchase_id, branch_id, amount, payment_method, requested_by, notes)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+      [doc.supplierId || data.supplierId || null, doc.kind === 'invoice' ? doc.row.id : null, doc.kind === 'purchase' ? doc.row.id : null,
+       branchOf(user), amount, method, user.id, text(data.notes, 1000) || null]);
+    await audit.record(client, { user, action: 'supplier.payment.request', entity: 'supplier_payment_request', entityId: q.id, after: { amount, document: doc.number } });
+    return { id: q.id, status: q.status, amount: Number(q.amount) };
+  }, user);
+}
+
+async function lockRequest(client, id, branchId) {
+  const { rows: [r] } = await client.query('SELECT * FROM supplier_payment_requests WHERE id = $1 AND branch_id = $2 FOR UPDATE', [id, branchId]);
+  if (!r) throw new AppError(ErrorCodes.NOT_FOUND, 'طلب الدفع غير موجود', 404);
+  return r;
+}
+
+async function approvePayment(id, user) {
+  requireDb();
+  return withTransaction(async (client) => {
+    const r = await lockRequest(client, id, branchOf(user));
+    if (r.status !== 'requested') throw new AppError(ErrorCodes.CONFLICT, 'طلب الدفع ليس في انتظار الاعتماد', 409);
+    if (r.requested_by != null && Number(r.requested_by) === Number(user.id)) {
+      throw new AppError(ErrorCodes.FORBIDDEN, 'لا يعتمد طلب الدفع من طلبه؛ يعتمده مسؤول آخر', 403);
+    }
+    await client.query("UPDATE supplier_payment_requests SET status = 'approved', approved_by = $1, approved_at = NOW() WHERE id = $2", [user.id, id]);
+    await audit.record(client, { user, action: 'supplier.payment.approve', entity: 'supplier_payment_request', entityId: id, after: { amount: r.amount } });
+    return { id: Number(id), status: 'approved', amount: Number(r.amount) };
+  }, user);
+}
+
+async function rejectPayment(id, reason, user) {
+  requireDb();
+  if (!text(reason)) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'اكتب سبب الرفض', 400, { fields: ['reason'] });
+  return withTransaction(async (client) => {
+    const r = await lockRequest(client, id, branchOf(user));
+    if (!['requested', 'approved'].includes(r.status)) throw new AppError(ErrorCodes.CONFLICT, 'لا يمكن رفض هذا الطلب', 409);
+    await client.query("UPDATE supplier_payment_requests SET status = 'rejected', rejection_reason = $1 WHERE id = $2", [text(reason, 1000), id]);
+    await audit.record(client, { user, action: 'supplier.payment.reject', entity: 'supplier_payment_request', entityId: id, after: { reason } });
+    return { id: Number(id), status: 'rejected' };
+  }, user);
+}
+
+async function payPayment(id, data, user) {
+  requireDb();
+  return withTransaction(async (client) => {
+    const r = await lockRequest(client, id, branchOf(user));
+    if (r.status !== 'approved') throw new AppError(ErrorCodes.CONFLICT, 'يُصرف طلب الدفع بعد اعتماده فقط', 409);
+    const doc = await lockPayable(client, { invoiceId: r.invoice_id, pharmacyPurchaseId: r.pharmacy_purchase_id }, branchOf(user));
+    const owed = Money.subtract(doc.total, doc.paid);
+    if (Money.compare(r.amount, owed) > 0) throw new AppError(ErrorCodes.CONFLICT, `المبلغ أكبر من المتبقي على ${doc.number} (${owed})`, 409);
+    const credit = r.payment_method === 'cash' ? '1110' : '1200';
+    await ledger().postBalancedJournal(client, {
+      description: `سداد مورد — ${doc.number}`,
+      lines: [
+        { accountCode: '2100', debit: r.amount, memo: 'سداد ذمم موردين' },
+        { accountCode: credit, credit: r.amount, memo: r.payment_method === 'cash' ? 'صرف من الخزنة الرئيسية' : 'صرف من البنك' }
+      ],
+      branchId: branchOf(user), createdBy: user.id, referenceType: 'supplier_payment', referenceId: r.id
+    });
+    const paid = Money.add(doc.paid, r.amount);
+    if (doc.kind === 'invoice') {
+      await client.query('UPDATE supplier_invoices SET paid_amount = $1, status = $2 WHERE id = $3',
+        [paid, Money.equals(paid, doc.total) ? 'paid' : 'partially_paid', doc.row.id]);
+    } else {
+      await client.query('UPDATE pharmacy_purchases SET paid_amount = $1 WHERE id = $2', [paid, doc.row.id]);
+    }
+    await client.query(
+      "UPDATE supplier_payment_requests SET status = 'paid', paid_by = $1, paid_at = NOW(), payment_reference = $2 WHERE id = $3",
+      [user.id, text(data?.reference, 120) || null, r.id]);
+    await audit.record(client, { user, action: 'supplier.payment.pay', entity: 'supplier_payment_request', entityId: r.id, after: { amount: r.amount, document: doc.number } });
+    return { id: Number(r.id), status: 'paid', amount: Number(r.amount), documentPaid: Number(paid), documentRemaining: Number(Money.subtract(doc.total, paid)) };
+  }, user);
+}
+
+async function listPayments(filters = {}, user) {
+  requireDb();
+  return withUserContext(user, async (client) => {
+    const { rows } = await client.query(
+      `SELECT r.*, s.trade_name AS supplier_name, i.invoice_number, p.purchase_number
+         FROM supplier_payment_requests r
+         LEFT JOIN suppliers s ON s.id = r.supplier_id
+         LEFT JOIN supplier_invoices i ON i.id = r.invoice_id
+         LEFT JOIN pharmacy_purchases p ON p.id = r.pharmacy_purchase_id
+        WHERE r.branch_id = $1 AND ($2::text IS NULL OR r.status = $2)
+        ORDER BY r.created_at DESC LIMIT 300`, [branchOf(user), filters.status || null]);
+    return rows.map((r) => ({
+      id: Number(r.id), supplierId: r.supplier_id, supplierName: r.supplier_name, invoiceId: r.invoice_id, invoiceNumber: r.invoice_number,
+      pharmacyPurchaseId: r.pharmacy_purchase_id, purchaseNumber: r.purchase_number, amount: Number(r.amount),
+      paymentMethod: r.payment_method, status: r.status, requestedBy: r.requested_by, approvedBy: r.approved_by,
+      paidBy: r.paid_by, paidAt: r.paid_at, reference: r.payment_reference, rejectionReason: r.rejection_reason, createdAt: r.created_at
+    }));
+  });
+}
+
+/**
+ * What the branch owes its suppliers, document by document: posted supplier invoices and pharmacy
+ * purchases less what was paid on them. Its total equals the credit balance of 2100.
+ */
+async function payablesOutstanding(user) {
+  requireDb();
+  return withUserContext(user, async (client) => {
+    const { rows } = await client.query(
+      `SELECT 'invoice' AS kind, i.id, i.invoice_number AS number, s.trade_name AS supplier, i.invoice_date AS date, i.due_date,
+              i.total, i.paid_amount, (i.total - i.paid_amount) AS remaining
+         FROM supplier_invoices i JOIN suppliers s ON s.id = i.supplier_id
+        WHERE i.branch_id = $1 AND i.posted_at IS NOT NULL AND i.status <> 'voided' AND i.total > i.paid_amount
+       UNION ALL
+       SELECT 'purchase', p.id, p.purchase_number, ps.name, p.created_at::date, NULL,
+              p.total, p.paid_amount, (p.total - p.paid_amount)
+         FROM pharmacy_purchases p LEFT JOIN pharmacy_suppliers ps ON ps.id = p.supplier_id
+        WHERE p.branch_id = $1 AND p.status = 'posted' AND p.total > p.paid_amount
+        ORDER BY date, number`, [branchOf(user)]);
+    const items = rows.map((r) => ({
+      kind: r.kind, id: Number(r.id), number: r.number, supplier: r.supplier, date: r.date, dueDate: r.due_date,
+      total: Number(r.total), paid: Number(r.paid_amount), remaining: Number(r.remaining)
+    }));
+    const total = rows.reduce((s, r) => Money.add(s, r.remaining), '0.00');
+    return { items, total: Number(total) };
+  });
+}
+
 
 async function dashboard(user){ requireDb(); return withUserContext(user,async client=>{const b=branchOf(user); const [s,o,r,i,d]=await Promise.all([client.query('SELECT COUNT(*)::int total,COUNT(*) FILTER(WHERE status=\'active\')::int active,COUNT(*) FILTER(WHERE status IN (\'pending_review\',\'pending_approval\'))::int pending FROM suppliers WHERE branch_id=$1',[b]),client.query("SELECT COUNT(*)::int pending,COALESCE(SUM(total),0) value FROM purchase_orders WHERE branch_id=$1 AND status IN ('pending_approval','approved','sent','confirmed')",[b]),client.query("SELECT COUNT(*)::int total FROM goods_receipts WHERE branch_id=$1 AND status IN ('pending_inspection','draft')",[b]),client.query("SELECT COUNT(*)::int total FROM supplier_invoices WHERE branch_id=$1 AND status IN ('pending_match','exception','approved','partially_paid')",[b]),client.query("SELECT COUNT(*)::int total FROM supplier_documents d JOIN suppliers s ON s.id=d.supplier_id WHERE s.branch_id=$1 AND d.expires_at BETWEEN CURRENT_DATE AND CURRENT_DATE+30",[b])]); return {suppliers:s.rows[0],orders:{pending:o.rows[0].pending,value:Number(o.rows[0].value)},receipts:r.rows[0].total,invoices:i.rows[0].total,expiringDocuments:d.rows[0].total};});}
 
@@ -125,9 +484,6 @@ async function addDocument(supplierId, data, user) {
   },user);
 }
 async function addBankAccount(supplierId,data,user){requireDb();return withTransaction(async client=>{const owner=await client.query('SELECT id FROM suppliers WHERE id=$1 AND branch_id=$2',[supplierId,branchOf(user)]);if(!owner.rows[0])throw new AppError(ErrorCodes.NOT_FOUND,'المورد غير موجود',404);const q=await client.query(`INSERT INTO supplier_bank_accounts(supplier_id,bank_name,account_name,account_number,iban,swift,currency,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id,bank_name,account_name,iban,currency,status,created_at`,[supplierId,text(data.bankName,160),text(data.accountName,200),text(data.accountNumber,120)||null,text(data.iban,120)||null,text(data.swift,40)||null,text(data.currency||'EGP',10),user.id]);await audit.record(client,{user,action:'supplier.bank.create',entity:'supplier_bank_account',entityId:q.rows[0].id});return q.rows[0];},user)}
-async function receiveOrder(data,user){requireDb();if(!data.orderId||!Array.isArray(data.items)||!data.items.length)throw new AppError(ErrorCodes.VALIDATION_ERROR,'أمر الشراء وبنود الاستلام مطلوبان',400);return withTransaction(async client=>{const oq=await client.query(`SELECT o.*,s.trade_name FROM purchase_orders o JOIN suppliers s ON s.id=o.supplier_id WHERE o.id=$1 AND o.branch_id=$2 FOR UPDATE`,[data.orderId,branchOf(user)]);if(!oq.rows[0])throw new AppError(ErrorCodes.NOT_FOUND,'أمر الشراء غير موجود',404);const o=oq.rows[0];const h=await client.query(`INSERT INTO goods_receipts(receipt_number,order_id,supplier_id,branch_id,status,received_by,notes) VALUES('GR'||lpad(nextval('goods_receipt_seq')::text,8,'0'),$1,$2,$3,'accepted',$4,$5) RETURNING *`,[o.id,o.supplier_id,branchOf(user),user.id,text(data.notes,1000)||null]);for(const x of data.items){const q=num(x.quantity);if(!(q>0))continue;const item=await client.query('SELECT * FROM inventory_items WHERE id=$1 AND branch_id=$2 FOR UPDATE',[x.itemId,branchOf(user)]);if(!item.rows[0])throw new AppError(ErrorCodes.NOT_FOUND,'الصنف غير موجود',404);const lot=await client.query(`INSERT INTO inventory_lots(item_id,lot_number,expiry_date,received_quantity,quantity,unit_cost,created_by) VALUES($1,$2,$3,$4,$4,$5,$6) ON CONFLICT(item_id,lot_number) DO UPDATE SET quantity=inventory_lots.quantity+EXCLUDED.quantity,received_quantity=inventory_lots.received_quantity+EXCLUDED.received_quantity RETURNING id`,[x.itemId,text(x.lotNumber||'NO-LOT',100),x.expiryDate||null,q,num(x.unitCost),user.id]);const upd=await client.query('UPDATE inventory_items SET quantity=quantity+$1,unit_cost=$2,updated_at=NOW(),updated_by=$3 WHERE id=$4 RETURNING quantity',[q,num(x.unitCost),user.id,x.itemId]);await client.query(`INSERT INTO goods_receipt_items(receipt_id,order_item_id,item_id,received_quantity,accepted_quantity,lot_number,expiry_date,inspection_status) VALUES($1,$2,$3,$4,$4,$5,$6,'accepted')`,[h.rows[0].id,x.orderItemId,x.itemId,q,text(x.lotNumber||'NO-LOT',100),x.expiryDate||null]);await client.query(`INSERT INTO inventory_movements(item_id,lot_id,movement_type,quantity,balance_after,reason,reference_type,reference_id,branch_id,created_by) VALUES($1,$2,'in',$3,$4,$5,'goods_receipt',$6,$7,$8)`,[x.itemId,lot.rows[0].id,q,upd.rows[0].quantity,'استلام '+h.rows[0].receipt_number,String(h.rows[0].id),branchOf(user),user.id]);if(x.orderItemId)await client.query('UPDATE purchase_order_items SET received_quantity=received_quantity+$1 WHERE id=$2',[q,x.orderItemId]);}await client.query("UPDATE purchase_orders SET status=CASE WHEN EXISTS(SELECT 1 FROM purchase_order_items WHERE order_id=$1 AND received_quantity<quantity) THEN 'partially_received' ELSE 'completed' END,updated_at=NOW() WHERE id=$1",[o.id]);await audit.record(client,{user,action:'procurement.receipt.create',entity:'goods_receipt',entityId:h.rows[0].id,after:{receiptNumber:h.rows[0].receipt_number}});return {id:h.rows[0].id,receiptNumber:h.rows[0].receipt_number,status:'accepted'};},user)}
-async function createInvoice(data,user){requireDb();if(!data.supplierId||!data.invoiceNumber)throw new AppError(ErrorCodes.VALIDATION_ERROR,'المورد ورقم الفاتورة مطلوبان',400);return withTransaction(async client=>{const q=await client.query(`INSERT INTO supplier_invoices(invoice_number,supplier_id,order_id,receipt_id,branch_id,invoice_date,due_date,status,subtotal,discount,vat_amount,total,notes,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,'pending_match',$8,$9,$10,$11,$12,$13) RETURNING *`,[text(data.invoiceNumber,80),data.supplierId,data.orderId||null,data.receiptId||null,branchOf(user),data.invoiceDate||new Date().toISOString().slice(0,10),data.dueDate||null,num(data.subtotal),num(data.discount),num(data.vatAmount),num(data.total),text(data.notes,1000)||null,user.id]);await audit.record(client,{user,action:'supplier.invoice.create',entity:'supplier_invoice',entityId:q.rows[0].id,after:{invoiceNumber:q.rows[0].invoice_number,total:q.rows[0].total}});return {id:q.rows[0].id,invoiceNumber:q.rows[0].invoice_number,status:q.rows[0].status,total:Number(q.rows[0].total)};},user)}
-async function requestPayment(data,user){requireDb();if(!data.supplierId||!(num(data.amount)>0))throw new AppError(ErrorCodes.VALIDATION_ERROR,'المورد والمبلغ مطلوبان',400);return withTransaction(async client=>{const q=await client.query(`INSERT INTO supplier_payment_requests(supplier_id,invoice_id,branch_id,amount,payment_method,requested_by,notes) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *`,[data.supplierId,data.invoiceId||null,branchOf(user),num(data.amount),['cash','card','transfer','cheque'].includes(data.paymentMethod)?data.paymentMethod:'transfer',user.id,text(data.notes,1000)||null]);await audit.record(client,{user,action:'supplier.payment.request',entity:'supplier_payment_request',entityId:q.rows[0].id,after:{amount:q.rows[0].amount}});return {id:q.rows[0].id,status:q.rows[0].status,amount:Number(q.rows[0].amount)};},user)}
 async function evaluateSupplier(supplierId,data,user){requireDb();return withTransaction(async client=>{const scores=['quality','delivery','quantity','invoice','response'].map(k=>Math.max(0,Math.min(100,num(data[k+'Score']))));const total=scores.reduce((a,b)=>a+b,0)/scores.length;const q=await client.query(`INSERT INTO supplier_evaluations(supplier_id,order_id,branch_id,quality_score,delivery_score,quantity_score,invoice_score,response_score,total_score,comments,evaluated_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,[supplierId,data.orderId||null,branchOf(user),...scores,total,text(data.comments,1000)||null,user.id]);await audit.record(client,{user,action:'supplier.evaluate',entity:'supplier_evaluation',entityId:q.rows[0].id,after:{totalScore:total}});return {id:q.rows[0].id,totalScore:total,createdAt:q.rows[0].created_at};},user)}
 
 async function reports(filters = {}, user) {
@@ -157,4 +513,4 @@ async function reports(filters = {}, user) {
   });
 }
 
-module.exports={listSuppliers,getSupplier,createSupplier,updateSupplier,changeStatus,categories,createPurchaseRequest,listPurchaseRequests,createOrder,listOrders,updateOrderStatus,dashboard,addDocument,addBankAccount,receiveOrder,createInvoice,requestPayment,evaluateSupplier,reports};
+module.exports={listSuppliers,getSupplier,createSupplier,updateSupplier,changeStatus,categories,createPurchaseRequest,listPurchaseRequests,createOrder,listOrders,updateOrderStatus,dashboard,addDocument,addBankAccount,receiveOrder,createInvoice,requestPayment,approvePayment,rejectPayment,payPayment,listPayments,payablesOutstanding,evaluateSupplier,reports};
