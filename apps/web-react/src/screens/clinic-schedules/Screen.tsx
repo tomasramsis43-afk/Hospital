@@ -16,7 +16,6 @@ const norm = (arr?: string[]) => (arr || []).map((x) => String(x).trim()).filter
 
 function doctorLabel(d: Doctor, match: boolean) {
   const tags: string[] = [];
-  if (d.doctorType === 'employee') tags.push('HR');
   const specs = norm(d.specialties);
   tags.push(specs.length ? specs.join('، ') : 'بدون تخصص مسجل');
   if (!match) tags.push('تخصص مختلف');
@@ -61,7 +60,7 @@ export function Screen() {
     const free = doctors.filter((d) => !taken.has(d.id));
     const employee = row.doctorType === 'employee';
     const fields: EditField[] = [];
-    const hrNote = 'طبيب HR ليس لديه حساب دخول؛ لا يتوفر نقل مواعيده آليًا إلى بديل. سجّل الغياب بدون بديل ثم أعد جدولة المرضى يدويًا.';
+    const hrNote = 'هذا الطبيب ليس لديه حساب دخول؛ لا يتوفر نقل مواعيده آليًا إلى بديل. سجّل الغياب بدون بديل ثم أعد جدولة المرضى يدويًا.';
     if (kind === 'absent') fields.push({ name: 'reason', label: 'سبب الغياب', maxLength: 300, hint: employee ? hrNote : 'اختياري' });
     if (!employee) fields.push({ name: 'cover', label: 'الدكتور البديل', type: 'select', required: kind === 'cover', options: [['', kind === 'absent' ? 'بدون بديل الآن' : 'اختر الدكتور'], ...free.map((d): [string, string] => [String(d.id), d.fullName + (norm(d.specialties).length ? ' — ' + norm(d.specialties).join('، ') : '')])],
       hint: 'يظهر هنا الأطباء المتاحون فقط (ليس لديهم عيادة أو تغطية في نفس اليوم). مواعيد المرضى تنتقل للبديل تلقائياً.' });
@@ -121,7 +120,7 @@ export function Screen() {
             <div>الدكتور: <strong>{r.doctorName}</strong></div>
             {r.status !== 'normal' && <div>البديل: <strong>{r.coveringDoctorName || 'لم يُحدد بعد'}</strong>{r.absenceReason && <small>{` · ${r.absenceReason}`}</small>}</div>}
             {!!r.needsAction && <div className="cs-warn">{r.doctorType === 'employee'
-              ? `${r.needsAction} مريضًا محجوزًا لطبيب HR الغائب؛ لا تُنقل المواعيد آليًا. أعد جدولتها يدويًا أو تواصل مع المرضى.`
+              ? `${r.needsAction} مريضًا محجوزًا للطبيب الغائب؛ لا تُنقل المواعيد آليًا. أعد جدولتها يدويًا أو تواصل مع المرضى.`
               : `${r.needsAction} مريض محجوز لدى دكتور غائب ولا يوجد بديل — حدد بديلاً أو تواصل مع المرضى.`}</div>}
             <small>{`المحجوز اليوم: ${r.bookedCount}`}</small>
             {canOverride && (
@@ -141,13 +140,13 @@ export function Screen() {
       {canManage && (
         <section className="panel">
           <div className="panel-title"><span>الجدول الأسبوعي للعيادات</span></div>
-          <p className="muted">الدكتور يعمل في عيادة واحدة فقط في اليوم الواحد. أطباء HR يظهرون هنا بعد تفعيل صفة «طبيب» وإضافة التخصص من شاشة الموارد البشرية، ولا يحتاجون إلى حساب دخول.</p>
+          <p className="muted">الدكتور يعمل في عيادة واحدة فقط في اليوم الواحد. أطباء الموارد البشرية يظهرون هنا بعد تفعيل صفة «طبيب» وإضافة التخصص من شاشة الموارد البشرية، ولا يحتاجون إلى حساب دخول.</p>
           <form className="cs-form" onSubmit={addTemplate}>
             <label>التخصص<select required value={spec} onChange={(e) => setSpec(e.target.value)}>
               <option value="">— اختر التخصص —</option>{specs.map((s) => <option key={s} value={s}>{s}</option>)}
             </select></label>
             <label>الدكتور<select name="doctor" required disabled={!spec || !providers.length} key={spec}>
-              <option value="">{!spec ? 'اختر التخصص أولاً' : providers.length ? '— اختر الدكتور —' : 'لا يوجد أطباء في النظام — أضِف طبيباً من الإعدادات (دور doctor) أو HR (صفة طبيب)'}</option>
+              <option value="">{!spec ? 'اختر التخصص أولاً' : providers.length ? '— اختر الدكتور —' : 'لا يوجد أطباء في النظام — أضِف طبيباً من الإعدادات (دور doctor) أو من الموارد البشرية (صفة طبيب)'}</option>
               {docList.map(({ d, match }) => <option key={`${d.doctorType}:${d.id}`} value={`${d.doctorType}:${d.id}`}>{doctorLabel(d, match)}</option>)}
             </select></label>
             <label>اسم العيادة<select name="clinicName" key={`c-${spec}`} defaultValue={clinicNames.length === 1 ? clinicNames[0] : ''}>

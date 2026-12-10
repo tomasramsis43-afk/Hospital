@@ -139,6 +139,7 @@
     icon.innerHTML = chevron;
     wrap.append(input, icon, list);
     select.before(wrap);
+    select._cbxWrap = wrap;
     select.classList.add('cbx-native');
     select.tabIndex = -1;
     select.setAttribute('aria-hidden', 'true');
@@ -263,7 +264,17 @@
   };
   const start = () => {
     scan(document);
-    new MutationObserver((muts) => muts.forEach((m) => m.addedNodes.forEach((n) => n.nodeType === 1 && scan(n))))
+    // A screen that replaces a select (React re-mounts it on a new key) leaves its combobox behind: drop it with the select.
+    const dropOrphans = (n) => {
+      if (n.nodeType !== 1) return;
+      [...(n.matches('select') ? [n] : []), ...n.querySelectorAll('select')].forEach((s) => {
+        if (s._cbxWrap && !s.isConnected) { s._cbxWrap.remove(); s._cbxWrap = null; }
+      });
+    };
+    new MutationObserver((muts) => muts.forEach((m) => {
+      m.removedNodes.forEach(dropOrphans);
+      m.addedNodes.forEach((n) => n.nodeType === 1 && scan(n));
+    }))
       .observe(document.body, { childList: true, subtree: true });
     // Selects are usually filled after they exist, so look again once the screen has loaded its data
     setTimeout(() => scan(document), 1500);
