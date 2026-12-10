@@ -598,6 +598,23 @@ ${slip ? '' : '<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+San
     return openPrintWindow('نتائج المعمل', body);
   }
 
+  /** One verified lab result, from the result row and its order: { sample, result }, order. */
+  function printLabResult({ sample = {}, result = {} } = {}, order = {}, logo) {
+    if (result.status && result.status !== 'verified') throw new Error('النتيجة غير معتمدة — اعتمدها أولاً قبل الطباعة');
+    const o = order || {};
+    return printLabReport({
+      patient: {
+        name: o.patientName || result.patientName || '', mrn: o.mrn || o.patientMrn || result.mrn || '',
+        gender: o.gender || o.patientGender, dateOfBirth: o.dateOfBirth || o.patientDateOfBirth
+      },
+      reports: [{
+        orderId: o.id || result.orderId, barcode: sample.barcode || result.barcode || '', version: result.version,
+        tests: result.tests || [], enteredAt: result.enteredAt, verifiedAt: result.verifiedAt,
+        verifiedBy: result.verifiedByName || (typeof result.verifiedBy === 'string' ? result.verifiedBy : '')
+      }]
+    }, logo);
+  }
+
   function printRadiologyReport(report, order, patient) {
     const name = (order && order.patientName) || report.patientName || (patient && patient.fullName) || '';
     const mrn = (order && order.patientMrn) || report.mrn || (patient && patient.mrn) || '';
@@ -712,7 +729,7 @@ ${slip ? '' : '<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+San
     return openPrintWindow('إيصال الانتظار', body, { slip: true });
   }
 
-  global.HospitalPrint = { printWaitingReceipt, printElement, printPatientCard, printSlip, printInvoice, printPaymentReceipt, printPatientFile, printPharmacyInvoice, printLabReport, printRadiologyReport, printEncounter, printGenericReport, openPrintWindow, setHospitalInfo, amountInWords, parts: { letterhead, docFooter, signatures, strip, box }, money, esc };
+  global.HospitalPrint = { printWaitingReceipt, printElement, printPatientCard, printSlip, printInvoice, printPaymentReceipt, printPatientFile, printPharmacyInvoice, printLabReport, printLabResult, printRadiologyReport, printEncounter, printGenericReport, openPrintWindow, setHospitalInfo, amountInWords, parts: { letterhead, docFooter, signatures, strip, box }, money, esc };
 
 
 })(typeof window !== 'undefined' ? window : globalThis);
