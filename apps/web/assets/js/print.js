@@ -72,6 +72,7 @@ ${slip ? '' : '<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+San
   .a4 th { background: #EEF4FC; color: #1D1D1F; font-weight: 600; font-size: 12px; }
   .a4 thead th { border-bottom: 1px solid #9FB8DA; }
   .a4 thead { display: table-header-group; }
+  .a4 tfoot { display: table-row-group; }
   .a4 tr { break-inside: avoid; }
   .a4 tbody tr:nth-child(even) td { background: #FAFAFC; }
   .a4 .totals td:last-child { text-align: end; }
