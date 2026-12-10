@@ -338,26 +338,40 @@ async function openLine(entryId) {
 const branchName = () => session.user?.branchName || session.user?.hospitalName || 'المستشفى التخصصي';
 
 function printVoucher(l) {
-  const row = (k, v) => (v ? html`<tr><td>${k}</td><td><bdi>${v}</bdi></td></tr>` : '');
+  const { letterhead, docFooter, signatures } = HospitalPrint.parts;
+  const row = (k, v) => (v ? html`<tr><th style="width:28%">${k}</th><td><bdi>${v}</bdi></td></tr>` : '');
   HospitalPrint.openPrintWindow(l.reference || l.entryNumber,
-    html`<div class="head"><div><div class="brand">${branchName()}</div><div class="sub">${l.debit ? 'سند قبض' : 'سند صرف'} (نسخة)</div></div><div class="meta">${dateTime(l.createdAt)}</div></div>`
-    + '<table>' + row('المبلغ (ج.م)', money(l.debit || l.credit)) + row('المرجع', l.reference) + row('رقم الإيصال', l.receiptNumber)
+    letterhead({ title: l.debit ? 'سند قبض' : 'سند صرف', titleEn: l.debit ? 'Receipt Voucher' : 'Payment Voucher', number: l.reference || l.entryNumber,
+      lines: [html`${dateTime(l.createdAt)}`, 'نسخة'], name: branchName(), qr: [l.reference || l.entryNumber, money(l.debit || l.credit)].filter(Boolean).join('|') })
+    + html`<div class="sum" style="width:260px;margin-bottom:12px;margin-inline-start:auto"><div class="due"><span>المبلغ</span><b>${money(l.debit || l.credit)} <small>ج.م</small></b></div></div>`
+    + html`<div class="box words" style="margin-bottom:12px"><h3>المبلغ بالحروف</h3><div>${HospitalPrint.amountInWords(l.debit || l.credit)}</div></div>`
+    + '<table class="t">' + row('المرجع', l.reference) + row('رقم الإيصال', l.receiptNumber)
     + row('السند الدفتري', l.bookReceiptNumber) + row('الطرف', join(l.party, l.mrn)) + row('البيان', l.item || l.description)
-    + row('العيادة / الطبيب', join(l.clinic, l.doctor)) + row('المنفذ', l.actor) + row('المعتمد', l.approver) + '</table>');
+    + row('العيادة / الطبيب', join(l.clinic, l.doctor)) + row('المنفذ', l.actor) + row('المعتمد', l.approver) + '</table>'
+    + signatures([l.debit ? 'المستلم' : 'أمين الخزنة', { label: 'الختم', stamp: true }, l.debit ? 'المسدد' : 'المستلم'])
+    + docFooter([html`طبعه ${session.user?.fullName || ''}`], l.reference || l.entryNumber));
 }
 
 function printStatement() {
   if (!data) return;
-  const rows = visibleLines().map((l) => html`<tr><td><bdi>${l.entryDate}</bdi><br>${time(l.createdAt)}</td><td><bdi>${l.reference || l.entryNumber}</bdi></td>
-    <td>${join(l.party, l.item) || l.description}</td><td>${l.actor || ''}</td><td>${amount(l.debit)}</td><td>${amount(l.credit)}</td><td>${money(l.balance)}</td></tr>`).join('');
-  const totals = CATEGORIES.filter((k) => data.totals[k]).map((k) => html`<tr><td>${t(`cat.${k}`)}</td><td><bdi>${money(data.totals[k])}</bdi></td></tr>`).join('');
+  const { letterhead, docFooter, signatures } = HospitalPrint.parts;
+  const lines = visibleLines();
+  const totalIn = lines.reduce((s, l) => s + Number(l.debit || 0), 0);
+  const totalOut = lines.reduce((s, l) => s + Number(l.credit || 0), 0);
+  const rows = lines.map((l) => html`<tr><td class="nowrap"><bdi>${l.entryDate}</bdi><br>${time(l.createdAt)}</td><td><bdi>${l.reference || l.entryNumber}</bdi></td>
+    <td>${join(l.party, l.item) || l.description}</td><td>${l.actor || ''}</td><td class="num">${amount(l.debit)}</td><td class="num">${amount(l.credit)}</td><td class="num strong">${money(l.balance)}</td></tr>`).join('');
+  const totals = CATEGORIES.filter((k) => data.totals[k]).map((k) => html`<span>${t(`cat.${k}`)}</span><span class="num">${money(data.totals[k])}</span>`).join('');
+  const card = (label, value, strong) => html`<div class="box"${raw(strong ? ' style="background:#0A63D1;border-color:#0A63D1;color:#fff"' : '')}><div style="font-size:11.5px">${label}</div><div style="font-size:17px;font-weight:700"><bdi>${money(value)}</bdi> <small style="font-size:10px">ج.م</small></div></div>`;
   HospitalPrint.openPrintWindow('كشف حساب الخزنة',
-    '<style>@page { @bottom-center { content: counter(page) " / " counter(pages); font-size: 9pt; } } tr { break-inside: avoid; }</style>'
-    + html`<div class="head"><div><div class="brand">${branchName()}</div><div class="sub">كشف حساب الخزنة (1100)</div></div>
-      <div class="meta"><div>الفترة: <bdi>${data.from || ''}</bdi> إلى <bdi>${data.to || ''}</bdi></div><div>طبعه: ${session.user?.fullName || ''}</div><div>${dateTime(new Date())}</div></div></div>`
-    + html`<table><tr><td>رصيد أول المدة</td><td><bdi>${money(data.openingBalance)}</bdi></td></tr>${raw(totals)}<tr><th>رصيد آخر المدة</th><th><bdi>${money(data.closingBalance)}</bdi></th></tr></table>`
-    + `<table><thead><tr><th>التاريخ</th><th>المرجع</th><th>الطرف والبيان</th><th>المنفذ</th><th>وارد</th><th>صادر</th><th>الرصيد</th></tr></thead><tbody>${rows}</tbody></table>`
-    + '<div class="foot" style="display:flex;gap:24px"><div style="flex:1;text-align:center">أمين الخزنة<br><br>________</div><div style="flex:1;text-align:center">المحاسب<br><br>________</div><div style="flex:1;text-align:center">المدير المالي<br><br>________</div></div>');
+    letterhead({ title: 'كشف حساب الخزنة', titleEn: 'Cash Statement · 1100', name: branchName(),
+      lines: [html`الفترة: <bdi>${data.from || ''}</bdi> إلى <bdi>${data.to || ''}</bdi>`] })
+    + '<section style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:10px">'
+    + card('رصيد أول المدة', data.openingBalance) + card('إجمالي الوارد', totalIn) + card('إجمالي الصادر', totalOut) + card('رصيد آخر المدة', data.closingBalance, true) + '</section>'
+    + (totals ? `<div class="box" style="margin-bottom:10px"><h3>الحركة حسب النوع</h3><div class="kv" style="grid-template-columns:repeat(4,auto 1fr)">${totals}</div></div>` : '')
+    + `<table class="t"><thead><tr><th style="width:12%">التاريخ</th><th style="width:13%">المرجع</th><th>الطرف والبيان</th><th style="width:12%">المنفذ</th><th style="width:11%" class="num">وارد</th><th style="width:11%" class="num">صادر</th><th style="width:12%" class="num">الرصيد</th></tr></thead><tbody>${rows}</tbody>`
+    + html`<tfoot><tr><th colspan="4">الإجمالي</th><th class="num">${money(totalIn)}</th><th class="num">${money(totalOut)}</th><th class="num">${money(data.closingBalance)}</th></tr></tfoot></table>`
+    + signatures(['أمين الخزنة', 'المحاسب', 'المدير المالي'])
+    + docFooter([html`طبعه ${session.user?.fullName || ''}`, 'تقرير سري — للاستخدام الداخلي فقط']));
 }
 
 function exportCsv() {

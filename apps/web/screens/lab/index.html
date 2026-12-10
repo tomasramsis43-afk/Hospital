@@ -728,9 +728,7 @@
           print.addEventListener('click', () => run(print, async () => {
             const rep = await api(`/lab/results/${r.id}/report`);
             const x = rep.reports[0];
-            HospitalPrint.printLabResult({ sample: { barcode: x.barcode || '', id: null },
-              result: { id: x.resultId, version: x.version, tests: x.tests, enteredAt: x.enteredAt, verifiedAt: x.verifiedAt, status: 'verified' } },
-              { id: x.orderId, patientName: rep.patient.name, mrn: rep.patient.mrn }, null);
+            HospitalPrint.printLabReport({ patient: rep.patient, reports: [x] }, null);
           }));
           row.append(print);
         } else {
