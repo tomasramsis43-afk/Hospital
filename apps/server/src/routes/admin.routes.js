@@ -22,6 +22,10 @@ const { intParam, employeeParam, wrap } = require('./helpers');
 
 function registerAdminRoutes(r) {
   // ---------- Clinic schedules (weekly template, one-day absence and cover) ----------
+  // Doctors on shift now: reception picks who performs a procedure or takes an ER case
+  r.get('/hr/doctors/on-shift', authenticate, requireAnyPermission('appointment:read', 'invoice:read', 'er:create'), wrap(async (req, res) => {
+    res.json(await shifts.doctorsOnShift(req.user));
+  }));
   r.get('/hr/doctors', authenticate, requirePermission('appointment:read'), wrap(async (req, res) => {
     res.json(await hr.listDoctors(req.user));
   }));

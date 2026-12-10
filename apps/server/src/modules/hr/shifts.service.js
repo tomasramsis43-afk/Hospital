@@ -199,4 +199,35 @@ async function copyWeek({ weekStart }, user) {
   }, user);
 }
 
-module.exports = { listTemplates, saveTemplate, getRoster, assign, clear, copyWeek };
+/**
+ * Doctors on shift right now (Cairo time), for reception to pick who performs a procedure or takes an ER case.
+ * A shift that crosses midnight counts from yesterday's roster too. Doctors on approved leave are left out.
+ */
+async function doctorsOnShift(user) {
+  requireDb();
+  return withUserContext(user, async (client) => {
+    const { rows } = await client.query(
+      `WITH now_local AS (SELECT (NOW() AT TIME ZONE 'Africa/Cairo') AS t)
+       SELECT e.id AS employee_id, e.user_id, e.full_name, s.name AS shift_name, s.start_time, s.end_time
+         FROM shift_assignments a
+         JOIN work_shifts s ON s.id = a.shift_id
+         JOIN employees e ON e.id = a.employee_id AND e.is_active = true AND e.is_doctor = true
+         CROSS JOIN now_local n
+        WHERE a.branch_id = $1
+          AND (
+            -- today's shift: same-day, or the evening part of an overnight shift
+            (a.work_date = n.t::date AND n.t::time >= s.start_time AND (s.end_time > s.start_time AND n.t::time < s.end_time OR s.end_time < s.start_time))
+            -- yesterday's overnight shift, still running after midnight
+            OR (a.work_date = n.t::date - 1 AND s.end_time < s.start_time AND n.t::time < s.end_time)
+          )
+          AND NOT EXISTS (SELECT 1 FROM leave_requests l WHERE l.employee_id = e.id AND l.status = 'approved'
+                           AND l.start_date <= n.t::date AND l.end_date >= n.t::date)
+        ORDER BY e.full_name`, [branchOf(user)]);
+    return rows.map((r) => ({
+      employeeId: r.employee_id, userId: r.user_id || null, fullName: r.full_name,
+      shiftName: r.shift_name, startTime: hhmm(r.start_time), endTime: hhmm(r.end_time)
+    }));
+  });
+}
+
+module.exports = { doctorsOnShift, listTemplates, saveTemplate, getRoster, assign, clear, copyWeek };

@@ -335,5 +335,9 @@
  "{0} د": "{0} min",
  "إجراء": "procedure",
  "الأطباء": "Doctors",
- "التخصص *": "Specialty *"
+ "التخصص *": "Specialty *",
+ "{0} — في الشيفت الآن ({1} {2}–{3})": "{0} — on shift now ({1} {2}–{3})",
+ "{0} أطباء {1} في الشيفت الآن، اختر واحداً": "{0} {1} doctors on shift now, choose one",
+ "اختير تلقائياً: في الشيفت الآن": "Chosen automatically: on shift now",
+ "لا يوجد طبيب {0} في الشيفت الآن": "No {0} doctor on shift now"
 }

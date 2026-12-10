@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { useAction, useLoad } from '../../lib/hooks';
 import { ExportButtons } from '../../components/ExportButtons';
 import { amountField, api, ask, toast } from '../../lib/legacy';
-import { DoctorSelect, doctorBody, doctorName, type DoctorBook } from './Doctors';
+import { DoctorSelect, autoDoctor, doctorBody, doctorName, type DoctorBook } from './Doctors';
 import { ER_STATUS, money, type DraftLine, type Patient, type Service } from './shared';
 
 type Ticket = { id: number; ticketNumber: string; patientName?: string; status: string; doctorName?: string | null; doctorSpecialty?: string | null; doctorId?: number | null; doctorEmployeeId?: number | null };
@@ -29,10 +29,12 @@ export function ErForm({ children, active, patient, draft, services, book, onDon
   const [companion, setCompanion] = useState('');
   const [unknown, setUnknown] = useState('');
   const [spec, setSpec] = useState('');
-  const [doctor, setDoctor] = useState('');
+  const [picked, setDoctor] = useState('');
   const act = useAction();
   const specs = book.specialties.includes(ER_SPECIALTY) ? book.specialties : [ER_SPECIALTY, ...book.specialties];
   const specialty = spec || ER_SPECIALTY;
+  // Until reception picks one, the specialty's only doctor on shift now is the choice
+  const doctor = picked || autoDoctor(book, specialty) || '';
 
   async function send() {
     const text = complaint.trim();
