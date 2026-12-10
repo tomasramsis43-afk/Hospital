@@ -156,6 +156,22 @@ test('pharmacy credit sale: receivables, named customer, no cash', async () => {
   assert.ok(!codes.includes('1200') && !codes.includes('1100'), 'no bank or cash');
 });
 
+test('pharmacy sale paid in part is refused unless it is a credit sale (F-PH-01)', async () => {
+  const sku = `P2P-${sfx}`;
+  await call('/api/pharmacy/drugs', { sku, name: 'P2 Part Drug', unitCost: 4, sellPrice: 20 }, tok.admin);
+  await call('/api/pharmacy/receive', { sku, quantity: 10, lotNumber: 'PP1', expiryDate: '2031-01-01', unitCost: 4 }, tok.admin);
+  const count = async () => (await getPool().query(
+    "SELECT COUNT(*)::int AS n FROM pharmacy_sales WHERE customer_name = 'عميل جزئي'")).rows[0].n;
+
+  const part = await call('/api/pharmacy/sales', { items: [{ sku, quantity: 5 }], paymentMethod: 'card', paidAmount: '40', customerName: 'عميل جزئي' }, tok.ph);
+  assert.strictEqual(part.status, 400, JSON.stringify(part.body));
+  assert.strictEqual(await count(), 0, 'nothing is recorded for a refused sale');
+
+  const full = await call('/api/pharmacy/sales', { items: [{ sku, quantity: 5 }], paymentMethod: 'card', paidAmount: '100', customerName: 'عميل جزئي' }, tok.ph);
+  assert.strictEqual(full.status, 201, JSON.stringify(full.body));
+  assert.strictEqual(Number(full.body.paidAmount), 100);
+});
+
 test('payroll: whoever generated the run cannot approve it', async () => {
   const year = 2031;
   const month = 1 + Number.parseInt(sfx.slice(0, 2), 16) % 12;

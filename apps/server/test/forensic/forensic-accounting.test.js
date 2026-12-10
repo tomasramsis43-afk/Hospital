@@ -326,10 +326,21 @@ test('S05g [F-PH-01] pharmacy cash sale paid in part: books and drawer take the 
   await pool.query("UPDATE shifts SET status = 'closed', closed_at = NOW() WHERE user_id = $1 AND status <> 'closed'", [U.pharmacist.id]);
   const shift = await cashier.openShift('0', U.pharmacist, { drawer: 'pharmacy', varianceReason: 'اختبار' });
   const before = await glSnapshot(['1100', '1300']);
-  const sale = await pharmacy.createSale({ items: [{ itemId: drug.id, quantity: 5 }], paymentMethod: 'cash', paidAmount: '40' }, U.pharmacist);
-  assert.strictEqual(Number(sale.total), 100);
+  // Two correct outcomes: the part payment is refused, or it is booked as 40 cash + 60 receivable.
+  let sale = null;
+  try {
+    sale = await pharmacy.createSale({ items: [{ itemId: drug.id, quantity: 5 }], paymentMethod: 'cash', paidAmount: '40' }, U.pharmacist);
+  } catch (err) {
+    assert.strictEqual(err.statusCode, 400, err.message);
+  }
   const d = delta(await glSnapshot(['1100', '1300']), before);
   const { rows: [{ expected }] } = await pool.query(cashier.EXPECTED_SQL, [shift.id]);
+  if (!sale) {
+    assert.strictEqual(d[1100] || 0, 0, `refused sale still moved cash by ${d[1100]}`);
+    assert.strictEqual(Number(expected), 0, `refused sale still in the drawer: ${expected}`);
+    return;
+  }
+  assert.strictEqual(Number(sale.total), 100);
   assert.strictEqual(d[1100], 40, `only 40 was received; cash account moved ${d[1100]}`);
   assert.strictEqual(d[1300], 60, `60 is owed by the customer; receivable moved ${d[1300]}`);
   assert.strictEqual(Number(expected), 40, `drawer expects ${expected}`);

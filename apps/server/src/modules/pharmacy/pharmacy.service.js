@@ -278,6 +278,14 @@ async function createSale(data, user) {
     if (Money.compare(paid, 0) < 0 || Money.compare(paid, total) > 0) {
       throw new AppError(ErrorCodes.VALIDATION_ERROR, 'المبلغ المدفوع لا يزيد عن إجمالي الفاتورة', 400);
     }
+    // A cash, card or transfer sale is paid in full: the journal and the drawer take the whole total
+    // as received, so a part payment would book money that never came in (F-PH-01). A customer who
+    // pays later is a credit sale.
+    if (paymentMethod !== 'credit' && !Money.equals(paid, total)) {
+      throw new AppError(ErrorCodes.VALIDATION_ERROR,
+        `البيع ${paymentMethod === 'cash' ? 'النقدي' : 'بالبطاقة أو التحويل'} يُدفع بالكامل (${total})، والبيع بالأجل يُسجَّل آجلاً`, 400,
+        { fields: ['paidAmount'] });
+    }
     const shiftId = paymentMethod === 'cash' ? await lockPharmacyShift(client, user, 'البيع') : null;
     const { rows: saleRows } = await client.query(
       `INSERT INTO pharmacy_sales
