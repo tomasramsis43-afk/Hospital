@@ -485,7 +485,7 @@ ${slip ? '' : '<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+San
       ${hasCompany ? row('نصيب الشركة', `− ${amt(inv.companyShare)}`) : ''}
       <div class="paid"><span>المسدد الآن</span><b>${amt(payment.amount)} <small>ج.م</small></b></div>
       <div class="wd">${esc(amountInWords(payment.amount))}</div>
-      ${row('طريقة الدفع', { cash: 'نقدي', card: 'بطاقة', transfer: 'تحويل' }[payment.method] || payment.method)}
+      ${row('طريقة الدفع', { cash: 'نقدي', card: 'بطاقة', transfer: 'تحويل', deposit: 'من الدفعة المقدمة' }[payment.method] || payment.method)}
       ${row('المتبقي', amt(inv.remaining), true)}
       ${row('المحصّل', payment.cashierName)}
       <div class="dash"></div>

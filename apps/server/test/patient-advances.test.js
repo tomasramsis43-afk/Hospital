@@ -76,8 +76,13 @@ test('an advance of 500 then a service of 800: 500 from the advance, 300 in cash
   if (isDatabaseMock()) { t.skip('requires a real PostgreSQL database'); return; }
   const patientId = await mkPatient();
   let before = await snap();
+  const shiftBefore = (await cashier.getCurrentShift(U.cashier)).patientAdvances;
   const dep = await deposits.collectDeposit(patientId, { amount: '500', method: 'cash', bookReceiptNumber: uniq('BK') }, U.cashier);
   assert.equal(dep.balance, 500);
+  // The cashier's shift panel shows the cash advance it now holds.
+  const shiftAfter = (await cashier.getCurrentShift(U.cashier)).patientAdvances;
+  assert.equal(Number(shiftAfter.net) - Number(shiftBefore.net), 500);
+  assert.equal(shiftAfter.count - shiftBefore.count, 1);
   // Cash is in the drawer and owed to the patient; nothing is revenue or receivable yet.
   assert.deepEqual(delta(await snap(), before), { cash: 500, ar: 0, adv: -500, drawer: 500 });
 

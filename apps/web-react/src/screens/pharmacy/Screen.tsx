@@ -9,13 +9,13 @@ type RxItem = { id: number; itemId?: number; drugName: string; quantity: number;
 type Rx = { id: number; rxNumber: string; patientId: number; patientName: string; status: string; prescriberName?: string; createdAt: string; allergies: string[]; overrideReason?: string; notes?: string; items: RxItem[] };
 type Sale = { id: number; invoiceNumber: string; total: number; status: string };
 type Lot = { lotId: number; name: string; lotNumber: string; expiryDate: string; daysLeft: number; quantity: number; costValue: number; bucket: 'expired' | 'd30' | 'd60' | 'd90' };
-type Tab = 'sales' | 'store' | 'expired' | 'low' | 'purchases' | 'counts' | 'reports';
+type Tab = 'sales' | 'credit' | 'store' | 'expired' | 'low' | 'purchases' | 'counts' | 'reports';
 type Shift = { drawer: string; expectedBalance: number; pharmacySales?: { cash: number } };
 type Handover = { id: number; mine: boolean; userName: string };
 
 const money = (v: unknown) => Number(v || 0).toFixed(2);
 const day = (v?: string) => (v ? String(v).slice(0, 10) : '—');
-const TABS: Array<[Tab, string]> = [['sales', 'المبيعات'], ['store', 'المخزن'], ['expired', 'المنتهية'], ['low', 'النواقص'], ['purchases', 'المشتريات والموردين'], ['counts', 'الجرد'], ['reports', 'التقارير والجداول']];
+const TABS: Array<[Tab, string]> = [['sales', 'المبيعات'], ['credit', 'الآجل'], ['store', 'المخزن'], ['expired', 'المنتهية'], ['low', 'النواقص'], ['purchases', 'المشتريات والموردين'], ['counts', 'الجرد'], ['reports', 'التقارير والجداول']];
 const RX_ST: Record<string, string> = { active: 'جديدة', partially_dispensed: 'صُرفت جزئياً' };
 const SALE_ST: Record<string, string> = { completed: 'مكتملة', voided: 'ملغاة' };
 const BUCKET: Record<string, string> = { expired: 'منتهية', d30: 'خلال 30 يومًا', d60: 'خلال 60 يومًا', d90: 'خلال 90 يومًا' };
@@ -482,6 +482,62 @@ function Counts({ drugs, refreshAll }: { drugs: Drug[]; refreshAll(): void }) {
   );
 }
 
+type CreditSale = { id: number; invoiceNumber: string; createdAt: string; customer?: string; mrn?: string; total: number; paid: number; remaining: number };
+type Collected = { receiptNumber: string; invoiceNumber: string; amount: number; method: string; paid: number; remaining: number };
+const PAY_METHOD: Record<string, string> = { cash: 'نقدي', card: 'بطاقة', transfer: 'تحويل' };
+
+function Credit({ refreshAll }: { refreshAll(): void }) {
+  const { busy, run } = useAction();
+  const [q, setQ] = useState('');
+  const [query, setQuery] = useState('');
+  const list = useLoad(() => api<{ items: CreditSale[]; total: number }>(`/pharmacy/credit-sales${query ? `?q=${encodeURIComponent(query)}` : ''}`), query);
+  const collect = (s: CreditSale) => void run(async () => {
+    const v = await ask({ title: `تحصيل الفاتورة ${s.invoiceNumber}`, saveLabel: 'تحصيل', fields: [
+      amountField('المبلغ المحصّل', money(s.remaining)),
+      { name: 'method', label: 'طريقة الدفع', type: 'select', value: 'cash', options: Object.entries(PAY_METHOD) },
+      { name: 'notes', label: 'ملاحظات', type: 'textarea', maxLength: 1000 }
+    ] });
+    if (!v) return;
+    const r = await api<Collected>(`/pharmacy/sales/${s.id}/collect`, { amount: v.amount, method: v.method, notes: v.notes || undefined }, { idempotencyKey: newKey() });
+    toast.success(`تم التحصيل، إيصال ${r.receiptNumber}`, { duration: 7000 });
+    try {
+      print('printSlip', {
+        title: 'إيصال تحصيل بيع آجل', big: r.receiptNumber,
+        rows: [['فاتورة الصيدلية', r.invoiceNumber], ['العميل', s.customer || null], ['المبلغ', `${money(r.amount)} ج.م`], ['طريقة الدفع', PAY_METHOD[r.method] || r.method], ['المتبقي على الفاتورة', `${money(r.remaining)} ج.م`]].filter(([, x]) => x)
+      });
+    } catch { /* the collection is saved; the receipt can be printed again from the sale */ }
+    await list.reload(); refreshAll();
+  });
+  return (
+    <section className="panel">
+      <div className="panel-title"><span>مبيعات آجلة لم تُحصَّل</span>{list.data && <span className="num">{`الإجمالي المستحق ${money(list.data.total)} ج.م`}</span>}</div>
+      <form className="field-row" onSubmit={(e) => { e.preventDefault(); setQuery(q.trim()); }}>
+        <div className="field grow"><label htmlFor="cr-q">بحث</label><input id="cr-q" type="search" value={q} placeholder="رقم الفاتورة أو اسم العميل أو رقم الملف" onChange={(e) => setQ(e.target.value)} /></div>
+        <div className="field end"><button className="btn" type="submit">بحث</button></div>
+      </form>
+      {list.error && <p className="message error" role="alert">{list.error.message}</p>}
+      <div className="scroll s420">
+        <table><thead><tr><th>الفاتورة</th><th>التاريخ</th><th>العميل</th><th>الإجمالي</th><th>المدفوع</th><th>المتبقي</th><th></th></tr></thead>
+          <tbody>
+            {!list.data && !list.error && <tr><td colSpan={7} className="muted">جارٍ التحميل…</td></tr>}
+            {list.data && !list.data.items.length && <tr><td colSpan={7}>لا توجد مبيعات آجلة مستحقة</td></tr>}
+            {list.data?.items.map((s) => (
+              <tr key={s.id}>
+                <td><bdi>{s.invoiceNumber}</bdi></td><td>{day(s.createdAt)}</td>
+                <td>{s.customer || '—'}{s.mrn && <> · <bdi>{s.mrn}</bdi></>}</td>
+                <td className="num">{money(s.total)}</td><td className="num">{money(s.paid)}</td><td className="num neg">{money(s.remaining)}</td>
+                <td className="row-actions">
+                  <button className="btn btn-sm btn-primary" type="button" disabled={busy} onClick={() => collect(s)}>تحصيل</button>
+                  <button className="btn btn-sm" type="button" disabled={busy} onClick={() => void run(async () => print('printPharmacyInvoice', await api(`/pharmacy/sales/${s.id}`)))}>طباعة</button>
+                </td>
+              </tr>
+            ))}
+          </tbody></table>
+      </div>
+    </section>
+  );
+}
+
 function Reports() {
   const { busy, run } = useAction();
   const [from, setFrom] = useState('');
@@ -534,6 +590,7 @@ export function Screen() {
       </div>
       <datalist id="ph-skus">{drugs.data?.map((x) => <option key={x.id} value={x.sku}>{x.name}</option>)}</datalist>
       {tab === 'sales' && <Sales rx={rx} reloadRx={rx.reload} refreshAll={refreshAll} />}
+      {tab === 'credit' && <Credit refreshAll={refreshAll} />}
       {tab === 'store' && <Store drugs={drugs} refreshAll={refreshAll} />}
       {tab === 'expired' && <Expired exp={exp} refreshAll={refreshAll} />}
       {tab === 'low' && (

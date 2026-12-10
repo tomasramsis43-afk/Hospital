@@ -48,6 +48,7 @@
 .accounting .fin-state { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: .8rem; font-weight: 600; margin-inline-start: 8px; }
 .accounting .fin-state.ok { background: var(--color-success-soft); color: var(--color-success); }
 .accounting .fin-state.bad { background: var(--color-danger-soft); color: var(--color-danger); }
+.accounting .fin-report tr.diff td { color: var(--color-danger); font-weight: 600; }
 .accounting .tf-row, .accounting .p-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 0; border-block-end: 1px solid var(--color-border); }
 .accounting .tf-row .amt { font-variant-numeric: tabular-nums; }
 .accounting .tf-pay { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }

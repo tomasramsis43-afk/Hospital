@@ -234,6 +234,12 @@ test('goods are received only on an approved order, for its lines, within what i
   await rejects(() => suppliers.receiveOrder({ orderId: o.orderId, items: [{ orderItemId: o.lineId, quantity: 5, lotNumber: 'X' }] }, U.buyer), 409);
   const { rows: [st] } = await pool.query('SELECT status FROM purchase_orders WHERE id = $1', [o.orderId]);
   assert.equal(st.status, 'partially_received');
+  // The order detail the receiving screen reads: what is still open per line, and the receipt with its value.
+  const detail = await suppliers.getOrder(o.orderId, U.buyer);
+  assert.equal(detail.status, 'partially_received');
+  assert.deepEqual(detail.items.map((x) => [x.id, x.quantity, x.receivedQuantity, x.open]), [[Number(o.lineId), 10, 6, 4]]);
+  assert.deepEqual(detail.receipts.map((x) => [x.receiptNumber, x.value, x.invoiceNumber]), [[r.receiptNumber, 120, null]]);
+  await rejects(() => suppliers.getOrder(foreign.orderId, { ...U.buyer, branchId: 2 }), 404);
 });
 
 test('a supplier invoice is posted with server totals and matched to its receipt', async (t) => {

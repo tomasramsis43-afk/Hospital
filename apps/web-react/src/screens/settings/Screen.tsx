@@ -6,7 +6,7 @@ type User = { id: number; username: string; fullName?: string; roles?: string[];
 type Clinic = { id: number; name: string; specialty?: string; floor?: number | null };
 type Specialty = { code: string; nameAr: string; nameEn?: string; doctorCount: number; isActive: boolean; aliases: string[]; sortOrder: number };
 type Setting = { key: string; description?: string; value: Record<string, unknown> | null };
-type FieldMeta = { label?: string; type?: string; min?: number; max?: number };
+type FieldMeta = { label?: string; type?: string; min?: number; max?: number; default?: unknown };
 
 const ROLES: Array<[string, string, string]> = [
   ['super_admin', 'مدير النظام', 'كل الصلاحيات'], ['general_manager', 'المدير العام', 'إدارة وتشغيل وتقارير'],
@@ -26,12 +26,15 @@ const SETTING_META: Record<string, { title: string; fields: Record<string, Field
   discount: { title: 'حدود الخصم حسب المستوى', fields: { requireReason: { label: 'إلزام كتابة سبب الخصم' }, managerMaxPercent: { label: 'أقصى خصم للمدير (%)', min: 0, max: 100 }, receptionMaxPercent: { label: 'أقصى خصم للاستقبال (%)', min: 0, max: 100 }, supervisorMaxPercent: { label: 'أقصى خصم للمشرف (%)', min: 0, max: 100 } } },
   features: { title: 'مفاتيح الميزات', fields: { sms: { label: 'الرسائل النصية SMS' }, fhir: { label: 'FHIR' }, whatsapp: { label: 'واتساب' }, patientPortal: { label: 'بوابة المريض' }, offlineCashier: { label: 'الكاشير أوفلاين' } } },
   queue: { title: 'إعدادات النداء', fields: { callWindowSeconds: { label: 'مدة نداء المريض (ثانية)', min: 5, max: 3600 }, displayRefreshSeconds: { label: 'تحديث شاشة العرض (ثانية)', min: 1, max: 600 } } },
+  treasury: { title: 'حدود الخزنة والبنك (صفر = بدون حد)', fields: { drawerMax: { label: 'أقصى رصيد في درج الوردية', min: 0 }, directorApprovalAbove: { label: 'صرف من الخزنة يعتمده المدير المالي فوق', min: 0 }, bankOverdraftLimit: { label: 'حد السحب على المكشوف من البنك (صفر = لا سحب فوق الرصيد)', min: 0, default: 0 } } },
   surgery_fees: { title: 'أجر كل دور في العملية', fields: { nurse: { label: 'الممرض', min: 0 }, surgeon: { label: 'الجراح', min: 0 }, assistant: { label: 'المساعد', min: 0 }, anesthetist: { label: 'المخدر', min: 0 } } }
 };
 
 function SettingCard({ row }: { row: Setting }) {
   const meta = SETTING_META[row.key] || { title: row.description || row.key, fields: {} };
-  const value = row.value && typeof row.value === 'object' ? row.value : {};
+  // Keys a newer release reads but an older row lacks show with their default, so they can be set.
+  const defaults = Object.fromEntries(Object.entries(meta.fields).filter(([, f]) => f.default !== undefined).map(([k, f]) => [k, f.default]));
+  const value = { ...defaults, ...(row.value && typeof row.value === 'object' ? row.value : {}) };
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
   const kindOf = (k: string, v: unknown) => {

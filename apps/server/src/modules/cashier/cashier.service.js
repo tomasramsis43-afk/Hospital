@@ -310,8 +310,13 @@ async function getCurrentShift(user) {
             COALESCE(SUM(total) FILTER (WHERE void_shift_id = $1 AND payment_method = 'cash'), 0) AS voided,
             (SELECT COALESCE(SUM(amount), 0) FROM pharmacy_sale_payments WHERE shift_id = $1 AND method = 'cash') AS credit_collected
        FROM pharmacy_sales WHERE shift_id = $1 OR void_shift_id = $1`, [shiftId]);
+  // Cash advances taken (less cash refunds) in this shift: part of the expected drawer balance.
+  const { rows: [adv] } = await getPool().query(
+    `SELECT COALESCE(SUM(amount) FILTER (WHERE kind = 'deposit'), 0) AS received, COALESCE(SUM(amount) FILTER (WHERE kind = 'refund'), 0) AS refunded,
+            COUNT(*)::int AS n FROM patient_deposits WHERE shift_id = $1 AND method = 'cash'`, [shiftId]);
   return {
     ...rowToShift({ ...rows[0], handover_from_user_name: handover?.user_name }),
+    patientAdvances: { received: Number(adv.received).toFixed(2), refunded: Number(adv.refunded).toFixed(2), net: (Number(adv.received) - Number(adv.refunded)).toFixed(2), count: adv.n },
     pharmacySales: { cash: Number(ph.cash).toFixed(2), count: ph.n, voidedCash: Number(ph.voided).toFixed(2), creditCollectedCash: Number(ph.credit_collected).toFixed(2) },
     expectedBalance: expected,
     drawerMax: (await treasurySettings()).drawerMax,

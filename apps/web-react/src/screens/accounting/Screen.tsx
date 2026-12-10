@@ -13,16 +13,18 @@ type TxDetail = {
     invoice?: { invoiceNumber: string; patientName?: string; patientMrn?: string; total: number; paidAmount: number; status: string; createdByName?: string; createdAt: string; voidedAt?: string; voidReason?: string; items: Array<{ description: string; quantity: number; amount: number }> } };
 };
 type Line = { key: number; account: string; debit: string; credit: string };
-type Rep = 'tb' | 'pl' | 'bs' | 'cf' | 'rev';
+type Rep = 'tb' | 'pl' | 'bs' | 'cf' | 'rev' | 'rec';
+type Recon = { key: string; account: string; label: string; book: number; documents: number; difference: number; reconciled: boolean };
 type Amount = { code: string; nameAr: string; amount: number };
 
 const money = (v: unknown) => Number(v || 0).toFixed(2);
 const fmtDT = (v?: string) => (v ? new Date(v).toLocaleString('ar-EG-u-nu-latn', { dateStyle: 'short', timeStyle: 'short' }) : '—');
 const ymd = (d: Date) => d.toLocaleDateString('en-CA');
 const METHODS: Record<string, string> = { cash: 'نقدي', card: 'بطاقة', transfer: 'تحويل' };
-const TX_TYPES: Array<[string, string]> = [['', 'كل العمليات'], ['payment', 'تحصيل / استرداد'], ['invoice_issue', 'إصدار فاتورة'], ['invoice_void', 'إلغاء فاتورة'], ['invoice_adjust', 'تعديل فاتورة'], ['insurance_claim', 'مطالبة تأمين'], ['pharmacy_sale', 'بيع صيدلية'], ['pharmacy_sale_void', 'إلغاء بيع صيدلية'], ['pharmacy_purchase', 'شراء صيدلية'], ['payroll_accrual', 'استحقاق مرتبات'], ['payroll_payment', 'صرف مرتبات'], ['surgery', 'عملية جراحية'], ['team_fee_payment', 'صرف أتعاب فريق طبي'], ['manual', 'قيد يدوي']];
+const TX_TYPES: Array<[string, string]> = [['', 'كل العمليات'], ['payment', 'تحصيل / استرداد'], ['invoice_issue', 'إصدار فاتورة'], ['invoice_void', 'إلغاء فاتورة'], ['invoice_adjust', 'تعديل فاتورة'], ['insurance_claim', 'مطالبة تأمين'], ['pharmacy_sale', 'بيع صيدلية'], ['pharmacy_sale_void', 'إلغاء بيع صيدلية'], ['pharmacy_purchase', 'شراء صيدلية'], ['payroll_accrual', 'استحقاق مرتبات'], ['payroll_payment', 'صرف مرتبات'], ['surgery', 'عملية جراحية'], ['team_fee_payment', 'صرف أتعاب فريق طبي'], ['opening_float', 'عهدة افتتاحية'], ['patient_deposit', 'دفعة مقدمة من مريض'], ['patient_deposit_refund', 'رد دفعة مقدمة'], ['supplier_payment', 'سداد مورد'], ['payroll_remittance', 'توريد استقطاعات الرواتب'], ['journal_reversal', 'عكس قيد'], ['manual', 'قيد يدوي']];
 const ACC_TYPES: Array<[string, string]> = [['asset', 'أصل'], ['liability', 'خصم'], ['equity', 'ملكية'], ['revenue', 'إيراد'], ['expense', 'مصروف']];
-const REPS: Array<[Rep, string]> = [['tb', 'ميزان المراجعة'], ['pl', 'قائمة الدخل'], ['bs', 'الميزانية العمومية'], ['cf', 'التدفقات النقدية'], ['rev', 'الإيرادات حسب الطبيب']];
+const REPS: Array<[Rep, string]> = [['tb', 'ميزان المراجعة'], ['pl', 'قائمة الدخل'], ['bs', 'الميزانية العمومية'], ['cf', 'التدفقات النقدية'], ['rev', 'الإيرادات حسب الطبيب'], ['rec', 'مطابقة الدفاتر']];
+type JournalFull = { id: number; entryNumber: string; referenceType?: string | null; reversalOf?: number | null; reversedBy?: { id: number; entry_number: string } | null; lines: Array<{ accountCode: string; accountName: string; debit: number; credit: number }> };
 let lineSeq = 0;
 const blank = (account = ''): Line => ({ key: ++lineSeq, account, debit: '', credit: '' });
 
@@ -158,6 +160,10 @@ function FinReports() {
       const sec = (title: string, s: Sec) => <div><h3>{title}</h3><FinTable head={['البند', 'المبلغ (ج.م)']} rows={[{ cells: ['المقبوضات', money(s.inflows)] }, { cells: ['المدفوعات', money(-s.outflows)] }, ...acctRows(s.accounts), { cells: [`صافي ${title}`, money(s.net)], cls: 'sub' }]} /></div>;
       setOut(<><FinTable head={['', '']} rows={[{ cells: ['رصيد النقدية أول الفترة', money(r.opening)], cls: 'sub' }]} />{sec('الأنشطة التشغيلية', r.operating)}{sec('الأنشطة التمويلية', r.financing)}
         <FinTable head={['', '']} rows={[{ cells: ['صافي التغير في النقدية', money(r.netChange)], cls: 'sub' }, { cells: ['رصيد النقدية آخر الفترة', money(r.closing)], cls: 'total' }]} /></>);
+    } else if (rep === 'rec') {
+      const r = await api<{ asOf: string; reconciled: boolean; items: Recon[] }>('/accounting/reconciliation');
+      setOut(<><p>كل حساب رقابي في الدفاتر أمام المستندات التي يلخّصها. الفرق يحتاج تفسيراً بقيد أو بتصحيح المستند. <State ok={r.reconciled} yes="الدفاتر مطابقة" no="توجد فروق" /></p>
+        <FinTable head={['الحساب', 'الدفاتر', 'المستندات', 'الفرق', 'الحالة']} rows={r.items.map((i): FinRow => ({ cls: i.reconciled ? undefined : 'diff', cells: [[i.account, i.label], money(i.book), money(i.documents), money(i.difference), i.reconciled ? 'مطابق' : 'غير مطابق'] }))} /></>);
     } else {
       q.set('by', by); if (from) q.set('from', from); if (to) q.set('to', to);
       const r = await api<{ items: Array<{ name: string; invoices: number; invoiced: number; paid: number; companyShare: number; outstanding: number }>; totalInvoiced: number }>(`/accounting/revenue-breakdown?${q}`);
@@ -172,8 +178,8 @@ function FinReports() {
       <div className="panel-title"><span id="fin-title">القوائم المالية</span><button className="btn" type="button" onClick={() => print('openPrintWindow', tx(title), `<h2>${esc(tx(title))}</h2>${boxRef.current?.innerHTML || ''}`)}>طباعة</button></div>
       <Segmented label="القوائم المالية" value={rep} options={REPS} onChange={pick} />
       <div className="fin-filters">
-        {rep !== 'bs' && <div className="field"><label htmlFor="fin-from">من</label><input id="fin-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></div>}
-        <div className="field"><label htmlFor="fin-to">{rep === 'bs' ? 'في تاريخ' : 'إلى'}</label><input id="fin-to" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></div>
+        {rep !== 'bs' && rep !== 'rec' && <div className="field"><label htmlFor="fin-from">من</label><input id="fin-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></div>}
+        {rep !== 'rec' && <div className="field"><label htmlFor="fin-to">{rep === 'bs' ? 'في تاريخ' : 'إلى'}</label><input id="fin-to" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></div>}
         {rep === 'rev' && <div className="field"><label htmlFor="fin-by">التجميع</label><select id="fin-by" value={by} onChange={(e) => setBy(e.target.value)} data-no-search><option value="doctor">حسب الطبيب</option><option value="specialty">حسب التخصص</option></select></div>}
         <div className="field"><button className="btn btn-primary" type="button" disabled={busy} onClick={show}>عرض</button></div>
       </div>
@@ -197,7 +203,7 @@ export function Screen() {
   const [lines, setLines] = useState<Line[]>(() => [blank(), blank()]);
   const [desc, setDesc] = useState('');
   const [jDate, setJDate] = useState('');
-  const [openJ, setOpenJ] = useState<{ id: number; lines: Array<{ accountCode: string; accountName: string; debit: number; credit: number }> } | null>(null);
+  const [openJ, setOpenJ] = useState<JournalFull | null>(null);
   const [stmt, setStmt] = useState<{ code: string; rows: Array<{ entryDate: string; entryNumber: string; debit: number; credit: number; balance: number }> | null }>({ code: '', rows: null });
   const [month, setMonth] = useState(() => { const n = new Date(); return ymd(new Date(n.getFullYear(), n.getMonth() - 1, 1)).slice(0, 7); });
   const [notes, setNotes] = useState<Record<number, string>>({});
@@ -267,8 +273,17 @@ export function Screen() {
   });
   const openJournal = (id: number) => void run(async () => {
     if (openJ?.id === id) { setOpenJ(null); return; }
-    const full = await api<{ lines: Array<{ accountCode: string; accountName: string; debit: number; credit: number }> }>(`/accounting/journals/${id}`);
-    setOpenJ({ id, lines: full.lines });
+    setOpenJ({ ...(await api<JournalFull>(`/accounting/journals/${id}`)), id });
+  });
+  const reverseJournal = (j: JournalFull) => void run(async () => {
+    const v = await ask({ title: tx(`عكس القيد ${j.entryNumber}`), saveLabel: 'عكس القيد',
+      message: 'يُرحَّل قيد جديد بتاريخ اليوم بنفس السطور معكوسة، ويبقى القيد الأصلي كما هو. لا يُعكس القيد إلا مرة واحدة.',
+      fields: [reasonField('سبب العكس')] });
+    if (!v) return;
+    const r = await api<JournalFull>(`/accounting/journals/${j.id}/reverse`, { reason: v.reason });
+    toast.success(`تم عكس القيد بالقيد ${r.entryNumber}`);
+    await Promise.all([journals.reload(), dash.reload()]);
+    setOpenJ({ ...(await api<JournalFull>(`/accounting/journals/${j.id}`)), id: j.id });
   });
 
   return (
@@ -414,7 +429,14 @@ export function Screen() {
                 <tbody>{journals.data?.map((j) => (
                   <Fragment key={j.id}>
                     <tr className="clickable" tabIndex={0} aria-expanded={openJ?.id === j.id} onClick={() => openJournal(j.id)} onKeyDown={(e) => { if (e.key === 'Enter') openJournal(j.id); }}><td><bdi>{j.entryNumber}</bdi></td><td>{String(j.entryDate).slice(0, 10)}</td><td>{j.description || ''}</td></tr>
-                    {openJ?.id === j.id && <tr className="j-lines"><td colSpan={3}>{openJ.lines.map((l, i) => <div key={i}>{`${l.accountCode} ${l.accountName}: مدين ${l.debit} / دائن ${l.credit}`}</div>)}</td></tr>}
+                    {openJ?.id === j.id && <tr className="j-lines"><td colSpan={3}>
+                      {openJ.lines.map((l, i) => <div key={i}>{`${l.accountCode} ${l.accountName}: مدين ${l.debit} / دائن ${l.credit}`}</div>)}
+                      {openJ.reversalOf && <div className="list-meta">{tx('هذا القيد يعكس قيداً سابقاً')}</div>}
+                      {openJ.reversedBy && <div className="list-meta"><span>{tx('معكوس بالقيد')}</span> <bdi>{openJ.reversedBy.entry_number}</bdi></div>}
+                      {canManage && !openJ.reversedBy && (!openJ.referenceType || openJ.referenceType === 'manual') && (
+                        <div className="actions"><button className="btn btn-sm" type="button" disabled={busy} onClick={() => reverseJournal(openJ)}>عكس القيد</button></div>
+                      )}
+                    </td></tr>}
                   </Fragment>
                 ))}</tbody></table>
             </div>

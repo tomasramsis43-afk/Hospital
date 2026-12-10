@@ -27,6 +27,7 @@ function registerSuppliersRoutes(r) {
   r.post('/procurement/requests', authenticate, requirePermission('procurement:request'), wrap(async(req,res)=>res.status(201).json(await suppliers.createPurchaseRequest(req.body, req.user))));
   r.get('/procurement/orders', authenticate, requireAnyPermission('procurement:order','procurement:read'), wrap(async(req,res)=>res.json(await suppliers.listOrders(req.user))));
   r.post('/procurement/orders', authenticate, requirePermission('procurement:order'), wrap(async(req,res)=>res.status(201).json(await suppliers.createOrder(req.body, req.user))));
+  r.get('/procurement/orders/:id', authenticate, requireAnyPermission('procurement:order','procurement:read','procurement:receive','supplier_invoice:approve'), intParam, wrap(async(req,res)=>res.json(await suppliers.getOrder(req.params.id, req.user))));
   r.post('/procurement/orders/:id/status', authenticate, requirePermission('procurement:approve'), intParam, wrap(async(req,res)=>res.json(await suppliers.updateOrderStatus(req.params.id, req.body.status, req.user))));
   r.post('/procurement/receipts', authenticate, requirePermission('procurement:receive'), wrap(async(req,res)=>res.status(201).json(await suppliers.receiveOrder(req.body, req.user))));
   r.post('/supplier-invoices', authenticate, requirePermission('supplier_invoice:approve'), wrap(async(req,res)=>res.status(201).json(await suppliers.createInvoice(req.body, req.user))));

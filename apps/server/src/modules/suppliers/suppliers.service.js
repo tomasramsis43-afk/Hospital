@@ -117,6 +117,34 @@ async function createOrder(data, user) {
   }, user);
 }
 async function listOrders(user) { requireDb(); return withUserContext(user, async client => { const {rows}=await client.query(`SELECT o.*,s.trade_name supplier_name FROM purchase_orders o JOIN suppliers s ON s.id=o.supplier_id WHERE o.branch_id=$1 ORDER BY o.created_at DESC LIMIT 300`,[branchOf(user)]); return rows.map(mapOrder); }); }
+
+/** One order with its lines (what is still open on each) and its receipts (with their value and invoice, if billed). */
+async function getOrder(id, user) {
+  requireDb();
+  return withUserContext(user, async (client) => {
+    const { rows: [o] } = await client.query(
+      'SELECT o.*, s.trade_name AS supplier_name FROM purchase_orders o JOIN suppliers s ON s.id = o.supplier_id WHERE o.id = $1 AND o.branch_id = $2', [id, branchOf(user)]);
+    if (!o) throw new AppError(ErrorCodes.NOT_FOUND, 'أمر الشراء غير موجود', 404);
+    const { rows: items } = await client.query(
+      `SELECT oi.*, ii.name AS item_name, ii.sku FROM purchase_order_items oi LEFT JOIN inventory_items ii ON ii.id = oi.item_id
+        WHERE oi.order_id = $1 ORDER BY oi.id`, [o.id]);
+    const { rows: receipts } = await client.query(
+      `SELECT g.id, g.receipt_number, g.status, g.received_at,
+              (SELECT COALESCE(SUM(ROUND(gi.accepted_quantity * oi.unit_cost, 2)), 0) FROM goods_receipt_items gi
+                 JOIN purchase_order_items oi ON oi.id = gi.order_item_id WHERE gi.receipt_id = g.id) AS value,
+              (SELECT invoice_number FROM supplier_invoices si WHERE si.receipt_id = g.id AND si.status <> 'voided' LIMIT 1) AS invoice_number
+         FROM goods_receipts g WHERE g.order_id = $1 ORDER BY g.id`, [o.id]);
+    return {
+      ...mapOrder(o),
+      items: items.map((r) => ({
+        id: Number(r.id), itemId: r.item_id == null ? null : Number(r.item_id), itemName: r.item_name, sku: r.sku, description: r.description,
+        quantity: Number(r.quantity), receivedQuantity: Number(r.received_quantity), open: Math.round((Number(r.quantity) - Number(r.received_quantity)) * 1000) / 1000,
+        unit: r.unit, unitCost: Number(r.unit_cost), vatRate: Number(r.vat_rate)
+      })),
+      receipts: receipts.map((r) => ({ id: Number(r.id), receiptNumber: r.receipt_number, status: r.status, receivedAt: r.received_at, value: Number(r.value), invoiceNumber: r.invoice_number }))
+    };
+  });
+}
 // ---------------------------------------------------------------- purchase orders
 // Allowed status changes (F-PROC-03). Receipts move an order to partially_received / completed.
 const ORDER_TRANSITIONS = {
@@ -514,4 +542,4 @@ async function reports(filters = {}, user) {
   });
 }
 
-module.exports={listSuppliers,getSupplier,createSupplier,updateSupplier,changeStatus,categories,createPurchaseRequest,listPurchaseRequests,createOrder,listOrders,updateOrderStatus,dashboard,addDocument,addBankAccount,receiveOrder,createInvoice,requestPayment,approvePayment,rejectPayment,payPayment,listPayments,payablesOutstanding,evaluateSupplier,reports};
+module.exports={listSuppliers,getSupplier,createSupplier,updateSupplier,changeStatus,categories,createPurchaseRequest,listPurchaseRequests,createOrder,listOrders,getOrder,updateOrderStatus,dashboard,addDocument,addBankAccount,receiveOrder,createInvoice,requestPayment,approvePayment,rejectPayment,payPayment,listPayments,payablesOutstanding,evaluateSupplier,reports};
