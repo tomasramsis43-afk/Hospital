@@ -90,7 +90,7 @@ test('management dashboard: revenue, collection, department, doctor and aging', 
   assert.equal((await call('/api/shifts/open', { body: { openingBalance: 0, varianceReason: 'فرق اختبار' }, token: tokens.cashier })).status, 201);
   assert.equal((await call(`/api/invoices/${inv.body.id}/approve`, { body: {}, token: tokens.cashier })).status, 200);
   assert.equal((await call(`/api/invoices/${inv.body.id}/pay`, { token: tokens.cashier,
-    body: { amount: 400, method: 'cash', bookReceiptNumber: 'MD-1' } })).status, 200);
+    body: { amount: 400, method: 'cash', bookReceiptNumber: `MD-${crypto.randomUUID().slice(0, 13)}` } })).status, 200);
 
   const after = await snapshot('month');
   assert.equal(after.kpis.revenue.value - before.kpis.revenue.value, 1000);
