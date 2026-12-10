@@ -774,8 +774,11 @@ ${slip ? '' : '<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+San
         ['قبل الخصم', amount(r.subtotal)],
         Number(r.discount) > 0 && [`خصم ${Number(r.discountPercent)}%`, `-${amount(r.discount)}`],
         ['الإجمالي', amount(r.total)],
+        Number(r.companyShare) > 0 && ['نصيب الشركة', `-${amount(r.companyShare)}`],
+        Number(r.hospitalShare) > 0 && ['نصيب المستشفى', `-${amount(r.hospitalShare)}`],
+        (Number(r.companyShare) > 0 || Number(r.hospitalShare) > 0) && ['نصيب المريض', amount(r.patientShare)],
         ['المدفوع', amount(r.paidAmount)],
-        ['المتبقي', amount(Number(r.total) - Number(r.paidAmount))]
+        ['المتبقي', amount(r.remaining ?? Number(r.total) - Number(r.paidAmount))]
       ])}
       ${table([
         ...r.receipts.flatMap((p) => [

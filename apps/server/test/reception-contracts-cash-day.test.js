@@ -93,6 +93,12 @@ test('a fully covered invoice is approved without an amount or book receipt, and
   const approved = await call(`/api/invoices/${fresh.body.id}/approve`, cashier, {});
   assert.equal(approved.status, 200, JSON.stringify(approved.body));
   assert.equal(approved.body.status, 'paid');
+  // The waiting receipt shows the contract's share and nothing left on the patient
+  const slip = await call(`/api/invoices/${fresh.body.id}/waiting-receipt`, cashier);
+  assert.equal(slip.status, 200, JSON.stringify(slip.body));
+  assert.equal(Number(slip.body.companyShare), 110);
+  assert.equal(Number(slip.body.patientShare), 0);
+  assert.equal(Number(slip.body.remaining), 0);
 
   // An invoice left at 'approved' with nothing due (approved before that rule) closes with no collection
   const stuck = await bill();

@@ -14,7 +14,10 @@ async function getWaitingReceipt(invoiceId, user) {
   if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'إيصال الانتظار يحتاج قاعدة بيانات', 503);
   return withTransaction(async (client) => {
     // Locked so two simultaneous prints get different copy numbers
-    const found = await client.query('SELECT * FROM invoices WHERE id = $1 FOR UPDATE', [invoiceId]);
+    // remaining: what the patient still owes, the same formula as the invoice and the cashier (patient share, not the total)
+    const found = await client.query(
+      'SELECT *, GREATEST(0, COALESCE(patient_share, total) - credited_amount - paid_amount) AS remaining FROM invoices WHERE id = $1 FOR UPDATE',
+      [invoiceId]);
     const inv = found.rows[0];
     if (!inv || inv.branch_id !== branchOf(user)) throw new AppError(ErrorCodes.NOT_FOUND, 'الفاتورة غير موجودة', 404);
     if (inv.status !== 'paid') {
@@ -45,6 +48,8 @@ async function getWaitingReceipt(invoiceId, user) {
       invoiceNumber: inv.invoice_number,
       subtotal: inv.subtotal, vatTotal: inv.vat_total, discount: inv.discount, discountPercent: inv.discount_percent,
       total: inv.total, paidAmount: inv.paid_amount,
+      companyShare: inv.company_share || 0, hospitalShare: inv.hospital_share || 0,
+      patientShare: inv.patient_share ?? inv.total, remaining: inv.remaining,
       patient: { mrn: i.mrn, fullName: i.full_name },
       visit: { visitNumber: i.visit_number, specialty: i.specialty, queueNumber: i.queue_number,
         doctorName: i.doctor_name || null, openedAt: i.opened_at || null },
