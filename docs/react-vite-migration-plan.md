@@ -8,7 +8,7 @@
 
 بدل إعادة كتابة كل شيء (مكتبات API والجلسة والترجمة والمكوّنات) قبل أول شاشة، الشاشات الجديدة تعيش داخل **نفس غلاف الصفحة القديم**:
 
-- كل شاشة React صفحة Vite مستقلة (`screens/<name>/index.html`) تحمّل سكريبتات `apps/web/assets/js` العادية: `i18n.js`, `api.js`, `offline.js`, `toast.js`, `ui.js`, `live.js`, `edit-dialog.js`, `edit.js`, `print.js`, `nav.js`، وأي سكريبت إضافي تحتاجه الشاشة (`treasury.js`, `format.js`).
+- كل شاشة React صفحة Vite مستقلة (`screens/<name>/index.html`) تحمّل سكريبتات `apps/web/assets/js` العادية: `i18n.js`, `api.js`, `offline.js`, `ui.js`, `live.js`, `edit-dialog.js`, `edit.js`, `print.js`, `nav.js`، وأي سكريبت إضافي تحتاجه الشاشة (`treasury.js`, `format.js`).
 - `src/lib/legacy.ts` يعطي هذه السكريبتات أنواع TypeScript (`api`, `toast`, `ask`, `formDialog`, `print`, `editRecord`, …)، فتشارك الشاشة الجديدة والقديمة نفس الجلسة والـ API (ومعه شريط عدم الاتصال) والترجمة والشريط الجانبي.
 - الترجمة: نفس قواميس `i18n/tr/<screen>.json` تترجم نصوص الصفحة العربية وقت التشغيل، بما فيها الأنماط `{0}`. البيانات تُعلّم بـ `<bdi>` أو `translate="no"`.
 - `src/lib/hooks.ts`: `useLoad`, `useAction`, `useLive` (SSE)، `useListNav`, `useT`.
