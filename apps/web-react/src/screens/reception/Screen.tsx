@@ -17,22 +17,6 @@ type Online = { id: number; fullName: string; phone?: string; specialty?: string
 
 const TABS: Array<[Tab, string, string]> = [['clinic', 'عيادات خارجية', 'F3'], ['lab', 'معمل', 'Alt+2'], ['radiology', 'أشعة', 'Alt+3'], ['procedure', 'إجراءات', 'Alt+4'], ['emergency', 'طوارئ', 'F1']];
 
-/** A short soft tone for an invoice returned by the cashier. */
-function chime() {
-  try {
-    const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    const ctx = new Ctx();
-    const o = ctx.createOscillator();
-    const g = ctx.createGain();
-    o.frequency.value = 880;
-    g.gain.setValueAtTime(0.0001, ctx.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.15, ctx.currentTime + 0.02);
-    g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.5);
-    o.connect(g).connect(ctx.destination);
-    o.start(); o.stop(ctx.currentTime + 0.5);
-    o.onended = () => { void ctx.close(); };
-  } catch { /* no audio on this workstation */ }
-}
 const FALLBACK_SPECIALTIES = ['عام', 'باطنة', 'أطفال', 'جراحة', 'عظام', 'نساء وتوليد', 'جلدية'];
 
 function useInterval(fn: () => void, ms: number) {
@@ -287,13 +271,14 @@ export function Screen() {
   });
 
   const returned = (invoices.data || []).filter((i) => i.status === 'returned').length;
-  // A newly returned invoice: tone, toast and a count in the tab title, so it is not missed
+  // A newly returned invoice: alert tone, toast and a count in the tab title, so it is not missed
   const seenReturned = useRef<number | null>(null);
   useEffect(() => {
     if (!invoices.data) return;
     if (seenReturned.current != null && returned > seenReturned.current) {
-      chime();
-      toast.warning(`رجعت فاتورة من الخزنة (${returned} تحتاج تعديلاً)`);
+      // The app's sound engine (sound.js): the alert tone, silent right after this desk's own save
+      window.sound?.alert();
+      toast.warning(`رجعت فاتورة من الخزنة (${returned} تحتاج تعديلاً)`, { silent: true });
     }
     seenReturned.current = returned;
     const base = document.title.replace(/^\(\d+\)\s*/, '');
