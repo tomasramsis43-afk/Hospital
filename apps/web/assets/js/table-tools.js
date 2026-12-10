@@ -18,10 +18,10 @@
 
   const style = document.createElement('style');
   style.textContent = `
-    .tt-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0; }
+    .tt-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 10px; }
     .tt-bar input[type=search] { flex: 1 1 220px; max-width: 360px; }
     .tt-count { color: var(--color-text-muted, #636366); font-size: .8rem; }
-    .tt-bar.tt-export-only { justify-content: flex-end; margin: 4px 0; }
+    .tt-bar.tt-export-only { justify-content: flex-end; margin: 0 0 8px; }
     .tt-export { display: inline-flex; gap: 6px; margin-inline-start: auto; }
     .tt-export .btn { display: inline-flex; align-items: center; gap: 6px; }
     .tt-export svg { flex: none; }

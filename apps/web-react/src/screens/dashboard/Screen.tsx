@@ -135,7 +135,7 @@ export function Screen() {
       </div>
 
       <div className="bottom-grid">
-        <List title="تنبيهات حرجة" items={dash?.alerts || []} empty="لا توجد تنبيهات حالياً" />
+        <List title="تنبيهات حرجة" items={dash?.alerts || []} empty="لا توجد تنبيهات حالياً" tone="danger" />
         <List title="موافقات معلقة" items={dash?.approvals || []} empty="لا توجد موافقات معلقة" tone="gold" />
       </div>
     </>

@@ -296,7 +296,7 @@ export function Screen() {
           <ResultsTable head={['الفحص', 'النتيجة', 'المعدل الطبيعي']} rows={(r.tests || []).map((t) => {
             const flag = String(t.flag || '').toUpperCase();
             const cls = flag.startsWith('H') ? 'flag-h' : flag.startsWith('L') ? 'flag-l' : '';
-            return [t.name || t.code || '', <span className={cls}><bdi>{t.value ?? ''}</bdi> <bdi>{t.unit || ''}</bdi>{flag && flag !== 'N' && <> <span className="badge">{flag}</span></>}</span>, <bdi>{t.referenceRange || ''}</bdi>];
+            return [t.name || t.code || '', <span className={cls}><bdi>{t.value ?? ''}</bdi> <bdi>{t.unit || ''}</bdi>{flag && flag !== 'N' && <> <span className="badge danger">{flag}</span></>}</span>, <bdi>{t.referenceRange || ''}</bdi>];
           })} />
         </>
       });
