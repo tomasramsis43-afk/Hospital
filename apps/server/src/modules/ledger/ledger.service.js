@@ -80,7 +80,7 @@ async function postedAccrualNet(client, invoiceId) {
   const { rows } = await client.query(
     `SELECT jl.account_code, SUM(jl.debit - jl.credit)::text AS net
        FROM journal_lines jl JOIN journal_entries je ON je.id = jl.entry_id
-      WHERE je.reference_type IN ('invoice_issue', 'invoice_adjust') AND je.reference_id = $1 AND je.status = 'posted'
+      WHERE je.reference_type IN ('invoice_issue', 'invoice_adjust', 'invoice_credit') AND je.reference_id = $1 AND je.status = 'posted'
       GROUP BY jl.account_code`, [String(invoiceId)]);
   return new Map(rows.map((r) => [r.account_code, Money.normalize(r.net)]));
 }
@@ -100,6 +100,27 @@ async function postInvoiceAccrual(client, { invoiceId, invoiceNumber, total, vat
     description: `استحقاق فاتورة ${invoiceNumber}`,
     referenceType: 'invoice_issue', referenceId: invoiceId, branchId, createdBy,
     lines: linesFromNet(accrualLines({ total, vatTotal, hospitalShare }).map((l) => [l.accountCode, l.amount]), `فاتورة ${invoiceNumber}`)
+  });
+}
+
+/**
+ * Credit note for a refund (F-REV-01): revenue and the VAT in it fall by the refunded amount and the
+ * receivable is credited, so the refund (debit receivable, credit cash) leaves nothing owed.
+ * Invoices from before accrual accounting have no receivable: their refund already reduced revenue.
+ */
+async function postInvoiceCredit(client, { invoiceId, invoiceNumber, amount, total, vatTotal = 0, branchId, createdBy }) {
+  if (!(await hasAccrual(client, invoiceId))) return null;
+  const amt = Money.normalize(amount);
+  const vatPart = Money.isPositive(vatTotal) && Money.isPositive(total)
+    ? Money.normalize(Math.round(Number(amt) * Number(vatTotal) / Number(total) * 100) / 100) : '0.00';
+  return postBalancedJournal(client, {
+    description: `إشعار دائن لاسترداد من فاتورة ${invoiceNumber}`,
+    referenceType: 'invoice_credit', referenceId: invoiceId, branchId, createdBy,
+    lines: [
+      { accountCode: Accounts.REVENUE, debit: Money.subtract(amt, vatPart), memo: `تخفيض إيراد ${invoiceNumber}` },
+      { accountCode: Accounts.VAT, debit: vatPart, memo: `تخفيض ضريبة ${invoiceNumber}` },
+      { accountCode: Accounts.AR, credit: amt, memo: `إشعار دائن ${invoiceNumber}` }
+    ]
   });
 }
 
@@ -489,7 +510,7 @@ async function dashboard(user) {
 }
 
 const REFERENCE_LABELS = {
-  payment: 'تحصيل / استرداد', invoice_issue: 'إصدار فاتورة', invoice_void: 'إلغاء فاتورة', invoice_adjust: 'تعديل فاتورة',
+  payment: 'تحصيل / استرداد', invoice_issue: 'إصدار فاتورة', invoice_void: 'إلغاء فاتورة', invoice_adjust: 'تعديل فاتورة', invoice_credit: 'إشعار دائن (استرداد)',
   insurance_claim: 'مطالبة تأمين', pharmacy_sale: 'بيع صيدلية', pharmacy_sale_void: 'إلغاء بيع صيدلية',
   pharmacy_purchase: 'شراء صيدلية', payroll_accrual: 'استحقاق مرتبات', payroll_payment: 'صرف مرتبات',
   surgery: 'عملية جراحية', other_income: 'إيراد آخر', cash_expense: 'مصروف خزنة', cash_deposit: 'توريد نقدية', shift_variance: 'عجز أو زيادة وردية', team_fee_payment: 'صرف أتعاب فريق طبي', manual: 'قيد يدوي'
@@ -608,7 +629,7 @@ async function getTransaction(id, user) {
 
 module.exports = {
   Accounts, accountForMethod, postEntry, postBalancedJournal, getEntriesByReference,
-  hasAccrual, postInvoiceAccrual, reverseInvoiceAccrual, adjustInvoiceAccrual,
+  hasAccrual, postInvoiceAccrual, reverseInvoiceAccrual, adjustInvoiceAccrual, postInvoiceCredit,
   listAccounts, upsertAccount, postJournal, getJournal, listJournals, listTransactions, getTransaction,
   trialBalance, incomeStatement, accountStatement, dashboard, assertPeriodOpen
 };

@@ -690,7 +690,10 @@ test('invoice, payment, refund and shift close: money rules hold end to end', as
   const refund = await callMoney(`/api/invoices/${id}/refund`, { ...refundBody, method: 'card' }, fin, newKey());
   assert.strictEqual(refund.status, 200);
   assert.strictEqual(refund.body.invoice.paidAmount, '130.80');
-  assert.strictEqual(refund.body.invoice.status, 'partial');
+  // The refund is a credit note (F-REV-01): the 20 is not owed again, so the invoice stays settled.
+  assert.strictEqual(refund.body.invoice.creditedAmount, '20.00');
+  assert.strictEqual(Number(refund.body.invoice.remaining), 0);
+  assert.strictEqual(refund.body.invoice.status, 'paid');
   assert.strictEqual((await callMoney(`/api/invoices/${id}/void`, { reason: 'x' }, sup, newKey())).status, 409, 'paid invoice cannot be voided');
 
   // the books balance: ledger matches the payment rows, entry by entry

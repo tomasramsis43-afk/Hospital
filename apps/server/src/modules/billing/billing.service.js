@@ -26,12 +26,12 @@ function requireDb() {
 const userId = (user) => (Number.isInteger(user?.id) ? user.id : null);
 
 /** Amount the patient must pay at the desk (excludes company share when insurance applies). */
+/** What the patient owes on the invoice: their share less what was credited back (refunds). */
 function patientDueAmount(inv) {
   const total = Number(inv.total) || 0;
-  if (inv.patient_share != null && inv.patient_share !== '') {
-    return Number(inv.patient_share);
-  }
-  return total;
+  const credited = Number(inv.credited_amount) || 0;
+  const share = inv.patient_share != null && inv.patient_share !== '' ? Number(inv.patient_share) : total;
+  return Math.max(0, Math.round((share - credited) * 100) / 100);
 }
 function patientRemaining(inv) {
   return Math.max(0, patientDueAmount(inv) - Number(inv.paid_amount || 0));
@@ -46,7 +46,7 @@ const rowToInvoice = (r) => ({
   id: r.id, invoiceNumber: r.invoice_number, visitId: r.visit_id, patientId: r.patient_id,
   subtotal: r.subtotal, vatTotal: r.vat_total, discount: r.discount, discountPercent: r.discount_percent,
   discountReason: r.discount_reason, discountApprovedBy: r.discount_approved_by,
-  total: r.total, paidAmount: r.paid_amount, remaining: r.remaining ?? undefined,
+  total: r.total, paidAmount: r.paid_amount, creditedAmount: r.credited_amount ?? undefined, remaining: r.remaining ?? undefined,
   status: r.status, version: r.version, branchId: r.branch_id, createdAt: r.created_at,
   createdBy: r.created_by, sentAt: r.sent_at, approvedAt: r.approved_at, approvedBy: r.approved_by,
   returnedAt: r.returned_at, returnReason: r.return_reason,
@@ -72,7 +72,7 @@ const rowToPayment = (p) => ({
 
 async function lockInvoice(client, id, user, ifMatch) {
   const { rows } = await client.query(
-    'SELECT *, GREATEST(0, COALESCE(patient_share, total) - paid_amount) AS remaining FROM invoices WHERE id = $1 FOR UPDATE', [id]);
+    'SELECT *, GREATEST(0, COALESCE(patient_share, total) - credited_amount - paid_amount) AS remaining FROM invoices WHERE id = $1 FOR UPDATE', [id]);
   const inv = rows[0];
   if (!inv || inv.branch_id !== branchOf(user)) throw new AppError(ErrorCodes.NOT_FOUND, 'الفاتورة غير موجودة', 404);
   if (ifMatch != null && Number(ifMatch) !== inv.version) {
@@ -452,7 +452,7 @@ async function getInvoice(id, user) {
   requireDb();
   return withUserContext(user, async (client) => {
     const { rows } = await client.query(
-      `SELECT i.*, GREATEST(0, COALESCE(i.patient_share, i.total) - i.paid_amount) AS remaining, p.full_name AS patient_name, p.mrn AS patient_mrn, cr.*
+      `SELECT i.*, GREATEST(0, COALESCE(i.patient_share, i.total) - i.credited_amount - i.paid_amount) AS remaining, p.full_name AS patient_name, p.mrn AS patient_mrn, cr.*
        FROM invoices i JOIN patients p ON p.id = i.patient_id
        LEFT JOIN LATERAL (
          SELECT status AS cancel_status, reason AS cancel_reason, decision_note AS cancel_note, requested_at AS cancel_requested_at
@@ -514,7 +514,7 @@ async function listInvoices({ visitId, patientId, status, number, limit = 50 }, 
   const order = String(status || '') === 'sent' ? 'i.sent_at ASC' : 'i.id DESC';
   return withUserContext(user, async (client) => {
     const { rows } = await client.query(
-      `SELECT i.*, GREATEST(0, COALESCE(i.patient_share, i.total) - i.paid_amount) AS remaining, p.full_name AS patient_name, p.mrn AS patient_mrn, cr.*
+      `SELECT i.*, GREATEST(0, COALESCE(i.patient_share, i.total) - i.credited_amount - i.paid_amount) AS remaining, p.full_name AS patient_name, p.mrn AS patient_mrn, cr.*
        FROM invoices i JOIN patients p ON p.id = i.patient_id
        LEFT JOIN LATERAL (
          SELECT status AS cancel_status, reason AS cancel_reason, decision_note AS cancel_note, requested_at AS cancel_requested_at
@@ -588,7 +588,7 @@ async function pay(invoiceId, { amount, method, bookReceiptNumber = null }, user
            ELSE 'partial' END,
          version = version + 1
        WHERE id = $1 RETURNING *,
-         GREATEST(0, COALESCE(patient_share, total) - paid_amount) AS remaining`,
+         GREATEST(0, COALESCE(patient_share, total) - credited_amount - paid_amount) AS remaining`,
       [invoiceId, amount, due]);
     await doctorStatement.releaseForInvoice(client, upd.rows[0], user);
     await audit.record(client, { user, action: 'invoice.pay', entity: 'invoice', entityId: invoiceId,
@@ -727,12 +727,19 @@ async function refund(invoiceId, { amount, method, reason }, user, ifMatch) {
     // Cash taken back out of a drawer counts against the refunder's open shift, if there is one
     const payment = await recordMovement(client, inv,
       { kind: 'refund', method, amount, reason, shiftId: shift?.id ?? null }, user);
+    // The refunded amount is credited, not owed again (F-REV-01): what the patient owes falls by it.
+    await ledger.postInvoiceCredit(client, {
+      invoiceId, invoiceNumber: inv.invoice_number, amount, total: inv.total, vatTotal: inv.vat_total,
+      branchId: inv.branch_id, createdBy: userId(user) });
     const upd = await client.query(
       `UPDATE invoices SET paid_amount = paid_amount - $2::numeric,
-         status = CASE WHEN paid_amount - $2::numeric = 0 THEN 'approved'
-                       WHEN paid_amount - $2::numeric < total THEN 'partial' ELSE 'paid' END,
+         credited_amount = credited_amount + $2::numeric,
+         status = CASE
+           WHEN paid_amount - $2::numeric >= COALESCE(patient_share, total) - credited_amount - $2::numeric THEN 'paid'
+           WHEN paid_amount - $2::numeric = 0 THEN 'approved'
+           ELSE 'partial' END,
          version = version + 1
-       WHERE id = $1 RETURNING *, total - paid_amount AS remaining`, [invoiceId, amount]);
+       WHERE id = $1 RETURNING *, GREATEST(0, COALESCE(patient_share, total) - credited_amount - paid_amount) AS remaining`, [invoiceId, amount]);
     await doctorStatement.releaseForInvoice(client, upd.rows[0], user);
     await audit.record(client, { user, action: 'invoice.refund', entity: 'invoice', entityId: invoiceId,
       before: { paidAmount: inv.paid_amount, status: inv.status },
