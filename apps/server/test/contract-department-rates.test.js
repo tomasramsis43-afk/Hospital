@@ -155,4 +155,43 @@ test.describe('API', () => {
     const kept = await getPool().query('SELECT company_share FROM invoices WHERE id = $1', [inv.body.id]);
     assert.equal(Number(kept.rows[0].company_share), 340);
   });
+
+  test('the contract statement lists each patient billed under the contract in the period, line by line', async () => {
+    const made = await call('/api/contracts', admin, { companyName: 'جهة كشف حساب', contractNumber: `ST-${sfx}`, startDate: '2020-01-01', endDate: '2099-01-01', coveragePercent: 50, hospitalSharePercent: 0 });
+    const cid = made.body.id;
+    await call(`/api/contracts/${cid}/category-rates`, admin, { rates: [{ category: 'radiology', coveragePercent: 40, hospitalSharePercent: 0 }] }, 'PUT');
+    const mk = async (category, price) => (await call('/api/services', admin, { code: `ST${category.slice(0, 3)}-${sfx}`, nameAr: `كشف ${category} ${sfx}`, category, price })).body.id;
+    const lab = await mk('lab', '100');
+    const rad = await mk('radiology', '200');
+    const a = await call('/api/patients', reception, { fullName: `أ مريض كشف ${sfx}`, phone: `016${sfx}5` });
+    const b = await call('/api/patients', reception, { fullName: `ب مريض كشف ${sfx}`, phone: `017${sfx}6` });
+    const bill = (pid, items) => call('/api/invoices', reception, { patientId: pid, contractId: cid, items: items.map((serviceId) => ({ serviceId })) });
+    const i1 = await bill(a.body.id, [lab, rad]);
+    const i2 = await bill(b.body.id, [lab]);
+    const i3 = await bill(b.body.id, [rad]); // left with the treasury: not in the statement
+    for (const inv of [i1, i2]) assert.equal((await call(`/api/invoices/${inv.body.id}/approve`, admin, {})).status, 200);
+    // An older invoice (before shares were kept per line) still splits its lines
+    await getPool().query('UPDATE invoice_items SET company_share = NULL, hospital_share = NULL, patient_share = NULL, coverage_percent = NULL WHERE invoice_id = $1', [i2.body.id]);
+
+    assert.equal((await call(`/api/contracts/${cid}/statement`, reception)).status, 403);
+    assert.equal((await call(`/api/contracts/${cid}/statement?from=2026-02-01&to=2026-01-01`, admin)).status, 400);
+    const day = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
+    const st = await call(`/api/contracts/${cid}/statement?from=${day}&to=${day}`, admin);
+    assert.equal(st.status, 200, JSON.stringify(st.body));
+    assert.equal(st.body.summary.patients, 2);
+    assert.equal(st.body.summary.invoices, 2);
+    // a: lab 50 + radiology 80; b: lab 50
+    assert.equal(st.body.summary.company, '180.00');
+    assert.equal(st.body.summary.total, '400.00');
+    const pa = st.body.patients.find((p) => p.patientId === a.body.id);
+    assert.deepEqual(pa.lines.map((l) => [l.category, l.total, l.companyShare, l.patientShare]), [['lab', '100.00', '50.00', '50.00'], ['radiology', '200.00', '80.00', '120.00']]);
+    const pb = st.body.patients.find((p) => p.patientId === b.body.id);
+    assert.equal(pb.lines.length, 1);
+    assert.equal(pb.company, '50.00');
+    assert.deepEqual(st.body.byCategory.map((c) => [c.category, c.company]), [['lab', '100.00'], ['radiology', '80.00']]);
+    assert.ok(i3.body.id);
+
+    const before = await call(`/api/contracts/${cid}/statement?to=2000-01-01`, admin);
+    assert.equal(before.body.patients.length, 0);
+  });
 });

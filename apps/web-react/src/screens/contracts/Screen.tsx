@@ -3,6 +3,7 @@ import { api, editRecord, patch, toast } from '../../lib/legacy';
 import { useAction, useLoad } from '../../lib/hooks';
 import { date, money, SERVICE_CATEGORIES } from '../../lib/format';
 import { PatientPicker, type PatientHit } from '../../components/PatientPicker';
+import { ContractStatement } from './Statement';
 
 type CategoryRate = { category: string; coveragePercent: number; hospitalSharePercent: number };
 type Contract = { id: number; companyName: string; contractNumber: string; startDate: string; endDate: string; coveragePercent?: number; hospitalSharePercent?: number; patientSharePercent?: number; maxCoverageAmount?: string; requiresApprovalAbove?: string; active: boolean; categoryRates?: CategoryRate[] };
@@ -268,6 +269,7 @@ export function Screen() {
           </section>
         </div>
       </div>
+      <ContractStatement contracts={contracts} />
     </>
   );
 }
