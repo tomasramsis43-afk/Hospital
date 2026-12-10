@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { api, hasRole, lang, toast } from '../../lib/legacy';
 import { useAction, useLoad, useT } from '../../lib/hooks';
 import { PatientPicker, type PatientHit } from '../../components/PatientPicker';
+import { ExportButtons } from '../../components/ExportButtons';
 
 type Surgery = {
   id: number; status: string; procedureName: string; patientName: string; mrn: string; roomCode: string; surgeonName: string; scheduledAt: string; anesthesiaType: string;
@@ -113,7 +114,12 @@ export function Screen() {
       <div className="reception-layout">
         <div className="stack">
           <section className="panel">
-            <h2>{t('or.schedule')}</h2>
+            <div className="h2-row"><h2>{t('or.schedule')}</h2>
+              <ExportButtons title={t('or.schedule')} subtitle={day} rows={cases.data} columns={[
+                { label: 'الموعد', value: (c) => when(c.scheduledAt) }, { label: 'الغرفة', value: (c) => c.roomCode }, { label: 'العملية', value: (c) => c.procedureName },
+                { label: 'المريض', value: (c) => c.patientName }, { label: 'الرقم الطبي', value: (c) => c.mrn }, { label: 'الجراح', value: (c) => c.surgeonName },
+                { label: 'التخدير', value: (c) => (c.anesthesiaType ? t(`or.anesthesia.${c.anesthesiaType}`) : '') }, { label: 'الحالة', value: (c) => t(`or.status.${c.status}`) }
+              ]} /></div>
             <div className="field"><label htmlFor="or-day">{t('or.day')}</label><input id="or-day" type="date" value={day} onChange={(e) => setDay(e.target.value)} /></div>
             <div>{(cases.data || []).length ? cases.data!.map((c) => (
               <button key={c.id} type="button" className="case" aria-pressed={current?.id === c.id} onClick={() => void open(c.id)}>
@@ -189,7 +195,11 @@ export function Screen() {
 
         <div className="stack">
           <section className="panel">
-            <h2>{t('or.cssd')}</h2>
+            <div className="h2-row"><h2>{t('or.cssd')}</h2>
+              <ExportButtons title={t('or.cssd')} rows={trayList} columns={[
+                { label: 'الكود', value: (x) => x.code }, { label: 'الاسم', value: (x) => x.name },
+                { label: 'الصلاحية', value: (x) => (x.expiresAt ? when(x.expiresAt) : '') }, { label: 'الحالة', value: (x) => t(`or.tray.${x.status}`) }
+              ]} /></div>
             {trayList.length ? trayList.map((x) => (
               <div className="list-item" key={x.id}>
                 <div><strong>{`${x.code} · ${x.name}`}</strong>{x.expiresAt && <div className="list-meta">{t('or.expires', { date: when(x.expiresAt) })}</div>}</div>

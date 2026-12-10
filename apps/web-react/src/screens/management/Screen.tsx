@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { api, user } from '../../lib/legacy';
 import { useLoad } from '../../lib/hooks';
 import { Segmented } from '../../components/Segmented';
+import { ExportButtons } from '../../components/ExportButtons';
 
 type Kpi = { value: number; delta: number | null };
 type Doctor = { name: string; department: string; visits: number; revenue: number; share: number; categories: Record<string, { revenue: number; share: number }> };
@@ -48,7 +49,7 @@ const pctBeds = (b: Beds) => (b.rate == null ? '—' : `${b.rate}% (${n0(b.occup
 const wait = (m: number | null) => (m == null ? '—' : `${n0(m)} د`);
 const short = (c: Short) => (c.count ? `${egp(c.amount)} في ${n0(c.count)} وردية` : '—');
 
-function BranchView({ d }: { d: Mgmt }) {
+function BranchView({ d, label }: { d: Mgmt; label: string }) {
   const [category, setCategory] = useState<string | null>(null);
   const k = d.kpis;
   const max = Math.max(...d.departments.map((x) => x.amount), 1);
@@ -66,7 +67,10 @@ function BranchView({ d }: { d: Mgmt }) {
       </section>
       <div className="cols">
         <section className="panel">
-          <h2>الإيراد حسب القسم <span className="muted">(اضغط على قسم لتصفية الأطباء)</span></h2>
+          <div className="h2-row"><h2>الإيراد حسب القسم <span className="muted">(اضغط على قسم لتصفية الأطباء)</span></h2>
+            <ExportButtons title="الإيراد حسب القسم" subtitle={label} rows={d.departments} columns={[
+              { label: 'القسم', tr: true, value: (x) => catName(x.category) }, { label: 'الإيراد', type: 'money', total: true, value: (x) => x.amount }
+            ]} /></div>
           <div className="bars">{d.departments.length ? d.departments.map((x) => (
             <button type="button" className="bar-row" key={x.category} aria-pressed={category === x.category} onClick={() => setCategory(category === x.category ? null : x.category)}>
               <span>{catName(x.category)}</span><span className="track"><span className="fill" style={{ width: `${(x.amount / max) * 100}%` }} /></span><span className="num">{n0(x.amount)}</span>
@@ -83,7 +87,11 @@ function BranchView({ d }: { d: Mgmt }) {
             </svg>
             <div className="muted">{d.beds.total ? `${n0(d.beds.occupied)} سريراً مشغولاً من ${n0(d.beds.total)} (الحالة الحالية)` : 'لا توجد أسرّة مسجلة.'}</div>
           </div>
-          <h2>متوسط انتظار العيادات</h2>
+          <div className="h2-row"><h2>متوسط انتظار العيادات</h2>
+            <ExportButtons title="متوسط انتظار العيادات" subtitle={label} meta={[['الهدف (دقيقة)', target], ['إشغال الأسرّة', `${d.beds.percent}% (${d.beds.occupied}/${d.beds.total})`]]} rows={d.waiting.bySpecialty} columns={[
+              { label: 'التخصص', value: (w) => w.specialty }, { label: 'متوسط الانتظار (دقيقة)', type: 'number', value: (w) => w.avgMinutes },
+              { label: 'الحالة', tr: true, value: (w) => (w.avgMinutes > target ? 'أعلى من الهدف' : 'ضمن الهدف') }
+            ]} /></div>
           <div className="bars">{d.waiting.bySpecialty.length ? d.waiting.bySpecialty.map((w) => (
             <div className="bar-row" key={w.specialty}>
               <span>{w.specialty}</span>
@@ -104,13 +112,19 @@ function BranchView({ d }: { d: Mgmt }) {
           </table></div>
         </section>
         <section className="panel">
-          <h2>مستحقات شركات التأمين والتعاقدات</h2>
+          <div className="h2-row"><h2>مستحقات شركات التأمين والتعاقدات</h2>
+            <ExportButtons title="أعمار مستحقات شركات التأمين والتعاقدات" subtitle={label} rows={[['0–30 يوم', r.d30], ['31–60', r.d60], ['61–90', r.d90], ['أكثر من 90', r.over90]] as Array<[string, number]>} columns={[
+              { label: 'العمر', value: (x) => x[0] }, { label: 'المستحق', type: 'money', total: true, value: (x) => x[1] }
+            ]} /></div>
           <div className="muted">{`إجمالي المستحق على الجهات: ${egp(r.total)}`}</div>
           <div className="aging">
             {([['0–30 يوم', r.d30, ''], ['31–60', r.d60, ''], ['61–90', r.d90, ''], ['أكثر من 90', r.over90, 'late']] as Array<[string, number, string]>)
               .map(([l, v, cls]) => <div className={cls} key={l}><b>{n0(v)}</b>{l}</div>)}
           </div>
-          <h2>تنبيهات تحتاج قراراً</h2>
+          <div className="h2-row"><h2>تنبيهات تحتاج قراراً</h2>
+            <ExportButtons title="تنبيهات تحتاج قراراً" subtitle={label} rows={d.alerts} columns={[
+              { label: 'المستوى', value: (a) => a.level }, { label: 'التنبيه', value: alertText }
+            ]} /></div>
           {d.alerts.length ? d.alerts.map((a, i) => <div className={`alert ${a.level}`} key={i}>{alertText(a)}</div>) : <div className="muted">لا توجد تنبيهات الآن.</div>}
         </section>
       </div>
@@ -127,8 +141,14 @@ function GroupView({ g }: { g: Group }) {
           .map(([l, v]) => <div className="panel kpi" key={l}><div className="label">{l}</div><div className="value">{v}</div></div>)}
       </section>
       <section className="panel group">
-        <h2>مقارنة الفروع</h2>
-        <div className="scroll"><table data-no-search>
+        <div className="h2-row"><h2>مقارنة الفروع</h2>
+          <ExportButtons title="مقارنة الفروع" rows={g.branches} columns={[
+            { label: 'الفرع', value: (b) => b.name }, { label: 'الإيراد', type: 'money', total: true, value: (b) => b.revenue.value }, { label: 'المحصّل', type: 'money', total: true, value: (b) => b.cash.value },
+            { label: 'الفواتير', type: 'number', total: true, value: (b) => b.invoices }, { label: 'مرضى جدد', type: 'number', total: true, value: (b) => b.newPatients.value },
+            { label: 'الزيارات', type: 'number', total: true, value: (b) => b.visits }, { label: 'متوسط الانتظار', value: (b) => wait(b.avgWaitMin) }, { label: 'إشغال الأسرّة', value: (b) => pctBeds(b.beds) },
+            { label: 'طوارئ مفتوحة', type: 'number', total: true, value: (b) => b.erOpen }, { label: 'نواقص', type: 'number', total: true, value: (b) => b.lowStock }, { label: 'عجز الخزنة', value: (b) => short(b.cashShortage) }
+          ]} /></div>
+        <div className="scroll"><table data-no-search data-no-export>
           <thead><tr>
             <th>الفرع</th><th className="n">الإيراد</th><th className="n">المحصّل</th><th className="n">الفواتير</th>
             <th className="n">مرضى جدد</th><th className="n">الزيارات</th><th className="n">متوسط الانتظار</th>
@@ -182,9 +202,16 @@ export function Screen() {
           {isAdmin && <Segmented label="النطاق" value={scope} options={[['branch', 'هذا الفرع'], ['group', 'كل الفروع']]} onChange={setScope} />}
         </div>
         {data && <span className="muted">{`${label} · آخر تحديث ${data.at}`}</span>}
+        {data?.scope === 'branch' && data.scope === scope && (() => {
+          const k = (data.body as Mgmt).kpis;
+          const list: Array<[string, Kpi]> = [['الإيراد', k.revenue], ['المحصّل (بعد المرتجعات)', k.cash], ['آجل على الجهات المتعاقدة', k.credit], ['مرضى جدد', k.newPatients]];
+          return <ExportButtons title="ملخص مؤشرات الإدارة" subtitle={label} rows={list} columns={[
+            { label: 'المؤشر', value: (x) => x[0] }, { label: 'القيمة', type: 'number', value: (x) => x[1].value }, { label: 'التغير %', type: 'number', value: (x) => x[1].delta ?? '' }
+          ]} />;
+        })()}
       </div>
       {error && <p className="message error" role="alert">{error.status === 403 ? 'هذه اللوحة متاحة للإدارة والمالية فقط.' : error.message}</p>}
-      {data && data.scope === scope && (data.scope === 'group' ? <GroupView g={data.body as Group} /> : <BranchView d={data.body as Mgmt} />)}
+      {data && data.scope === scope && (data.scope === 'group' ? <GroupView g={data.body as Group} /> : <BranchView d={data.body as Mgmt} label={label} />)}
     </div>
   );
 }

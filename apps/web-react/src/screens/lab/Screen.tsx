@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, formDialog, hasRole, print, reasonField, toast } from '../../lib/legacy';
 import { useAction, useListNav, useLive, useLoad } from '../../lib/hooks';
+import { ExportButtons, type ExportCol } from '../../components/ExportButtons';
 import { escapeHtml as esc } from '../../lib/html';
 
 type Order = { id: number; patientId: number; patientName?: string; mrn?: string; visitNumber?: string; status: string; notes?: string; items?: Array<{ name?: string; serviceId?: number }> };
@@ -21,6 +22,15 @@ const FLAGS: Array<[string, string]> = [['normal', 'طبيعي'], ['low', 'من�
 const dt = (d: string) => new Date(d).toLocaleString('ar-EG-u-nu-latn');
 const fmtMins = (m: number) => (m >= 60 ? `${Math.floor(m / 60)}س ${m % 60}د` : `${m}د`);
 const orderBadge = (o: Order) => (o.status === 'paid' ? (o.notes?.startsWith('inpatient') ? 'تنويم' : 'مدفوع') : 'جارٍ');
+/** Results export one line per test. */
+type ResultLine = { r: Result; t: Test };
+const resultLines = (list: readonly Result[] | null | undefined): ResultLine[] => (list || []).flatMap((r) => (r.tests?.length ? r.tests : [{ name: '', value: '', flag: '' }]).map((t) => ({ r, t })));
+const RESULT_COLS: Array<ExportCol<ResultLine>> = [
+  { label: 'المريض', value: (x) => x.r.patientName }, { label: 'الرقم الطبي', value: (x) => x.r.mrn }, { label: 'الباركود', value: (x) => x.r.barcode },
+  { label: 'التاريخ', value: (x) => dt(x.r.enteredAt) }, { label: 'التحليل', value: (x) => x.t.name }, { label: 'النتيجة', type: 'text', value: (x) => x.t.value },
+  { label: 'الوحدة', value: (x) => x.t.unit }, { label: 'المعدل الطبيعي', value: (x) => x.t.referenceRange },
+  { label: 'التنبيه', tr: true, value: (x) => FLAGS.find(([k]) => k === x.t.flag)?.[1] || x.t.flag }, { label: 'الحالة', tr: true, value: (x) => STATUS[x.r.status] || x.r.status }
+];
 let rowSeq = 0;
 const row = (name = '', code?: string, unit = ''): Row => ({ key: ++rowSeq, name, code, value: '', unit, range: '', flag: 'normal' });
 const itemsOf = (t: CatalogTest) => t.items.map((i) => row(i.name, `T${t.id}`, i.unit || ''));
@@ -289,7 +299,11 @@ export function Screen() {
       <div className="ld lab-grid">
         <div>
           <section className="panel">
-            <div className="panel-title"><span>طلبات المعمل</span><button className="btn btn-sm" type="button" onClick={() => void reloadAll()}>تحديث</button></div>
+            <div className="panel-title"><span>طلبات المعمل</span>
+              <ExportButtons title="طلبات المعمل" rows={orders} columns={[
+                { label: 'المريض', value: (o) => o.patientName }, { label: 'الرقم الطبي', value: (o) => o.mrn }, { label: 'الزيارة', value: (o) => o.visitNumber },
+                { label: 'التحاليل', value: (o) => (o.items || []).map((i) => i.name).filter(Boolean).join('، ') }, { label: 'الحالة', tr: true, value: orderBadge }
+              ]} /><button className="btn btn-sm" type="button" onClick={() => void reloadAll()}>تحديث</button></div>
             <div ref={listRef}>
               {!work.data ? <div className="muted">جارٍ التحميل…</div> : !orders.length ? <div className="muted">لا توجد طلبات مدفوعة — بعد تحصيل فاتورة تحاليل من الخزنة تظهر هنا بانتظار المعمل</div> : orders.map((o) => (
                 <div key={o.id} className={`order-row ld-row stack${active?.order.id === o.id && !active.correcting ? ' active' : ''}`} onClick={() => open(o)}>
@@ -301,7 +315,11 @@ export function Screen() {
             </div>
           </section>
           <section className="panel">
-            <div className="panel-title"><span>بانتظار السداد من الخزنة</span><span className="badge badge-in_progress">{s?.awaiting.length ?? 0}</span></div>
+            <div className="panel-title"><span>بانتظار السداد من الخزنة</span><span className="badge badge-in_progress">{s?.awaiting.length ?? 0}</span>
+              <ExportButtons title="تحاليل بانتظار السداد من الخزنة" rows={s?.awaiting} columns={[
+                { label: 'المريض', value: (i) => i.patientName }, { label: 'الرقم الطبي', value: (i) => i.mrn }, { label: 'التحاليل', value: (i) => i.tests },
+                { label: 'الفاتورة', value: (i) => `${i.invoiceNumber}${i.parentInvoiceId ? ' (إضافة)' : ''}` }, { label: 'الحالة', tr: true, value: (i) => INV_STATUS[i.status] || i.status }
+              ]} /></div>
             {!s ? <div className="muted">—</div> : !s.awaiting.length ? <div className="muted">لا توجد فواتير معلقة</div> : s.awaiting.map((i) => (
               <div className="order-row static" key={i.invoiceNumber}>
                 <div className="name">{`${i.patientName} · ${i.mrn || ''}`}</div>
@@ -312,7 +330,11 @@ export function Screen() {
           </section>
           {!!s?.overdue.length && (
             <section className="panel">
-              <div className="panel-title"><span>متأخرة عن زمن التسليم</span><span className="badge badge-rejected">{s.overdue.length}</span></div>
+              <div className="panel-title"><span>متأخرة عن زمن التسليم</span><span className="badge badge-rejected">{s.overdue.length}</span>
+                <ExportButtons title="تحاليل متأخرة عن زمن التسليم" rows={s.overdue} columns={[
+                  { label: 'المريض', value: (o) => o.patientName }, { label: 'الباركود', value: (o) => o.barcode },
+                  { label: 'التأخير (دقيقة)', type: 'number', value: (o) => o.lateMinutes }, { label: 'زمن التسليم (دقيقة)', type: 'number', value: (o) => o.tatMinutes }
+                ]} /></div>
               {s.overdue.map((o) => { const order = orders.find((x) => x.id === o.orderId); return (
                 <div className={`order-row${order ? '' : ' static'}`} key={o.barcode} onClick={order ? () => open(order) : undefined}>
                   <div className="name">{o.patientName}</div>
@@ -322,14 +344,22 @@ export function Screen() {
             </section>
           )}
           <section className="panel">
-            <div className="panel-title"><span>عينات بانتظار النتيجة</span></div>
+            <div className="panel-title"><span>عينات بانتظار النتيجة</span>
+              <ExportButtons title="عينات بانتظار النتيجة" rows={samples} columns={[
+                { label: 'المريض', value: (x) => x.patientName || `#${x.patientId}` }, { label: 'الباركود', value: (x) => x.barcode },
+                { label: 'نوع العينة', value: (x) => x.sampleType }, { label: 'وقت الاستلام', value: (x) => (x.receivedAt ? dt(x.receivedAt) : '') }
+              ]} /></div>
             {!work.data ? <div className="muted">—</div> : !samples.length ? <div className="muted">لا توجد عينات معلقة</div> : samples.map((x) => (
               <div className="order-row static" key={x.id}><div className="name">{x.patientName || `مريض #${x.patientId}`}</div><div className="meta">{`${x.barcode} · ${x.sampleType}`}</div></div>
             ))}
           </section>
           {!!s?.reagents.length && (
             <section className="panel">
-              <div className="panel-title"><span>كواشف تحتاج متابعة</span></div>
+              <div className="panel-title"><span>كواشف تحتاج متابعة</span>
+                <ExportButtons title="كواشف تحتاج متابعة" rows={s.reagents} columns={[
+                  { label: 'الصنف', value: (i) => i.name }, { label: 'الرصيد', type: 'number', value: (i) => i.quantity }, { label: 'الوحدة', value: (i) => i.unit },
+                  { label: 'الصلاحية', value: (i) => i.expiry }, { label: 'منخفض', tr: true, value: (i) => (i.low ? 'نعم' : '') }
+                ]} /></div>
               {s.reagents.map((i) => <div className="order-row static" key={i.name}><div className="name">{i.name}</div><div className="meta critical">{[i.low && `الرصيد ${i.quantity} ${i.unit || ''}`, i.expiry && `الصلاحية ${i.expiry}`].filter(Boolean).join(' · ')}</div></div>)}
             </section>
           )}
@@ -340,18 +370,21 @@ export function Screen() {
             onReload={reloadAll} onSaved={async (pid) => { setActive(null); setPatientId(pid); await reloadAll(); }} />}
           {!!s?.verify.length && (
             <section className="panel">
-              <div className="panel-title"><span>بانتظار الاعتماد</span><span className="badge badge-final">{s.verify.length}</span></div>
+              <div className="panel-title"><span>بانتظار الاعتماد</span><span className="badge badge-final">{s.verify.length}</span>
+                <ExportButtons title="نتائج بانتظار الاعتماد" rows={resultLines(s.verify)} columns={RESULT_COLS} /></div>
               {s.verify.map((r) => <ResultCard key={r.id} r={r} title={`${r.patientName} · ${r.mrn || ''}`} canWork={canWork} onChanged={reloadAll} onCorrect={correct} />)}
             </section>
           )}
           {patientResults.data && (
             <section className="panel">
-              <div className="panel-title"><span>نتائج المريض</span></div>
+              <div className="panel-title"><span>نتائج المريض</span>
+                <ExportButtons title="نتائج المريض" rows={resultLines(patientResults.data)} columns={RESULT_COLS} /></div>
               {!patientResults.data.length ? <div className="muted">لا توجد نتائج سابقة</div> : patientResults.data.map((r) => <ResultCard key={r.id} r={r} canWork={canWork} onChanged={reloadAll} onCorrect={correct} />)}
             </section>
           )}
           <section className="panel">
-            <div className="panel-title"><span>سجل النتائج</span></div>
+            <div className="panel-title"><span>سجل النتائج</span>
+              {!!histList?.length && <ExportButtons title="سجل النتائج" meta={[['المريض', hist.patient], ['الباركود', hist.barcode], ['من', hist.from], ['إلى', hist.to]]} rows={resultLines(histList)} columns={RESULT_COLS} />}</div>
             <form className="hist-filters" onSubmit={(e) => { e.preventDefault(); searchHistory(); }}>
               <input aria-label="المريض" placeholder="اسم المريض أو رقم الملف" value={hist.patient} onChange={(e) => setHist({ ...hist, patient: e.target.value })} />
               <input aria-label="الباركود" placeholder="الباركود" value={hist.barcode} onChange={(e) => setHist({ ...hist, barcode: e.target.value })} />

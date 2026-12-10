@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useAction, useLoad } from '../../lib/hooks';
+import { ExportButtons } from '../../components/ExportButtons';
 import { amountField, api, ask, toast } from '../../lib/legacy';
 import { ER_STATUS, money, type DraftLine, type Patient, type Service } from './shared';
 
@@ -135,6 +136,9 @@ export function ErCases({ services, version, open, setOpen, onSent }: { services
   return (
     <div className="box-section">
       <div className="panel-title"><span>حالات الطوارئ المفتوحة</span>
+        <ExportButtons title={recent ? 'حالات الطوارئ خلال 3 أيام' : 'حالات الطوارئ المفتوحة'} rows={data} columns={[
+          { label: 'التذكرة', value: (t) => t.ticketNumber }, { label: 'المريض', value: (t) => t.patientName }, { label: 'الحالة', tr: true, value: (t) => ER_STATUS[t.status] || t.status }
+        ]} />
         <label className="muted"><input type="checkbox" className="inline-check" checked={recent} onChange={(e) => setRecent(e.target.checked)} /> أظهر المغلقة خلال 3 أيام</label>
       </div>
       <div>

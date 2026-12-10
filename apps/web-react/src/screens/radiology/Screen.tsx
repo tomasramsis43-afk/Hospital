@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { api, editRecord, hasRole, patch, print, toast } from '../../lib/legacy';
 import { useAction, useListNav, useLive, useLoad } from '../../lib/hooks';
 import { dateTime } from '../../lib/format';
+import { ExportButtons } from '../../components/ExportButtons';
 
 type Order = { id: number; patientId: number; patientName?: string; mrn?: string; visitNumber?: string; status: string; items?: Array<{ name?: string; modality?: string }> };
 type Report = { id: number; modality: string; bodyPart?: string; status: string; findings?: string; impression?: string; recommendation?: string; reportedByName?: string; reportedAt: string };
@@ -64,7 +65,12 @@ export function Screen() {
       {error && <p className="message error" role="alert">{error.message}</p>}
       <div className="ld rad-grid">
         <section className="panel">
-          <div className="panel-title"><span>طلبات الأشعة</span><button className="btn btn-sm" type="button" onClick={() => void reload()}>تحديث</button></div>
+          <div className="panel-title"><span>طلبات الأشعة</span>
+            <ExportButtons title="طلبات الأشعة" rows={orders} columns={[
+              { label: 'المريض', value: (o) => o.patientName }, { label: 'الرقم الطبي', value: (o) => o.mrn }, { label: 'الزيارة', value: (o) => o.visitNumber },
+              { label: 'الفحوص', value: (o) => (o.items || []).map((i) => i.name).filter(Boolean).join('، ') },
+              { label: 'الجهاز', value: (o) => (o.items || []).map((i) => MODALITIES.find(([k]) => k === i.modality)?.[1] || i.modality).filter(Boolean).join('، ') }
+            ]} /><button className="btn btn-sm" type="button" onClick={() => void reload()}>تحديث</button></div>
           <div ref={listRef}>
             {!orders ? <div className="muted">جارٍ التحميل…</div> : orders.length ? orders.map((o) => (
               <div key={o.id} className={`order-row ld-row${selected?.id === o.id ? ' active' : ''}`} onClick={() => choose(o)} onKeyDown={(e) => { if (e.key === 'Enter') choose(o); }}>
@@ -97,7 +103,13 @@ export function Screen() {
                 </div>
               </section>
               <section className="panel">
-                <div className="panel-title"><span>تقارير المريض</span><button className="btn btn-sm" type="button" onClick={() => printReport(reports.data?.[0])}>طباعة آخر تقرير</button></div>
+                <div className="panel-title"><span>تقارير المريض</span>
+                  <ExportButtons title="تقارير الأشعة" subtitle={`${selected.patientName || ''} · ${selected.mrn || ''}`} rows={reports.data} columns={[
+                    { label: 'التاريخ', value: (r) => dateTime(r.reportedAt) }, { label: 'الجهاز', value: (r) => MODALITIES.find(([k]) => k === r.modality)?.[1] || r.modality },
+                    { label: 'المنطقة', value: (r) => r.bodyPart }, { label: 'النتائج', value: (r) => r.findings }, { label: 'الانطباع', value: (r) => r.impression },
+                    { label: 'التوصية', value: (r) => r.recommendation }, { label: 'الطبيب', value: (r) => r.reportedByName },
+                    { label: 'الحالة', tr: true, value: (r) => REPORT_STATUS[r.status] || r.status }
+                  ]} /><button className="btn btn-sm" type="button" onClick={() => printReport(reports.data?.[0])}>طباعة آخر تقرير</button></div>
                 {(reports.data || []).length ? reports.data!.map((r) => (
                   <div className="report" key={r.id}>
                     <div className="head">

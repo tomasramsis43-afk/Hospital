@@ -257,9 +257,13 @@
     if (info) { lines.push(note(r, info, 6)); merges.push(`A${r}:${last}${r}`); r += 1; }
     lines.push(note(r, `${tx('طُبع')} ${new Date().toLocaleString(isEn() ? 'en-GB' : 'ar-EG-u-nu-latn')}`, 6)); merges.push(`A${r}:${last}${r}`); r += 1;
     r += 1;
-    const headerRow = r;
-    lines.push(`<row r="${r}" ht="22" customHeight="1">${spec.columns.map((c, i) => `<c r="${colName(i)}${r}" t="inlineStr" s="2"><is><t xml:space="preserve">${xml(c.label)}</t></is></c>`).join('')}</row>`);
-    r += 1;
+    // A key/value table has no headings: no header band then.
+    const hasHead = spec.columns.some((c) => c.label);
+    const headerRow = hasHead ? r : r - 1;
+    if (hasHead) {
+      lines.push(`<row r="${r}" ht="22" customHeight="1">${spec.columns.map((c, i) => `<c r="${colName(i)}${r}" t="inlineStr" s="2"><is><t xml:space="preserve">${xml(c.label)}</t></is></c>`).join('')}</row>`);
+      r += 1;
+    }
     const cell = (v, i, row, total) => {
       const ref = `${colName(i)}${row}`;
       const type = spec.columns[i]?.type;
@@ -280,7 +284,7 @@
       const full = spec.columns.map((_, i) => row[i] ?? '');
       lines.push(`<row r="${r}">${full.map((v, i) => cell(v, i, r, true)).join('')}</row>`); r += 1;
     }
-    const filter = spec.rows.length ? `<autoFilter ref="A${headerRow}:${last}${lastData}"/>` : '';
+    const filter = spec.rows.length && hasHead ? `<autoFilter ref="A${headerRow}:${last}${lastData}"/>` : '';
     const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
 <sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>
@@ -352,7 +356,7 @@ ${filter}
     const who = global.session?.user?.fullName || global.session?.user?.name || global.session?.user?.username || '';
     return P.parts.letterhead({ title: spec.title, lines: spec.subtitle ? [esc(spec.subtitle)] : [] })
       + P.parts.strip(meta.map(([k, v]) => [esc(k), `<bdi>${esc(v)}</bdi>`]))
-      + `<table class="t rep"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody>${foot ? `<tfoot>${foot}</tfoot>` : ''}</table>`
+      + `<table class="t rep">${spec.columns.some((c) => c.label) ? `<thead><tr>${head}</tr></thead>` : ''}<tbody>${rows}</tbody>${foot ? `<tfoot>${foot}</tfoot>` : ''}</table>`
       + P.parts.docFooter([who ? esc(`${tx('بواسطة')} ${who}`) : ''].filter(Boolean));
   }
 
