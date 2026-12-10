@@ -152,6 +152,8 @@ const ENTITIES = {
       coverage_percent: ['coveragePercent', 'int', { min: 0, max: 100 }],
       hospital_share_percent: ['hospitalSharePercent', 'int', { min: 0, max: 100 }],
       max_coverage_amount: ['maxCoverageAmount', 'num', { min: 0, nullable: true }],
+      cap_basis: ['capBasis', 'enum', { values: ['company_share', 'covered_amount'] }],
+      cap_scope: ['capScope', 'enum', { values: ['invoice', 'visit', 'year'] }],
       requires_approval_above: ['requiresApprovalAbove', 'num', { min: 0 }],
       active: ['active', 'bool']
     }

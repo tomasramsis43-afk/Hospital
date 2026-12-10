@@ -10,3 +10,13 @@
 .statement-table .group-row th { background: var(--color-surface-tint); text-align: start; font-weight: 700; padding-block: 8px; }
 .statement-table .subtotal-row td { font-weight: 700; border-block-start: 1px solid var(--color-border-strong, var(--color-border)); }
 .statement-table tfoot .subtotal-row td { background: var(--color-surface-tint); }
+
+/* Ceilings in the department rates table and the new-contract form */
+.rates-table .cap-input { inline-size: 12ch; }
+.rates-table select { min-inline-size: 13ch; }
+.rates-table select:disabled { opacity: .55; }
+.cap-example { color: var(--color-text-secondary); font-size: 12px; line-height: 1.5; }
+.rates-panel { margin-block-start: var(--space-4, 16px); }
+.rates-panel > .field { max-inline-size: 420px; }
+.rates-table tr.has-example td { border-block-end: 0; padding-block-end: 2px; }
+.rates-table .cap-example-row td { padding-block-start: 0; }
