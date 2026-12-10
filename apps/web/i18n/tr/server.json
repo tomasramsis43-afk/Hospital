@@ -982,5 +982,7 @@
   "ساعات الشهر غير صالحة": "Invalid monthly hours",
   "ساعات اليوم غير صالحة": "Invalid day hours",
   "الحد الأدنى بالدقائق بين 0 و 240": "The minimum must be between 0 and 240 minutes",
-  "ساعات إضافية من الحضور: {0} ساعة في {1} يوم": "Overtime from attendance: {0} hours on {1} day(s)"
+  "ساعات إضافية من الحضور: {0} ساعة في {1} يوم": "Overtime from attendance: {0} hours on {1} day(s)",
+  "الفاتورة ليست معتمدة": "The invoice is not approved",
+  "على المريض مبلغ متبقٍ، حصّله أولاً": "The patient still owes an amount; collect it first"
 }

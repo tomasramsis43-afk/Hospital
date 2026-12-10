@@ -7,8 +7,8 @@
 (() => {
   const ar = typeof i18n !== 'undefined' ? i18n.lang !== 'en' : true;
   const label = ar
-    ? { search: 'بحث في الجدول', cols: 'فلتر الأعمدة', none: 'لا نتائج', col: 'فلتر', select: 'بحث في القائمة' }
-    : { search: 'Search table', cols: 'Column filters', none: 'No results', col: 'Filter', select: 'Search list' };
+    ? { search: 'بحث في الجدول', cols: 'فلتر الأعمدة', none: 'لا نتائج', col: 'فلتر', select: 'بحث في القائمة', pdf: 'طباعة PDF', excel: 'تصدير Excel', failed: 'تعذر التصدير' }
+    : { search: 'Search table', cols: 'Column filters', none: 'No results', col: 'Filter', select: 'Search list', pdf: 'Print PDF', excel: 'Export Excel', failed: 'Export failed' };
 
   const norm = (value) => String(value ?? '').toLowerCase()
     .replace(/[ً-ٰٟـ]/g, '')
@@ -18,9 +18,13 @@
 
   const style = document.createElement('style');
   style.textContent = `
-    .tt-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0; }
+    .tt-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 10px; }
     .tt-bar input[type=search] { flex: 1 1 220px; max-width: 360px; }
     .tt-count { color: var(--color-text-muted, #636366); font-size: .8rem; }
+    .tt-bar.tt-export-only { justify-content: flex-end; margin: 0 0 8px; }
+    .tt-export { display: inline-flex; gap: 6px; margin-inline-start: auto; }
+    .tt-export .btn { display: inline-flex; align-items: center; gap: 6px; }
+    .tt-export svg { flex: none; }
     tr.tt-filters th { padding: 2px 4px; background: transparent; position: static; }
     tr.tt-filters input { width: 100%; min-width: 64px; font-size: .8rem; padding: 4px 6px; box-sizing: border-box; }
     .cbx { position: relative; display: inline-block; vertical-align: middle; min-inline-size: 180px; }
@@ -45,8 +49,50 @@
     @media print { .tt-bar, tr.tt-filters, .cbx-list, .cbx-icon { display: none !important; } }`;
   document.head.append(style);
 
+  // PDF and Excel buttons for every table: what is printed is what the search left visible.
+  const ICON = {
+    pdf: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/></svg>',
+    excel: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13l4 5M12 13l-4 5"/></svg>'
+  };
+  const exportButtons = (table) => {
+    const box = document.createElement('div');
+    box.className = 'tt-export noprint';
+    const run = (kind) => () => {
+      const X = window.HospitalExport;
+      if (!X) return;
+      try {
+        const data = X.fromTable(table);
+        const title = X.titleFor(table);
+        const q = table._ttSearch?.value.trim();
+        X[kind]({ title, ...data, meta: q ? [[label.search, q]] : [] });
+      } catch (err) {
+        (window.toast?.error || console.error)(`${label.failed}: ${err.message || err}`);
+      }
+    };
+    for (const kind of ['pdf', 'excel']) {
+      const b = Object.assign(document.createElement('button'), { type: 'button', className: 'btn btn-sm' });
+      b.innerHTML = `${ICON[kind]}<span>${label[kind]}</span>`;
+      b.addEventListener('click', run(kind));
+      box.append(b);
+    }
+    return box;
+  };
+  const canExport = (table) => window.HospitalExport && !table.hasAttribute('data-no-export') && !table.closest('[data-no-export], dialog, .cbx-list')
+    && !table.parentElement?.closest('table');
+
   const enhanceTable = (table) => {
-    if (table.dataset.tt || table.hasAttribute('data-no-search') || table.closest('[data-no-search]')) return;
+    if (table.dataset.tt) return;
+    if (table.hasAttribute('data-no-search') || table.closest('[data-no-search]')) {
+      // No search here (the screen has its own filters), but the list still prints and exports.
+      if (!canExport(table)) return;
+      table.dataset.tt = 'x';
+      const bar = document.createElement('div');
+      bar.className = 'tt-bar tt-export-only noprint';
+      bar.append(exportButtons(table));
+      table._ttBar = bar;
+      (table.closest('.wrap, .scroll-wrap, .scroll-box, .table-wrap, .x-scroll, .scroll') || table).before(bar);
+      return;
+    }
     const body = table.tBodies[0];
     const head = table.tHead?.rows.length === 1 ? table.tHead.rows[0] : null;
     if (!body) return;
@@ -77,6 +123,9 @@
       table.tHead.append(filters);
     }
     bar.append(count);
+    if (canExport(table)) bar.append(exportButtons(table));
+    table._ttBar = bar;
+    table._ttSearch = search;
     const anchor = table.closest('.wrap, .scroll-wrap, .scroll-box, .table-wrap') || table;
     anchor.before(bar);
 
@@ -139,6 +188,7 @@
     icon.innerHTML = chevron;
     wrap.append(input, icon, list);
     select.before(wrap);
+    select._cbxWrap = wrap;
     select.classList.add('cbx-native');
     select.tabIndex = -1;
     select.setAttribute('aria-hidden', 'true');
@@ -263,7 +313,21 @@
   };
   const start = () => {
     scan(document);
-    new MutationObserver((muts) => muts.forEach((m) => m.addedNodes.forEach((n) => n.nodeType === 1 && scan(n))))
+    // A screen that replaces a select (React re-mounts it on a new key) leaves its combobox behind: drop it with the select.
+    const dropOrphans = (n) => {
+      if (n.nodeType !== 1) return;
+      [...(n.matches('select') ? [n] : []), ...n.querySelectorAll('select')].forEach((s) => {
+        if (s._cbxWrap && !s.isConnected) { s._cbxWrap.remove(); s._cbxWrap = null; }
+      });
+      // A table the screen dropped takes its search/export bar with it.
+      [...(n.matches('table') ? [n] : []), ...n.querySelectorAll('table')].forEach((t) => {
+        if (t._ttBar && !t.isConnected) { t._ttBar.remove(); t._ttBar = null; }
+      });
+    };
+    new MutationObserver((muts) => muts.forEach((m) => {
+      m.removedNodes.forEach(dropOrphans);
+      m.addedNodes.forEach((n) => n.nodeType === 1 && scan(n));
+    }))
       .observe(document.body, { childList: true, subtree: true });
     // Selects are usually filled after they exist, so look again once the screen has loaded its data
     setTimeout(() => scan(document), 1500);

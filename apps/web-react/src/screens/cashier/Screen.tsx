@@ -3,6 +3,8 @@ import { amountField, api, ask, confirmDialog, formDialog, hasRole, newKey, prin
 import { useAction, useListNav, useLive, useLoad } from '../../lib/hooks';
 import { Segmented } from '../../components/Segmented';
 import { PatientPicker, type PatientHit } from '../../components/PatientPicker';
+import { ExportButtons } from '../../components/ExportButtons';
+import { dateTime } from '../../lib/format';
 
 type TreasuryApi = { printShiftReport(id: number): Promise<void>; readAttachment(f?: File): Promise<unknown>; openAttachment(id: number): Promise<void> };
 const treasury = () => (window as unknown as { Treasury: TreasuryApi }).Treasury;
@@ -64,15 +66,21 @@ const KV = ({ k, v, cls }: { k: string; v: string; cls?: string }) => <div class
 /**
  * Handover, receipt, opening and closing all confirm one number: the treasury balance the system holds
  * (every earlier shift included). OK confirms it as is; a different amount is a shortage or surplus and needs a reason.
+ * Handing the treasury to another employee (exact) accepts the matching amount only: a shortage or surplus is refused.
  */
-function confirmBalance({ title, balance, note, saveLabel, onSave }: { title: string; balance: number; note?: string; saveLabel: string; onSave(amount: string, reason?: string): Promise<void> }) {
+function confirmBalance({ title, balance, note, saveLabel, exact, onSave }: { title: string; balance: number; note?: string; saveLabel: string; exact?: boolean; onSave(amount: string, reason?: string): Promise<void> }) {
   return formDialog({
     title, saveLabel,
-    message: `رصيد الخزنة على السيستم: ${money(balance)} ج.م (يشمل كل الورديات السابقة).${note ? ` ${note}` : ''} اضغط ${saveLabel} لو المبلغ مطابق، ولو فيه عجز أو زيادة اكتب المبلغ الفعلي والسبب.`,
-    fields: [amountField('المبلغ الفعلي (ج.م)', money(balance)), { name: 'reason', label: 'سبب العجز أو الزيادة', type: 'textarea', maxLength: 500 }],
+    message: exact
+      ? `رصيد الخزنة على السيستم: ${money(balance)} ج.م (يشمل كل الورديات السابقة).${note ? ` ${note}` : ''} التسليم والاستلام بالمبلغ المطابق فقط؛ لو فيه عجز أو زيادة يُرفض التسليم، راجعوا المبلغ أو يقفلها المشرف.`
+      : `رصيد الخزنة على السيستم: ${money(balance)} ج.م (يشمل كل الورديات السابقة).${note ? ` ${note}` : ''} اضغط ${saveLabel} لو المبلغ مطابق، ولو فيه عجز أو زيادة اكتب المبلغ الفعلي والسبب.`,
+    fields: exact
+      ? [amountField('المبلغ الفعلي (ج.م)', money(balance))]
+      : [amountField('المبلغ الفعلي (ج.م)', money(balance)), { name: 'reason', label: 'سبب العجز أو الزيادة', type: 'textarea', maxLength: 500 }],
     onSave: async ({ amount, reason }) => {
       if (!AMOUNT_RE.test(String(amount || ''))) throw new Error('اكتب المبلغ بالجنيه (حتى قرشين)');
       const diff = Math.round((Number(amount) - Number(balance)) * 100) / 100;
+      if (diff && exact) throw new Error(`مرفوض: يوجد ${diff < 0 ? 'عجز' : 'زيادة'} ${money(Math.abs(diff))} ج.م عن رصيد السيستم. لا يتم التسليم إلا والمبلغ مطابق`);
       if (diff && !String(reason || '').trim()) throw new Error(`${diff < 0 ? 'عجز' : 'زيادة'} ${money(Math.abs(diff))} ج.م، اكتب السبب`);
       await onSave(money(amount), diff ? String(reason).trim() : undefined);
     }
@@ -107,19 +115,13 @@ function ShiftPanel({ data, canClose, reload }: { data: { shift: Shift | null; c
       const v = Number(o.openingVariance || 0);
       await ok(v < 0 ? `تم فتح الوردية. عجز ${money(-v)} ج.م على عهدة ${o.handoverFromUserName || 'مسؤول الوردية السابقة'}` : v > 0 ? `تم فتح الوردية. زيادة ${money(v)} ج.م` : 'تم فتح الوردية واستلام الخزنة كاملة');
     } });
-    const take = (h: Handover) => {
-      const expected = Number(h.expectedBalance ?? 0);
-      const declared = h.declaredBalance == null ? expected : Number(h.declaredBalance);
-      const gap = Math.round((declared - expected) * 100) / 100;
-      return confirmBalance({
-        title: `استلام الخزنة من ${h.userName}`, balance: declared, saveLabel: 'استلام وفتح ورديتي',
-        note: gap ? `سلّمها ${h.userName} بمبلغ ${money(declared)} ج.م والسيستم ${money(expected)} ج.م (${gap < 0 ? 'عجز' : 'زيادة'} ${money(Math.abs(gap))} مسجل باسمه).` : undefined,
-        onSave: async (amount, varianceReason) => {
-          const r = await api<{ variance: number }>(`/shifts/${h.id}/receive`, { countedBalance: amount, varianceReason }, { idempotencyKey: newKey() });
-          await ok(Number(r.variance) ? `تم الاستلام وفتح ورديتك. الفرق على الوردية السابقة: ${money(r.variance)} ج.م` : 'تم الاستلام وفتح ورديتك. الرصيد مطابق');
-        }
-      });
-    };
+    const take = (h: Handover) => confirmBalance({
+      title: `استلام الخزنة من ${h.userName}`, balance: Number(h.expectedBalance ?? 0), saveLabel: 'استلام وفتح ورديتي', exact: true,
+      onSave: async (amount) => {
+        await api(`/shifts/${h.id}/receive`, { countedBalance: amount }, { idempotencyKey: newKey() });
+        await ok('تم الاستلام وفتح ورديتك. الرصيد مطابق');
+      }
+    });
     return (
       <section className="panel">
         <div className="shift-stats">
@@ -137,8 +139,8 @@ function ShiftPanel({ data, canClose, reload }: { data: { shift: Shift | null; c
   }
   const c = shift.collected;
   const ov = Number(shift.openingVariance);
-  const handover = () => confirmBalance({ title: 'تسليم الخزنة (يتوقف التحصيل بعدها)', balance: Number(shift.expectedBalance), saveLabel: 'تسليم الخزنة', onSave: async (amount, varianceReason) => {
-    await api('/shifts/handover', { countedBalance: amount, varianceReason }, { idempotencyKey: newKey() });
+  const handover = () => confirmBalance({ title: 'تسليم الخزنة (يتوقف التحصيل بعدها)', balance: Number(shift.expectedBalance), saveLabel: 'تسليم الخزنة', exact: true, onSave: async (amount) => {
+    await api('/shifts/handover', { countedBalance: amount }, { idempotencyKey: newKey() });
     await ok('تم التسليم. في انتظار استلام الكاشير التالي');
   } });
   return (
@@ -180,7 +182,12 @@ function CancelRequests({ list, onDone }: { list: CancelReq[]; onDone(invoiceId:
   if (!list.length) return null;
   return (
     <section className="panel">
-      <div className="panel-title"><span>طلبات إلغاء من الاستقبال <span className="status-badge status-returned">{list.length}</span></span></div>
+      <div className="panel-title"><span>طلبات إلغاء من الاستقبال <span className="status-badge status-returned">{list.length}</span></span>
+        <ExportButtons title="طلبات إلغاء من الاستقبال" rows={list} columns={[
+          { label: 'الفاتورة', value: (r) => r.invoiceNumber }, { label: 'المريض', value: (r) => r.patientName },
+          { label: 'السبب', value: (r) => r.reason }, { label: 'طلب بواسطة', value: (r) => r.requestedByName },
+          { label: 'الإجمالي', type: 'money', total: true, value: (r) => r.total }, { label: 'المدفوع', type: 'money', total: true, value: (r) => r.paidAmount }
+        ]} /></div>
       <p className="muted">الفاتورة لا تُلغى إلا باعتمادك. لو لم تعتمد أو رفضت، تبقى كما هي.</p>
       {list.map((r) => {
         const paid = Number(r.paidAmount) > 0;
@@ -247,10 +254,12 @@ function Detail({ id, hasShift, onChanged, onClose }: { id: number; hasShift: bo
   const own = me != null && d?.createdBy === me;
   const awaiting = d?.status === 'sent';
   const collectable = d ? ['approved', 'partial'].includes(d.status) : false;
+  // Contract or exemption covers everything: nothing to collect, so no amount or book receipt
+  const nothingDue = !!d && (awaiting || collectable) && !(Math.round(remaining * 100) > 0);
   const lastPayment = d?.payments?.length ? d.payments[d.payments.length - 1] : null;
   const canRefund = hasRole('super_admin', 'financial_director', 'cashier_supervisor');
   const canVoid = canRefund;
-  useEffect(() => { if (awaiting || collectable) bookRef.current?.focus(); }, [awaiting, collectable]);
+  useEffect(() => { if ((awaiting || collectable) && !nothingDue) bookRef.current?.focus(); }, [awaiting, collectable, nothingDue]);
   const after = async () => { setAmount(null); setBook(''); setReceived(''); setAmount2(''); await Promise.all([inv.reload(), adv.reload(), onChanged()]); };
   const advBalance = Number(adv.data?.balance || 0);
 
@@ -307,7 +316,23 @@ function Detail({ id, hasShift, onChanged, onClose }: { id: number; hasShift: bo
     } catch (e) { toast.error(`تعذرت طباعة الإيصال: ${(e as Error).message}`); }
     await after();
   });
-  const primary = awaiting ? (own ? null : approvePay) : collectable ? pay : null;
+  const printWaiting = async () => {
+    try { print('printWaitingReceipt', await api(`/invoices/${id}/waiting-receipt`)); } catch (e) { toast.error(`تعذرت طباعة الإيصال: ${(e as Error).message}`); }
+  };
+  const routed = (r?: PayResult['routing']) => `${r?.clinicQueued ? ' · أُضيف لطابور العيادة' : ''}${r?.orders?.length ? ` · طلبات: ${r.orders.map((o) => o.orderType).join(', ')}` : ''}`;
+  const approveFree = () => void run(async () => {
+    const out = await api<{ status: string; routing?: PayResult['routing'] }>(`/invoices/${id}/approve`, {}, { idempotencyKey: newKey(), ifMatch: d!.version });
+    toast.success(`تم اعتماد الفاتورة بدون تحصيل${routed(out.routing)}`, { duration: 7000 });
+    if (out.status === 'paid') await printWaiting();
+    await after();
+  });
+  const settleFree = () => void run(async () => {
+    const out = await api<{ status: string; routing?: PayResult['routing'] }>(`/invoices/${id}/settle`, {}, { idempotencyKey: newKey() });
+    toast.success(`تم اعتماد الفاتورة بدون تحصيل${routed(out.routing)}`, { duration: 7000 });
+    await printWaiting();
+    await after();
+  });
+  const primary = nothingDue ? (awaiting ? (own ? null : approveFree) : settleFree) : awaiting ? (own ? null : approvePay) : collectable ? pay : null;
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       if (e.key === 'Enter' && e.ctrlKey && primary) { e.preventDefault(); primary(); }
@@ -365,7 +390,8 @@ function Detail({ id, hasShift, onChanged, onClose }: { id: number; hasShift: bo
           {d.status === 'voided' && <KV k="السبب" v={d.voidReason || ''} />}
         </div>
         <div className="pay-box">
-          {(awaiting || collectable) && (
+          {nothingDue && <p className="muted">لا يوجد مبلغ على المريض (تعاقد أو إعفاء)، تُعتمد الفاتورة بدون تحصيل ولا سند قبض.</p>}
+          {(awaiting || collectable) && !nothingDue && (
             <div className="pay-fields">
               <div className="field"><label htmlFor="pay-method">طريقة الدفع</label><select id="pay-method" data-no-search value={method} onChange={(e) => setMethod(e.target.value)}>{Object.entries(METHOD).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>
               <div className="field"><label htmlFor="pay-amount">المبلغ المدفوع</label><input id="pay-amount" inputMode="decimal" value={amt} onChange={(e) => setAmount(e.target.value)} /></div>
@@ -390,8 +416,9 @@ function Detail({ id, hasShift, onChanged, onClose }: { id: number; hasShift: bo
             </div>
           )}
           {awaiting && own && <p className="muted">لا يمكنك اعتماد فاتورة أنشأتها بنفسك، يعتمدها موظف خزنة آخر.</p>}
-          {awaiting && <button className="btn btn-primary big" type="button" disabled={busy || own} onClick={approvePay}>اعتماد وتحصيل</button>}
-          {collectable && <button className="btn btn-primary big" type="button" disabled={busy} onClick={pay}>تأكيد السداد</button>}
+          {nothingDue && <button className="btn btn-primary big" type="button" disabled={busy || (awaiting && own)} onClick={awaiting ? approveFree : settleFree}>اعتماد بدون تحصيل</button>}
+          {awaiting && !nothingDue && <button className="btn btn-primary big" type="button" disabled={busy || own} onClick={approvePay}>اعتماد وتحصيل</button>}
+          {collectable && !nothingDue && <button className="btn btn-primary big" type="button" disabled={busy} onClick={pay}>تأكيد السداد</button>}
           {d.status === 'paid' && <button className="btn btn-primary big" type="button" disabled={busy} onClick={() => void run(async () => print('printWaitingReceipt', await api(`/invoices/${id}/waiting-receipt`)))}>طباعة إيصال الانتظار</button>}
         </div>
       </div>
@@ -529,7 +556,11 @@ function Cashbox({ hasShift, onChanged, onClose }: { hasShift: boolean; onChange
             <div className="field"><label htmlFor="cb-method">طريقة الدفع</label><select id="cb-method" data-no-search value={inc.method} onChange={(e) => setInc({ ...inc, method: e.target.value })}>{Object.entries(METHOD).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>
             <div className="field"><label htmlFor="cb-notes">ملاحظات</label><input id="cb-notes" maxLength={500} autoComplete="off" value={inc.notes} onChange={(e) => setInc({ ...inc, notes: e.target.value })} /></div>
             <div className="actions"><button className="btn btn-primary" type="button" disabled={busy} onClick={collect}>تحصيل وإصدار إيصال</button></div>
-            <div className="muted sub">إيصالات هذه الوردية</div>
+            <div className="muted sub row-end"><span>إيصالات هذه الوردية</span>{!!receipts.data?.length && <ExportButtons title="إيصالات الإيرادات الأخرى — الوردية الحالية" rows={receipts.data} columns={[
+              { label: 'رقم الإيصال', value: (r) => r.receiptNumber }, { label: 'البند', value: (r) => r.itemName }, { label: 'الدافع', value: (r) => r.payerName },
+              { label: 'الوقت', value: (r) => dateTime(r.createdAt) }, { label: 'طريقة الدفع', tr: true, value: (r) => METHOD[r.method] || r.method },
+              { label: 'المبلغ', type: 'money', total: true, value: (r) => r.amount }
+            ]} />}</div>
             {!hasShift ? <div className="muted">افتح وردية لتظهر الإيصالات</div> : receipts.data && !receipts.data.length ? <div className="muted">لا إيصالات بعد</div> : receipts.data?.map((r) => (
               <div className="kv cb-row" key={r.id}><div><div>{`${r.itemName} · ${r.payerName}`}</div><div className="muted"><bdi>{r.receiptNumber}</bdi>{` · ${new Date(r.createdAt).toLocaleTimeString('ar-EG-u-nu-latn')} · ${METHOD[r.method] || r.method}`}</div></div><div className="amount">{money(r.amount)}</div></div>
             ))}
@@ -547,7 +578,11 @@ function Cashbox({ hasShift, onChanged, onClose }: { hasShift: boolean; onChange
             <div className="field"><label htmlFor="cb-reason">سبب الصرف</label><input id="cb-reason" maxLength={500} autoComplete="off" value={exp.reason} onChange={(e) => setExp({ ...exp, reason: e.target.value })} /></div>
             <div className="field"><label htmlFor="cb-file">مرفق (صورة الفاتورة أو PDF)</label><input id="cb-file" ref={fileRef} type="file" accept="image/jpeg,image/png,application/pdf" /></div>
             <div className="actions"><button className="btn btn-primary" type="button" disabled={busy} onClick={request}>إرسال للمحاسب للاعتماد</button></div>
-            <div className="muted sub">طلباتي</div>
+            <div className="muted sub row-end"><span>طلباتي</span>{!!mine.data?.length && <ExportButtons title="طلبات صرف الخزنة" rows={mine.data} columns={[
+              { label: 'رقم الطلب', value: (e) => e.requestNumber }, { label: 'المستفيد', value: (e) => e.beneficiary }, { label: 'السبب', value: (e) => e.reason },
+              { label: 'الحالة', tr: true, value: (e) => EXP_ST[e.status]?.[0] || e.status }, { label: 'ملاحظة القرار', value: (e) => e.decisionNote },
+              { label: 'المبلغ', type: 'money', total: true, value: (e) => e.amount }
+            ]} />}</div>
             {mine.data && !mine.data.length && <div className="muted">لا طلبات صرف</div>}
             {mine.data?.slice(0, 30).map((e) => (
               <div className="kv cb-row" key={e.id}>
@@ -630,7 +665,14 @@ export function Screen() {
         <div className="list-col">
           <CancelRequests list={cancels.data || []} onDone={async (id) => { await changed(); if (sel === id) setRev((r) => r + 1); }} />
           <section className="panel">
-            <div className="panel-title"><span>فواتير الاستقبال</span>{!!invoices.data?.waiting && <span className="status-badge status-sent">{`${invoices.data.waiting} بانتظار الاعتماد`}</span>}</div>
+            <div className="panel-title"><span>فواتير الاستقبال</span>{!!invoices.data?.waiting && <span className="status-badge status-sent">{`${invoices.data.waiting} بانتظار الاعتماد`}</span>}
+              <ExportButtons title="فواتير الاستقبال" subtitle={FILTERS.find(([k]) => k === status)?.[1]} meta={term ? [['بحث', q]] : []} rows={rows} columns={[
+                { label: 'الفاتورة', value: (i) => i.invoiceNumber }, { label: 'المريض', value: (i) => i.patientName || `#${i.patientId}` },
+                { label: 'الرقم الطبي', value: (i) => i.patientMrn }, { label: 'الوقت', value: (i) => dateTime(i.sentAt || i.createdAt) },
+                { label: 'الحالة', tr: true, value: (i) => STATUS[i.status] || i.status },
+                { label: 'الإجمالي', type: 'money', total: true, value: (i) => i.total },
+                { label: 'المتبقي', type: 'money', total: true, value: (i) => (i.status === 'paid' ? 0 : i.remaining ?? i.total) }
+              ]} /></div>
             <div className="inbox-tools">
               <select aria-label="حالة الفواتير" data-no-search value={status} onChange={(e) => setStatus(e.target.value)}>{FILTERS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
               <button className="btn" type="button" onClick={() => void invoices.reload()}>تحديث</button>

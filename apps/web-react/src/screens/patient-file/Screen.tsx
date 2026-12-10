@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { api, editPatient, fmt, print } from '../../lib/legacy';
+import { ExportButtons } from '../../components/ExportButtons';
 
 type Patient = { id: number; fullName: string; mrn: string; phone?: string; dateOfBirth?: string; gender?: string; bloodType?: string; address?: string; createdAt?: string; allergies?: string[]; age?: { label: string } };
 type Event = { id: number; type: string; at: string; title: string; detail?: string; by?: string; amount?: number | null; critical?: boolean };
@@ -295,7 +296,7 @@ export function Screen() {
           <ResultsTable head={['الفحص', 'النتيجة', 'المعدل الطبيعي']} rows={(r.tests || []).map((t) => {
             const flag = String(t.flag || '').toUpperCase();
             const cls = flag.startsWith('H') ? 'flag-h' : flag.startsWith('L') ? 'flag-l' : '';
-            return [t.name || t.code || '', <span className={cls}><bdi>{t.value ?? ''}</bdi> <bdi>{t.unit || ''}</bdi>{flag && flag !== 'N' && <> <span className="badge">{flag}</span></>}</span>, <bdi>{t.referenceRange || ''}</bdi>];
+            return [t.name || t.code || '', <span className={cls}><bdi>{t.value ?? ''}</bdi> <bdi>{t.unit || ''}</bdi>{flag && flag !== 'N' && <> <span className="badge danger">{flag}</span></>}</span>, <bdi>{t.referenceRange || ''}</bdi>];
           })} />
         </>
       });
@@ -320,6 +321,10 @@ export function Screen() {
             <section className="panel">
               <div className="section-head">
                 <h2>السجل الطبي والمالي</h2>
+                <ExportButtons title="السجل الطبي والمالي" subtitle={`${rec.data.patient.fullName} · ${rec.data.patient.mrn}`} meta={[['التصنيف', filters.find(([k]) => k === filter)?.[1]]]} rows={events} columns={[
+                  { label: 'التاريخ', value: (e) => fmt().dateTime(e.at) }, { label: 'الحدث', value: (e) => e.title }, { label: 'التفاصيل', value: (e) => e.detail },
+                  { label: 'بواسطة', value: (e) => e.by }, { label: 'المبلغ', type: 'money', total: true, value: (e) => e.amount ?? '' }
+                ]} />
                 <div className="seg" role="group" aria-label="تصفية السجل">
                   {filters.map(([k, l]) => <button key={k} type="button" aria-pressed={filter === k} onClick={() => setFilter(k)}>{l}</button>)}
                 </div>

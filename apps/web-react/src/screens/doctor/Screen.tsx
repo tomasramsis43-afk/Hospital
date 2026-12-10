@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, ask, editRecord, hasRole, lang, patch, print, reasonField, toast, user } from '../../lib/legacy';
 import { useAction, useListNav, useLive, useLoad } from '../../lib/hooks';
 import { escapeHtml as esc } from '../../lib/html';
+import { ExportButtons } from '../../components/ExportButtons';
 
 type Visit = { id: number; patientId: number; patientName?: string; patientMrn?: string; visitNumber: string; specialty?: string; queueNumber?: number; queueStatus?: string; openedAt: string };
 type Note = { id: number; doctorId?: number; doctorName?: string; createdAt: string; specialty?: string; chiefComplaint?: string; history?: string; examination?: string; diagnosis?: string[]; plan?: string; visitId?: number };
@@ -281,7 +282,13 @@ function EncounterView({ visitId, onClosed, onVisits }: { visitId: number; onClo
       </section>
 
       <section className="panel">
-        <div className="panel-title"><span>الطلبات (معمل / أشعة / إجراء)</span></div>
+        <div className="panel-title"><span>الطلبات (معمل / أشعة / إجراء)</span>
+          <ExportButtons title="طلبات المعمل والأشعة والإجراءات" subtitle={`${e.patient.fullName} · ${e.patient.mrn} · ${e.visit.visitNumber}`} rows={e.orders} columns={[
+            { label: 'النوع', tr: true, value: (o) => (o.orderType === 'lab' ? 'معمل' : o.orderType === 'radiology' ? 'أشعة' : 'إجراء') },
+            { label: 'الفحوصات', value: (o) => (o.items || []).map((i) => i.name || i.description).filter(Boolean).join('، ') },
+            { label: 'الأولوية', tr: true, value: (o) => (o.priority === 'stat' ? 'فورية' : o.priority === 'urgent' ? 'عاجلة' : 'عادية') },
+            { label: 'الطبيب', value: (o) => o.orderedByName }, { label: 'الحالة', tr: true, value: (o) => STATUS[o.status] || o.status }
+          ]} /></div>
         <form onSubmit={createOrder} key={orderKey}>
           <div className="row2">
             <div className="field"><label htmlFor="o-type">نوع الطلب</label><select id="o-type" name="type" data-no-search><option value="lab">معمل</option><option value="radiology">أشعة</option><option value="procedure">إجراء</option></select></div>
@@ -353,6 +360,12 @@ export function Screen() {
       <div className="ld doctor-grid">
         <section className="panel">
           <div className="panel-title"><span>قائمة الانتظار</span>
+            <ExportButtons title="قائمة الانتظار" meta={filter.trim() ? [['بحث', filter]] : []} rows={list} columns={[
+              { label: 'الدور', type: 'number', value: (v) => v.queueNumber }, { label: 'المريض', value: (v) => v.patientName || `#${v.patientId}` },
+              { label: 'الرقم الطبي', value: (v) => v.patientMrn }, { label: 'الزيارة', value: (v) => v.visitNumber }, { label: 'التخصص', value: (v) => v.specialty || 'عام' },
+              { label: 'الحالة', tr: true, value: (v) => (v.queueStatus === 'waiting' ? 'بانتظار' : v.queueStatus === 'called' ? 'تم النداء' : v.queueStatus || '') },
+              { label: 'وقت الفتح', value: (v) => dt(v.openedAt) }
+            ]} />
             <span className="title-actions">
               <button className="btn btn-sm" type="button" disabled={busy} onClick={callNext}>نداء التالي</button>
               <button className="btn btn-sm" type="button" onClick={() => void visits.reload()}>تحديث</button>

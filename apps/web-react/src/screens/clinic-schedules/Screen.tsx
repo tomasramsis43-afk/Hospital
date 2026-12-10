@@ -11,17 +11,13 @@ const WEEKDAYS: Record<number, string> = { 1: 'الاثنين', 2: 'الثلاث
 const STATUS = { normal: 'تعمل', absent: 'غائب — بدون بديل', covered: 'غائب — بديل محدد' };
 const FALLBACK_SPECS = ['عام', 'باطنة', 'أطفال', 'جراحة', 'عظام', 'نساء وتوليد', 'جلدية'];
 const todayCairo = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
+// ISO weekday (1 = Monday … 7 = Sunday) of today in Cairo, matching WEEKDAYS keys
+const todayWeekday = () => String(new Date(`${todayCairo()}T12:00:00Z`).getUTCDay() || 7);
 const shift = (d: string, n: number) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
 const norm = (arr?: string[]) => (arr || []).map((x) => String(x).trim()).filter(Boolean);
-
-function doctorLabel(d: Doctor, match: boolean) {
-  const tags: string[] = [];
-  if (d.doctorType === 'employee') tags.push('HR');
-  const specs = norm(d.specialties);
-  tags.push(specs.length ? specs.join('، ') : 'بدون تخصص مسجل');
-  if (!match) tags.push('تخصص مختلف');
-  return `${d.fullName} — ${tags.join(' · ')}`;
-}
+// Tolerant Arabic compare: ignores spaces, hamza forms, taa marbuta and alif maqsura
+const specKey = (s: string) => String(s).trim().replace(/[\u064B-\u0652\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/\s+/g, '').toLowerCase();
+const hasSpec = (d: Doctor, spec: string) => norm(d.specialties).some((x) => specKey(x) === specKey(spec));
 
 export function Screen() {
   const canOverride = hasRole('general_manager', 'medical_director', 'reception_supervisor');
@@ -51,7 +47,7 @@ export function Screen() {
   const { doctors = [], providers = [], clinics = [] } = refs.data || {};
 
   const specs = [...new Set([...FALLBACK_SPECS, ...providers.flatMap((d) => d.specialties || []), ...clinics.map((c) => c.specialty || '')].filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ar'));
-  const docList = spec ? [...providers.filter((d) => norm(d.specialties).includes(spec)).map((d) => ({ d, match: true })), ...providers.filter((d) => !norm(d.specialties).includes(spec)).map((d) => ({ d, match: false }))] : [];
+  const docList = spec ? providers.filter((d) => hasSpec(d, spec)) : [];
   const clinicNames = clinics.filter((c) => (c.specialty || '').trim() === spec).map((c) => c.name);
 
   const dialog = (kind: 'absent' | 'cover', row: Row) => run(async () => {
@@ -61,7 +57,7 @@ export function Screen() {
     const free = doctors.filter((d) => !taken.has(d.id));
     const employee = row.doctorType === 'employee';
     const fields: EditField[] = [];
-    const hrNote = 'طبيب HR ليس لديه حساب دخول؛ لا يتوفر نقل مواعيده آليًا إلى بديل. سجّل الغياب بدون بديل ثم أعد جدولة المرضى يدويًا.';
+    const hrNote = 'هذا الطبيب ليس لديه حساب دخول؛ لا يتوفر نقل مواعيده آليًا إلى بديل. سجّل الغياب بدون بديل ثم أعد جدولة المرضى يدويًا.';
     if (kind === 'absent') fields.push({ name: 'reason', label: 'سبب الغياب', maxLength: 300, hint: employee ? hrNote : 'اختياري' });
     if (!employee) fields.push({ name: 'cover', label: 'الدكتور البديل', type: 'select', required: kind === 'cover', options: [['', kind === 'absent' ? 'بدون بديل الآن' : 'اختر الدكتور'], ...free.map((d): [string, string] => [String(d.id), d.fullName + (norm(d.specialties).length ? ' — ' + norm(d.specialties).join('، ') : '')])],
       hint: 'يظهر هنا الأطباء المتاحون فقط (ليس لديهم عيادة أو تغطية في نفس اليوم). مواعيد المرضى تنتقل للبديل تلقائياً.' });
@@ -121,7 +117,7 @@ export function Screen() {
             <div>الدكتور: <strong>{r.doctorName}</strong></div>
             {r.status !== 'normal' && <div>البديل: <strong>{r.coveringDoctorName || 'لم يُحدد بعد'}</strong>{r.absenceReason && <small>{` · ${r.absenceReason}`}</small>}</div>}
             {!!r.needsAction && <div className="cs-warn">{r.doctorType === 'employee'
-              ? `${r.needsAction} مريضًا محجوزًا لطبيب HR الغائب؛ لا تُنقل المواعيد آليًا. أعد جدولتها يدويًا أو تواصل مع المرضى.`
+              ? `${r.needsAction} مريضًا محجوزًا للطبيب الغائب؛ لا تُنقل المواعيد آليًا. أعد جدولتها يدويًا أو تواصل مع المرضى.`
               : `${r.needsAction} مريض محجوز لدى دكتور غائب ولا يوجد بديل — حدد بديلاً أو تواصل مع المرضى.`}</div>}
             <small>{`المحجوز اليوم: ${r.bookedCount}`}</small>
             {canOverride && (
@@ -141,20 +137,20 @@ export function Screen() {
       {canManage && (
         <section className="panel">
           <div className="panel-title"><span>الجدول الأسبوعي للعيادات</span></div>
-          <p className="muted">الدكتور يعمل في عيادة واحدة فقط في اليوم الواحد. أطباء HR يظهرون هنا بعد تفعيل صفة «طبيب» وإضافة التخصص من شاشة الموارد البشرية، ولا يحتاجون إلى حساب دخول.</p>
+          <p className="muted">الدكتور يعمل في عيادة واحدة فقط في اليوم الواحد. أطباء الموارد البشرية يظهرون هنا بعد تفعيل صفة «طبيب» وإضافة التخصص من شاشة الموارد البشرية، ولا يحتاجون إلى حساب دخول.</p>
           <form className="cs-form" onSubmit={addTemplate}>
             <label>التخصص<select required value={spec} onChange={(e) => setSpec(e.target.value)}>
               <option value="">— اختر التخصص —</option>{specs.map((s) => <option key={s} value={s}>{s}</option>)}
             </select></label>
-            <label>الدكتور<select name="doctor" required disabled={!spec || !providers.length} key={spec}>
-              <option value="">{!spec ? 'اختر التخصص أولاً' : providers.length ? '— اختر الدكتور —' : 'لا يوجد أطباء في النظام — أضِف طبيباً من الإعدادات (دور doctor) أو HR (صفة طبيب)'}</option>
-              {docList.map(({ d, match }) => <option key={`${d.doctorType}:${d.id}`} value={`${d.doctorType}:${d.id}`}>{doctorLabel(d, match)}</option>)}
+            <label>الدكتور<select name="doctor" required disabled={!spec || !docList.length} key={spec}>
+              <option value="">{!spec ? 'اختر التخصص أولاً' : docList.length ? '— اختر الدكتور —' : 'لا يوجد أطباء بهذا التخصص — أضِف التخصص للطبيب من الإعدادات أو الموارد البشرية'}</option>
+              {docList.map((d) => <option key={`${d.doctorType}:${d.id}`} value={`${d.doctorType}:${d.id}`}>{d.fullName}</option>)}
             </select></label>
             <label>اسم العيادة<select name="clinicName" key={`c-${spec}`} defaultValue={clinicNames.length === 1 ? clinicNames[0] : ''}>
               <option value="">{clinicNames.length ? '— اختر العيادة —' : 'بدون اسم'}</option>{clinicNames.map((n) => <option key={n} value={n}>{n}</option>)}
             </select></label>
             <label>الغرفة<input name="room" maxLength={40} /></label>
-            <label>اليوم<select name="weekday">{Object.entries(WEEKDAYS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+            <label>اليوم<select name="weekday" defaultValue={todayWeekday()}>{Object.entries(WEEKDAYS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
             <label>من<input type="time" name="startTime" defaultValue="09:00" required /></label>
             <label>إلى<input type="time" name="endTime" defaultValue="14:00" required /></label>
             <label>مدة الكشف (دقيقة)<input type="number" name="slotMinutes" defaultValue={15} min={5} max={240} required /></label>

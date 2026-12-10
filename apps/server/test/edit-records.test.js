@@ -122,7 +122,7 @@ test('a booked appointment can be moved, and the doctor double-booking rule stil
   assert.equal(late.status, 409);
 });
 
-test('a returned invoice is edited, resent, and the receivable follows the new total', async () => {
+test('a returned invoice is edited and resent; approval books the receivable at the new total', async () => {
   const p = await newPatient('فاتورة مرتجعة');
   const svc = (await pool.query("SELECT id, code FROM services WHERE code IN ('ED-A','ED-B') ORDER BY code")).rows;
   const [a, b] = svc;

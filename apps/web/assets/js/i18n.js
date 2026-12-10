@@ -208,5 +208,17 @@ const i18n = window.i18n = (() => {
     ready = loadJson('ar.json').then((json) => { messages = json; apply(); });
   }
 
+  // Creator credit, pinned to the bottom-left corner of every screen.
+  const addCredit = () => {
+    if (document.querySelector('.app-credit')) return;
+    const credit = document.createElement('div');
+    credit.className = 'app-credit';
+    credit.setAttribute('translate', 'no');
+    credit.setAttribute('dir', 'ltr');
+    credit.textContent = 'Created by TR';
+    document.body.append(credit);
+  };
+  if (document.body) addCredit(); else document.addEventListener('DOMContentLoaded', addCredit, { once: true });
+
   return { lang, t, tx, has, ready, initToggle };
 })();

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { api, downloadCsv, editRecord, hasRole, lang, print, session } from '../../lib/legacy';
+import { api, editRecord, hasRole, lang, print, session } from '../../lib/legacy';
+import { runExport } from '../../components/ExportButtons';
 import { useT } from '../../lib/hooks';
 import { html, raw } from '../../lib/html';
 import { Segmented } from '../../components/Segmented';
@@ -31,7 +32,13 @@ const locale = () => (lang() === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB');
 const localDate = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 const time = (d: string) => new Date(d).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
 const dateTime = (d: string | Date) => new Date(d).toLocaleString(locale(), { dateStyle: 'short', timeStyle: 'short' });
-const branchName = () => String(session().user?.branchName || session().user?.hospitalName || 'المستشفى التخصصي');
+type PrintParts = {
+  letterhead(o: { title: string; titleEn?: string; number?: string; lines?: string[]; qr?: string }): string;
+  docFooter(notes: string[], code?: string): string;
+  signatures(list: Array<string | { label: string; stamp?: boolean }>): string;
+};
+/** Shared A4 document parts from print.js: letterhead (hospital profile from Settings), signatures, footer. */
+const printParts = () => (window as unknown as { HospitalPrint: { parts: PrintParts } }).HospitalPrint.parts;
 const flows = (d: Statement) => Object.values(d.totals).reduce((f, v) => { const n = Number(v) || 0; if (n > 0) f.in += n; else f.out -= n; f.net += n; return f; }, { in: 0, out: 0, net: 0 });
 function range(name: string): [string, string] {
   const today = new Date();
@@ -186,31 +193,50 @@ export function Screen() {
   const fail = (e: unknown) => { setSide(null); setError((e as Error).message); };
 
   const printVoucher = (l: Line) => {
-    const row = (k: string, v: unknown) => (v ? html`<tr><td>${k}</td><td><bdi>${v}</bdi></td></tr>` : '');
-    print('openPrintWindow', l.reference || l.entryNumber,
-      html`<div class="head"><div><div class="brand">${branchName()}</div><div class="sub">${l.debit ? 'سند قبض' : 'سند صرف'} (نسخة)</div></div><div class="meta">${dateTime(l.createdAt)}</div></div>`
-      + '<table>' + row('المبلغ (ج.م)', money(l.debit || l.credit)) + row('المرجع', l.reference) + row('رقم الإيصال', l.receiptNumber)
+    const { letterhead, docFooter, signatures } = printParts();
+    const row = (k: string, v: unknown) => (v ? html`<tr><th style="width:28%">${k}</th><td><bdi>${v}</bdi></td></tr>` : '');
+    const no = l.reference || l.entryNumber;
+    print('openPrintWindow', no,
+      letterhead({ title: l.debit ? 'سند قبض' : 'سند صرف', titleEn: l.debit ? 'Receipt Voucher' : 'Payment Voucher', number: no,
+        lines: [html`${dateTime(l.createdAt)}`, 'نسخة'], qr: [no, money(l.debit || l.credit)].filter(Boolean).join('|') })
+      + html`<div class="sum" style="width:260px;margin-bottom:12px;margin-inline-start:auto"><div class="due"><span>المبلغ</span><b>${money(l.debit || l.credit)} <small>ج.م</small></b></div></div>`
+      + html`<div class="box words" style="margin-bottom:12px"><h3>المبلغ بالحروف</h3><div>${String(print('amountInWords', l.debit || l.credit))}</div></div>`
+      + '<table class="t">' + row('المرجع', l.reference) + row('رقم الإيصال', l.receiptNumber)
       + row('السند الدفتري', l.bookReceiptNumber) + row('الطرف', join(l.party, l.mrn)) + row('البيان', l.item || l.description)
-      + row('العيادة / الطبيب', join(l.clinic, l.doctor)) + row('المنفذ', l.actor) + row('المعتمد', l.approver) + '</table>');
+      + row('العيادة / الطبيب', join(l.clinic, l.doctor)) + row('المنفذ', l.actor) + row('المعتمد', l.approver) + '</table>'
+      + signatures([l.debit ? 'المستلم' : 'أمين الخزنة', { label: 'الختم', stamp: true }, l.debit ? 'المسدد' : 'المستلم'])
+      + docFooter([html`طبعه ${session().user?.fullName || ''}`], no));
   };
   const printStatement = () => {
     if (!data) return;
-    const rows = visible.map((l) => html`<tr><td><bdi>${l.entryDate}</bdi><br>${time(l.createdAt)}</td><td><bdi>${l.reference || l.entryNumber}</bdi></td>
-      <td>${join(l.party, l.item) || l.description}</td><td>${l.actor || ''}</td><td>${amount(l.debit)}</td><td>${amount(l.credit)}</td><td>${money(l.balance)}</td></tr>`).join('');
-    const totals = CATEGORIES.filter((k) => data.totals[k]).map((k) => html`<tr><td>${t(`cat.${k}`)}</td><td><bdi>${money(data.totals[k])}</bdi></td></tr>`).join('');
+    const { letterhead, docFooter, signatures } = printParts();
+    const totalIn = visible.reduce((sum, l) => sum + Number(l.debit || 0), 0);
+    const totalOut = visible.reduce((sum, l) => sum + Number(l.credit || 0), 0);
+    const rows = visible.map((l) => html`<tr><td class="nowrap"><bdi>${l.entryDate}</bdi><br>${time(l.createdAt)}</td><td><bdi>${l.reference || l.entryNumber}</bdi></td>
+      <td>${join(l.party, l.item) || l.description}</td><td>${l.actor || ''}</td><td class="num">${amount(l.debit)}</td><td class="num">${amount(l.credit)}</td><td class="num strong">${money(l.balance)}</td></tr>`).join('');
+    const totals = CATEGORIES.filter((k) => data.totals[k]).map((k) => html`<span>${t(`cat.${k}`)}</span><span class="num">${money(data.totals[k])}</span>`).join('');
+    const card = (label: string, value: unknown, strong = false) => html`<div class="box"${raw(strong ? ' style="background:#0A63D1;border-color:#0A63D1;color:#fff"' : '')}><div style="font-size:11.5px">${label}</div><div style="font-size:17px;font-weight:700"><bdi>${money(value)}</bdi> <small style="font-size:10px">ج.م</small></div></div>`;
     print('openPrintWindow', 'كشف حساب الخزنة',
-      '<style>@page { @bottom-center { content: counter(page) " / " counter(pages); font-size: 9pt; } } tr { break-inside: avoid; }</style>'
-      + html`<div class="head"><div><div class="brand">${branchName()}</div><div class="sub">كشف حساب الخزنة (1100)</div></div>
-        <div class="meta"><div>الفترة: <bdi>${data.from || ''}</bdi> إلى <bdi>${data.to || ''}</bdi></div><div>طبعه: ${session().user?.fullName || ''}</div><div>${dateTime(new Date())}</div></div></div>`
-      + html`<table><tr><td>رصيد أول المدة</td><td><bdi>${money(data.openingBalance)}</bdi></td></tr>${raw(totals)}<tr><th>رصيد آخر المدة</th><th><bdi>${money(data.closingBalance)}</bdi></th></tr></table>`
-      + `<table><thead><tr><th>التاريخ</th><th>المرجع</th><th>الطرف والبيان</th><th>المنفذ</th><th>وارد</th><th>صادر</th><th>الرصيد</th></tr></thead><tbody>${rows}</tbody></table>`
-      + '<div class="foot" style="display:flex;gap:24px"><div style="flex:1;text-align:center">أمين الخزنة<br><br>________</div><div style="flex:1;text-align:center">المحاسب<br><br>________</div><div style="flex:1;text-align:center">المدير المالي<br><br>________</div></div>');
+      letterhead({ title: 'كشف حساب الخزنة', titleEn: 'Cash Statement · 1100', lines: [html`الفترة: <bdi>${data.from || ''}</bdi> إلى <bdi>${data.to || ''}</bdi>`] })
+      + '<section style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:10px">'
+      + card('رصيد أول المدة', data.openingBalance) + card('إجمالي الوارد', totalIn) + card('إجمالي الصادر', totalOut) + card('رصيد آخر المدة', data.closingBalance, true) + '</section>'
+      + (totals ? `<div class="box" style="margin-bottom:10px"><h3>الحركة حسب النوع</h3><div class="kv" style="grid-template-columns:repeat(4,auto 1fr)">${totals}</div></div>` : '')
+      + `<table class="t"><thead><tr><th style="width:12%">التاريخ</th><th style="width:13%">المرجع</th><th>الطرف والبيان</th><th style="width:12%">المنفذ</th><th style="width:11%" class="num">وارد</th><th style="width:11%" class="num">صادر</th><th style="width:12%" class="num">الرصيد</th></tr></thead><tbody>${rows}</tbody>`
+      + html`<tfoot><tr><th colspan="4">الإجمالي</th><th class="num">${money(totalIn)}</th><th class="num">${money(totalOut)}</th><th class="num">${money(data.closingBalance)}</th></tr></tfoot></table>`
+      + signatures(['أمين الخزنة', 'المحاسب', 'المدير المالي'])
+      + docFooter([html`طبعه ${session().user?.fullName || ''}`, 'تقرير سري — للاستخدام الداخلي فقط']));
   };
-  const exportCsv = () => {
+  const exportExcel = () => {
     if (!data) return;
-    const head = ['date', 'time', 'type', 'reference', 'receipt', 'book', 'party', 'details', 'clinic', 'doctor', 'payMethod', 'by', 'approvedBy', 'shift', 'debit', 'credit', 'balance'].map(t);
-    downloadCsv(`cash-statement-${data.from}-${data.to}.csv`, [head, ...visible.map((l) => [l.entryDate, time(l.createdAt), t(`cat.${l.category}`), l.reference, l.receiptNumber, l.bookReceiptNumber,
-      l.party, l.item || l.description, l.clinic, l.doctor, l.method && t(`method.${l.method}`), l.actor, l.approver, l.shiftId, l.debit, l.credit, l.balance])]);
+    const cols = ['date', 'time', 'type', 'reference', 'receipt', 'book', 'party', 'details', 'clinic', 'doctor', 'payMethod', 'by', 'approvedBy', 'shift'].map((k) => ({ label: t(k) }));
+    const n = (label: string, total?: boolean) => ({ label: t(label), type: 'money' as const, total });
+    runExport('excel', {
+      title: t('title'), filename: `cash-statement-${data.from}-${data.to}`,
+      meta: [[t('from'), data.from], [t('to'), data.to], ['رصيد أول المدة', money(data.openingBalance)], ['رصيد آخر المدة', money(data.closingBalance)]],
+      columns: [...cols, n('debit', true), n('credit', true), n('balance')],
+      rows: visible.map((l) => [l.entryDate, time(l.createdAt), t(`cat.${l.category}`), l.reference, l.receiptNumber, l.bookReceiptNumber,
+        l.party, l.item || l.description, l.clinic, l.doctor, l.method && t(`method.${l.method}`), l.actor, l.approver, l.shiftId, l.debit, l.credit, l.balance])
+    });
   };
   const editLimits = async () => {
     const current = await api<Record<string, number>>('/cashbox/settings');
@@ -295,7 +321,7 @@ export function Screen() {
         <h1>{t('title')}</h1>
         <div className="actions">
           {canLimits && <button className="btn" type="button" onClick={() => void editLimits().catch(fail)}>{t('limits')}</button>}
-          {canStatement && <button className="btn" type="button" onClick={exportCsv}>{t('export')}</button>}
+          {canStatement && <button className="btn" type="button" onClick={exportExcel}>{t('export')}</button>}
           {canStatement && <button className="btn btn-primary" type="button" onClick={printStatement}>{t('print')}</button>}
         </div>
       </div>

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { amountField, api, ask, confirmDialog, editRecord, newKey, patch, print, reasonField, toast, type ApiError } from '../../lib/legacy';
 import { useAction, useLive, useLoad } from '../../lib/hooks';
 import { Segmented } from '../../components/Segmented';
+import { ExportButtons } from '../../components/ExportButtons';
 
 type Drug = { id: number; sku: string; name: string; quantity: number; sellPrice: number; nearestExpiry?: string; isControlled?: boolean };
 type CartLine = { itemId: number; name: string; quantity: number; unitPrice: number; max: number; rxItemId?: number };
@@ -217,7 +218,13 @@ function Sales({ rx, reloadRx, refreshAll }: { rx: { data: Rx[] | undefined; err
       </div>
       <div className="stack">
         <section className="panel">
-          <div className="panel-title"><span>وصفات بانتظار الصرف <Badge n={rx.data?.length} /></span><button className="btn" type="button" onClick={() => void reloadRx()}>تحديث</button></div>
+          <div className="panel-title"><span>وصفات بانتظار الصرف <Badge n={rx.data?.length} /></span>
+            <ExportButtons title="وصفات بانتظار الصرف" rows={(rx.data || []).flatMap((p) => p.items.map((it) => ({ p, it })))} columns={[
+              { label: 'الوصفة', value: (x) => x.p.rxNumber }, { label: 'المريض', value: (x) => x.p.patientName }, { label: 'الطبيب', value: (x) => x.p.prescriberName },
+              { label: 'التاريخ', value: (x) => day(x.p.createdAt) }, { label: 'الدواء', value: (x) => x.it.drugName }, { label: 'الكمية', type: 'number', value: (x) => x.it.quantity },
+              { label: 'المصروف', type: 'number', value: (x) => x.it.dispensedQuantity }, { label: 'التعليمات', value: (x) => x.it.instructions },
+              { label: 'الحساسية', value: (x) => x.p.allergies.join('، ') }
+            ]} /><button className="btn" type="button" onClick={() => void reloadRx()}>تحديث</button></div>
           {rx.error ? <div className="list-meta">لا تملك صلاحية عرض الوصفات</div> : <RxQueue list={rx.data} onLoad={loadRx} />}
         </section>
         <section className="panel">
@@ -312,7 +319,10 @@ function Store({ drugs, refreshAll }: { drugs: { data: Drug[] | undefined; reloa
           </form>
         </section>
         <section className="panel">
-          <div className="panel-title"><span>أصناف الجداول</span><button className="btn" type="button" onClick={() => void sched.reload()}>تحديث</button></div>
+          <div className="panel-title"><span>أصناف الجداول</span>
+            <ExportButtons title="أصناف الجداول" rows={sched.data} columns={[
+              { label: 'الجدول', tr: true, value: (d) => SCHED.find(([k]) => k === d.scheduleClass)?.[1] || d.scheduleClass }, { label: 'الصنف', value: (d) => d.name }, { label: 'الكود', value: (d) => d.sku }
+            ]} /><button className="btn" type="button" onClick={() => void sched.reload()}>تحديث</button></div>
           {sched.data && !sched.data.length && <p className="list-meta">لا أصناف جداول</p>}
           <ul className="plain">{sched.data?.map((d) => <li key={d.sku}><span>{SCHED.find(([k]) => k === d.scheduleClass)?.[1] || d.scheduleClass}</span>: {d.name} <bdi className="list-meta">{`(${d.sku})`}</bdi></li>)}</ul>
         </section>

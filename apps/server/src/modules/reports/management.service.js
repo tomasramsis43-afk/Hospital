@@ -89,7 +89,7 @@ async function managementDashboard(period, user) {
                    ON c.contract_id = i.contract_id AND c.branch_id = i.branch_id
                   AND c.period_year = EXTRACT(YEAR FROM i.created_at AT TIME ZONE 'Africa/Cairo')::int
                   AND c.period_month = EXTRACT(MONTH FROM i.created_at AT TIME ZONE 'Africa/Cairo')::int
-                WHERE i.branch_id = $1 AND i.status NOT IN ('voided', 'draft') AND i.contract_id IS NOT NULL
+                WHERE i.branch_id = $1 AND i.status IN ('approved', 'partial', 'paid') AND i.contract_id IS NOT NULL
                   AND i.company_share > 0 AND c.status IS DISTINCT FROM 'paid') t
         GROUP BY 1`, [branchId]),
     pool.query(

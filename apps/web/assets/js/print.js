@@ -15,12 +15,12 @@
 
   // Prints through a hidden iframe: works after an async fetch (no popup blocker)
   // and on mobile. Falls back to a popup only if the iframe cannot print.
-  function openPrintWindow(title, bodyHtml, { slip = false } = {}) {
-    const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
+  function openPrintWindow(title, bodyHtml, { slip = false, landscape = false, lang = 'ar' } = {}) {
+    const html = `<!doctype html><html lang="${lang === 'en' ? 'en' : 'ar'}" dir="${lang === 'en' ? 'ltr' : 'rtl'}"><head><meta charset="utf-8">
 <title>${esc(title)}</title>
 ${slip ? '' : '<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">'}
 <style>
-  @page { size: ${slip ? '80mm auto' : 'A4'}; margin: ${slip ? '0' : '12mm'}; }
+  @page { size: ${slip ? '80mm auto' : landscape ? 'A4 landscape' : 'A4'}; margin: ${slip ? '0' : '12mm'}; }
   * { box-sizing: border-box; }
   body { font-family: 'IBM Plex Sans Arabic', -apple-system, Tahoma, sans-serif; color: #1a1a1a; background: #fff; margin: 0; padding: 16px; }
   .sheet { max-width: ${slip ? '72mm' : '180mm'}; margin: 0 auto; }
@@ -80,14 +80,16 @@ ${slip ? '' : '<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+San
   .a4 .foot { margin-top: 22px; font-size: 11px; color: #55555A; border-top: 1px solid #C7C7CC; }
   .lh { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; padding-bottom: 12px; border-bottom: 2px solid #0A63D1; margin-bottom: 14px; }
   .lh-id, .lh-doc { display: flex; gap: 12px; align-items: center; }
-  .lh-doc { align-items: flex-start; }
+  .lh-id { flex: 1 1 auto; min-width: 0; }
+  .lh-doc { align-items: flex-start; flex: none; }
   .lh-mark { width: 42px; height: 42px; border-radius: 10px; background: #0A63D1; color: #fff; display: flex; align-items: center; justify-content: center; flex: none; }
-  .lh-logo { height: 46px; width: auto; }
+  .lh-logo { height: 56px; width: auto; max-width: 140px; object-fit: contain; flex: none; }
   .lh-name { font-size: 17px; font-weight: 700; line-height: 1.3; }
   .lh-en { font-size: 11px; color: #3A3A3C; letter-spacing: .02em; }
-  .lh-contact { font-size: 11px; color: #55555A; }
+  .lh-contact { font-size: 10.5px; color: #55555A; line-height: 1.5; }
+  .lh-contact .sep, .rc .ct .sep { color: #A1A1A6; }
   .lh-title { display: flex; flex-direction: column; align-items: flex-end; text-align: end; line-height: 1.4; }
-  .lh-title strong { font-size: 18px; color: #0A63D1; }
+  .lh-title strong { font-size: 18px; color: #0A63D1; white-space: nowrap; }
   .lh-title .en { font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: #3A3A3C; }
   .lh-title .no { font-size: 12.5px; font-weight: 700; margin-top: 3px; }
   .lh-title .ln { font-size: 11.5px; color: #55555A; }
@@ -126,6 +128,10 @@ ${slip ? '' : '<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+San
   .bar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; border: 1px solid #9FB8DA; }
   .bar i { display: block; height: 100%; }
   .bar-co { background: #0A63D1; }
+  .rep th, .rep td { font-size: 11.5px; padding: 5px 7px; }
+  .rep tfoot td { background: #EEF4FC; border-top: 1.5px solid #9FB8DA; }
+  .rep tr.sec th { background: none; color: #0A63D1; font-size: 12.5px; padding-top: 12px; border-bottom: 1.5px solid #0A63D1; }
+  .rep tr.sub-h th { background: #F5F5F7; }
   .bar-ho { background: #6FA3E6; }
   .bar-pa { background: #EEF4FC; }
   .legend { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 14px; margin-top: 5px; font-size: 11.5px; }
@@ -166,6 +172,7 @@ ${slip ? '' : '<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+San
   .rc .c { text-align: center; }
   .rc .mark { width: 22px; height: 22px; border: 1.5px solid #000; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; }
   .rc .mark svg { width: 13px; height: 13px; }
+  .rc .lgo { display: block; margin: 0 auto; max-height: 30px; max-width: 46mm; filter: grayscale(1) contrast(1.15); }
   .rc .nm { font-size: 12.5px; font-weight: 700; margin-top: 1px; }
   .rc .ct { font-size: 9.5px; }
   .rc .ban { margin: 4px 0 3px; padding: 2px; background: #000; color: #fff; text-align: center; font-weight: 700; font-size: 11px; }
@@ -184,7 +191,7 @@ ${slip ? '' : '<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+San
   .rc .qr svg { width: 44px; height: 44px; flex: none; }
   ${slip ? '' : '@page { @bottom-center { content: "صفحة " counter(page) " من " counter(pages); font-size: 9pt; color: #55555A; } }'}
 </style></head><body class="${slip ? 'slip' : 'a4'}">
-<div class="sheet">${bodyHtml}</div>
+<div class="sheet"${landscape ? ' style="max-width:273mm"' : ''}>${bodyHtml}</div>
 </body></html>`;
     const frame = document.createElement('iframe');
     frame.setAttribute('aria-hidden', 'true');
@@ -214,8 +221,50 @@ ${slip ? '' : '<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+San
   }
 
   // ---------- Shared document parts (A4 letterhead, footer, signatures, codes) ----------
-  const HOSPITAL = { name: 'المستشفى التخصصي', nameEn: 'Specialized Hospital', contact: '', logo: '' };
+  const HOSPITAL = { name: 'المستشفى التخصصي', nameEn: 'Specialized Hospital', contact: '', contactLines: [], logo: '' };
   function setHospitalInfo(info) { Object.assign(HOSPITAL, info || {}); }
+
+  // Hospital profile from Settings → بيانات المستشفى (GET /settings/hospital-profile).
+  // Applied from the local cache first so a print right after page load already has it, then refreshed.
+  const PROFILE_CACHE = 'hospitalProfile';
+  const DEFAULT_HOSPITAL = { ...HOSPITAL };
+  function applyHospitalProfile(p, { persist = true } = {}) {
+    if (!p || typeof p !== 'object') return;
+    const contact = [
+      p.address,
+      p.phone && `ت: ${p.phone}`,
+      p.email,
+      p.commercialRegister && `س.ت: ${p.commercialRegister}`,
+      p.taxNumber && `ب.ض: ${p.taxNumber}`
+    ].filter(Boolean).join(' · ');
+    // contactLines: [[label, value, isLatin], …] per printed line, so phones and e-mail keep their LTR order inside Arabic text.
+    const contactLines = [
+      [p.address && ['', p.address, false]],
+      [p.phone && ['ت', p.phone, true], p.email && ['', p.email, true]],
+      [p.commercialRegister && ['س.ت', p.commercialRegister, true], p.taxNumber && ['ب.ض', p.taxNumber, true]]
+    ].map((l) => l.filter(Boolean)).filter((l) => l.length);
+    setHospitalInfo({
+      name: p.nameAr || DEFAULT_HOSPITAL.name,
+      nameEn: p.nameEn || (p.nameAr ? '' : DEFAULT_HOSPITAL.nameEn),
+      contact,
+      contactLines,
+      logo: p.logo || ''
+    });
+    if (persist) { try { localStorage.setItem(PROFILE_CACHE, JSON.stringify(p)); } catch { /* storage full or blocked */ } }
+  }
+  function loadHospitalProfile() {
+    try { applyHospitalProfile(JSON.parse(localStorage.getItem(PROFILE_CACHE) || 'null'), { persist: false }); } catch { /* no cache */ }
+    if (typeof global.api !== 'function' && typeof api !== 'function') return Promise.resolve(HOSPITAL);
+    const call = typeof global.api === 'function' ? global.api : api;
+    if (typeof session !== 'undefined' && !session.token) return Promise.resolve(HOSPITAL);
+    return call('/settings/hospital-profile').then((p) => { applyHospitalProfile(p); return HOSPITAL; }).catch(() => HOSPITAL);
+  }
+  if (typeof document !== 'undefined' && typeof localStorage !== 'undefined') {
+    try { applyHospitalProfile(JSON.parse(localStorage.getItem(PROFILE_CACHE) || 'null'), { persist: false }); } catch { /* no cache */ }
+    const start = () => { loadHospitalProfile(); };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
+    else setTimeout(start, 0);
+  }
 
   const LIB_BASE = (typeof document !== 'undefined' && document.currentScript && document.currentScript.src || '')
     .replace(/print\.js(\?.*)?$/, '');
@@ -258,6 +307,13 @@ ${slip ? '' : '<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+San
 
   const MARK = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
 
+  /** Hospital contact as HTML lines; Latin values (phones, e-mail, numbers) are isolated LTR. */
+  function contactHtml(cls, lines = HOSPITAL.contactLines) {
+    if (!lines || !lines.length) return HOSPITAL.contact ? `<div class="${cls}">${esc(HOSPITAL.contact)}</div>` : '';
+    return lines.map((line) => `<div class="${cls}">${line.map(([label, value, latin]) =>
+      `${label ? `${esc(label)}: ` : ''}${latin ? `<bdi dir="ltr">${esc(value)}</bdi>` : esc(value)}`).join('<span class="sep"> · </span>')}</div>`).join('');
+  }
+
   /** A4 letterhead: hospital identity on the start side, document title, number and QR on the end side. */
   function letterhead({ title, titleEn = '', number = '', lines = [], qr = '', logo = '', name = '' }) {
     const mark = (logo || HOSPITAL.logo)
@@ -268,7 +324,7 @@ ${slip ? '' : '<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+San
       <div class="lh-id">${mark}<div>
         <div class="lh-name">${esc(name || HOSPITAL.name)}</div>
         ${HOSPITAL.nameEn ? `<div class="lh-en">${esc(HOSPITAL.nameEn)}</div>` : ''}
-        ${HOSPITAL.contact ? `<div class="lh-contact">${esc(HOSPITAL.contact)}</div>` : ''}
+        ${contactHtml('lh-contact')}
       </div></div>
       <div class="lh-doc"><div class="lh-title">
         <strong>${esc(title)}</strong>
@@ -473,7 +529,7 @@ ${slip ? '' : '<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+San
     const bc = barcodeSvg(no);
     const qr = qrSvg([no, inv.invoiceNumber, inv.patientMrn, amt(payment.amount)].filter(Boolean).join('|'));
     const body = `<div class="rc">
-      <div class="c"><span class="mark">${MARK}</span><div class="nm">${esc(HOSPITAL.name)}</div>${HOSPITAL.contact ? `<div class="ct">${esc(HOSPITAL.contact)}</div>` : ''}</div>
+      <div class="c">${HOSPITAL.logo ? `<img class="lgo" src="${esc(HOSPITAL.logo)}" alt="">` : `<span class="mark">${MARK}</span>`}<div class="nm">${esc(HOSPITAL.name)}</div>${contactHtml('ct', HOSPITAL.contactLines.slice(0, 2).map((l) => l.filter(([, v]) => !/@/.test(v))).filter((l) => l.length))}</div>
       <div class="ban">إيصال سداد نقدية</div>
       <div class="c"><div class="no"><bdi>${esc(no)}</bdi></div>${bc ? `<div class="bc">${bc}</div>` : ''}<div class="ct">${esc(when)}</div></div>
       <div class="dash"></div>
@@ -730,7 +786,7 @@ ${slip ? '' : '<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+San
     return openPrintWindow('إيصال الانتظار', body, { slip: true });
   }
 
-  global.HospitalPrint = { printWaitingReceipt, printElement, printPatientCard, printSlip, printInvoice, printPaymentReceipt, printPatientFile, printPharmacyInvoice, printLabReport, printLabResult, printRadiologyReport, printEncounter, printGenericReport, openPrintWindow, setHospitalInfo, amountInWords, parts: { letterhead, docFooter, signatures, strip, box }, money, esc };
+  global.HospitalPrint = { printWaitingReceipt, printElement, printPatientCard, printSlip, printInvoice, printPaymentReceipt, printPatientFile, printPharmacyInvoice, printLabReport, printLabResult, printRadiologyReport, printEncounter, printGenericReport, openPrintWindow, setHospitalInfo, applyHospitalProfile, loadHospitalProfile, amountInWords, parts: { letterhead, docFooter, signatures, strip, box }, money, esc };
 
 
 })(typeof window !== 'undefined' ? window : globalThis);

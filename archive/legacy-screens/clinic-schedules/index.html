@@ -47,7 +47,7 @@
 
   <section class="panel" id="templates" hidden>
     <h2>الجدول الأسبوعي للعيادات</h2>
-    <p class="muted">الدكتور يعمل في عيادة واحدة فقط في اليوم الواحد. أطباء HR يظهرون هنا بعد تفعيل صفة «طبيب» وإضافة التخصص من شاشة الموارد البشرية، ولا يحتاجون إلى حساب دخول.</p>
+    <p class="muted">الدكتور يعمل في عيادة واحدة فقط في اليوم الواحد. أطباء الموارد البشرية يظهرون هنا بعد تفعيل صفة «طبيب» وإضافة التخصص من شاشة الموارد البشرية، ولا يحتاجون إلى حساب دخول.</p>
     <form id="schForm" class="cs-form">
       <label>التخصص<select id="fSpec" required></select></label>
       <label>الدكتور<select id="fDoctor" required></select></label>
@@ -96,7 +96,7 @@
       <div>${r.startTime} — ${r.endTime} <small>(كشف كل ${r.slotMinutes} د)</small></div>
       <div>الدكتور: <strong>${r.doctorName}</strong></div>
       ${raw(r.status !== 'normal' ? html`<div>البديل: <strong>${r.coveringDoctorName || 'لم يُحدد بعد'}</strong>${raw(r.absenceReason ? html` <small>· ${r.absenceReason}</small>` : '')}</div>` : '')}
-      ${raw(r.needsAction ? html`<div class="cs-warn">${r.doctorType === 'employee' ? `${r.needsAction} مريضًا محجوزًا لطبيب HR الغائب؛ لا تُنقل المواعيد آليًا. أعد جدولتها يدويًا أو تواصل مع المرضى.` : `${r.needsAction} مريض محجوز لدى دكتور غائب ولا يوجد بديل — حدد بديلاً أو تواصل مع المرضى.`}</div>` : '')}
+      ${raw(r.needsAction ? html`<div class="cs-warn">${r.doctorType === 'employee' ? `${r.needsAction} مريضًا محجوزًا للطبيب الغائب؛ لا تُنقل المواعيد آليًا. أعد جدولتها يدويًا أو تواصل مع المرضى.` : `${r.needsAction} مريض محجوز لدى دكتور غائب ولا يوجد بديل — حدد بديلاً أو تواصل مع المرضى.`}</div>` : '')}
       <small>المحجوز اليوم: ${r.bookedCount}</small>
       <div class="cs-actions">${raw(actions)}</div></article>`;
   }
@@ -123,7 +123,7 @@
     $('dReason').value = '';
     $('dlgTitle').textContent = kind === 'absent' ? `تسجيل غياب ${row.doctorName}` : `البديل لعيادة ${row.doctorName}`;
     $('dHint').textContent = row.doctorType === 'employee'
-      ? 'طبيب HR ليس لديه حساب دخول؛ لا يتوفر نقل مواعيده آليًا إلى بديل. سجّل الغياب بدون بديل ثم أعد جدولة المرضى يدويًا.'
+      ? 'هذا الطبيب ليس لديه حساب دخول؛ لا يتوفر نقل مواعيده آليًا إلى بديل. سجّل الغياب بدون بديل ثم أعد جدولة المرضى يدويًا.'
       : 'يظهر هنا الأطباء المتاحون فقط (ليس لديهم عيادة أو تغطية في نفس اليوم). مواعيد المرضى تنتقل للبديل تلقائياً.';
     $('dlg').showModal();
   }
@@ -188,36 +188,22 @@
     $('fSpec').replaceChildren(opt('', '— اختر التخصص —'), ...specs.map((x) => opt(x, x)));
     renderSpecDoctors();
   }
-  function doctorLabel(d, match) {
-    const tags = [];
-    if (d.doctorType === 'employee') tags.push('HR');
-    const specs = (d.specialties || []).filter(Boolean);
-    if (specs.length) tags.push(specs.join('، '));
-    else tags.push('بدون تخصص مسجل');
-    if (match === false) tags.push('تخصص مختلف');
-    return d.fullName + (tags.length ? ' — ' + tags.join(' · ') : '');
-  }
+  // Tolerant Arabic compare: ignores spaces, hamza forms, taa marbuta and alif maqsura
+  const specKey = (x) => String(x || '').trim().replace(/[\u064B-\u0652\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/\s+/g, '').toLowerCase();
   function renderSpecDoctors() {
     const spec = ($('fSpec').value || '').trim();
-    // Show ALL doctors once a specialty is chosen (matching ones first).
-    // Strict specialty filter was hiding doctors when specialty text did not match exactly.
-    let list = [];
-    if (spec) {
-      const norm = (arr) => (arr || []).map((x) => String(x).trim()).filter(Boolean);
-      const matched = providers.filter((d) => norm(d.specialties).includes(spec));
-      const unmatched = providers.filter((d) => !norm(d.specialties).includes(spec));
-      list = [...matched.map((d) => ({ d, match: true })), ...unmatched.map((d) => ({ d, match: false }))];
-    }
+    // Only doctors of the chosen specialty
+    const list = spec ? providers.filter((d) => (d.specialties || []).some((x) => specKey(x) === specKey(spec))) : [];
     const placeholder = !spec
       ? 'اختر التخصص أولاً'
-      : (!providers.length
-        ? 'لا يوجد أطباء في النظام — أضِف طبيباً من الإعدادات (دور doctor) أو HR (صفة طبيب)'
+      : (!list.length
+        ? 'لا يوجد أطباء بهذا التخصص — أضِف التخصص للطبيب من الإعدادات أو الموارد البشرية'
         : '— اختر الدكتور —');
     $('fDoctor').replaceChildren(
       opt('', placeholder),
-      ...list.map(({ d, match }) => opt(`${d.doctorType}:${d.id}`, doctorLabel(d, match)))
+      ...list.map((d) => opt(`${d.doctorType}:${d.id}`, d.fullName))
     );
-    $('fDoctor').disabled = !spec || !providers.length;
+    $('fDoctor').disabled = !spec || !list.length;
     const names = clinicCatalog.filter((c) => (c.specialty || '').trim() === spec).map((c) => c.name);
     $('fName').replaceChildren(opt('', names.length ? '— اختر العيادة —' : 'بدون اسم'), ...names.map((n) => opt(n, n)));
     if (names.length === 1) $('fName').value = names[0];
@@ -231,6 +217,8 @@
   (async () => {
     $('day').value = todayCairo();
     $('fWeekday').innerHTML = Object.entries(WEEKDAYS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
+    // Default to today's weekday (ISO: 1 = Monday … 7 = Sunday) in Cairo
+    $('fWeekday').value = String(new Date(`${todayCairo()}T12:00:00Z`).getUTCDay() || 7);
     let loadErr = null;
     const [systemDoctors, hrDoctors] = await Promise.all([
       api('/users/doctors').catch((e) => { loadErr = e; return []; }),

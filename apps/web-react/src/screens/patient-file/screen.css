@@ -25,3 +25,5 @@
 .drawer-actions { display: flex; gap: 8px; }
 .drawer-sub { font-size: 15px; margin: 20px 0 8px; }
 .free-text { white-space: pre-wrap; line-height: 1.8; }
+/* The search text starts after the magnifier (the global input padding would put it under the icon). */
+.pf .big-search input:not([type="checkbox"]):not([type="radio"]) { padding-inline: 48px 16px; }

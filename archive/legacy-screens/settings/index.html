@@ -29,6 +29,14 @@
     .set-field.toggle{flex-direction:row;align-items:center;gap:10px;cursor:pointer;padding:6px 0}
     .set-field.toggle input{width:18px;height:18px;flex:none}
     .set-actions{display:flex;gap:10px;align-items:center;margin-top:10px}
+    .hp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+    .hp-grid .wide{grid-column:1/-1}
+    .hp-grid input{width:100%}
+    .hp-logo{display:flex;gap:14px;align-items:center;margin-top:12px;padding:12px;border:1px dashed var(--color-border-strong,var(--color-border));border-radius:12px}
+    .hp-logo-box{width:96px;height:96px;flex:none;display:grid;place-items:center;border-radius:10px;background:var(--color-surface,#fff);border:1px solid var(--color-border);overflow:hidden}
+    .hp-logo-box img{max-width:100%;max-height:100%;object-fit:contain}
+    .hp-logo-side{display:flex;flex-direction:column;gap:8px;min-width:0}
+    .hp-logo-side .row{display:flex;gap:8px;flex-wrap:wrap}
     #roleGrid{grid-template-columns:1fr;gap:0}
     #roleGrid{max-height:360px;overflow-y:auto;overscroll-behavior:contain;border:1px solid var(--color-border);border-radius:10px;padding:2px 8px}
     #roleGrid label{border:0;border-bottom:1px solid var(--color-border);border-radius:0;padding:8px 4px;gap:10px}
@@ -95,6 +103,38 @@
               <div class="actions">
                 <button class="btn btn-primary" type="submit" id="saveBtn">حفظ الموظف</button>
                 <button class="btn" type="button" id="resetBtn">تفريغ</button>
+              </div>
+            </form>
+          </section>
+          <section class="panel" id="hospitalProfilePanel">
+            <h2>بيانات المستشفى</h2>
+            <p class="list-meta" style="margin:0 0 10px">تظهر في رأس الفواتير والتقارير وكل المطبوعات.</p>
+            <form id="hpForm" class="set-card" novalidate>
+              <div class="hp-grid">
+                <label class="set-field"><span>اسم المستشفى بالعربي *</span><input type="text" id="hpNameAr" maxlength="120" required autocomplete="organization"></label>
+                <label class="set-field"><span>اسم المستشفى بالإنجليزي</span><input type="text" id="hpNameEn" maxlength="120" dir="ltr"></label>
+                <label class="set-field wide"><span>العنوان</span><input type="text" id="hpAddress" maxlength="250" autocomplete="street-address"></label>
+                <label class="set-field"><span>أرقام التليفون</span><input type="text" id="hpPhone" maxlength="120" dir="ltr" placeholder="02 1234 5678 – 0100 000 0000"></label>
+                <label class="set-field"><span>البريد الإلكتروني</span><input type="email" id="hpEmail" maxlength="120" dir="ltr"></label>
+                <label class="set-field"><span>السجل التجاري</span><input type="text" id="hpCr" maxlength="60" dir="ltr"></label>
+                <label class="set-field"><span>الرقم الضريبي</span><input type="text" id="hpTax" maxlength="60" dir="ltr"></label>
+              </div>
+              <div class="hp-logo">
+                <div class="hp-logo-box" id="hpLogoBox"><span class="list-meta">بدون شعار</span></div>
+                <div class="hp-logo-side">
+                  <strong style="font-size:.9rem">الشعار (اللوجو)</strong>
+                  <span class="list-meta">PNG أو JPG — يُفضّل خلفية شفافة. بيتصغّر تلقائياً للطباعة.</span>
+                  <div class="row">
+                    <label class="btn" for="hpLogoFile" style="cursor:pointer">اختيار صورة</label>
+                    <input type="file" id="hpLogoFile" accept="image/png,image/jpeg,image/webp" hidden>
+                    <button class="btn" type="button" id="hpLogoRemove">إزالة الشعار</button>
+                  </div>
+                </div>
+              </div>
+              <div class="set-actions">
+                <button class="btn btn-primary" type="submit" id="hpSave">حفظ بيانات المستشفى</button>
+                <button class="btn" type="button" id="hpPreview">معاينة رأس الطباعة</button>
+                <span class="list-meta" id="hpStatus" role="status"></span>
               </div>
             </form>
           </section>
@@ -499,10 +539,92 @@
       return card;
     }
 
+    // ---------- بيانات المستشفى ----------
+    let hpLogo = '';
+    function hpShowLogo() {
+      const box = $('hpLogoBox');
+      if (hpLogo) { const img = new Image(); img.src = hpLogo; img.alt = 'شعار المستشفى'; box.replaceChildren(img); }
+      else { const t = document.createElement('span'); t.className = 'list-meta'; t.textContent = 'بدون شعار'; box.replaceChildren(t); }
+      $('hpLogoRemove').disabled = !hpLogo;
+    }
+    function hpCollect() {
+      return {
+        nameAr: $('hpNameAr').value.trim(), nameEn: $('hpNameEn').value.trim(),
+        address: $('hpAddress').value.trim(), phone: $('hpPhone').value.trim(), email: $('hpEmail').value.trim(),
+        commercialRegister: $('hpCr').value.trim(), taxNumber: $('hpTax').value.trim(), logo: hpLogo
+      };
+    }
+    function hpFill(p) {
+      $('hpNameAr').value = p.nameAr || ''; $('hpNameEn').value = p.nameEn || '';
+      $('hpAddress').value = p.address || ''; $('hpPhone').value = p.phone || ''; $('hpEmail').value = p.email || '';
+      $('hpCr').value = p.commercialRegister || ''; $('hpTax').value = p.taxNumber || '';
+      hpLogo = p.logo || ''; hpShowLogo();
+    }
+    async function loadHospitalProfile() {
+      try { hpFill(await api('/settings/hospital-profile')); }
+      catch (e) { $('hpStatus').textContent = e.message || 'تعذر تحميل بيانات المستشفى'; }
+    }
+    // Shrink the picked image so the longest side is at most 360px; keeps transparency (PNG), falls back to WebP if still large.
+    function hpResize(file) {
+      // FileReader → data: URL (the CSP allows data: images, not blob:).
+      return new Promise((resolve, reject) => {
+        const fail = () => reject(new Error('الملف ده مش صورة صالحة'));
+        const reader = new FileReader();
+        reader.onerror = fail;
+        reader.onload = () => {
+          const img = new Image();
+          img.onerror = fail;
+          img.onload = () => {
+            const k = Math.min(1, 360 / Math.max(img.naturalWidth, img.naturalHeight));
+            const c = document.createElement('canvas');
+            c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
+            const ctx = c.getContext('2d'); ctx.imageSmoothingQuality = 'high'; ctx.drawImage(img, 0, 0, c.width, c.height);
+            let out = c.toDataURL('image/png');
+            if (out.length > 350 * 1024) out = c.toDataURL('image/webp', 0.9);
+            if (!/^data:image\/(png|webp)/.test(out) || out.length > 350 * 1024) out = c.toDataURL('image/jpeg', 0.88);
+            resolve(out);
+          };
+          img.src = reader.result;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+    $('hpLogoFile').onchange = async (e) => {
+      const f = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (!f) return;
+      if (!/^image\/(png|jpeg|webp)$/.test(f.type)) { $('hpStatus').textContent = 'اختر صورة PNG أو JPG'; return; }
+      if (f.size > 8 * 1024 * 1024) { $('hpStatus').textContent = 'الصورة أكبر من 8 ميجا'; return; }
+      try { hpLogo = await hpResize(f); hpShowLogo(); $('hpStatus').textContent = 'اضغط حفظ لتثبيت الشعار'; }
+      catch (err) { $('hpStatus').textContent = err.message; }
+    };
+    $('hpLogoRemove').onclick = () => { hpLogo = ''; hpShowLogo(); $('hpStatus').textContent = 'اضغط حفظ لتثبيت الإزالة'; };
+    $('hpPreview').onclick = () => {
+      const p = hpCollect();
+      HospitalPrint.applyHospitalProfile(p, { persist: false });
+      HospitalPrint.printGenericReport('معاينة رأس الطباعة', 'معاينة', [], ['البند', 'القيمة'], [['اسم المستشفى', p.nameAr || '—'], ['الاسم بالإنجليزي', p.nameEn || '—'], ['العنوان', p.address || '—'], ['التليفون', p.phone || '—'], ['السجل التجاري', p.commercialRegister || '—'], ['الرقم الضريبي', p.taxNumber || '—']], 'معاينة فقط — البيانات لا تُحفظ إلا بعد الضغط على حفظ');
+      HospitalPrint.loadHospitalProfile();
+    };
+    $('hpForm').onsubmit = async (e) => {
+      e.preventDefault();
+      const body = hpCollect();
+      if (!body.nameAr) { $('hpStatus').textContent = 'اسم المستشفى بالعربي مطلوب'; $('hpNameAr').focus(); return; }
+      if (body.email && !$('hpEmail').checkValidity()) { $('hpStatus').textContent = 'البريد الإلكتروني غير صحيح'; $('hpEmail').focus(); return; }
+      $('hpSave').disabled = true; $('hpStatus').textContent = 'جارٍ الحفظ…';
+      try {
+        const saved = await api('/settings/hospital-profile', body, { method: 'PUT' });
+        hpFill(saved);
+        HospitalPrint.applyHospitalProfile(saved);
+        $('hpStatus').textContent = 'تم الحفظ ✓ — المطبوعات هتستخدم البيانات الجديدة';
+      } catch (err) {
+        $('hpStatus').textContent = err.message || 'تعذر الحفظ';
+      } finally { $('hpSave').disabled = false; }
+    };
+
     async function loadSettings() {
       const box = $('settingsBox');
       try {
-        const rows = await api('/settings');
+        const rows = (await api('/settings')).filter((r) => r.key !== 'hospital_profile');
         if (!rows.length) { box.textContent = 'لا إعدادات مسجّلة بعد'; return; }
         box.replaceChildren(...rows.map(buildSettingCard));
       } catch (e) {
@@ -546,7 +668,7 @@
     i18n.ready.then(() => {
       initTheme(null);
       document.body.append(Object.assign(document.createElement('script'), { src: '../../assets/js/nav.js' }));
-      return Promise.all([loadUsers(), loadSettings(), loadClinics(), loadSpecialtyList(), loadSpecialtyAdmin()]);
+      return Promise.all([loadUsers(), loadSettings(), loadHospitalProfile(), loadClinics(), loadSpecialtyList(), loadSpecialtyAdmin()]);
     }).catch((e) => msg(e.message, true));
   </script>
 </body>

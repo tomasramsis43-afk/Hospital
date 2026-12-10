@@ -167,7 +167,7 @@ test('financial path: create patient, invoice 1000, pay 400 then 600', async (t)
   assert.equal(issued.rows[0].n, 1, 'one accrual entry per invoice');
 });
 
-test('issuing an invoice books a receivable, not cash; voiding reverses it once', async (t) => {
+test('a sent invoice is not in the books; treasury approval books a receivable, not cash; voiding reverses it once', async (t) => {
   if (isDatabaseMock() || !base) { t.skip('requires real DATABASE_URL'); return; }
   const rTok = (await call('/api/auth/login', { body: { username: 'wf_reception', password } })).body.token;
   const cTok = (await call('/api/auth/login', { body: { username: 'wf_supervisor', password } })).body.token;

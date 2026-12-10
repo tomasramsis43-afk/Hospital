@@ -163,7 +163,7 @@ async function providerStatement(providerId, user) {
     `SELECT i.created_at AS date, i.invoice_number AS reference, ii.description, p.full_name AS party,
             ii.external_cost AS cost, ii.cost_released AS due, NULL::numeric AS paid
        FROM invoice_items ii JOIN invoices i ON i.id = ii.invoice_id JOIN patients p ON p.id = i.patient_id
-      WHERE ii.provider_id = $1 AND i.status <> 'voided'
+      WHERE ii.provider_id = $1 AND i.status IN ('approved', 'partial', 'paid')
      UNION ALL
      SELECT e.decided_at, e.request_number, e.reason, NULL, NULL, NULL, e.amount
        FROM cash_expense_requests e WHERE e.provider_id = $1 AND e.status = 'approved'

@@ -388,14 +388,18 @@ async function updateClaimStatus(id, status, user, { receivedAmount, reason } = 
         ? await client.query(
           `SELECT COALESCE(SUM(ci.company_share),0) AS accrued FROM insurance_claim_items ci
             WHERE ci.claim_id = $1
-              AND EXISTS (SELECT 1 FROM journal_entries je WHERE je.reference_type = 'invoice_issue'
-                          AND je.reference_id = ci.invoice_id::text AND je.status = 'posted')`, [id])
+              AND (SELECT COUNT(*) FILTER (WHERE je.reference_type = 'invoice_issue')
+                        - COUNT(*) FILTER (WHERE je.reference_type = 'invoice_unissue')
+                     FROM journal_entries je WHERE je.reference_id = ci.invoice_id::text AND je.status = 'posted'
+                      AND je.reference_type IN ('invoice_issue', 'invoice_unissue')) > 0`, [id])
         : await client.query(
           `SELECT COALESCE(SUM(i.company_share),0) AS accrued FROM invoices i
             WHERE i.contract_id = $1 AND i.branch_id = $2 AND i.status <> 'voided'
               AND EXTRACT(YEAR FROM i.created_at) = $3 AND EXTRACT(MONTH FROM i.created_at) = $4
-              AND EXISTS (SELECT 1 FROM journal_entries je WHERE je.reference_type = 'invoice_issue'
-                          AND je.reference_id = i.id::text AND je.status = 'posted')`,
+              AND (SELECT COUNT(*) FILTER (WHERE je.reference_type = 'invoice_issue')
+                        - COUNT(*) FILTER (WHERE je.reference_type = 'invoice_unissue')
+                     FROM journal_entries je WHERE je.reference_id = i.id::text AND je.status = 'posted'
+                      AND je.reference_type IN ('invoice_issue', 'invoice_unissue')) > 0`,
           [prev.contract_id, branchOf(user), prev.period_year, prev.period_month]);
       const accruedRaw = Money.normalize(acc.rows[0].accrued || 0);
       const accrued = Money.compare(accruedRaw, companyShare) > 0 ? companyShare : accruedRaw;

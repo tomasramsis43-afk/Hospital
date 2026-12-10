@@ -395,7 +395,7 @@ async function createInvoice({ visitId = null, patientId = null, specialty = nul
         const doctor = await client.query(
           `SELECT id FROM employees WHERE id = $1 AND branch_id = $2 AND is_active = true AND is_doctor = true`,
           [doctorEmployeeId, branchOf(user)]);
-        if (!doctor.rows[0]) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'طبيب HR غير موجود أو غير مفعّل', 400, { fields: ['doctorEmployeeId'] });
+        if (!doctor.rows[0]) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'الطبيب غير موجود في الموارد البشرية أو غير مفعّل', 400, { fields: ['doctorEmployeeId'] });
       }
       // Every clinic and every department keeps its own daily queue
       const spec = await queueName(client, items, specialty, branchOf(user));
@@ -612,6 +612,40 @@ async function pay(invoiceId, { amount, method, bookReceiptNumber = null }, user
   }, user);
   outbox.notify();
   logger.info('Payment confirmed', { invoice: result.invoice.invoiceNumber, receipt: result.payment.receiptNumber, routing: result.routing });
+  return result;
+}
+
+/**
+ * Close an approved invoice the patient owes nothing on (a contract or exemption
+ * covers it all). No money moves, so no receipt, book number or shift is needed:
+ * it is marked paid and the patient is routed, as approve() does for new ones.
+ */
+async function settleNothingDue(invoiceId, user) {
+  requireDb();
+  const result = await withTransaction(async (client) => {
+    const inv = await lockInvoice(client, invoiceId, user);
+    if (inv.status === 'paid') throw new AppError(ErrorCodes.CONFLICT, 'الفاتورة مسددة بالفعل', 409);
+    if (inv.status !== 'approved') {
+      throw new AppError(ErrorCodes.CONFLICT, 'الفاتورة ليست معتمدة', 409, { status: inv.status });
+    }
+    if (patientRemaining(inv) > 0.001) {
+      throw new AppError(ErrorCodes.CONFLICT, 'على المريض مبلغ متبقٍ، حصّله أولاً', 409, { remaining: patientRemaining(inv) });
+    }
+    const upd = await client.query(
+      `UPDATE invoices SET status = 'paid', version = version + 1
+       WHERE id = $1 RETURNING *, GREATEST(0, COALESCE(patient_share, total) - paid_amount) AS remaining`, [invoiceId]);
+    await doctorStatement.releaseForInvoice(client, upd.rows[0], user);
+    await audit.record(client, { user, action: 'invoice.settle_nothing_due', entity: 'invoice', entityId: invoiceId,
+      before: { status: inv.status }, after: { status: 'paid', patientShare: inv.patient_share, companyShare: inv.company_share } });
+    const out = rowToInvoice(upd.rows[0]);
+    if (inv.visit_id) {
+      out.routing = await routeAfterPayment(client, {
+        invoiceId, visitId: inv.visit_id, patientId: inv.patient_id, branchId: inv.branch_id, user
+      });
+    }
+    return out;
+  }, user);
+  outbox.notify();
   return result;
 }
 
@@ -1095,5 +1129,5 @@ async function listCollections({ from, to, method, kind, q, limit = 100 } = {}, 
   });
 }
 
-module.exports = { resolveDiscount, createInvoice, getInvoice, listInvoices, approve, returnInvoice, editReturned, resendReturned, pay, voidInvoice, refund, listCollections,
+module.exports = { resolveDiscount, createInvoice, getInvoice, listInvoices, approve, returnInvoice, editReturned, resendReturned, pay, settleNothingDue, voidInvoice, refund, listCollections,
   requestCancellation, listCancelRequests, decideCancellation };

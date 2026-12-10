@@ -272,7 +272,7 @@ async function revenueBreakdown({ by = 'doctor', from, to } = {}, user) {
          LEFT JOIN visits v ON v.id = i.visit_id
          LEFT JOIN users u ON u.id = v.doctor_id
          LEFT JOIN employees emp ON emp.id = v.doctor_employee_id
-        WHERE i.branch_id = $1 AND i.status NOT IN ('voided', 'draft') ${filter}
+        WHERE i.branch_id = $1 AND i.status IN ('approved', 'partial', 'paid') ${filter}
         GROUP BY 1 ORDER BY SUM(i.total) DESC, 1`, params);
     const items = rows.map((r) => ({
       name: r.name, invoices: r.invoices, invoiced: num(r.invoiced), paid: num(r.paid),
@@ -293,8 +293,13 @@ const INVOICE_DUE_SQL = `(COALESCE(i.patient_share, i.total) - i.credited_amount
                                 WHERE ci.invoice_id = i.id AND c.status = 'paid')
                   THEN 0 ELSE COALESCE(i.company_share, 0) END)`;
 // An invoice is a receivable once its issue is booked; drafts, returned and voided invoices are not.
-const ISSUED_INVOICE_SQL = `i.status <> 'voided'
-     AND EXISTS (SELECT 1 FROM journal_entries je WHERE je.reference_type = 'invoice_issue' AND je.reference_id = i.id::text)`;
+// An invoice booked on sending and taken out again ('invoice_unissue', migration 0083) is not booked
+// until the treasury approves it, so the issue entries are counted net of those.
+const BOOKED_INVOICE_SQL = `(SELECT COUNT(*) FILTER (WHERE je.reference_type = 'invoice_issue')
+              - COUNT(*) FILTER (WHERE je.reference_type = 'invoice_unissue')
+         FROM journal_entries je WHERE je.reference_id = i.id::text AND je.status = 'posted'
+          AND je.reference_type IN ('invoice_issue', 'invoice_unissue')) > 0`;
+const ISSUED_INVOICE_SQL = `i.status <> 'voided' AND ${BOOKED_INVOICE_SQL}`;
 const OPEN_INVOICES_SQL = `SELECT COALESCE(SUM(${INVOICE_DUE_SQL}), 0) FROM invoices i WHERE i.branch_id = $1 AND ${ISSUED_INVOICE_SQL}`;
 
 const RECONCILIATIONS = [

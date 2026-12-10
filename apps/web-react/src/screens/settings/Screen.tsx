@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { api, toast } from '../../lib/legacy';
 import { useAction, useLoad } from '../../lib/hooks';
+import { HospitalProfile } from './HospitalProfile';
 
 type User = { id: number; username: string; fullName?: string; roles?: string[]; isActive?: boolean; specialties?: string[]; employee?: { code: string; jobTitle?: string; department?: string } };
 type Clinic = { id: number; name: string; specialty?: string; floor?: number | null };
@@ -168,6 +169,7 @@ export function Screen() {
 
   return (
     <div className="settings">
+      <HospitalProfile />
       <section className="panel">
         <div className="panel-title"><span>العيادات والأسعار</span><a className="btn btn-primary" href="../services/">إدارة الخدمات والأسعار</a></div>
         <p className="list-meta">العيادات المعرفة في النظام (قوالب الكشف). الأسعار تُدار من صفحة الخدمات.</p>
@@ -226,7 +228,7 @@ export function Screen() {
             <h2>إعدادات النظام</h2>
             <div className="settings-box">
               {settings.error ? <p className="muted">{settings.error.message || 'لا يمكن عرض الإعدادات'}</p> : !settings.data ? <p className="muted">جارٍ التحميل…</p>
-                : !settings.data.length ? <p className="muted">لا إعدادات مسجّلة بعد</p> : settings.data.map((r) => <SettingCard key={r.key} row={r} />)}
+                : !settings.data.length ? <p className="muted">لا إعدادات مسجّلة بعد</p> : settings.data.filter((r) => r.key !== 'hospital_profile').map((r) => <SettingCard key={r.key} row={r} />)}
             </div>
           </section>
         </div>

@@ -1,4 +1,4 @@
-.cashier { max-inline-size: 1320px; margin-inline: auto; display: flex; flex-direction: column; gap: var(--space-4); }
+.cashier { inline-size: 100%; max-inline-size: 1320px; margin-inline: auto; display: flex; flex-direction: column; gap: var(--space-4); }
 .cashier .panel { margin: 0; }
 .cashier .cashier-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
 .cashier .cashier-head h1 { margin: 0; font-size: 26px; }
@@ -52,7 +52,6 @@
 .cashier .btn.big { inline-size: 100%; min-block-size: 46px; font-size: 1rem; justify-content: center; }
 .cashier .invoice-extra { margin-block-start: var(--space-5); border-block-start: 1px solid var(--color-border); padding-block-start: var(--space-3); }
 .cashier .drawer-warning { color: var(--color-warning); font-weight: 700; margin: var(--space-3) 0 0; }
-.cashier .check { display: flex; gap: 6px; align-items: center; }
 .cashier .cb-back { position: fixed; inset: 0; z-index: 1000; background: rgba(0, 0, 0, .45); overflow: auto; padding: 24px 12px; }
 .cashier .cb-box { max-inline-size: 560px; margin: auto; background: var(--color-surface); }
 .cashier .cb-box .seg { margin-block-end: 12px; }

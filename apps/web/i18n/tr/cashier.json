@@ -288,5 +288,8 @@
  "رد دفعة مقدمة": "Advance refund",
  "الدفعة المقدمة": "The advance",
  "دفعات مقدمة نقدية (صافي)": "Cash patient advances (net)",
- "{0} ج.م · استلام {1} · رد {2}": "EGP {0} · received {1} · refunded {2}"
+ "{0} ج.م · استلام {1} · رد {2}": "EGP {0} · received {1} · refunded {2}",
+ "لا يوجد مبلغ على المريض (تعاقد أو إعفاء)، تُعتمد الفاتورة بدون تحصيل ولا سند قبض.": "The patient owes nothing (contract or exemption): the invoice is approved with no collection and no receipt book number.",
+ "اعتماد بدون تحصيل": "Approve without collection",
+ "تم اعتماد الفاتورة بدون تحصيل{0}": "Invoice approved without collection{0}"
 }

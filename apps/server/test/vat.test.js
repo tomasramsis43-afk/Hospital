@@ -75,21 +75,28 @@ async function newInvoice(items, extra = {}) {
   return inv.body;
 }
 
+// The books take an invoice when the treasury approves it
+async function approved(inv) {
+  const r = await call(`/api/invoices/${inv.id}/approve`, { token: cTok, body: {} });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  return inv;
+}
+
 test('medical services are exempt: total equals subtotal and no VAT line is posted', async () => {
   const inv = await newInvoice([{ serviceId: exempt, quantity: 2 }]);
+  assert.equal(await accountNet(inv.id, '4100'), 0, 'not in the books before the treasury approves');
+  await approved(inv);
   assert.equal(Number(inv.total), 200);
   assert.equal(Number(inv.vatTotal), 0);
-  await approveInvoice(inv.id);
   assert.equal(await accountNet(inv.id, '2200'), 0);
   assert.equal(await accountNet(inv.id, '4100'), 200);
 });
 
 test('taxable service adds 14% and the journal splits revenue from VAT payable', async () => {
-  const inv = await newInvoice([{ serviceId: taxable, quantity: 1 }, { serviceId: exempt, quantity: 1 }]);
+  const inv = await approved(await newInvoice([{ serviceId: taxable, quantity: 1 }, { serviceId: exempt, quantity: 1 }]));
   assert.equal(Number(inv.subtotal), 300);
   assert.equal(Number(inv.vatTotal), 28);
   assert.equal(Number(inv.total), 328);
-  await approveInvoice(inv.id);
   assert.equal(await accountNet(inv.id, '2200'), 28);
   assert.equal(await accountNet(inv.id, '4100'), 300);
   assert.equal(-(await accountNet(inv.id, '1300')), 328);
@@ -133,7 +140,7 @@ test('voiding an invoice reverses revenue and VAT', async () => {
   assert.equal(await accountNet(inv.id, '1300'), 0);
 });
 
-test('editing a returned invoice adjusts revenue and VAT by the difference', async () => {
+test('a returned invoice is edited outside the books and booked at its new total on approval', async () => {
   const inv = await newInvoice([{ serviceId: taxable, quantity: 1 }]);
   const ret = await call(`/api/invoices/${inv.id}/return`, { token: cTok, body: { reason: 'تعديل الكمية' } });
   assert.equal(ret.status, 200, JSON.stringify(ret.body));
@@ -142,10 +149,35 @@ test('editing a returned invoice adjusts revenue and VAT by the difference', asy
   assert.equal(edited.status, 200, JSON.stringify(edited.body));
   assert.equal(Number(edited.body.vatTotal), 84);
   assert.equal(Number(edited.body.total), 784);
+  assert.equal(await accountNet(inv.id, '4100'), 0, 'a returned invoice is not in the books');
   const resent = await call(`/api/invoices/${inv.id}/resend`, { token: rTok, ifMatch: edited.body.version, body: {} });
   assert.equal(resent.status, 200, JSON.stringify(resent.body));
   await approveInvoice(inv.id);
   assert.equal(await accountNet(inv.id, '2200'), 84);
   assert.equal(await accountNet(inv.id, '4100'), 700);
   assert.equal(-(await accountNet(inv.id, '1300')), 784);
+});
+
+test('an invoice booked on sending, taken out by migration 0083, is booked once on approval and fully reversed on void', async () => {
+  const fs = require('fs');
+  const path = require('path');
+  const ledger = require('../src/modules/ledger/ledger.service');
+  const inv = await newInvoice([{ serviceId: taxable, quantity: 1 }, { serviceId: exempt, quantity: 1 }]);
+  // The old flow booked the invoice when reception sent it.
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await ledger.postInvoiceAccrual(client, { invoiceId: inv.id, invoiceNumber: inv.invoiceNumber, total: inv.total, vatTotal: inv.vatTotal, branchId: 1 });
+    await client.query('COMMIT');
+  } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
+  assert.equal(await accountNet(inv.id, '4100'), 300);
+  await pool.query(fs.readFileSync(path.join(__dirname, '../src/db/migrations/0083_invoice_books_on_approval.sql'), 'utf8'));
+  assert.equal(await accountNet(inv.id, '4100'), 0, 'the migration takes the unapproved invoice out of the books');
+  await approveInvoice(inv.id);
+  assert.equal(await accountNet(inv.id, '4100'), 300, 'approval books it once, not on top of the old entry');
+  assert.equal(await accountNet(inv.id, '2200'), 28);
+  assert.equal(-(await accountNet(inv.id, '1300')), 328);
+  const v = await call(`/api/invoices/${inv.id}/void`, { token: aTok, body: { reason: 'إلغاء اختبار' } });
+  assert.equal(v.status, 200, JSON.stringify(v.body));
+  for (const code of ['4100', '2200', '1300']) assert.equal(await accountNet(inv.id, code), 0, `void leaves ${code} at zero`);
 });

@@ -54,11 +54,20 @@ async function postEntry(client, { referenceType, referenceId, debitAccount, cre
  * invoices issued before this feature on the old cash-basis path (no negative receivables).
  */
 async function hasAccrual(client, invoiceId) {
-  const { rows } = await client.query(
-    `SELECT 1 FROM journal_entries
-      WHERE reference_type = 'invoice_issue' AND reference_id = $1 AND status = 'posted' LIMIT 1`,
-    [String(invoiceId)]);
-  return rows.length > 0;
+  try {
+    // An invoice is in the books once the treasury approves it. Invoices booked when they were only sent
+    // (before that rule) were taken out again by an 'invoice_unissue' entry, so count the net.
+    const { rows: [r] } = await client.query(
+      `SELECT COUNT(*) FILTER (WHERE reference_type = 'invoice_issue')
+              - COUNT(*) FILTER (WHERE reference_type = 'invoice_unissue') AS n
+         FROM journal_entries
+        WHERE reference_type IN ('invoice_issue', 'invoice_unissue') AND reference_id = $1 AND status = 'posted'`,
+      [String(invoiceId)]);
+    return Number(r.n) > 0;
+  } catch (err) {
+    if (err.code === '42P01') return false;
+    throw err;
+  }
 }
 
 /**
@@ -75,12 +84,17 @@ function accrualLines({ total, vatTotal = 0, hospitalShare = 0 }) {
   ]; // amount = debit - credit
 }
 
-/** Net (debit - credit) per account of what the issue and later adjustments of an invoice posted. */
+/**
+ * Net (debit - credit) per account of what the issue and later adjustments of an invoice posted.
+ * An 'invoice_unissue' entry (migration 0083_invoice_books_on_approval) took an invoice booked on
+ * sending out of the books again; it counts here, or the issue posted on approval would add to the
+ * old one and an edit or void would move twice the amount.
+ */
 async function postedAccrualNet(client, invoiceId) {
   const { rows } = await client.query(
     `SELECT jl.account_code, SUM(jl.debit - jl.credit)::text AS net
        FROM journal_lines jl JOIN journal_entries je ON je.id = jl.entry_id
-      WHERE je.reference_type IN ('invoice_issue', 'invoice_adjust', 'invoice_credit') AND je.reference_id = $1 AND je.status = 'posted'
+      WHERE je.reference_type IN ('invoice_issue', 'invoice_unissue', 'invoice_adjust', 'invoice_credit') AND je.reference_id = $1 AND je.status = 'posted'
       GROUP BY jl.account_code`, [String(invoiceId)]);
   return new Map(rows.map((r) => [r.account_code, Money.normalize(r.net)]));
 }
@@ -272,7 +286,7 @@ async function postBalancedJournal(client, {
 async function postJournal(data, user) {
   requireDb();
   // A manual journal never carries a document reference: only the system posts entries such as
-  // invoice_issue or invoice_void, whose presence other code reads as fact (F-GL-08).
+  // invoice_issue, invoice_unissue or invoice_void, whose presence other code reads as fact (F-GL-08).
   const { entryDate = null, description = '', lines = [] } = data;
   const referenceType = null;
   const referenceId = null;
@@ -555,7 +569,7 @@ async function dashboard(user) {
 }
 
 const REFERENCE_LABELS = {
-  payment: 'تحصيل / استرداد', invoice_issue: 'إصدار فاتورة', invoice_void: 'إلغاء فاتورة', invoice_adjust: 'تعديل فاتورة', invoice_credit: 'إشعار دائن (استرداد)',
+  payment: 'تحصيل / استرداد', invoice_issue: 'إصدار فاتورة', invoice_unissue: 'إخراج فاتورة لم تُعتمد', invoice_void: 'إلغاء فاتورة', invoice_adjust: 'تعديل فاتورة', invoice_credit: 'إشعار دائن (استرداد)',
   insurance_claim: 'مطالبة تأمين', pharmacy_sale: 'بيع صيدلية', pharmacy_sale_void: 'إلغاء بيع صيدلية',
   pharmacy_purchase: 'شراء صيدلية', pharmacy_writeoff: 'إعدام أدوية', stock_receipt: 'استلام مخزون بلا فاتورة', stock_issue: 'صرف مخزون',
   pharmacy_credit_collection: 'تحصيل بيع صيدلية آجل', stock_count: 'تسوية جرد', goods_receipt: 'استلام أمر شراء', supplier_invoice: 'فاتورة مورد', supplier_payment: 'سداد مورد',

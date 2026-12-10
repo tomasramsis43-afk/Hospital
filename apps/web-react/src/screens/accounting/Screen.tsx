@@ -1,8 +1,8 @@
 import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { api, ask, confirmDialog, editRecord, hasRole, newKey, patch, print, reasonField, toast, tx } from '../../lib/legacy';
+import { api, ask, confirmDialog, editRecord, exportFromContainer, hasRole, newKey, patch, reasonField, toast, tx } from '../../lib/legacy';
 import { useAction, useLoad } from '../../lib/hooks';
-import { escapeHtml as esc } from '../../lib/html';
 import { Segmented } from '../../components/Segmented';
+import { ExportButtons } from '../../components/ExportButtons';
 
 type Account = { code: string; nameAr: string; nameEn?: string; type: string; isPostable?: boolean; active?: boolean };
 type Tx = { id: number; entryNumber: string; createdAt: string; referenceType?: string; paymentKind?: string; referenceLabel?: string; description?: string; patientName?: string; patientMrn?: string; invoiceNumber?: string; receiptNumber?: string; amount: number; createdByName?: string; status: string };
@@ -68,7 +68,18 @@ function Transactions({ onError }: { onError(m: string): void }) {
   const t = detail.data;
   return (
     <section className="panel tx-panel" aria-labelledby="tx-title">
-      <div className="panel-title"><span id="tx-title">صندوق العمليات المالية</span><button className="btn" type="button" onClick={() => void list.reload()}>تحديث</button></div>
+      <div className="panel-title"><span id="tx-title">صندوق العمليات المالية</span>
+        <ExportButtons title="صندوق العمليات المالية" rows={list.data} meta={[
+          ['من', query.from], ['إلى', query.to], ['نوع العملية', TX_TYPES.find(([k]) => k && k === query.type)?.[1]], ['طريقة الدفع', METHODS[query.method]],
+          ['الحالة', query.status], ['المستخدم', query.by], ['المبلغ من', query.min], ['المبلغ إلى', query.max], ['بحث', query.q]
+        ]} columns={[
+          { label: 'رقم القيد', value: (r) => r.entryNumber }, { label: 'التاريخ والوقت', value: (r) => fmtDT(r.createdAt) },
+          { label: 'نوع العملية', value: (r) => (r.referenceType === 'payment' && r.paymentKind === 'refund' ? 'استرداد' : r.referenceLabel) },
+          { label: 'البيان', value: (r) => r.description }, { label: 'المريض', value: (r) => r.patientName }, { label: 'الرقم الطبي', value: (r) => r.patientMrn },
+          { label: 'المستند', value: (r) => [r.invoiceNumber && `فاتورة ${r.invoiceNumber}`, r.receiptNumber && `إيصال ${r.receiptNumber}`].filter(Boolean).join(' · ') },
+          { label: 'المبلغ (ج.م)', type: 'money', total: true, value: (r) => r.amount }, { label: 'المستخدم', value: (r) => r.createdByName },
+          { label: 'الحالة', tr: true, value: (r) => (r.status === 'voided' ? 'ملغاة' : '') }
+        ]} /><button className="btn" type="button" onClick={() => void list.reload()}>تحديث</button></div>
       <div className="tx-filters">
         <div className="field"><label htmlFor="tx-from">من</label><input id="tx-from" type="date" value={f.from} onChange={set('from')} /></div>
         <div className="field"><label htmlFor="tx-to">إلى</label><input id="tx-to" type="date" value={f.to} onChange={set('to')} /></div>
@@ -81,7 +92,7 @@ function Transactions({ onError }: { onError(m: string): void }) {
         <div className="field"><label htmlFor="tx-q">بحث</label><input id="tx-q" type="search" placeholder="مريض، رقم طبي، فاتورة، إيصال، قيد" value={f.q} onChange={set('q')} /></div>
       </div>
       <div className="tx-table-wrap">
-        <table className="tx-table" data-no-search>
+        <table className="tx-table" data-no-search data-no-export>
           <thead><tr><th>رقم القيد</th><th>التاريخ والوقت</th><th>نوع العملية</th><th>البيان</th><th>المريض</th><th>المستند</th><th>المبلغ (ج.م)</th><th>المستخدم</th></tr></thead>
           <tbody>
             {list.data && !list.data.length && <tr><td colSpan={8} className="tx-empty">لا توجد عمليات مالية مطابقة</td></tr>}
@@ -175,7 +186,8 @@ function FinReports() {
   const title = REPS.find(([k]) => k === rep)![1];
   return (
     <section className="panel fin-panel" aria-labelledby="fin-title">
-      <div className="panel-title"><span id="fin-title">القوائم المالية</span><button className="btn" type="button" onClick={() => print('openPrintWindow', tx(title), `<h2>${esc(tx(title))}</h2>${boxRef.current?.innerHTML || ''}`)}>طباعة</button></div>
+      <div className="panel-title"><span id="fin-title">القوائم المالية</span>
+        <ExportButtons title={title} meta={[[rep === 'bs' ? 'في تاريخ' : 'من', rep === 'bs' ? to : from], [rep === 'bs' ? '' : 'إلى', rep === 'bs' ? '' : to]]} source={() => exportFromContainer(boxRef.current)} /></div>
       <Segmented label="القوائم المالية" value={rep} options={REPS} onChange={pick} />
       <div className="fin-filters">
         {rep !== 'bs' && rep !== 'rec' && <div className="field"><label htmlFor="fin-from">من</label><input id="fin-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></div>}
@@ -183,7 +195,7 @@ function FinReports() {
         {rep === 'rev' && <div className="field"><label htmlFor="fin-by">التجميع</label><select id="fin-by" value={by} onChange={(e) => setBy(e.target.value)} data-no-search><option value="doctor">حسب الطبيب</option><option value="specialty">حسب التخصص</option></select></div>}
         <div className="field"><button className="btn btn-primary" type="button" disabled={busy} onClick={show}>عرض</button></div>
       </div>
-      <div className="fin-report" data-no-search ref={boxRef}>{out}</div>
+      <div className="fin-report" data-no-search data-no-export ref={boxRef}>{out}</div>
     </section>
   );
 }
@@ -351,7 +363,12 @@ export function Screen() {
             </div>
           </section>
           <section className="panel">
-            <div className="panel-title"><span>اعتماد مصروفات الخزنة {!!expenses.data?.length && <span className="list-meta">{`(${expenses.data.length} معلّق)`}</span>}</span><button className="btn" type="button" onClick={() => void expenses.reload()}>تحديث</button></div>
+            <div className="panel-title"><span>اعتماد مصروفات الخزنة {!!expenses.data?.length && <span className="list-meta">{`(${expenses.data.length} معلّق)`}</span>}</span>
+              <ExportButtons title="طلبات صرف الخزنة بانتظار الاعتماد" rows={expenses.data} columns={[
+                { label: 'رقم الطلب', value: (r) => r.requestNumber }, { label: 'المستفيد', value: (r) => r.beneficiary }, { label: 'بند المصروف', value: (r) => `${r.expenseAccount} ${r.expenseAccountName}` },
+                { label: 'السبب', value: (r) => r.reason }, { label: 'طلب بواسطة', value: (r) => r.requestedByName }, { label: 'وقت الطلب', value: (r) => fmtDT(r.requestedAt) },
+                { label: 'المبلغ', type: 'money', total: true, value: (r) => r.amount }
+              ]} /><button className="btn" type="button" onClick={() => void expenses.reload()}>تحديث</button></div>
             <p className="list-meta">لا يخرج مبلغ من الدرج إلا بعد اعتمادك. لا يمكنك اعتماد طلب أنشأته بنفسك.</p>
             {expenses.data && !expenses.data.length && <div className="tx-empty">لا توجد طلبات صرف بانتظار الاعتماد</div>}
             {expenses.data?.map((r) => (
@@ -370,7 +387,11 @@ export function Screen() {
         </div>
         <div className="stack">
           <section className="panel">
-            <div className="panel-title"><span>أتعاب الفريق الطبي المستحقة</span><button className="btn" type="button" onClick={() => void fees.reload()}>تحديث</button></div>
+            <div className="panel-title"><span>أتعاب الفريق الطبي المستحقة</span>
+              <ExportButtons title="أتعاب الفريق الطبي المستحقة" rows={fees.data} columns={[
+                { label: 'الاسم', value: (b) => b.fullName }, { label: 'المستحق', type: 'money', total: true, value: (b) => b.owed },
+                { label: 'المصروف', type: 'money', total: true, value: (b) => b.paid }, { label: 'المتبقي', type: 'money', total: true, value: (b) => b.balance }
+              ]} /><button className="btn" type="button" onClick={() => void fees.reload()}>تحديث</button></div>
             <p className="list-meta">تُستحق عند إتمام العملية الجراحية (حساب 2400) وتُصرف من هنا بقيد آلي.</p>
             {fees.data && !fees.data.length && <p className="list-meta">لا أتعاب مستحقة للفريق الطبي</p>}
             {fees.data?.map((b) => (
@@ -387,7 +408,11 @@ export function Screen() {
             ))}
           </section>
           <section className="panel">
-            <div className="panel-title"><span>إقفال الفترات المحاسبية</span></div>
+            <div className="panel-title"><span>إقفال الفترات المحاسبية</span>
+              <ExportButtons title="إقفال الفترات المحاسبية" rows={periods.data} columns={[
+                { label: 'الفترة', value: (p) => `${p.year}/${String(p.month).padStart(2, '0')}` }, { label: 'الحالة', tr: true, value: (p) => (p.status === 'closed' ? 'مقفلة' : 'أعيد فتحها') },
+                { label: 'أقفلها', value: (p) => p.closedBy }, { label: 'أعاد فتحها', value: (p) => p.reopenedBy }, { label: 'سبب إعادة الفتح', value: (p) => p.reopenReason }
+              ]} /></div>
             <p className="list-meta">الشهر المقفل لا يقبل أي قيد بتاريخه حتى يُعاد فتحه بسبب مكتوب.</p>
             {canManage && (
               <div className="field-row">
@@ -415,7 +440,7 @@ export function Screen() {
               <div className="field end"><button className="btn" type="submit" disabled={busy}>عرض</button></div>
             </form>
             <div className="scroll s240">
-              <table><thead><tr><th>تاريخ</th><th>قيد</th><th>مدين</th><th>دائن</th><th>رصيد</th></tr></thead>
+              <table data-export-title={stmt.code ? `كشف حساب ${stmt.code}` : 'كشف حساب'}><thead><tr><th>تاريخ</th><th>قيد</th><th>مدين</th><th>دائن</th><th>رصيد</th></tr></thead>
                 <tbody>
                   {stmt.rows && !stmt.rows.length && <tr><td colSpan={5}>لا حركات</td></tr>}
                   {stmt.rows?.map((l, i) => <tr key={i}><td>{String(l.entryDate).slice(0, 10)}</td><td><bdi>{l.entryNumber}</bdi></td><td className="num">{money(l.debit)}</td><td className="num">{money(l.credit)}</td><td className="num">{money(l.balance)}</td></tr>)}

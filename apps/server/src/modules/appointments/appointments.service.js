@@ -48,7 +48,7 @@ async function assertEmployeeDoctorPresent(client, employeeId, start) {
   const absence = await schedules.absenceForEmployee(client, employeeId, day.rows[0].d);
   if (absence) {
     const hint = absence.cover_name ? ` — البديل في هذا اليوم: ${absence.cover_name}` : '';
-    throw new AppError(ErrorCodes.CONFLICT, `طبيب HR غائب في هذا اليوم${hint}`, 409, { coveringDoctorId: absence.covering_doctor_id });
+    throw new AppError(ErrorCodes.CONFLICT, `الطبيب غائب في هذا اليوم${hint}`, 409, { coveringDoctorId: absence.covering_doctor_id });
   }
 }
 
@@ -79,7 +79,7 @@ async function book(data, user) {
             WHERE id = $1 AND branch_id = $2 AND is_active = true AND is_doctor = true`,
           [doctorEmployeeId, branchId]);
         doctor = doc.rows[0];
-        if (!doctor) throw new AppError(ErrorCodes.NOT_FOUND, 'طبيب HR غير موجود أو غير مفعّل', 404);
+        if (!doctor) throw new AppError(ErrorCodes.NOT_FOUND, 'الطبيب غير موجود في الموارد البشرية أو غير مفعّل', 404);
         await assertEmployeeDoctorPresent(client, doctorEmployeeId, start);
       }
       const { rows } = await client.query(
@@ -139,7 +139,7 @@ async function availability({ doctorId = null, doctorEmployeeId = null, specialt
       const doctor = await client.query(
         `SELECT id FROM employees WHERE id = $1 AND branch_id = $2 AND is_active = true AND is_doctor = true`,
         [doctorEmployeeId, branchId]);
-      if (!doctor.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'طبيب HR غير موجود أو غير مفعّل', 404);
+      if (!doctor.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'الطبيب غير موجود في الموارد البشرية أو غير مفعّل', 404);
     }
     // Hours come from the doctor's clinic schedule (own or covered); no schedule keeps the old 09:00-17:00 default
     const session = doctorEmployeeId
@@ -218,7 +218,7 @@ async function update(id, data, user) {
         const doc = await client.query(
           `SELECT id FROM employees WHERE id = $1 AND branch_id = $2 AND is_active = true AND is_doctor = true`,
           [doctorEmployeeId, user?.branchId || 1]);
-        if (!doc.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'طبيب HR غير موجود أو غير مفعّل', 404);
+        if (!doc.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'الطبيب غير موجود في الموارد البشرية أو غير مفعّل', 404);
       }
       const start = data.scheduledAt ? new Date(data.scheduledAt) : new Date(row.scheduled_at);
       if (data.scheduledAt && start.getTime() < Date.now() - 5 * 60000) {

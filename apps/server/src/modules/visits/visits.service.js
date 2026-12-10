@@ -184,7 +184,7 @@ async function openVisitDb(data, user) {
       const doctor = await client.query(
         `SELECT id FROM employees WHERE id = $1 AND branch_id = $2 AND is_active = true AND is_doctor = true`,
         [doctorEmployeeId, branchId]);
-      if (!doctor.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'طبيب HR غير موجود أو غير مفعّل', 404);
+      if (!doctor.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'الطبيب غير موجود في الموارد البشرية أو غير مفعّل', 404);
     }
     const queueNumber = await nextQueueNumber(client, branchId, spec);
     const res = await client.query(

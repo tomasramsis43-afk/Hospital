@@ -1,4 +1,5 @@
 import { useAction } from '../../lib/hooks';
+import { ExportButtons } from '../../components/ExportButtons';
 import { api, ask, formDialog, newKey, print, reasonField, toast } from '../../lib/legacy';
 import { APPT_STATUS, INV_STATUS, clock, loadProviders, money, stamp, type Appointment, type Invoice, type OpenVisit } from './shared';
 
@@ -19,7 +20,13 @@ function Queue({ visits, reload }: { visits: OpenVisit[] | undefined; reload(): 
   const cols: Array<[string, string]> = [['waiting', 'ينتظر'], ['called', 'في العيادة'], ['in_service', 'قيد الخدمة']];
   return (
     <>
-      <div className="pane-tools"><Act label="تحديث" onRun={reload} /></div>
+      <div className="pane-tools">
+        <ExportButtons title="طابور العيادات" rows={visits} columns={[
+          { label: 'الدور', type: 'number', value: (v) => v.queueNumber }, { label: 'المريض', value: (v) => v.patientName }, { label: 'التخصص', value: (v) => v.specialty },
+          { label: 'الحالة', tr: true, value: (v) => cols.find(([k]) => k === v.queueStatus)?.[1] || v.queueStatus }, { label: 'وقت الفتح', value: (v) => stamp(v.openedAt) }
+        ]} />
+        <Act label="تحديث" onRun={reload} />
+      </div>
       <div className="qboard">
         {!visits ? <Empty text="—" /> : cols.map(([key, label]) => {
           const rows = visits.filter((v) => v.queueStatus === key);
@@ -70,7 +77,7 @@ async function editAppointment(a: Appointment, specialties: string[], done: () =
   const { date, time } = apptParts(a.scheduledAt);
   const providers = await loadProviders();
   const current = a.doctorEmployeeId ? `employee:${a.doctorEmployeeId}` : a.doctorId ? `user:${a.doctorId}` : '';
-  if (current && !providers.some((d) => d.key === current)) providers.push({ key: current, fullName: `${a.doctorName || 'طبيب HR'} — غير نشط` });
+  if (current && !providers.some((d) => d.key === current)) providers.push({ key: current, fullName: `${a.doctorName || 'طبيب'} — غير نشط` });
   const specs = [...new Set([...specialties, a.specialty || ''])].filter(Boolean);
   await formDialog({
     title: `تعديل موعد ${a.patientName || ''}`,
@@ -104,6 +111,10 @@ function Appts({ list, date, setDate, reload, specialties }: { list: Appointment
     <>
       <div className="pane-tools">
         <input type="date" aria-label="تاريخ المواعيد" value={date} onChange={(e) => setDate(e.target.value)} />
+        <ExportButtons title="المواعيد" subtitle={date} rows={list} columns={[
+          { label: 'الموعد', value: (a) => stamp(a.scheduledAt) }, { label: 'المريض', value: (a) => a.patientName }, { label: 'الرقم الطبي', value: (a) => a.patientMrn },
+          { label: 'التخصص', value: (a) => a.specialty }, { label: 'الطبيب', value: (a) => a.doctorName }, { label: 'الحالة', tr: true, value: (a) => APPT_STATUS[a.status] || a.status }
+        ]} />
         <Act label="تحديث" onRun={reload} />
       </div>
       <div>
@@ -149,7 +160,15 @@ function Appts({ list, date, setDate, reload, specialties }: { list: Appointment
 function Invoices({ list, reload, onEdit }: { list: Invoice[] | undefined; reload(): Promise<void>; onEdit(inv: Invoice): Promise<void> }) {
   return (
     <>
-      <div className="pane-tools"><Act label="تحديث" onRun={reload} /></div>
+      <div className="pane-tools">
+        <ExportButtons title="فواتير الاستقبال" rows={list} columns={[
+          { label: 'الفاتورة', value: (i) => i.invoiceNumber }, { label: 'المريض', value: (i) => i.patientName }, { label: 'التخصص', value: (i) => i.specialty },
+          { label: 'الطبيب', value: (i) => i.doctorName }, { label: 'التاريخ', value: (i) => stamp(i.sentAt || i.createdAt) },
+          { label: 'الحالة', tr: true, value: (i) => INV_STATUS[i.status] || i.status },
+          { label: 'الإجمالي', type: 'money', total: true, value: (i) => i.total }, { label: 'المدفوع', type: 'money', total: true, value: (i) => i.paidAmount ?? 0 }
+        ]} />
+        <Act label="تحديث" onRun={reload} />
+      </div>
       <div className="inv-list" id="invList">
         {!list ? <Empty text="—" /> : !list.length ? <Empty text="لا فواتير بعد" /> : list.slice(0, 25).map((inv) => {
           const paid = inv.status === 'paid' || Number(inv.paidAmount) > 0;
@@ -195,7 +214,12 @@ function Invoices({ list, reload, onEdit }: { list: Invoice[] | undefined; reloa
 function OnlineList({ list, reload, onAccepted }: { list: Online[] | undefined; reload(): Promise<void>; onAccepted(): Promise<void> }) {
   return (
     <>
-      <div className="pane-tools"><Act label="تحديث" onRun={reload} /></div>
+      <div className="pane-tools">
+        <ExportButtons title="طلبات الحجز الأونلاين" rows={list} columns={[
+          { label: 'الاسم', value: (r) => r.fullName }, { label: 'الهاتف', value: (r) => r.phone }, { label: 'التخصص', value: (r) => r.specialty }
+        ]} />
+        <Act label="تحديث" onRun={reload} />
+      </div>
       <div>
         {!list ? <Empty text="—" /> : !list.length ? <Empty text="لا طلبات" /> : list.map((r) => (
           <div className="svc-item" key={r.id}>
