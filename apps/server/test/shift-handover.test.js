@@ -111,3 +111,19 @@ test('one treasury chain: a second cashier cannot open beside an open shift, and
   const cur = (await call('/api/shifts/current', { token: b })).body;
   assert.equal(Number(cur.drawerBalance), 300);
 });
+
+test('one treasury shift: two cashiers opening at the same moment get one shift, the other is refused', async (t) => {
+  if (isDatabaseMock()) return t.skip('needs PostgreSQL');
+  const a = tokens.cashier, b = tokens.accountant;
+  await freeTreasury();
+  const balance = Number((await call('/api/shifts/current', { token: a })).body.drawerBalance);
+  const both = await Promise.all([a, b].map((token) => call('/api/shifts/open', { token, body: { countedBalance: balance.toFixed(2) } })));
+  assert.deepEqual(both.map((r) => r.status).sort(), [201, 409], JSON.stringify(both.map((r) => r.body)));
+  const { rows } = await pool.query(`SELECT COUNT(*)::int AS n FROM shifts WHERE drawer = 'treasury' AND status <> 'closed' AND branch_id = 1`);
+  assert.equal(rows[0].n, 1);
+  const holder = both.find((r) => r.status === 201).body.id;
+  assert.equal((await call('/api/shifts/handover', { token: both[0].status === 201 ? a : b, body: { countedBalance: balance.toFixed(2) } })).status, 200);
+  const other = both[0].status === 201 ? b : a;
+  assert.equal((await call('/api/shifts/open', { token: other, body: { countedBalance: balance.toFixed(2) } })).status, 409, 'no new shift while one waits to be received');
+  assert.equal((await call(`/api/shifts/${holder}/receive`, { token: other, body: { countedBalance: balance.toFixed(2) } })).status, 201);
+});

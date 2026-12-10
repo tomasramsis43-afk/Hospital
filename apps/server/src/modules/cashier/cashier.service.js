@@ -161,9 +161,11 @@ function refuseTreasuryVariance(drawer, variance, message) {
 async function assertDrawerFree(client, branchId, drawer, exceptShiftId = null) {
   // The pharmacy counter may run several pharmacists at once; the treasury is one drawer.
   if (drawer !== 'treasury') return;
+  // Two cashiers opening at the same moment both see a free treasury; this lock makes the second wait and then see the first
+  await client.query("SELECT pg_advisory_xact_lock(hashtext('treasury-shift'), $1::int)", [branchId]);
   const { rows: [busy] } = await client.query(
     `SELECT u.full_name FROM shifts s JOIN users u ON u.id = s.user_id
-      WHERE s.branch_id = $1 AND s.drawer = $2 AND s.status = 'open' AND s.id IS DISTINCT FROM $3 LIMIT 1`,
+      WHERE s.branch_id = $1 AND s.drawer = $2 AND s.status IN ('open', 'pending_handover') AND s.id IS DISTINCT FROM $3 LIMIT 1`,
     [branchId, drawer, exceptShiftId]);
   if (busy) {
     throw new AppError(ErrorCodes.CONFLICT,
@@ -240,6 +242,9 @@ async function openShift(countedBalance, user, { counts, varianceReason, drawer:
     outbox.notify();
     return shift;
   } catch (err) {
+    if (err.code === '23505' && err.constraint === 'uq_shifts_one_active_treasury') {
+      throw new AppError(ErrorCodes.CONFLICT, 'الخزنة عليها وردية شغالة بالفعل. استلمها بتسليم الوردية', 409);
+    }
     if (err.code === '23505') throw new AppError(ErrorCodes.CONFLICT, 'لديك وردية مفتوحة بالفعل', 409);
     throw err;
   }
