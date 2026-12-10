@@ -201,7 +201,7 @@ export const ClinicForm = forwardRef<ClinicHandle, Props>(function ClinicForm({ 
     if (!doctor) throw new Error('اختر الطبيب');
     if (!service) throw new Error('لا يوجد سعر لهذا التخصص ونوع الخدمة، أضفه من إدارة الخدمات والأسعار');
     const inv = await api<{ invoiceNumber: string; total: number }>('/invoices', {
-      patientId: patient.id, ...providerBody(doctor), specialty: spec, items: [{ serviceId: service.id, quantity: 1, ...(waived ? { doctorWaived: true } : {}) }]
+      patientId: patient.id, ...providerBody(doctor), specialty: spec, contractId: contract?.id ?? null, items: [{ serviceId: service.id, quantity: 1, ...(waived ? { doctorWaived: true } : {}) }]
     }, { idempotencyKey: newKey() });
     toast.success(`تم إرسال ${inv.invoiceNumber} للخزنة · ${patient.fullName} · ${money(inv.total)}${waived ? ' · تنازل الطبيب عن نصيبه' : ''}`);
     setDoctor(''); setKind('exam'); setHint(null); setWaived(false);

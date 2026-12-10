@@ -15,7 +15,7 @@ export type InvoiceItem = { serviceId: number; description: string; quantity: nu
 export type Invoice = {
   id: number; invoiceNumber: string; patientId: number; patientName?: string; status: string; total: number | string; paidAmount?: number | string; remaining?: number | string;
   returnReason?: string; sentAt?: string; createdAt: string; version?: number; specialty?: string; doctorName?: string; discountPercent?: number; discountReason?: string;
-  cancelRequest?: { status: string } | null; items?: InvoiceItem[];
+  cancelRequest?: { status: string } | null; items?: InvoiceItem[]; contractId?: number | null;
 };
 export type OpenVisit = { id: number; patientId: number; patientName?: string; specialty?: string; queueNumber?: number; queueStatus: string; openedAt: string; doctorId?: number; doctorEmployeeId?: number };
 export type Appointment = { id: number; patientId: number; patientName?: string; patientMrn?: string; specialty?: string; doctorName?: string; doctorId?: number | null; doctorEmployeeId?: number | null; scheduledAt: string; status: string; notes?: string };

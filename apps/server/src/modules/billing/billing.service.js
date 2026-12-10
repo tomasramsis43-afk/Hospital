@@ -224,7 +224,7 @@ async function applyCostAndWaiver(client, { invoiceId, items, resolved }, user) 
   }
 }
 
-async function writeItemsAndTotals(client, { invoiceId, patientId, branchId, items, discountPercent, priceApproval = null }, user) {
+async function writeItemsAndTotals(client, { invoiceId, branchId, items, discountPercent, contract = null, priceApproval = null }, user) {
   const serviceIds = [...new Set(items.map((item) => item.serviceId))];
   const catalog = await client.query(
     `SELECT id, name_ar, price, vat_rate, price_mode, min_price, max_price FROM services WHERE id = ANY($1::int[])
@@ -233,15 +233,8 @@ async function writeItemsAndTotals(client, { invoiceId, patientId, branchId, ite
   if (byId.size !== serviceIds.length || items.some((item) => !byId.has(item.serviceId))) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'إحدى الخدمات غير متاحة لهذا الفرع أو تم إيقافها', 400, { fields: ['items'] });
   }
-  // Patient contract (coverage + optional negotiated prices) — never block billing if contracts fail
-  let linked = null;
-  try {
-    linked = await contracts.getPatientContract(patientId, user, client);
-  } catch (err) {
-    logger.warn('contract lookup skipped during invoice create', { message: err.message, patientId: patientId });
-  }
-  const contractId = linked?.contractId || null;
-  const contract = linked?.contract || null;
+  // Contract of this invoice (coverage + optional negotiated prices), resolved by the caller
+  const contractId = contract?.id || null;
 
   const resolved = [];
   const approvalState = { approver: null };
@@ -342,6 +335,31 @@ async function writeItemsAndTotals(client, { invoiceId, patientId, branchId, ite
 const DEPARTMENT_QUEUES = { lab: 'معمل', radiology: 'أشعة', procedure: 'إجراءات', emergency: 'طوارئ', dialysis: 'غسيل كلوي' };
 
 // Departments queue by their own name; clinics queue by specialty. The first item decides.
+/**
+ * The contract an invoice is billed under. A contract is chosen per visit, not kept on the patient:
+ * - contractId given (reception): that contract, or none when null.
+ * - otherwise (lab add-ons, ER/inpatient charges): the contract of the visit's first invoice,
+ *   then the patient's standing link from the contracts screen.
+ * Lookups other than an explicit choice never block billing.
+ */
+async function resolveInvoiceContract(client, { contractId, visitId, patientId }, user) {
+  if (contractId === null) return null;
+  if (contractId !== undefined) return contracts.getContractById(client, contractId, user);
+  try {
+    if (visitId) {
+      const { rows: [first] } = await client.query(
+        `SELECT contract_id FROM invoices WHERE visit_id = $1 AND contract_id IS NOT NULL AND status <> 'voided'
+          ORDER BY id LIMIT 1`, [visitId]);
+      if (first) return await contracts.getContractById(client, first.contract_id, user, { requireValid: false });
+    }
+    const linked = await contracts.getPatientContract(patientId, user, client);
+    return linked?.contract || null;
+  } catch (err) {
+    logger.warn('contract lookup skipped during invoice create', { message: err.message, patientId });
+    return null;
+  }
+}
+
 async function queueName(client, items, specialty, branchId) {
   const { rows } = await client.query('SELECT category, specialty FROM services WHERE id = $1 AND branch_id = $2',
     [Number(items?.[0]?.serviceId) || null, branchId]);
@@ -350,7 +368,7 @@ async function queueName(client, items, specialty, branchId) {
 }
 
 async function createInvoice({ visitId = null, patientId = null, specialty = null, doctorId = null, doctorEmployeeId = null, items,
-  discountPercent = 0, discountReason = null,
+  contractId = undefined, discountPercent = 0, discountReason = null,
   approvalUsername = null, approvalPassword = null, priceApprovalUsername = null, priceApprovalPassword = null }, user) {
   requireDb();
   if (doctorId && doctorEmployeeId) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'اختر طبيبًا واحدًا فقط', 400);
@@ -408,8 +426,9 @@ async function createInvoice({ visitId = null, patientId = null, specialty = nul
        VALUES ('INV' || lpad(nextval('invoice_seq')::text, 8, '0'), $1,$2,$3,$4,$5,$6,$7,$8, 'sent', NOW()) RETURNING id`,
       [visit.id, visit.patient_id, visit.branch_id, userId(user), discount.percent, discount.reason, userId(user), discount.approvedBy]);
     const invoiceId = rows[0].id;
+    const contract = await resolveInvoiceContract(client, { contractId, visitId: visit.id, patientId: visit.patient_id }, user);
     const inv = await writeItemsAndTotals(client, {
-      invoiceId, patientId: visit.patient_id, branchId: visit.branch_id, items, discountPercent: discount.percent,
+      invoiceId, branchId: visit.branch_id, items, discountPercent: discount.percent, contract,
       priceApproval: { username: priceApprovalUsername, password: priceApprovalPassword } }, user);
     await ledger.postInvoiceAccrual(client, {
       invoiceId, invoiceNumber: inv.invoice_number, total: inv.total, vatTotal: inv.vat_total,
@@ -949,8 +968,11 @@ async function editReturned(invoiceId, { items, discountPercent = 0, discountRea
       `UPDATE invoices SET discount_percent = $2, discount_reason = $3, discount_requested_by = $4,
          discount_approved_by = $5, version = version + 1 WHERE id = $1`,
       [invoiceId, discount.percent, discount.reason, userId(user), discount.approvedBy]);
+    // An edit keeps the contract the invoice was issued under
+    const contract = inv.contract_id
+      ? await contracts.getContractById(client, inv.contract_id, user, { requireValid: false }) : null;
     const updated = await writeItemsAndTotals(client, {
-      invoiceId, patientId: inv.patient_id, branchId: inv.branch_id, items, discountPercent: discount.percent,
+      invoiceId, branchId: inv.branch_id, items, discountPercent: discount.percent, contract,
       priceApproval: { username: priceApprovalUsername, password: priceApprovalPassword } }, user);
     await ledger.adjustInvoiceAccrual(client, {
       invoiceId, invoiceNumber: inv.invoice_number, oldTotal: inv.total, newTotal: updated.total, oldVat: inv.vat_total, newVat: updated.vat_total,
