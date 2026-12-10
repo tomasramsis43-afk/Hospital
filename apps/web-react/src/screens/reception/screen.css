@@ -167,3 +167,4 @@ kbd { border: 1px solid currentColor; border-radius: 5px; padding: 0 6px; font-s
 .bydoc-num { text-align: end; font-size: 13px; }
 .bydoc-num b { font-size: 18px; font-variant-numeric: tabular-nums; }
 .svc-tab kbd { font-size: 10px; }
+.doctor-hint { font-size: 12px; margin-block-start: 2px; }

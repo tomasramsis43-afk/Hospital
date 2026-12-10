@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ask, toast } from '../../lib/legacy';
-import { DoctorSelect, doctorName, type DoctorBook } from './Doctors';
+import { DoctorSelect, autoDoctor, doctorName, type DoctorBook } from './Doctors';
 import { askOpenPrice, isProcedure, lineSpecialty, money, shareLabel, splitShares, type Contract, type DraftLine, type Service } from './shared';
 
 export type BillFields = { discount: string; reason: string; approver: string; pass: string; approvalOpen: boolean };
@@ -112,7 +112,8 @@ export function Bill({ title, category, er, patientName, book, services, contrac
       setDraft((d) => {
         const line: DraftLine = { key: lineKey(), serviceId: s.id, nameAr: s.nameAr, quantity: 1, specialty: s.specialty || null, open: true, minPrice: s.minPrice, maxPrice: s.maxPrice, ...got };
         const mate = s.category === 'procedure' ? d.find((x) => x.doctor && isProcedure(x, services) && lineSpecialty(x) === lineSpecialty(line)) : undefined;
-        return [...d, mate ? { ...line, doctor: mate.doctor } : line];
+        const doctor = s.category === 'procedure' ? mate?.doctor || autoDoctor(book, lineSpecialty(line)) : undefined;
+        return [...d, doctor ? { ...line, doctor } : line];
       });
       return;
     }
@@ -124,7 +125,9 @@ export function Bill({ title, category, er, patientName, book, services, contrac
       if (d.some((x) => x.serviceId === s.id && !x.open)) return d.map((x) => (x.serviceId === s.id && !x.open ? { ...x, quantity: x.quantity + quantity } : x));
       const line: DraftLine = { key: lineKey(), serviceId: s.id, variable: s.priceMode === 'variable', nameAr: s.nameAr, price: unitPrice(s), quantity, specialty: s.specialty || null };
       const mate = s.category === 'procedure' ? d.find((x) => x.doctor && isProcedure(x, services) && lineSpecialty(x) === lineSpecialty(line)) : undefined;
-      return [...d, mate ? { ...line, doctor: mate.doctor } : line];
+      // A new specialty group starts with its doctor on shift now, when there is exactly one
+      const doctor = s.category === 'procedure' ? mate?.doctor || autoDoctor(book, lineSpecialty(line)) : undefined;
+      return [...d, doctor ? { ...line, doctor } : line];
     });
   }
   function addBundle(items: Array<{ serviceId: number; quantity: number }>) {

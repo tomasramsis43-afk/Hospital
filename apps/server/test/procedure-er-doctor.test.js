@@ -123,3 +123,31 @@ test('reception sees today at a glance', async () => {
   assert.equal(Number(after.body.billed) - Number(before.billed), 100);
   assert.ok(after.body.newPatients >= 1);
 });
+
+test('reception sees which doctors are on shift now, overnight shifts and leave included', async () => {
+  const today = "(NOW() AT TIME ZONE 'Africa/Cairo')::date";
+  const mk = async (name, start, end) => (await pool.query(
+    'INSERT INTO work_shifts (branch_id, name, start_time, end_time) VALUES (1, $1, $2, $3) RETURNING id', [`${name}-${sfx}`, start, end])).rows[0].id;
+  const doc = async (name) => (await pool.query(
+    `INSERT INTO employees (employee_code, full_name, department, job_title, is_doctor, branch_id)
+     VALUES ($1, $2, 'عظام', 'أخصائي', true, 1) RETURNING id`, [`S${name}${sfx}`, name])).rows[0].id;
+  const allDay = await mk('allday', '00:00', '23:59');
+  const night = await mk('night', '23:59', '23:58');
+  const [onToday, onLastNight, tomorrow, onLeave] = [await doc('د. شيفت اليوم'), await doc('د. شيفت الليل'), await doc('د. شيفت بكرة'), await doc('د. في إجازة')];
+  await pool.query(`INSERT INTO shift_assignments (employee_id, shift_id, work_date, branch_id) VALUES
+    ($1, $5, ${today}, 1), ($2, $6, ${today} - 1, 1), ($3, $5, ${today} + 1, 1), ($4, $5, ${today}, 1)`,
+  [onToday, onLastNight, tomorrow, onLeave, allDay, night]);
+  await pool.query(`INSERT INTO leave_requests (employee_id, leave_type, start_date, end_date, days, status)
+    VALUES ($1, 'annual', ${today}, ${today}, 1, 'approved')`, [onLeave]);
+  const res = await call('/api/hr/doctors/on-shift', { token: rTok, key: false });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  const ids = res.body.map((d) => d.employeeId);
+  const minute = (await pool.query("SELECT to_char(NOW() AT TIME ZONE 'Africa/Cairo', 'HH24:MI') AS t")).rows[0].t;
+  if (minute < '23:58') {
+    assert.ok(ids.includes(onToday));
+    assert.ok(ids.includes(onLastNight), 'overnight shift from yesterday still running');
+    assert.equal(res.body.find((d) => d.employeeId === onToday).shiftName, `allday-${sfx}`);
+  }
+  assert.ok(!ids.includes(tomorrow));
+  assert.ok(!ids.includes(onLeave));
+});
