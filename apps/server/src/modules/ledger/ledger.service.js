@@ -512,7 +512,9 @@ async function dashboard(user) {
 const REFERENCE_LABELS = {
   payment: 'تحصيل / استرداد', invoice_issue: 'إصدار فاتورة', invoice_void: 'إلغاء فاتورة', invoice_adjust: 'تعديل فاتورة', invoice_credit: 'إشعار دائن (استرداد)',
   insurance_claim: 'مطالبة تأمين', pharmacy_sale: 'بيع صيدلية', pharmacy_sale_void: 'إلغاء بيع صيدلية',
-  pharmacy_purchase: 'شراء صيدلية', payroll_accrual: 'استحقاق مرتبات', payroll_payment: 'صرف مرتبات',
+  pharmacy_purchase: 'شراء صيدلية', pharmacy_writeoff: 'إعدام أدوية', stock_receipt: 'استلام مخزون بلا فاتورة', stock_issue: 'صرف مخزون',
+  pharmacy_credit_collection: 'تحصيل بيع صيدلية آجل', stock_count: 'تسوية جرد', goods_receipt: 'استلام أمر شراء', supplier_invoice: 'فاتورة مورد', supplier_payment: 'سداد مورد',
+  payroll_accrual: 'استحقاق مرتبات', payroll_payment: 'صرف مرتبات',
   surgery: 'عملية جراحية', other_income: 'إيراد آخر', cash_expense: 'مصروف خزنة', cash_deposit: 'توريد نقدية', shift_variance: 'عجز أو زيادة وردية', team_fee_payment: 'صرف أتعاب فريق طبي', manual: 'قيد يدوي'
 };
 const referenceLabel = (type) => REFERENCE_LABELS[type] || (type ? type : REFERENCE_LABELS.manual);
