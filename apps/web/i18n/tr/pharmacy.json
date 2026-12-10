@@ -195,5 +195,21 @@
  "تم البيع لكن لم يُسجل الصرف على الوصفة: {0}": "Sale completed but dispensing was not recorded on the prescription: {0}",
  "لا تملك صلاحية عرض الوصفات": "You do not have permission to view prescriptions",
  "صُرف بالكامل": "fully dispensed",
- "لا أصناف متاحة للصرف من الوصفة: {0}": "No items available to dispense from this prescription: {0}"
+ "لا أصناف متاحة للصرف من الوصفة: {0}": "No items available to dispense from this prescription: {0}",
+ "الآجل": "Credit sales",
+ "إيصال تحصيل بيع آجل": "Credit sale collection receipt",
+ "الإجمالي المستحق {0} ج.م": "Total owed EGP {0}",
+ "العميل": "Customer",
+ "الفاتورة": "Invoice",
+ "المبلغ المحصّل": "Amount collected",
+ "المتبقي على الفاتورة": "Remaining on the invoice",
+ "تحصيل": "Collect",
+ "تحصيل الفاتورة {0}": "Collect invoice {0}",
+ "تم التحصيل، إيصال {0}": "Collected, receipt {0}",
+ "رقم الفاتورة أو اسم العميل أو رقم الملف": "Invoice number, customer name or file number",
+ "لا توجد مبيعات آجلة مستحقة": "No credit sales are owed",
+ "مبيعات آجلة لم تُحصَّل": "Uncollected credit sales",
+ "فاتورة الصيدلية": "Pharmacy invoice",
+ "طريقة الدفع": "Payment method",
+ "ملاحظات": "Notes"
 }

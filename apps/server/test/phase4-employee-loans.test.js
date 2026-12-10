@@ -13,6 +13,7 @@ process.env.JWT_SECRET = process.env.JWT_SECRET || crypto.randomBytes(32).toStri
 const { initDb, getPool, isDatabaseMock } = require('../src/core/db/pool');
 const { createApp } = require('../src/app');
 const auth = require('../src/modules/auth/auth.service');
+const { fund } = require('./helpers/funds');
 
 const password = 'Test-password-123';
 const suffix = crypto.randomBytes(3).toString('hex');
@@ -113,6 +114,7 @@ test('loan: approval by another person, disbursement, three installments, settle
   assert.strictEqual((await call(`/api/hr/loans/${id}/disburse`, { method: 'cash' }, finance)).status, 409, 'not approved yet');
   assert.strictEqual((await call(`/api/hr/loans/${id}/decision`, { decision: 'approve' }, hr2)).body.status, 'approved');
   assert.strictEqual((await call(`/api/hr/loans/${id}/disburse`, { method: 'cash' }, hr1)).status, 403, 'HR does not pay out');
+  await fund('1110', 3000);
   const paid = await call(`/api/hr/loans/${id}/disburse`, { method: 'cash' }, finance);
   assert.strictEqual(paid.status, 200, JSON.stringify(paid.body));
   assert.strictEqual(paid.body.status, 'disbursed');
@@ -145,6 +147,7 @@ test('installments never take more than the net pay', async () => {
   const r = await call('/api/hr/loans', { employeeId: poorId, kind: 'advance', principal: 5000, startYear: year, startMonth: month + 3 }, hr1);
   assert.strictEqual(r.status, 201, JSON.stringify(r.body));
   await call(`/api/hr/loans/${r.body.id}/decision`, { decision: 'approve' }, hr2);
+  await fund('1200', 5000);
   assert.strictEqual((await call(`/api/hr/loans/${r.body.id}/disburse`, { method: 'bank' }, finance)).status, 200);
   const runId = await runPayroll(month + 3);
   const line = await lineOf(runId, poorId);

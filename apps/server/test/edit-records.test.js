@@ -153,16 +153,17 @@ test('a returned invoice is edited and resent; approval books the receivable at 
 
   const receivable = async () => Number((await pool.query(
     `SELECT COALESCE(SUM(l.debit - l.credit), 0) AS ar FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id
-      WHERE e.reference_id = $1 AND e.reference_type LIKE 'invoice_%' AND l.account_code = '1300'`,
+      WHERE e.reference_id = $1 AND e.reference_type IN ('invoice_issue', 'invoice_adjust') AND l.account_code = '1300'`,
     [String(inv.body.id)])).rows[0].ar);
-  assert.equal(await receivable(), 0, 'a returned invoice is not in the books');
+  // Nothing is booked before the treasury approves the invoice (F-REV-02).
+  assert.equal(await receivable(), 0, 'a draft or returned invoice is not in the books');
 
   const resent = await call(`/api/invoices/${inv.body.id}/resend`, { token: rTok, ifMatch: edited.body.version, body: {} });
   assert.equal(resent.status, 200, JSON.stringify(resent.body));
   assert.equal(resent.body.status, 'sent');
-  const ok = await call(`/api/invoices/${inv.body.id}/approve`, { token: cTok, body: {} });
-  assert.equal(ok.status, 200, JSON.stringify(ok.body));
-  assert.equal(await receivable(), 600, 'approval books the receivable at the edited total');
+  const approved = await call(`/api/invoices/${inv.body.id}/approve`, { token: cTok, body: {} });
+  assert.equal(approved.status, 200, JSON.stringify(approved.body));
+  assert.equal(await receivable(), 600, 'receivable equals the edited total once approved');
 
   const audit = await pool.query("SELECT 1 FROM audit_log WHERE action = 'invoice.edit' AND entity_id = $1", [String(inv.body.id)]);
   assert.equal(audit.rows.length, 1);

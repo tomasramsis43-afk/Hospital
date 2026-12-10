@@ -361,16 +361,25 @@ async function generateMonthlyClaim(contractId, year, month, user) {
     const { rows: c } = await client.query(
       'SELECT id FROM contracts WHERE id = $1 AND branch_id = $2', [contractId, branchOf(user)]);
     if (!c[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'العقد غير موجود', 404);
-    const { rows: agg } = await client.query(
-      `SELECT COUNT(*)::int AS cnt,
-              COALESCE(SUM(company_share),0) AS company_share,
-              COALESCE(SUM(COALESCE(patient_share, total - company_share)),0) AS patient_share
-         FROM invoices
-        WHERE contract_id = $1 AND branch_id = $2
-          AND status IN ('approved', 'partial', 'paid')
-          AND EXTRACT(YEAR FROM created_at) = $3
-          AND EXTRACT(MONTH FROM created_at) = $4`,
+    // Only invoices the treasury approved (approved, partly or fully paid) are claimed (F-INS-04);
+    // returned or unapproved ones are not owed by the company yet. An invoice already listed in
+    // another claim is not claimed twice. Months are Cairo months (the session time zone, 0085).
+    const { rows: eligible } = await client.query(
+      `SELECT i.id, i.company_share, COALESCE(i.patient_share, i.total - i.company_share) AS patient_share
+         FROM invoices i
+        WHERE i.contract_id = $1 AND i.branch_id = $2
+          AND i.status IN ('approved', 'partial', 'paid')
+          AND EXTRACT(YEAR FROM i.created_at) = $3
+          AND EXTRACT(MONTH FROM i.created_at) = $4
+          AND NOT EXISTS (
+            SELECT 1 FROM insurance_claim_items ci JOIN insurance_claims oc ON oc.id = ci.claim_id
+             WHERE ci.invoice_id = i.id
+               AND NOT (oc.contract_id = $1 AND oc.period_year = $3 AND oc.period_month = $4 AND oc.branch_id = $2))
+        ORDER BY i.id
+        FOR UPDATE OF i`,
       [contractId, branchOf(user), y, m]);
+    const sum = (k) => eligible.reduce((t, r) => Money.add(t, Money.normalize(r[k] || 0)), '0.00');
+    const agg = [{ cnt: eligible.length, company_share: sum('company_share'), patient_share: sum('patient_share') }];
     const a = agg[0];
     const { rows } = await client.query(
       `INSERT INTO insurance_claims
@@ -386,6 +395,12 @@ async function generateMonthlyClaim(contractId, year, month, user) {
     const claim = rows[0];
     if (!claim) {
       throw new AppError(ErrorCodes.CONFLICT, 'لا يمكن إعادة إنشاء مطالبة تم إرسالها أو تسويتها؛ أعدها لمسودة بعد رفضها أولاً', 409);
+    }
+    await client.query('DELETE FROM insurance_claim_items WHERE claim_id = $1', [claim.id]);
+    for (const r of eligible) {
+      await client.query(
+        `INSERT INTO insurance_claim_items (claim_id, invoice_id, company_share, patient_share) VALUES ($1,$2,$3,$4)`,
+        [claim.id, r.id, Money.normalize(r.company_share || 0), Money.normalize(r.patient_share || 0)]);
     }
     await audit.record(client, { user, action: 'contracts.generate_claim', entity: 'insurance_claim',
       entityId: claim.id, after: { year: y, month: m, totalInvoices: a.cnt } });
@@ -412,11 +427,18 @@ async function listClaims(user) {
     id: r.id, contractId: r.contract_id, companyName: r.company_name, contractNumber: r.contract_number,
     year: r.period_year, month: r.period_month, totalInvoices: r.total_invoices,
     totalCompanyShare: Number(r.total_company_share), totalPatientShare: Number(r.total_patient_share),
+    receivedAmount: r.received_amount == null ? null : Number(r.received_amount),
+    shortfallAmount: r.shortfall_amount == null ? null : Number(r.shortfall_amount), shortfallReason: r.shortfall_reason || null,
     status: r.status, createdAt: r.created_at
   }));
 }
 
-async function updateClaimStatus(id, status, user) {
+/**
+ * Moves a claim through draft → submitted → paid | rejected. Settling ('paid') needs the amount the
+ * company actually paid: the bank is debited with that, any shortfall (rejected lines, contractual
+ * discounts) goes to 4150 with its reason, and the claim's receivable is cleared in full (F-INS-02).
+ */
+async function updateClaimStatus(id, status, user, { receivedAmount, reason } = {}) {
   requireDb();
   const allowed = ['draft', 'submitted', 'paid', 'rejected'];
   if (!allowed.includes(status)) {
@@ -441,23 +463,71 @@ async function updateClaimStatus(id, status, user) {
       throw new AppError(ErrorCodes.CONFLICT, 'انتقال حالة المطالبة غير مسموح؛ المطالبة المسددة نهائية', 409,
         { from: prev.status, to: status });
     }
+    if (status === 'submitted' || status === 'paid') {
+      // A draft can go stale: an invoice voided after the draft was generated is not owed.
+      const { rows: stale } = await client.query(
+        `SELECT i.invoice_number FROM insurance_claim_items ci JOIN invoices i ON i.id = ci.invoice_id
+          WHERE ci.claim_id = $1 AND (i.status NOT IN ('approved', 'partial', 'paid') OR i.company_share IS DISTINCT FROM ci.company_share)
+          LIMIT 5`, [id]);
+      if (stale.length) {
+        throw new AppError(ErrorCodes.CONFLICT,
+          `فواتير في المطالبة تغيّرت أو أُلغيت (${stale.map((r) => r.invoice_number).join('، ')})؛ أعد توليد المطالبة`, 409);
+      }
+    }
+    const companyShare = Money.normalize(prev.total_company_share || 0);
+    let received = null;
+    let shortfall = '0.00';
     if (status === 'paid') {
+      if (receivedAmount == null || receivedAmount === '') {
+        throw new AppError(ErrorCodes.VALIDATION_ERROR, 'أدخل المبلغ المحصّل فعلاً من الشركة', 400, { fields: ['receivedAmount'] });
+      }
+      try { received = Money.normalize(String(receivedAmount)); } catch {
+        throw new AppError(ErrorCodes.VALIDATION_ERROR, 'المبلغ المحصّل غير صالح', 400, { fields: ['receivedAmount'] });
+      }
+      if (Money.compare(received, 0) < 0 || Money.compare(received, companyShare) > 0) {
+        throw new AppError(ErrorCodes.VALIDATION_ERROR,
+          `المبلغ المحصّل بين 0 وحصة الشركة ${companyShare}`, 400, { fields: ['receivedAmount'] });
+      }
+      shortfall = Money.subtract(companyShare, received);
+      if (Money.isPositive(shortfall) && !String(reason || '').trim()) {
+        throw new AppError(ErrorCodes.VALIDATION_ERROR,
+          `اذكر سبب الفرق ${shortfall} (رفض بنود أو خصم تعاقدي)`, 400, { fields: ['reason'] });
+      }
       const existing = await client.query(
-        `SELECT 1 FROM ledger_entries WHERE reference_type = 'insurance_claim' AND reference_id = $1 LIMIT 1`, [id]);
+        `SELECT 1 FROM ledger_entries WHERE reference_type = 'insurance_claim' AND reference_id = $1
+         UNION ALL
+         SELECT 1 FROM journal_entries WHERE reference_type = 'insurance_claim' AND reference_id = $2 LIMIT 1`,
+        [id, String(id)]);
       if (existing.rows[0]) {
         throw new AppError(ErrorCodes.CONFLICT, 'يوجد قيد تحصيل سابق لهذه المطالبة؛ يلزم مراجعة محاسبية', 409);
       }
     }
     const { rows } = await client.query(
-      `UPDATE insurance_claims SET status = $2 WHERE id = $1 AND branch_id = $3 RETURNING *`,
-      [id, status, branchOf(user)]);
+      `UPDATE insurance_claims SET status = $2,
+              received_amount = CASE WHEN $8 THEN $4::numeric ELSE received_amount END,
+              shortfall_amount = CASE WHEN $8 THEN $5::numeric ELSE shortfall_amount END,
+              shortfall_reason = CASE WHEN $8 THEN $6::text ELSE shortfall_reason END,
+              settled_by = CASE WHEN $8 THEN $7::int ELSE settled_by END,
+              settled_at = CASE WHEN $8 THEN NOW() ELSE settled_at END
+        WHERE id = $1 AND branch_id = $3 RETURNING *`,
+      [id, status, branchOf(user), received, shortfall, String(reason || '').trim() || null, user?.id ?? null,
+        status === 'paid']);
     let journalId = null;
-    // Settlement: company pays hospital → Bank Dr / Revenue Cr for company share
-    if (status === 'paid' && prev.status !== 'paid') {
-      const amount = Number(prev.total_company_share || 0);
-      if (amount > 0) {
-        // Portion already accrued as a receivable settles AR; older (cash-basis) invoices keep Revenue
-        const acc = await client.query(
+    if (status === 'paid' && Money.isPositive(companyShare)) {
+      // The part already accrued as a receivable clears 1300; older (cash-basis) invoices were never
+      // booked, so their part is revenue now.
+      // Claims generated before claim lines existed (0087) have none and keep the month query.
+      const { rows: [{ n: lineCount }] } = await client.query(
+        'SELECT COUNT(*)::int AS n FROM insurance_claim_items WHERE claim_id = $1', [id]);
+      const acc = lineCount > 0
+        ? await client.query(
+          `SELECT COALESCE(SUM(ci.company_share),0) AS accrued FROM insurance_claim_items ci
+            WHERE ci.claim_id = $1
+              AND (SELECT COUNT(*) FILTER (WHERE je.reference_type = 'invoice_issue')
+                        - COUNT(*) FILTER (WHERE je.reference_type = 'invoice_unissue')
+                     FROM journal_entries je WHERE je.reference_id = ci.invoice_id::text AND je.status = 'posted'
+                      AND je.reference_type IN ('invoice_issue', 'invoice_unissue')) > 0`, [id])
+        : await client.query(
           `SELECT COALESCE(SUM(i.company_share),0) AS accrued FROM invoices i
             WHERE i.contract_id = $1 AND i.branch_id = $2 AND i.status <> 'voided'
               AND EXTRACT(YEAR FROM i.created_at) = $3 AND EXTRACT(MONTH FROM i.created_at) = $4
@@ -466,27 +536,29 @@ async function updateClaimStatus(id, status, user) {
                      FROM journal_entries je WHERE je.reference_id = i.id::text AND je.status = 'posted'
                       AND je.reference_type IN ('invoice_issue', 'invoice_unissue')) > 0`,
           [prev.contract_id, branchOf(user), prev.period_year, prev.period_month]);
-        const accrued = Math.min(Number(acc.rows[0].accrued || 0), amount);
-        const legacy = Number((amount - accrued).toFixed(2));
-        const base = {
-          referenceType: 'insurance_claim', referenceId: id, debitAccount: ledger.Accounts.BANK,
-          branchId: branchOf(user), createdBy: user?.id ?? null
-        };
-        if (accrued > 0) {
-          const entry = await ledger.postEntry(client, { ...base, creditAccount: ledger.Accounts.AR, amount: accrued,
-            description: `تحصيل مطالبة تأمين #${id} — حصة الشركة (تسوية ذمم)` });
-          journalId = entry?.id || entry?.journalId || null;
-        }
-        if (legacy > 0) {
-          const entry = await ledger.postEntry(client, { ...base, creditAccount: ledger.Accounts.REVENUE, amount: legacy,
-            description: `تحصيل مطالبة تأمين #${id} — حصة الشركة` });
-          journalId = journalId || entry?.id || entry?.journalId || null;
-        }
-      }
+      const accruedRaw = Money.normalize(acc.rows[0].accrued || 0);
+      const accrued = Money.compare(accruedRaw, companyShare) > 0 ? companyShare : accruedRaw;
+      const legacy = Money.subtract(companyShare, accrued);
+      const entry = await ledger.postBalancedJournal(client, {
+        description: `تسوية مطالبة تأمين #${id}: محصّل ${received}${Money.isPositive(shortfall) ? ` وفرق ${shortfall}` : ''}`,
+        referenceType: 'insurance_claim', referenceId: id,
+        branchId: branchOf(user), createdBy: user?.id ?? null,
+        lines: [
+          { accountCode: ledger.Accounts.BANK, debit: received, memo: 'تحصيل من شركة التأمين' },
+          { accountCode: ledger.Accounts.CLAIM_SHORTFALL, debit: shortfall, memo: String(reason || '').trim().slice(0, 300) || null },
+          { accountCode: ledger.Accounts.AR, credit: accrued, memo: 'تسوية ذمم حصة الشركة' },
+          { accountCode: ledger.Accounts.REVENUE, credit: legacy, memo: 'حصة الشركة لفواتير قبل الاستحقاق' }
+        ]
+      });
+      journalId = entry?.id || null;
     }
     await audit.record(client, { user, action: 'contracts.claim_status', entity: 'insurance_claim',
-      entityId: id, before: { status: prev.status }, after: { status, journalId } });
-    return { id: rows[0].id, status: rows[0].status, journalId, companyShare: prev.total_company_share };
+      entityId: id, before: { status: prev.status },
+      after: { status, journalId, ...(status === 'paid' && { receivedAmount: received, shortfall, reason: reason || null }) } });
+    return {
+      id: rows[0].id, status: rows[0].status, journalId, companyShare: prev.total_company_share,
+      receivedAmount: rows[0].received_amount, shortfallAmount: rows[0].shortfall_amount
+    };
   }, user);
 }
 

@@ -9,6 +9,8 @@ const { AppError, ErrorCodes } = require('../../core/errors/AppError');
 const { Money } = require('../../core/money/Money');
 const { isDatabaseMock, withTransaction, withUserContext } = require('../../core/db/pool');
 const audit = require('../../core/audit/audit');
+const { businessToday } = require('../../core/time/businessDay');
+const { hasPermission } = require('../../../../../packages/shared/roles');
 const ledger = require('./ledger.service');
 
 const branchOf = (user) => user?.branchId || 1;
@@ -27,7 +29,7 @@ function validDate(value, label) {
   if (!DATE.test(String(value)) || Number.isNaN(Date.parse(value))) throw bad(`${label} غير صالح (YYYY-MM-DD)`);
   return String(value);
 }
-const today = () => new Date().toLocaleDateString('en-CA');
+const today = () => businessToday();
 
 // ---------------------------------------------------------------- balance sheet
 
@@ -162,7 +164,19 @@ async function reopenPeriod(data, user) {
   const { y, m } = parsePeriod(data);
   const reason = String(data.reason || '').trim().slice(0, 500);
   if (reason.length < 3) throw bad('سبب إعادة الفتح مطلوب');
+  // A closed month is reopened by the financial director, and not by whoever closed it (F-GL-04):
+  // otherwise one accountant can close, reopen, back-post and close again with no second eye.
+  if (!hasPermission(user?.roles || [], 'period:reopen') && !(user?.tempPermissions || []).includes('period:reopen')) {
+    throw new AppError(ErrorCodes.INSUFFICIENT_PERMISSION, 'إعادة فتح فترة مقفلة للمدير المالي فقط', 403);
+  }
   return withTransaction(async (client) => {
+    const { rows: [period] } = await client.query(
+      'SELECT closed_by FROM accounting_periods WHERE branch_id = $1 AND period_year = $2 AND period_month = $3 FOR UPDATE',
+      [branchOf(user), y, m]);
+    if (period && period.closed_by != null && Number(period.closed_by) === Number(user?.id)
+        && !(user?.roles || []).includes('super_admin')) {
+      throw new AppError(ErrorCodes.FORBIDDEN, 'لا يعيد فتح الفترة من أقفلها؛ يعيد فتحها مسؤول آخر', 403);
+    }
     const { rows } = await client.query(
       `UPDATE accounting_periods SET status = 'open', reopened_by = $4, reopened_at = NOW(), reopen_reason = $5
         WHERE branch_id = $1 AND period_year = $2 AND period_month = $3 AND status = 'closed'
@@ -211,11 +225,15 @@ async function payTeamFee({ userId, amount, method = 'cash', note = '' } = {}, u
     if (Money.compare(pay, balance) > 0) {
       throw new AppError(ErrorCodes.CONFLICT, `المبلغ أكبر من المستحق (${balance})`, 409);
     }
+    // F-CASH-05: a cash fee leaves the main safe (1110), like salaries and loans. Crediting the cashier
+    // drawer account (1100) outside any shift took money from no drawer and split 1100 from the drawers.
+    const fund = method === 'cash' ? '1110' : ledger.Accounts.BANK;
+    await ledger.assertFunds(client, fund, pay, branchOf(user));
     const journal = await ledger.postBalancedJournal(client, {
       description: `صرف أتعاب فريق طبي - ${locked[0].full_name}`,
       lines: [
         { accountCode: TEAM_FEES, debit: pay, memo: 'سداد مستحقات الفريق الطبي' },
-        { accountCode: ledger.accountForMethod(method), credit: pay, memo: method === 'cash' ? 'من الصندوق' : 'من البنك' }
+        { accountCode: fund, credit: pay, memo: method === 'cash' ? 'من الخزنة الرئيسية' : 'من البنك' }
       ],
       branchId: branchOf(user), createdBy: user?.id, referenceType: 'team_fee_payment', referenceId: uid
     });
@@ -247,7 +265,9 @@ async function revenueBreakdown({ by = 'doctor', from, to } = {}, user) {
     const { rows } = await client.query(
       `SELECT ${key} AS name, COUNT(*)::int AS invoices,
               COALESCE(SUM(i.total), 0)::text AS invoiced, COALESCE(SUM(i.paid_amount), 0)::text AS paid,
-              COALESCE(SUM(i.company_share), 0)::text AS company_share
+              COALESCE(SUM(i.company_share), 0)::text AS company_share,
+              COALESCE(SUM(i.credited_amount), 0)::text AS credited,
+              COALESCE(SUM(${INVOICE_DUE_SQL}) FILTER (WHERE ${ISSUED_INVOICE_SQL}), 0)::text AS outstanding
          FROM invoices i
          LEFT JOIN visits v ON v.id = i.visit_id
          LEFT JOIN users u ON u.id = v.doctor_id
@@ -256,12 +276,80 @@ async function revenueBreakdown({ by = 'doctor', from, to } = {}, user) {
         GROUP BY 1 ORDER BY SUM(i.total) DESC, 1`, params);
     const items = rows.map((r) => ({
       name: r.name, invoices: r.invoices, invoiced: num(r.invoiced), paid: num(r.paid),
-      companyShare: num(r.company_share), outstanding: num(Number(r.invoiced) - Number(r.paid))
+      // F-RPT-01: what is still owed is the receivable the books carry (1300): patient share less credit
+      // notes and payments plus unsettled company shares, not total less paid.
+      companyShare: num(r.company_share), credited: num(r.credited), outstanding: num(r.outstanding)
     }));
     return { by, from: start, to: end, items, totalInvoiced: num(items.reduce((s, i) => s + i.invoiced, 0)) };
   });
 }
 
+// ---------------------------------------------------------------- reconciliation (F-REC-01..05)
+
+// What patients and insurers still owe on issued invoices: the patient share less credit notes and
+// payments, plus company shares no paid claim has settled. Pharmacy credit sales are added after.
+const INVOICE_DUE_SQL = `(COALESCE(i.patient_share, i.total) - i.credited_amount - i.paid_amount
+           + CASE WHEN EXISTS (SELECT 1 FROM insurance_claim_items ci JOIN insurance_claims c ON c.id = ci.claim_id
+                                WHERE ci.invoice_id = i.id AND c.status = 'paid')
+                  THEN 0 ELSE COALESCE(i.company_share, 0) END)`;
+// An invoice is a receivable once its issue is booked; drafts, returned and voided invoices are not.
+// An invoice booked on sending and taken out again ('invoice_unissue', migration 0083) is not booked
+// until the treasury approves it, so the issue entries are counted net of those.
+const BOOKED_INVOICE_SQL = `(SELECT COUNT(*) FILTER (WHERE je.reference_type = 'invoice_issue')
+              - COUNT(*) FILTER (WHERE je.reference_type = 'invoice_unissue')
+         FROM journal_entries je WHERE je.reference_id = i.id::text AND je.status = 'posted'
+          AND je.reference_type IN ('invoice_issue', 'invoice_unissue')) > 0`;
+const ISSUED_INVOICE_SQL = `i.status <> 'voided' AND ${BOOKED_INVOICE_SQL}`;
+const OPEN_INVOICES_SQL = `SELECT COALESCE(SUM(${INVOICE_DUE_SQL}), 0) FROM invoices i WHERE i.branch_id = $1 AND ${ISSUED_INVOICE_SQL}`;
+
+const RECONCILIATIONS = [
+  { key: 'cash', account: '1100', label: 'النقدية في الأدراج', sign: 1,
+    documents: () => require('../cashier/cashier.service').BRANCH_CASH_SQL },
+  { key: 'inventory', account: '1400', label: 'المخزون بالتكلفة', sign: 1,
+    documents: () => `SELECT COALESCE(SUM(l.quantity * l.unit_cost), 0) FROM inventory_lots l
+                        JOIN inventory_items i ON i.id = l.item_id WHERE i.branch_id = $1` },
+  { key: 'receivables', account: '1300', label: 'الفواتير المفتوحة وبيع الصيدلية الآجل', sign: 1,
+    documents: () => `(${OPEN_INVOICES_SQL})
+      + (SELECT COALESCE(SUM(total - paid_amount), 0) FROM pharmacy_sales
+          WHERE branch_id = $1 AND payment_method = 'credit' AND status = 'completed')` },
+  { key: 'doctors', account: '2440', label: 'أرصدة كشوف حساب الأطباء', sign: -1,
+    documents: () => 'SELECT COALESCE(SUM(credit - debit), 0) FROM doctor_account_entries WHERE branch_id = $1' },
+  { key: 'providers', account: '2450', label: 'المستحق لموردي الخدمات', sign: -1,
+    documents: () => `SELECT COALESCE((SELECT SUM(ii.cost_released) FROM invoice_items ii JOIN invoices i ON i.id = ii.invoice_id
+                                        WHERE i.branch_id = $1 AND ii.provider_id IS NOT NULL), 0)
+                           - COALESCE((SELECT SUM(e.amount) FROM cash_expense_requests e
+                                        WHERE e.branch_id = $1 AND e.provider_id IS NOT NULL AND e.status = 'approved'), 0)` },
+  { key: 'advances', account: '2460', label: 'أرصدة الدفعات المقدمة من المرضى', sign: -1,
+    documents: () => `SELECT ${require('../billing/deposits.service').BRANCH_BALANCE_SQL}` },
+  { key: 'suppliers', account: '2100', label: 'فواتير الموردين ومشتريات الصيدلية غير المسددة', sign: -1,
+    documents: () => `(SELECT COALESCE(SUM(total - paid_amount), 0) FROM pharmacy_purchases WHERE branch_id = $1)
+      + (SELECT COALESCE(SUM(total - paid_amount), 0) FROM supplier_invoices
+          WHERE branch_id = $1 AND posted_at IS NOT NULL AND status <> 'voided')` }
+];
+
+/**
+ * Daily reconciliation: each control account in the books next to the documents it summarises, and the
+ * difference. Management reports read documents; this is where they are proved against the ledger.
+ * Liabilities are shown as positive amounts owed (sign -1 turns the credit balance around).
+ */
+async function reconciliation(user) {
+  requireDb();
+  const branchId = branchOf(user);
+  return withUserContext(user, async (client) => {
+    const items = [];
+    for (const r of RECONCILIATIONS) {
+      const { rows: [row] } = await client.query(
+        `SELECT ((SELECT COALESCE(SUM(l.debit - l.credit), 0) FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id
+                   WHERE e.branch_id = $1 AND e.status = 'posted' AND l.account_code = $2) * $3)::numeric(14,2)::text AS book,
+                (${r.documents()})::numeric(14,2)::text AS documents`, [branchId, r.account, r.sign]);
+      const difference = Money.subtract(row.book, row.documents);
+      items.push({ key: r.key, account: r.account, label: r.label, book: num(row.book), documents: num(row.documents),
+        difference: num(difference), reconciled: Money.compare(difference, '0') === 0 });
+    }
+    return { branchId, asOf: new Date().toISOString(), items, reconciled: items.every((i) => i.reconciled) };
+  });
+}
+
 module.exports = {
-  balanceSheet, cashFlow, listPeriods, closePeriod, reopenPeriod, teamFeeBalances, payTeamFee, revenueBreakdown
+  INVOICE_DUE_SQL, ISSUED_INVOICE_SQL, reconciliation, balanceSheet, cashFlow, listPeriods, closePeriod, reopenPeriod, teamFeeBalances, payTeamFee, revenueBreakdown
 };

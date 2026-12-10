@@ -6,6 +6,7 @@
 const { AppError, ErrorCodes } = require('../../core/errors/AppError');
 const { logger } = require('../../core/logger/logger');
 const { isDatabaseMock, getPool } = require('../../core/db/pool');
+const { INVOICE_DUE_SQL, ISSUED_INVOICE_SQL } = require('../ledger/finance.service');
 
 const DAY = (col) => `(${col} AT TIME ZONE 'Africa/Cairo')::date`;
 
@@ -174,7 +175,11 @@ async function kpis(user) {
   ] = await Promise.all([
     pool.query(`SELECT COUNT(*)::int AS n FROM er_tickets WHERE branch_id = $1 AND status IN ('open','in_treatment','triaged')`, [branchId]).catch(() => ({ rows: [{ n: 0 }] })),
     pool.query(`SELECT COUNT(*)::int AS n FROM surgeries WHERE branch_id = $1 AND ${DAY('scheduled_at')} = $2::date AND status NOT IN ('cancelled')`, [branchId, today]).catch(() => ({ rows: [{ n: 0 }] })),
-    pool.query(`SELECT COUNT(*)::int AS n, COALESCE(SUM(total - paid_amount),0) AS amount FROM invoices WHERE branch_id = $1 AND status IN ('sent','approved','partial','pending')`, [branchId]).catch(() => ({ rows: [{ n: 0, amount: 0 }] })),
+    // F-RPT-01: the same receivable the books carry in 1300 (issued invoices, patient and company shares,
+    // less credit notes). The old query counted unissued 'sent' invoices, a 'pending' status that does not
+    // exist, left out insured invoices marked paid, and hid its own errors as zero.
+    pool.query(`SELECT COUNT(*) FILTER (WHERE due > 0)::int AS n, COALESCE(SUM(due), 0) AS amount
+                  FROM (SELECT ${INVOICE_DUE_SQL} AS due FROM invoices i WHERE i.branch_id = $1 AND ${ISSUED_INVOICE_SQL}) x`, [branchId]),
     pool.query(`SELECT COUNT(*)::int AS n FROM inventory_items WHERE branch_id = $1 AND is_active = true AND quantity <= min_stock`, [branchId]).catch(() => ({ rows: [{ n: 0 }] }))
   ]);
 

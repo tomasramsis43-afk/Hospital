@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { api, confirmDialog, toast } from '../../lib/legacy';
+import { api, ask, confirmDialog, newKey, print, toast } from '../../lib/legacy';
 import { useAction, useLoad } from '../../lib/hooks';
 import { money, type Ctx } from './shared';
 
@@ -122,6 +122,59 @@ type Run = { id: number; year: number; month: number; totalNet: number; status: 
 type Line = Record<'fullName' | 'baseSalary' | 'presentDays' | 'absentDays' | 'variablePay' | 'absenceDeduction' | 'penaltyDeduction' | 'insuranceEmployee' | 'incomeTax' | 'loanDeduction' | 'net', string | number>;
 const LINE_COLS: Array<[keyof Line, string]> = [['fullName', 'الموظف'], ['baseSalary', 'أساسي'], ['presentDays', 'حضور'], ['absentDays', 'غياب'], ['variablePay', 'أجر متغير'], ['absenceDeduction', 'خصم غياب'], ['penaltyDeduction', 'جزاءات'], ['insuranceEmployee', 'تأمينات'], ['incomeTax', 'ضريبة'], ['loanDeduction', 'سلف وقروض'], ['net', 'صافي']];
 
+type Remit = { id: number; accountCode: string; amount: number; method: string; reference: string; periodYear?: number; periodMonth?: number; journal: string; createdBy?: string; createdAt: string };
+const WITHHELD: Record<string, string> = { '2420': 'ضريبة كسب العمل المستقطعة', '2430': 'التأمينات الاجتماعية المستحقة' };
+const AUTHORITY: Record<string, string> = { '2420': 'مصلحة الضرائب', '2430': 'هيئة التأمينات الاجتماعية' };
+
+/** Withheld tax and social insurance owed to the authorities, and paying it (Dr 2420/2430 / Cr bank or main safe). */
+function Remittances({ year, month }: { year: number; month: number }) {
+  const { busy, run } = useAction();
+  const data = useLoad(() => api<{ outstanding: Record<string, number>; items: Remit[] }>('/hr/remittances'));
+  if (data.error?.status === 403) return null;
+  const remit = (code: string) => void run(async () => {
+    const owed = data.data?.outstanding[code] || 0;
+    const v = await ask({ title: `سداد ${WITHHELD[code]} إلى ${AUTHORITY[code]}`, saveLabel: 'سداد وترحيل القيد', message: `المستحق في الدفاتر ${money(owed)} ج.م. لا يُقبل مبلغ أكبر منه ولا أكبر من رصيد مصدر الصرف.`, fields: [
+      { name: 'amount', label: 'المبلغ', type: 'number', step: '0.01', min: 0, required: true, value: money(owed) },
+      { name: 'method', label: 'مصدر الصرف', type: 'select', value: 'bank', options: [['bank', 'البنك'], ['cash', 'الخزينة الرئيسية']] },
+      { name: 'reference', label: 'رقم إيصال السداد من الجهة', required: true, maxLength: 100 },
+      { name: 'periodYear', label: 'عن سنة', type: 'number', min: 2000, max: 2100, value: String(year) },
+      { name: 'periodMonth', label: 'عن شهر', type: 'number', min: 1, max: 12, value: String(month) }
+    ] });
+    if (!v) return;
+    const r = await api<{ journal?: string; amount?: number }>('/hr/remittances', {
+      accountCode: code, amount: v.amount, method: v.method, reference: v.reference,
+      periodYear: v.periodYear ? Number(v.periodYear) : undefined, periodMonth: v.periodMonth ? Number(v.periodMonth) : undefined
+    }, { idempotencyKey: newKey() });
+    toast.success(`تم السداد${r.journal ? ` · قيد ${r.journal}` : ''}`, { duration: 7000 });
+    await data.reload();
+  });
+  const printRemit = (r: Remit) => print('printSlip', {
+    title: 'سند سداد مستقطعات', big: `${money(r.amount)} ج.م`,
+    rows: [['البند', WITHHELD[r.accountCode] || r.accountCode], ['الجهة', AUTHORITY[r.accountCode] || null], ['عن الفترة', r.periodYear ? `${r.periodYear}-${String(r.periodMonth || '').padStart(2, '0')}` : null],
+      ['مصدر الصرف', r.method === 'cash' ? 'الخزينة الرئيسية' : 'البنك'], ['إيصال الجهة', r.reference], ['القيد', r.journal], ['بواسطة', r.createdBy || null]].filter(([, x]) => x)
+  });
+  return (
+    <div className="top">
+      <h3>المستقطعات المستحقة للجهات</h3>
+      {data.error && <p className="message error" role="alert">{data.error.message}</p>}
+      {data.data && (
+        <table><thead><tr><th>البند</th><th>الجهة</th><th>المستحق في الدفاتر</th><th><span className="sr-only">إجراءات</span></th></tr></thead>
+          <tbody>{Object.keys(WITHHELD).map((code) => (
+            <tr key={code}><td>{WITHHELD[code]} <bdi className="muted">{code}</bdi></td><td>{AUTHORITY[code]}</td><td className="num">{money(data.data!.outstanding[code])}</td>
+              <td className="nowrap"><button className="btn btn-sm btn-primary" type="button" disabled={busy || !(data.data!.outstanding[code] > 0)} onClick={() => remit(code)}>سداد</button></td></tr>
+          ))}</tbody></table>
+      )}
+      {!!data.data?.items.length && (
+        <table><thead><tr><th>التاريخ</th><th>البند</th><th>المبلغ</th><th>المصدر</th><th>إيصال الجهة</th><th>القيد</th><th><span className="sr-only">إجراءات</span></th></tr></thead>
+          <tbody>{data.data.items.map((r) => (
+            <tr key={r.id}><td>{String(r.createdAt).slice(0, 10)}</td><td>{WITHHELD[r.accountCode] || r.accountCode}</td><td className="num">{money(r.amount)}</td><td>{r.method === 'cash' ? 'الخزينة الرئيسية' : 'البنك'}</td>
+              <td><bdi>{r.reference}</bdi></td><td><bdi>{r.journal}</bdi></td><td><button className="btn btn-sm" type="button" onClick={() => printRemit(r)}>طباعة</button></td></tr>
+          ))}</tbody></table>
+      )}
+    </div>
+  );
+}
+
 export function Payroll({ ctx }: { ctx: Ctx }) {
   const now = new Date();
   const [year, setYear] = useState(now.getFullYear());
@@ -169,6 +222,7 @@ export function Payroll({ ctx }: { ctx: Ctx }) {
               </td></tr>
           ))}</tbody></table>
       )}
+      <Remittances year={year} month={month} />
       {detail && (
         <div className="top">
           <h3>{`تفاصيل ${detail.year}-${detail.month}`}</h3>

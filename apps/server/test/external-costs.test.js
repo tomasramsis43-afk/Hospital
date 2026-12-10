@@ -101,3 +101,28 @@ test('waiver: the patient pays the hospital part only and the doctor earns nothi
   await payAll(inv);
   assert.equal(await balance(), before);
 });
+
+test('a provider is paid through the treasury only what the released cost still owes him (F-CASH-04)', async () => {
+  const svc = (await ok('/api/services', 'admin', { code: `EC-LAB-${sfx}`, nameAr: `تحليل خارجي ${sfx}`, category: 'procedure', price: '500' })).id;
+  await ok(`/api/external-costs/services/${svc}`, 'admin', { providers: [{ name: `المعمل ${sfx}`, cost: '300' }] }, 'PUT');
+  await payAll(await invoice(svc));
+  const provider = await owed(`المعمل ${sfx}`);
+  assert.equal(Number(provider.remaining), 300);
+  const ask = (amount) => call('/api/cashbox/expenses', 'cash', { amount, beneficiary: 'مورد', reason: 'سداد تكلفة خارجية', providerId: provider.id });
+  assert.equal((await ask('300.01')).status, 409, 'more than is owed');
+  const first = await ask('200');
+  assert.equal(first.status, 201, JSON.stringify(first.body));
+  assert.equal((await ask('150')).status, 409, 'a pending request counts against what is owed');
+  const second = await ask('100');
+  assert.equal(second.status, 201, JSON.stringify(second.body));
+  await ok(`/api/cashbox/expenses/${first.body.id}/decision`, 'admin', { decision: 'approve' });
+  await ok(`/api/cashbox/expenses/${second.body.id}/decision`, 'admin', { decision: 'approve' });
+  assert.equal(Number((await owed(`المعمل ${sfx}`)).remaining), 0);
+  // A request left pending from before this check cannot be approved past what is owed either.
+  const { rows: [legacy] } = await pool.query(
+    `INSERT INTO cash_expense_requests (request_number, amount, beneficiary, reason, expense_account, requested_by, requested_shift_id, branch_id, provider_id)
+     SELECT 'EX' || lpad(nextval('cash_expense_seq')::text, 6, '0'), 50, beneficiary, reason, expense_account, requested_by, requested_shift_id, branch_id, provider_id
+       FROM cash_expense_requests WHERE id = $1 RETURNING id`, [first.body.id]);
+  assert.equal((await call(`/api/cashbox/expenses/${legacy.id}/decision`, 'admin', { decision: 'approve' })).status, 409);
+  assert.equal(Number((await owed(`المعمل ${sfx}`)).remaining), 0);
+});

@@ -1,0 +1,14 @@
+P6 — 2026-12-10 — fresh databases hospital_tests / hospital_forensic
+
+== npm test
+# tests 333
+# pass 332
+# fail 0
+# skipped 1
+
+== forensic
+ℹ tests 43
+ℹ pass 43
+ℹ fail 0
+
+== web: tsc OK, eslint OK, vitest 6/6

@@ -29,6 +29,12 @@ function errorHandler(err, req, res, next) {
     return res.status(409).json({ error: { code: ErrorCodes.CONFLICT, message: err.message, details: null, requestId } });
   }
 
+  // Ledger integrity rules (migration 0083): a refused posting or account change, with its reason.
+  if (err.code === 'HL001') {
+    logger.warn(err.message, { dbCode: err.code, requestId, path: req.path });
+    return res.status(409).json({ error: { code: ErrorCodes.CONFLICT, message: err.message, details: null, requestId } });
+  }
+
   const status = dbInputErrors[err.code];
   if (status) {
     logger.warn('Rejected by database', { dbCode: err.code, detail: err.message, requestId, path: req.path });

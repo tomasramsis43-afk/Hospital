@@ -152,6 +152,7 @@ async function disburseLoan(id, { method }, user) {
     if (loan.status !== 'approved') throw conflict('تُصرف السلفة أو القرض بعد الاعتماد فقط');
     const emp = (await client.query('SELECT employee_code, full_name FROM employees WHERE id = $1', [loan.employee_id])).rows[0];
     const amount = Money.normalize(loan.principal);
+    await ledger.assertFunds(client, method === 'cash' ? '1110' : '1200', amount, branchOf(user));
     const journal = await ledger.postBalancedJournal(client, {
       description: `${KINDS[loan.kind]} للموظف ${emp.full_name} (${emp.employee_code})`,
       lines: [

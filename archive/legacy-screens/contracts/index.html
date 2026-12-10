@@ -145,7 +145,17 @@ async function loadClaims(){try{const list=await api('/contracts/claims');const 
     const actions={draft:['submitted','paid','rejected'],submitted:['paid','rejected'],rejected:['draft'],paid:[]}[c.status]||[];
     for(const st of actions){
       const b=document.createElement('button'); b.type='button'; b.className='btn'; b.textContent=st;
-      b.onclick=async()=>{try{const r=await api('/contracts/claims/'+c.id+'/status',{status:st});msg(st==='paid'&&r.journalId?('تم التحصيل وقيد محاسبي #'+r.journalId):('تم تحديث الحالة: '+st));await loadClaims();}catch(e){msg(e.message,true);}};
+      b.onclick=async()=>{try{
+        // Settling asks for the amount the company actually paid; a shortfall needs its reason.
+        const r=st==='paid'
+          ?await Edit.open({title:'تسوية مطالبة '+c.companyName+' '+c.year+'-'+c.month,sendAll:true,
+              values:{receivedAmount:c.totalCompanyShare},
+              fields:[{key:'receivedAmount',label:'المبلغ المحصّل فعلاً (حصة الشركة '+c.totalCompanyShare+')',type:'number',min:0,step:'0.01',required:true},
+                      {key:'reason',label:'سبب الفرق إن وُجد (رفض بنود أو خصم تعاقدي)',type:'textarea',maxLength:500}],
+              save:(p)=>api('/contracts/claims/'+c.id+'/status',{status:'paid',receivedAmount:p.receivedAmount,reason:p.reason||undefined})})
+          :await api('/contracts/claims/'+c.id+'/status',{status:st});
+        if(!r)return;
+        msg(st==='paid'&&r.journalId?('تم التحصيل وقيد محاسبي #'+r.journalId):('تم تحديث الحالة: '+st));await loadClaims();}catch(e){msg(e.message,true);}};
       td.append(b);
     }
     tr.append(td); tb.append(tr);

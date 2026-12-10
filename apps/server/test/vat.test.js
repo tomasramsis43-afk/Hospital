@@ -61,6 +61,12 @@ test.after(async () => {
   await pool.end();
 });
 
+/** Revenue, VAT and the receivable are booked when the treasury approves the invoice (F-REV-02). */
+async function approveInvoice(id) {
+  const r = await call(`/api/invoices/${id}/approve`, { token: cTok, body: {} });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+}
+
 async function newInvoice(items, extra = {}) {
   const p = await call('/api/patients', { body: { fullName: 'مريض ضريبة', phone: phone() }, token: rTok });
   assert.equal(p.status, 201, JSON.stringify(p.body));
@@ -124,7 +130,8 @@ test('only price managers can change the VAT rate', async () => {
 });
 
 test('voiding an invoice reverses revenue and VAT', async () => {
-  const inv = await approved(await newInvoice([{ serviceId: taxable, quantity: 1 }]));
+  const inv = await newInvoice([{ serviceId: taxable, quantity: 1 }]);
+  await approveInvoice(inv.id);
   assert.equal(await accountNet(inv.id, '2200'), 28);
   const ret = await call(`/api/invoices/${inv.id}/void`, { token: aTok, body: { reason: 'إلغاء اختبار' } });
   assert.equal(ret.status, 200, JSON.stringify(ret.body));
@@ -145,8 +152,32 @@ test('a returned invoice is edited outside the books and booked at its new total
   assert.equal(await accountNet(inv.id, '4100'), 0, 'a returned invoice is not in the books');
   const resent = await call(`/api/invoices/${inv.id}/resend`, { token: rTok, ifMatch: edited.body.version, body: {} });
   assert.equal(resent.status, 200, JSON.stringify(resent.body));
-  await approved(inv);
+  await approveInvoice(inv.id);
   assert.equal(await accountNet(inv.id, '2200'), 84);
   assert.equal(await accountNet(inv.id, '4100'), 700);
   assert.equal(-(await accountNet(inv.id, '1300')), 784);
+});
+
+test('an invoice booked on sending, taken out by migration 0083, is booked once on approval and fully reversed on void', async () => {
+  const fs = require('fs');
+  const path = require('path');
+  const ledger = require('../src/modules/ledger/ledger.service');
+  const inv = await newInvoice([{ serviceId: taxable, quantity: 1 }, { serviceId: exempt, quantity: 1 }]);
+  // The old flow booked the invoice when reception sent it.
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await ledger.postInvoiceAccrual(client, { invoiceId: inv.id, invoiceNumber: inv.invoiceNumber, total: inv.total, vatTotal: inv.vatTotal, branchId: 1 });
+    await client.query('COMMIT');
+  } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
+  assert.equal(await accountNet(inv.id, '4100'), 300);
+  await pool.query(fs.readFileSync(path.join(__dirname, '../src/db/migrations/0083_invoice_books_on_approval.sql'), 'utf8'));
+  assert.equal(await accountNet(inv.id, '4100'), 0, 'the migration takes the unapproved invoice out of the books');
+  await approveInvoice(inv.id);
+  assert.equal(await accountNet(inv.id, '4100'), 300, 'approval books it once, not on top of the old entry');
+  assert.equal(await accountNet(inv.id, '2200'), 28);
+  assert.equal(-(await accountNet(inv.id, '1300')), 328);
+  const v = await call(`/api/invoices/${inv.id}/void`, { token: aTok, body: { reason: 'إلغاء اختبار' } });
+  assert.equal(v.status, 200, JSON.stringify(v.body));
+  for (const code of ['4100', '2200', '1300']) assert.equal(await accountNet(inv.id, code), 0, `void leaves ${code} at zero`);
 });

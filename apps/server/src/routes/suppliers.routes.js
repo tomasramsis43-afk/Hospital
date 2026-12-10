@@ -27,9 +27,15 @@ function registerSuppliersRoutes(r) {
   r.post('/procurement/requests', authenticate, requirePermission('procurement:request'), wrap(async(req,res)=>res.status(201).json(await suppliers.createPurchaseRequest(req.body, req.user))));
   r.get('/procurement/orders', authenticate, requireAnyPermission('procurement:order','procurement:read'), wrap(async(req,res)=>res.json(await suppliers.listOrders(req.user))));
   r.post('/procurement/orders', authenticate, requirePermission('procurement:order'), wrap(async(req,res)=>res.status(201).json(await suppliers.createOrder(req.body, req.user))));
+  r.get('/procurement/orders/:id', authenticate, requireAnyPermission('procurement:order','procurement:read','procurement:receive','supplier_invoice:approve'), intParam, wrap(async(req,res)=>res.json(await suppliers.getOrder(req.params.id, req.user))));
   r.post('/procurement/orders/:id/status', authenticate, requirePermission('procurement:approve'), intParam, wrap(async(req,res)=>res.json(await suppliers.updateOrderStatus(req.params.id, req.body.status, req.user))));
   r.post('/procurement/receipts', authenticate, requirePermission('procurement:receive'), wrap(async(req,res)=>res.status(201).json(await suppliers.receiveOrder(req.body, req.user))));
   r.post('/supplier-invoices', authenticate, requirePermission('supplier_invoice:approve'), wrap(async(req,res)=>res.status(201).json(await suppliers.createInvoice(req.body, req.user))));
   r.post('/supplier-payments', authenticate, requirePermission('supplier_payment:request'), wrap(async(req,res)=>res.status(201).json(await suppliers.requestPayment(req.body, req.user))));
+  r.get('/supplier-payments', authenticate, requireAnyPermission('supplier_payment:request','supplier_payment:approve'), wrap(async(req,res)=>res.json(await suppliers.listPayments(req.query, req.user))));
+  r.post('/supplier-payments/:id/approve', authenticate, requirePermission('supplier_payment:approve'), intParam, wrap(async(req,res)=>res.json(await suppliers.approvePayment(req.params.id, req.user))));
+  r.post('/supplier-payments/:id/reject', authenticate, requirePermission('supplier_payment:approve'), intParam, wrap(async(req,res)=>res.json(await suppliers.rejectPayment(req.params.id, req.body?.reason, req.user))));
+  r.post('/supplier-payments/:id/pay', authenticate, requirePermission('supplier_payment:approve'), intParam, wrap(async(req,res)=>res.json(await suppliers.payPayment(req.params.id, req.body || {}, req.user))));
+  r.get('/supplier-payables', authenticate, requireAnyPermission('supplier_invoice:read','supplier_payment:approve'), wrap(async(req,res)=>res.json(await suppliers.payablesOutstanding(req.user))));
 }
 module.exports = { registerSuppliersRoutes };

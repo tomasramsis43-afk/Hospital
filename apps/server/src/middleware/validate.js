@@ -12,6 +12,8 @@ const money = z.preprocess((v) => (typeof v === 'number' ? String(v) : v),
 const moneyOrZero = z.preprocess((v) => (typeof v === 'number' ? String(v) : v),
   z.string().regex(/^\d{1,12}(\.\d{1,2})?$/));
 const method = z.enum(['cash', 'card', 'transfer']);
+// An invoice may also be paid from, or refunded back to, the patient's advance (F-REV-07).
+const invoiceMethod = z.enum(['cash', 'card', 'transfer', 'deposit']);
 const id = z.coerce.number().int().positive().max(2147483647);
 const invoiceItem = z.object({
   serviceId: id,
@@ -66,6 +68,11 @@ const schemas = {
     notes: optional(text(500))
   }),
   pharmacyVoid: z.object({ reason: text(500) }),
+  pharmacyCollect: z.object({
+    amount: z.preprocess((v) => (typeof v === 'number' ? String(v) : v), z.string().regex(/^\d{1,12}(\.\d{1,2})?$/)),
+    method: z.enum(['cash', 'card', 'transfer']).default('cash'),
+    notes: optional(text(1000))
+  }),
   user: z.object({
     username: text(50),
     password: z.string().min(12).max(200),
@@ -242,15 +249,42 @@ const schemas = {
   loanDecision: z.object({ decision: z.enum(['approve', 'reject']), note: optional(text(300)) }),
   loanDisburse: z.object({ method: z.enum(['cash', 'bank']) }),
   serviceVat: z.object({ vatRate: z.number().min(0).max(100), reason: text(300) }),
-  payment: z.object({ amount: money, method, bookReceiptNumber: text(60) }),
+  payment: z.object({ amount: money, method: invoiceMethod, bookReceiptNumber: optional(text(60)) }),
+  patientDeposit: z.object({ amount: money, method: method.default('cash'), bookReceiptNumber: text(60) }),
+  patientDepositRefund: z.object({
+    amount: money, method: method.default('cash'), reason: text(500),
+    approvalUsername: optional(text(50)), approvalPassword: optional(z.string().min(1).max(200))
+  }),
+  withholdingRemit: z.object({
+    accountCode: z.enum(['2420', '2430']), amount: money, method: z.enum(['bank', 'cash']).default('bank'), reference: text(100),
+    periodYear: optional(z.coerce.number().int().min(2000).max(2100)), periodMonth: optional(z.coerce.number().int().min(1).max(12))
+  }),
+  journalReverse: z.object({ reason: text(500) }),
+  claimStatus: z.object({
+    status: z.enum(['draft', 'submitted', 'paid', 'rejected']),
+    receivedAmount: optional(moneyOrZero),
+    reason: optional(text(500))
+  }),
+  // Manual journal: unknown keys (referenceType, referenceId) are dropped, see ledger.postJournal.
+  manualJournal: z.object({
+    description: optional(text(500)),
+    entryDate: optional(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)),
+    lines: z.array(z.object({
+      accountCode: z.string().trim().min(1).max(20),
+      debit: optional(moneyOrZero),
+      credit: optional(moneyOrZero),
+      memo: optional(text(300))
+    })).min(2).max(100)
+  }),
   voidInvoice: z.object({ reason: text(500) }),
   returnInvoice: z.object({ reason: text(500) }),
   cancelRequest: z.object({ reason: text(500) }),
   cancelApprove: z.object({
-    note: optional(text(500)), refundMethod: optional(method), originalReceiptReturned: z.boolean().optional()
+    note: optional(text(500)), refundMethod: optional(invoiceMethod), originalReceiptReturned: z.boolean().optional(),
+    approvalUsername: optional(text(50)), approvalPassword: optional(z.string().min(1).max(200))
   }),
   cancelReject: z.object({ note: text(500) }),
-  refund: z.object({ amount: money, method, reason: text(500) }),
+  refund: z.object({ amount: money, method: invoiceMethod, reason: text(500) }),
   // New flow: count the cash physically received from the previous shift.
   // openingBalance remains accepted as a legacy alias for older clients.
   shiftOpen: z.object({
@@ -527,6 +561,8 @@ const schemas = {
 };
 
 const labels = {
+  receivedAmount: 'المبلغ المحصّل',
+  entryDate: 'تاريخ القيد', lines: 'سطور القيد', description: 'البيان',
   preferredAt: 'الموعد المفضل', notes: 'ملاحظات',
   roomId: 'غرفة العمليات', surgeonId: 'الجراح', procedureName: 'اسم العملية', team: 'الفريق', validDays: 'مدة صلاحية التعقيم', code: 'الكود',
   username: 'اسم المستخدم', password: 'كلمة المرور (12 حرفاً على الأقل)', fullName: 'الاسم الكامل',

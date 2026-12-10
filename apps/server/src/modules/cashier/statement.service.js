@@ -193,7 +193,9 @@ async function shiftReport(shiftId, user) {
        COALESCE((SELECT SUM(amount) FROM other_receipts WHERE shift_id = $1 AND method = 'cash'), 0) AS other_income,
        COALESCE((SELECT SUM(amount) FROM cash_expense_requests WHERE paid_shift_id = $1 AND status = 'approved'), 0) AS expenses,
        COALESCE((SELECT SUM(amount) FROM cash_deposits WHERE shift_id = $1), 0) AS deposits,
-       COALESCE((SELECT SUM(amount) FROM payments WHERE shift_id = $1 AND method <> 'cash' AND kind = 'payment'), 0)
+       COALESCE((SELECT SUM(CASE WHEN kind = 'deposit' THEN amount ELSE -amount END) FROM patient_deposits
+                  WHERE shift_id = $1 AND method = 'cash'), 0) AS patient_advances,
+       COALESCE((SELECT SUM(amount) FROM payments WHERE shift_id = $1 AND method IN ('card', 'transfer') AND kind = 'payment'), 0)
          + COALESCE((SELECT SUM(amount) FROM other_receipts WHERE shift_id = $1 AND method <> 'cash'), 0) AS non_cash`,
     [shiftId]);
   const expected = s.status === 'closed' ? s.expected_balance : (await getPool().query(EXPECTED_SQL, [shiftId])).rows[0].expected;
@@ -203,6 +205,7 @@ async function shiftReport(shiftId, user) {
     opening: Number(s.opening_balance), openingVariance: Number(s.opening_variance), openingReason: s.opening_variance_reason,
     openingCounts: s.opening_counts, invoices: Number(m.invoices), refunds: Number(m.refunds),
     otherIncome: Number(m.other_income), expenses: Number(m.expenses), deposits: Number(m.deposits),
+    patientAdvances: Number(m.patient_advances),
     nonCash: Number(m.non_cash), expected: Number(expected),
     closing: s.closing_balance === null ? null : Number(s.closing_balance),
     variance: s.variance === null ? null : Number(s.variance),
