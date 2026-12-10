@@ -1,0 +1,120 @@
+/** What the app shell shows: screens with the roles that may open them, sidebar groups, icons. (Was in nav.js.) */
+/** [path, Arabic, English, roles allowed ('*' = everyone; super_admin sees all)] */
+export type ScreenRow = [string, string, string, string[] | '*'];
+
+export const SCREENS: ScreenRow[] = [
+  ['home', 'مساحة عملي', 'My workspace', '*'],
+  ['reception', 'الاستقبال', 'Reception', ['reception', 'reception_supervisor', 'general_manager']],
+  ['patient-file', 'ملف المريض', 'Patient file', ['reception', 'reception_supervisor', 'doctor', 'nurse', 'medical_director', 'general_manager']],
+  ['clinic-schedules', 'جداول العيادات', 'Clinic schedules', ['reception_supervisor', 'medical_director', 'general_manager']],
+  ['dashboard', 'لوحة القيادة', 'Dashboard', ['general_manager', 'medical_director', 'financial_director', 'accountant', 'it_admin']],
+  ['cashier', 'الخزينة', 'Cashier', ['cashier', 'cashier_supervisor', 'financial_director', 'accountant']],
+  ['waiting-receipt', 'إيصال الانتظار', 'Waiting receipt', ['cashier', 'cashier_supervisor', 'reception', 'reception_supervisor']],
+  ['queue-display', 'شاشة الانتظار', 'Waiting room display', ['reception', 'reception_supervisor', 'nurse', 'general_manager']],
+  ['doctor', 'العيادات', 'Clinics', ['doctor', 'medical_director', 'nurse']],
+  ['lab', 'المعمل', 'Laboratory', ['lab_tech', 'medical_director', 'doctor']],
+  ['radiology', 'الأشعة', 'Radiology', ['radiology_tech', 'medical_director', 'doctor']],
+  ['er', 'الطوارئ', 'Emergency', ['doctor', 'nurse', 'reception', 'reception_supervisor', 'medical_director', 'er_physician']],
+  ['ward', 'الداخلي', 'Inpatient', ['nurse', 'doctor', 'medical_director', 'ward_clerk']],
+  ['or', 'العمليات', 'Operating Rooms', ['doctor', 'medical_director', 'nurse', 'or_nurse']],
+  ['inventory', 'المخازن', 'Inventory', ['pharmacist', 'storekeeper', 'general_manager']],
+  ['suppliers', 'الموردون والمشتريات', 'Suppliers & Procurement', ['pharmacist', 'storekeeper', 'accountant', 'financial_director', 'general_manager']],
+  ['supplier-reports', 'تقارير الموردين', 'Supplier reports', ['storekeeper', 'accountant', 'financial_director', 'general_manager']],
+  ['pharmacy', 'الصيدلية', 'Pharmacy', ['pharmacist', 'storekeeper']],
+  ['equipment', 'صيانة الأجهزة', 'Equipment', ['biomedical', 'it_admin', 'general_manager']],
+  ['contracts', 'التعاقدات', 'Contracts', ['financial_director', 'accountant', 'contracts_officer', 'general_manager']],
+  ['blood-bank', 'بنك الدم', 'Blood Bank', ['lab_tech', 'blood_bank', 'medical_director', 'nurse']],
+  ['quality', 'الجودة', 'Quality', ['quality', 'medical_director', 'general_manager']],
+  ['hr', 'الموارد البشرية', 'HR', ['general_manager', 'it_admin']],
+  ['organization', 'الهيكل والتكليفات', 'Organization & assignments', ['general_manager', 'it_admin', 'medical_director', 'reception_supervisor']],
+  ['approvals', 'الاعتمادات', 'Approvals', ['general_manager', 'medical_director', 'financial_director', 'accountant', 'internal_auditor']],
+  ['accounting', 'المحاسبة', 'Accounting', ['accountant', 'financial_director', 'general_manager']],
+  ['doctor-statement', 'كشف حساب الطبيب', 'Doctor statement', ['accountant', 'financial_director']],
+  ['cash-statement', 'كشف حساب الخزنة', 'Cash statement', ['cashier', 'cashier_supervisor', 'accountant', 'financial_director', 'general_manager']],
+  ['management', 'لوحة الإدارة', 'Management', ['general_manager', 'medical_director', 'financial_director', 'accountant']],
+  ['reports', 'التقارير', 'Reports', ['general_manager', 'medical_director', 'financial_director', 'accountant', 'quality']],
+  ['services', 'إدارة الخدمات والأسعار', 'Services & pricing', ['financial_director', 'general_manager']],
+  ['settings', 'الإعدادات والموظفين', 'Settings & HR', ['general_manager', 'it_admin']]
+];
+
+export const GROUPS: Array<[string, string, string[]]> = [
+  ['نظرة عامة', 'Overview', ['home', 'dashboard', 'management']],
+  ['الاستقبال والمرضى', 'Front desk & patients', ['reception', 'patient-file', 'clinic-schedules', 'waiting-receipt', 'queue-display']],
+  ['العيادات والخدمات الطبية', 'Clinical services', ['doctor', 'lab', 'radiology', 'pharmacy', 'blood-bank']],
+  ['الطوارئ والتنويم والعمليات', 'Acute care', ['er', 'ward', 'or']],
+  ['المالية', 'Finance', ['cashier', 'cash-statement', 'accounting', 'doctor-statement', 'contracts', 'services']],
+  ['الإدارة والدعم', 'Operations', ['inventory', 'suppliers', 'supplier-reports', 'equipment', 'quality', 'hr', 'reports', 'settings']]
+];
+
+/** The dock shows the first four of these that the user may open. */
+export const PINNED = ['home', 'reception', 'patient-file', 'doctor', 'lab', 'radiology', 'pharmacy', 'cashier', 'dashboard', 'er', 'ward'];
+
+/** Quick actions in the command palette: [path, Arabic, English]. */
+export const ACTIONS: Array<[string, string, string]> = [
+  ['reception', 'تسجيل مريض جديد وفتح زيارة', 'Register a patient and open a visit'],
+  ['patient-file', 'فتح ملف مريض', 'Open a patient file'],
+  ['cashier', 'طلبات الدفع في الخزينة', 'Payment requests at the cashier'],
+  ['doctor', 'قائمة مرضى العيادة', 'Clinic patient list'],
+  ['lab', 'عينات بانتظار النتيجة', 'Samples awaiting results'],
+  ['hr', 'مسير الرواتب والسلف', 'Payroll and advances'],
+  ['reports', 'التقارير اليومية', 'Daily reports']
+];
+
+/** [Arabic, English] */
+export const ROLE_NAMES: Record<string, [string, string]> = {
+  super_admin: ['مدير النظام', 'System Admin'],
+  general_manager: ['المدير العام', 'General Manager'],
+  medical_director: ['المدير الطبي', 'Medical Director'],
+  financial_director: ['المدير المالي', 'Financial Director'],
+  accountant: ['محاسب', 'Accountant'],
+  cashier: ['خزينة', 'Cashier'],
+  cashier_supervisor: ['مشرف خزينة', 'Cashier Supervisor'],
+  reception: ['استقبال', 'Reception'],
+  reception_supervisor: ['مشرف استقبال', 'Reception Supervisor'],
+  doctor: ['طبيب', 'Doctor'],
+  nurse: ['تمريض', 'Nurse'],
+  lab_tech: ['فني معمل', 'Lab Technician'],
+  radiology_tech: ['فني أشعة', 'Radiology Technician'],
+  pharmacist: ['صيدلي', 'Pharmacist'],
+  storekeeper: ['أمين مخزن', 'Storekeeper'],
+  quality: ['الجودة', 'Quality'],
+  data_protection_officer: ['حماية البيانات', 'Data Protection'],
+  internal_auditor: ['مراجع داخلي', 'Internal Auditor'],
+  it_admin: ['مسؤول تقنية المعلومات', 'IT Admin']
+};
+
+/** SVG content (24×24 viewBox) per screen. */
+export const ICONS: Record<string, string> = {
+  home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>',
+  'clinic-schedules': '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M8 15l2 2 4-4"/>',
+  reception: '<path d="M15 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/>',
+  'patient-file': '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8M8 9h2"/>',
+  dashboard: '<rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/>',
+  cashier: '<rect x="2" y="5" width="20" height="14" rx="3"/><path d="M2 10h20"/><path d="M6 15h4"/>',
+  'queue-display': '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
+  'waiting-receipt': '<path d="M6 3h12a1 1 0 0 1 1 1v17l-3-2-2 2-2-2-2 2-3-2V4a1 1 0 0 1 1-1z"/><path d="M9 8h6M9 12h6"/>',
+  doctor: '<path d="M4 3v5a4 4 0 0 0 8 0V3"/><path d="M8 12v3a5 5 0 0 0 10 0v-2"/><circle cx="19" cy="10" r="2"/>',
+  lab: '<path d="M9 3h6"/><path d="M10 3v6l-5.5 9a2 2 0 0 0 1.7 3h11.6a2 2 0 0 0 1.7-3L14 9V3"/><path d="M7.5 15h9"/>',
+  radiology: '<circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18"/><circle cx="12" cy="12" r="4"/>',
+  er: '<path d="M3 12h4l2-5 3 10 2-5h5"/>',
+  ward: '<path d="M3 18v-8a2 2 0 0 1 2-2h8a3 3 0 0 1 3 3v7"/><path d="M3 18h18"/><path d="M7 11V8"/><circle cx="7" cy="6" r="1.5"/>',
+  or: '<path d="M4 20l6-6"/><path d="M14 4l6 6"/><path d="M14 10l-6 6"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="7" r="2"/>',
+  inventory: '<path d="M21 8l-9-5-9 5 9 5 9-5z"/>',
+  suppliers: '<circle cx="9" cy="8" r="3"/><circle cx="17" cy="10" r="2.5"/><path d="M3 20a6 6 0 0112 0M14 20a5 5 0 017 0"/>',
+  'supplier-reports': '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/><path d="M4 7l5-3 6 4 5-5"/>',
+  pharmacy: '<path d="M9 3h6v4H9zM10 11h4v10h-4zM7 11h10v2H7z"/>',
+  equipment: '<path d="M14.7 6.3a1 1 0 000 1.4l1.6 1.6a1 1 0 001.4 0l3.77-3.77a6 6 0 01-7.94 7.94l-6.91 6.91a2.12 2.12 0 01-3-3l6.91-6.91a6 6 0 017.94-7.94l-3.76 3.76z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/>',
+  contracts: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h5"/>',
+  'blood-bank': '<path d="M12 3c-3 4-6 7-6 10a6 6 0 0012 0c0-3-3-6-6-10z"/>',
+  quality: '<path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7l8-4z"/><path d="M9 12l2 2 4-4"/>',
+  hr: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
+  organization: '<path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6"/>',
+  approvals: '<path d="M9 12l2 2 4-4"/><circle cx="12" cy="12" r="9"/>',
+  'doctor-statement': '<path d="M6 3h9l4 4v14H6z"/><path d="M9 12h6M9 16h6M12 9v0"/>',
+  'cash-statement': '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h10M7 13h6M7 17h8"/><circle cx="17" cy="17" r="2"/>',
+  accounting: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 8h10M7 12h6M7 16h8"/>',
+  management: '<rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/>',
+  reports: '<path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/><path d="M22 20H2"/>',
+  services: '<path d="M12 2v4M12 18v4M2 12h4M18 12h4"/><circle cx="12" cy="12" r="4"/><path d="M19.1 4.9l-2.8 2.8M7.7 16.3l-2.8 2.8M19.1 19.1l-2.8-2.8M7.7 7.7L4.9 4.9"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M12 1v2M12 21v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M1 12h2M21 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4"/>'
+};

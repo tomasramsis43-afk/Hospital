@@ -19,7 +19,6 @@ const CORE = [
   '/assets/js/i18n.js',
   '/assets/js/api.js',
   '/assets/js/offline.js',
-  '/assets/js/nav.js',
   '/assets/js/theme.js',
   '/assets/js/ui.js',
   '/assets/js/sound.js',
