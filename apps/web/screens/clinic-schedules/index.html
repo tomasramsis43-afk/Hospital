@@ -47,7 +47,7 @@
 
   <section class="panel" id="templates" hidden>
     <h2>الجدول الأسبوعي للعيادات</h2>
-    <p class="muted">الدكتور يعمل في عيادة واحدة فقط في اليوم الواحد. أطباء HR يظهرون هنا بعد تفعيل صفة «طبيب» وإضافة التخصص من شاشة الموارد البشرية، ولا يحتاجون إلى حساب دخول.</p>
+    <p class="muted">الدكتور يعمل في عيادة واحدة فقط في اليوم الواحد. أطباء الموارد البشرية يظهرون هنا بعد تفعيل صفة «طبيب» وإضافة التخصص من شاشة الموارد البشرية، ولا يحتاجون إلى حساب دخول.</p>
     <form id="schForm" class="cs-form">
       <label>التخصص<select id="fSpec" required></select></label>
       <label>الدكتور<select id="fDoctor" required></select></label>
@@ -96,7 +96,7 @@
       <div>${r.startTime} — ${r.endTime} <small>(كشف كل ${r.slotMinutes} د)</small></div>
       <div>الدكتور: <strong>${r.doctorName}</strong></div>
       ${raw(r.status !== 'normal' ? html`<div>البديل: <strong>${r.coveringDoctorName || 'لم يُحدد بعد'}</strong>${raw(r.absenceReason ? html` <small>· ${r.absenceReason}</small>` : '')}</div>` : '')}
-      ${raw(r.needsAction ? html`<div class="cs-warn">${r.doctorType === 'employee' ? `${r.needsAction} مريضًا محجوزًا لطبيب HR الغائب؛ لا تُنقل المواعيد آليًا. أعد جدولتها يدويًا أو تواصل مع المرضى.` : `${r.needsAction} مريض محجوز لدى دكتور غائب ولا يوجد بديل — حدد بديلاً أو تواصل مع المرضى.`}</div>` : '')}
+      ${raw(r.needsAction ? html`<div class="cs-warn">${r.doctorType === 'employee' ? `${r.needsAction} مريضًا محجوزًا للطبيب الغائب؛ لا تُنقل المواعيد آليًا. أعد جدولتها يدويًا أو تواصل مع المرضى.` : `${r.needsAction} مريض محجوز لدى دكتور غائب ولا يوجد بديل — حدد بديلاً أو تواصل مع المرضى.`}</div>` : '')}
       <small>المحجوز اليوم: ${r.bookedCount}</small>
       <div class="cs-actions">${raw(actions)}</div></article>`;
   }
@@ -123,7 +123,7 @@
     $('dReason').value = '';
     $('dlgTitle').textContent = kind === 'absent' ? `تسجيل غياب ${row.doctorName}` : `البديل لعيادة ${row.doctorName}`;
     $('dHint').textContent = row.doctorType === 'employee'
-      ? 'طبيب HR ليس لديه حساب دخول؛ لا يتوفر نقل مواعيده آليًا إلى بديل. سجّل الغياب بدون بديل ثم أعد جدولة المرضى يدويًا.'
+      ? 'هذا الطبيب ليس لديه حساب دخول؛ لا يتوفر نقل مواعيده آليًا إلى بديل. سجّل الغياب بدون بديل ثم أعد جدولة المرضى يدويًا.'
       : 'يظهر هنا الأطباء المتاحون فقط (ليس لديهم عيادة أو تغطية في نفس اليوم). مواعيد المرضى تنتقل للبديل تلقائياً.';
     $('dlg').showModal();
   }
@@ -190,7 +190,6 @@
   }
   function doctorLabel(d, match) {
     const tags = [];
-    if (d.doctorType === 'employee') tags.push('HR');
     const specs = (d.specialties || []).filter(Boolean);
     if (specs.length) tags.push(specs.join('، '));
     else tags.push('بدون تخصص مسجل');
@@ -211,7 +210,7 @@
     const placeholder = !spec
       ? 'اختر التخصص أولاً'
       : (!providers.length
-        ? 'لا يوجد أطباء في النظام — أضِف طبيباً من الإعدادات (دور doctor) أو HR (صفة طبيب)'
+        ? 'لا يوجد أطباء في النظام — أضِف طبيباً من الإعدادات (دور doctor) أو من الموارد البشرية (صفة طبيب)'
         : '— اختر الدكتور —');
     $('fDoctor').replaceChildren(
       opt('', placeholder),

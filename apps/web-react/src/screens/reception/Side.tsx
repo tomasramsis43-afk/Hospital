@@ -70,7 +70,7 @@ async function editAppointment(a: Appointment, specialties: string[], done: () =
   const { date, time } = apptParts(a.scheduledAt);
   const providers = await loadProviders();
   const current = a.doctorEmployeeId ? `employee:${a.doctorEmployeeId}` : a.doctorId ? `user:${a.doctorId}` : '';
-  if (current && !providers.some((d) => d.key === current)) providers.push({ key: current, fullName: `${a.doctorName || 'طبيب HR'} — غير نشط` });
+  if (current && !providers.some((d) => d.key === current)) providers.push({ key: current, fullName: `${a.doctorName || 'طبيب'} — غير نشط` });
   const specs = [...new Set([...specialties, a.specialty || ''])].filter(Boolean);
   await formDialog({
     title: `تعديل موعد ${a.patientName || ''}`,

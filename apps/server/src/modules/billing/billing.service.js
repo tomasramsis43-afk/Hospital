@@ -393,7 +393,7 @@ async function createInvoice({ visitId = null, patientId = null, specialty = nul
         const doctor = await client.query(
           `SELECT id FROM employees WHERE id = $1 AND branch_id = $2 AND is_active = true AND is_doctor = true`,
           [doctorEmployeeId, branchOf(user)]);
-        if (!doctor.rows[0]) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'طبيب HR غير موجود أو غير مفعّل', 400, { fields: ['doctorEmployeeId'] });
+        if (!doctor.rows[0]) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'الطبيب غير موجود في الموارد البشرية أو غير مفعّل', 400, { fields: ['doctorEmployeeId'] });
       }
       // Every clinic and every department keeps its own daily queue
       const spec = await queueName(client, items, specialty, branchOf(user));

@@ -588,11 +588,11 @@
       const linkedUserIds = new Set(userDocs.map((d) => d.id));
       const providers = [
         ...userDocs.map((d) => ({ key: `user:${d.id}`, fullName: d.fullName })),
-        ...hrDocs.filter((d) => !(d.userId && linkedUserIds.has(d.userId))).map((d) => ({ key: `employee:${d.employeeId || d.id}`, fullName: `${d.fullName} — HR` }))
+        ...hrDocs.filter((d) => !(d.userId && linkedUserIds.has(d.userId))).map((d) => ({ key: `employee:${d.employeeId || d.id}`, fullName: d.fullName }))
       ];
       const currentProvider = a.doctorEmployeeId ? `employee:${a.doctorEmployeeId}` : a.doctorId ? `user:${a.doctorId}` : '';
       if (currentProvider && !providers.some((d) => d.key === currentProvider)) {
-        providers.push({ key: currentProvider, fullName: `${a.doctorName || 'طبيب HR'} — غير نشط` });
+        providers.push({ key: currentProvider, fullName: `${a.doctorName || 'طبيب'} — غير نشط` });
       }
       const specialties = [...new Set([...SPECIALTIES, a.specialty])];
       HospitalEdit.open({
@@ -736,7 +736,7 @@
       const linkedUserIds = new Set(userDocs.map((d) => d.id));
       return [
         ...userDocs.map((d) => ({ key: `user:${d.id}`, fullName: d.fullName })),
-        ...hrDocs.filter((d) => !(d.userId && linkedUserIds.has(d.userId))).map((d) => ({ key: `employee:${d.employeeId || d.id}`, fullName: `${d.fullName} — HR` }))
+        ...hrDocs.filter((d) => !(d.userId && linkedUserIds.has(d.userId))).map((d) => ({ key: `employee:${d.employeeId || d.id}`, fullName: d.fullName }))
       ];
     }
 

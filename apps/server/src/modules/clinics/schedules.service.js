@@ -68,7 +68,7 @@ async function createSchedule(data, user) {
   requireDb();
   const { doctorId = null, doctorEmployeeId = null, specialty, clinicName = null, room = null, weekday, startTime, endTime, slotMinutes = 15 } = data;
   if (Boolean(doctorId) === Boolean(doctorEmployeeId)) {
-    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'اختر طبيبًا واحدًا من المستخدمين أو HR', 400);
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'اختر طبيبًا واحدًا من المستخدمين أو الموارد البشرية', 400);
   }
   try {
     return await withTransaction(async (client) => {
@@ -86,9 +86,9 @@ async function createSchedule(data, user) {
             WHERE e.id = $1 AND e.branch_id = $2 AND e.is_active = true AND e.is_doctor = true`,
           [doctorEmployeeId, branchOf(user)]);
         doc = found.rows[0];
-        if (!doc) throw new AppError(ErrorCodes.NOT_FOUND, 'طبيب HR غير موجود أو غير مفعل', 404);
+        if (!doc) throw new AppError(ErrorCodes.NOT_FOUND, 'الطبيب غير موجود في الموارد البشرية أو غير مفعل', 404);
         if (!(doc.specialties || []).includes(specialty)) {
-          throw new AppError(ErrorCodes.VALIDATION_ERROR, 'التخصص غير مسجل في ملف طبيب HR', 400, { fields: ['specialty'] });
+          throw new AppError(ErrorCodes.VALIDATION_ERROR, 'التخصص غير مسجل في ملف الطبيب بالموارد البشرية', 400, { fields: ['specialty'] });
         }
       } else doc = await assertDoctor(client, doctorId);
       const { rows } = await client.query(
@@ -274,7 +274,7 @@ async function loadAbsence(client, absenceId, user) {
 
 async function applyCover(client, absence, coveringDoctorId, user) {
   if (absence.doctor_employee_id) {
-    throw new AppError(ErrorCodes.CONFLICT, 'التغطية الآلية لمواعيد طبيب HR غير متاحة؛ تواصل مع المرضى أو أعد جدولة مواعيدهم يدويًا', 409);
+    throw new AppError(ErrorCodes.CONFLICT, 'التغطية الآلية لمواعيد هذا الطبيب غير متاحة؛ تواصل مع المرضى أو أعد جدولة مواعيدهم يدويًا', 409);
   }
   if (coveringDoctorId === absence.doctor_id) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'البديل لازم يكون دكتور غير الغائب', 400, { fields: ['coveringDoctorId'] });
@@ -322,7 +322,7 @@ async function recordAbsence({ scheduleId, date, reason = null, coveringDoctorId
     if (s.in_past) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'لا يمكن تسجيل غياب في يوم سابق', 400, { fields: ['date'] });
     if (!s.weekday_ok) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'التاريخ لا يوافق يوم العيادة في الجدول', 400, { fields: ['date'] });
     if (s.doctor_employee_id && coveringDoctorId) {
-      throw new AppError(ErrorCodes.CONFLICT, 'التغطية الآلية لمواعيد طبيب HR غير متاحة؛ سجّل الغياب بدون بديل ثم عالج المواعيد يدويًا', 409);
+      throw new AppError(ErrorCodes.CONFLICT, 'التغطية الآلية لمواعيد هذا الطبيب غير متاحة؛ سجّل الغياب بدون بديل ثم عالج المواعيد يدويًا', 409);
     }
     let created;
     try {

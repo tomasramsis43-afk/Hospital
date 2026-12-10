@@ -86,7 +86,7 @@ export async function loadProviders() {
   const linked = new Set(userDocs.map((d) => d.id));
   return [
     ...userDocs.map((d) => ({ key: `user:${d.id}`, fullName: d.fullName })),
-    ...hrDocs.filter((d) => !(d.userId && linked.has(d.userId))).map((d) => ({ key: `employee:${d.employeeId || d.id}`, fullName: `${d.fullName} — HR` }))
+    ...hrDocs.filter((d) => !(d.userId && linked.has(d.userId))).map((d) => ({ key: `employee:${d.employeeId || d.id}`, fullName: d.fullName }))
   ];
 }
 
