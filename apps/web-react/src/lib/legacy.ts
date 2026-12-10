@@ -1,6 +1,6 @@
 /**
  * The React screens run inside the same page shell as the legacy screens: i18n.js, api.js,
- * offline.js, live.js and print.js are loaded as plain scripts
+ * offline.js and live.js are loaded as plain scripts
  * (see screens/<name>/index.html). This module gives them types, so a React screen and a legacy
  * screen share one session, one API client (with the offline bar), one translation pass and one
  * sidebar, and behave the same.
@@ -9,6 +9,9 @@
 export type ApiOptions = { method?: string; idempotencyKey?: string; ifMatch?: string | number; headers?: Record<string, string> };
 import { toast, type ToastOptions } from '../components/Toaster';
 import * as dialogs from '../components/dialogs';
+// Print and export (src/print) also put HospitalPrint and HospitalExport on window for the plain scripts.
+import { HospitalPrint } from '../print/print';
+import '../print/export';
 export type { ToastOptions };
 /** sound.js: short interface tones; settings are per device. */
 export type SoundKind = 'success' | 'error' | 'warning' | 'info' | 'alert' | 'confirm' | 'click';
@@ -16,7 +19,7 @@ export type ApiError = Error & { status?: number; details?: { fields?: string[];
 
 export type SessionUser = { id: number; username: string; fullName?: string; roles: string[]; permissions?: string[]; branchId?: number; [k: string]: unknown };
 
-/** A report for export.js: Excel (HospitalExport.excel) or the print-to-PDF window (HospitalExport.pdf). */
+/** A report for src/print/export.ts: Excel (HospitalExport.excel) or the print-to-PDF window (HospitalExport.pdf). */
 export type ExportColumn = { label: string; type?: 'text' | 'number' | 'money'; total?: boolean };
 export type ExportSpec = {
   title: string; subtitle?: string; filename?: string;
@@ -30,7 +33,7 @@ export type ExportSpec = {
 /** Reads a rendered report (headings and tables) for export. */
 export function exportFromContainer(el: Element | null): Pick<ExportSpec, 'columns' | 'rows'> {
   const x = window.HospitalExport;
-  if (!x) throw new Error('export.js not loaded');
+  if (!x) throw new Error('export module not loaded');
   if (!el || !el.querySelector('table')) throw new Error(lang() === 'en' ? 'Show the report first' : 'اعرض التقرير أولاً');
   return x.fromContainer(el);
 }
@@ -116,10 +119,10 @@ export const editPatient = dialogs.editPatient;
 export const patch = (path: string, payload: unknown) => api(path, payload, { method: 'PATCH' });
 export const ask = dialogs.ask;
 
-/** Print helpers from print.js (HospitalPrint.printWaitingReceipt, printInvoice, ...). */
+/** Print helpers from src/print/print.ts (HospitalPrint.printWaitingReceipt, printInvoice, ...). */
 export function print(name: string, ...args: unknown[]): unknown {
-  const fn = window.HospitalPrint?.[name];
-  if (!fn) throw new Error(`print.js has no ${name}`);
+  const fn = (HospitalPrint as unknown as Record<string, ((...a: unknown[]) => unknown) | undefined>)[name];
+  if (!fn) throw new Error(`HospitalPrint has no ${name}`);
   return fn(...args);
 }
 

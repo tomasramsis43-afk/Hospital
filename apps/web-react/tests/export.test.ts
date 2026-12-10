@@ -1,20 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { runInNewContext } from 'node:vm';
 import ExcelJS from 'exceljs';
+import { HospitalExport } from '../src/print/export';
 
 type Spec = { title: string; subtitle?: string; meta?: Array<[string, unknown]>; columns: Array<string | { label: string; type?: string; total?: boolean }>; rows: unknown[][]; foot?: unknown[][] };
 type Api = { buildXlsx(spec: Spec): Uint8Array; parseNumber(v: unknown): { value: number; money: boolean } | null };
 
-// export.js is a plain browser script: run it in a sandbox and take what it puts on window.
-const source = readFileSync(fileURLToPath(new URL('../../web/assets/js/export.js', import.meta.url)), 'utf8');
+// export.ts reads the language from window.i18n (globalThis here) each time it is called.
 function load(lang: 'ar' | 'en' = 'ar'): Api {
-  const sandbox: Record<string, unknown> = { TextEncoder, Uint8Array, Uint32Array, DataView, ArrayBuffer, Date, Math, Number, String, JSON };
-  sandbox.window = sandbox;
-  sandbox.i18n = { lang, tx: (s: string) => ({ 'الإيرادات': 'Revenue', 'المبلغ': 'Amount', 'الإجمالي': 'Total' } as Record<string, string>)[s] ?? s };
-  runInNewContext(source, sandbox);
-  return sandbox.HospitalExport as Api;
+  (globalThis as Record<string, unknown>).i18n = { lang, tx: (s: string) => ({ 'الإيرادات': 'Revenue', 'المبلغ': 'Amount', 'الإجمالي': 'Total' } as Record<string, string>)[s] ?? s };
+  return HospitalExport as unknown as Api;
 }
 
 async function read(bytes: Uint8Array) {

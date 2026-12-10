@@ -41,7 +41,7 @@ export function exportSpec<T>(props: Props<T>): ExportSpec {
 export function runExport(kind: 'pdf' | 'excel', spec: ExportSpec) {
   const x = window.HospitalExport;
   try {
-    if (!x) throw new Error('export.js not loaded');
+    if (!x) throw new Error('export module not loaded');
     x[kind](spec);
   } catch (e) {
     toast.error(`${LABEL[lang()].failed}: ${(e as Error).message}`);
