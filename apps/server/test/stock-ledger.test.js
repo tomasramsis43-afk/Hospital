@@ -294,3 +294,23 @@ test('the books still agree with the stock after every movement in this file', a
   const gap = (await gl('1400')) - (await lotsValue());
   assert.equal(Math.round(gap * 100), Math.round(start.gap * 100), 'inventory account and lots at cost drifted apart');
 });
+
+test('a supplier is activated through its status and can then take a purchase order', async (t) => {
+  if (isDatabaseMock()) { t.skip('requires a real PostgreSQL database'); return; }
+  // The status update compared a varchar column with a text parameter and failed for every status, so no
+  // supplier created through the service could become active or receive an order.
+  const drug = await mkDrug(0);
+  const s = await suppliers.createSupplier({ code: uniq('SUPA'), tradeName: uniq('مورد نشط ') }, U.buyer);
+  await rejects(() => suppliers.createOrder({ supplierId: s.id, items: [{ itemId: drug.id, quantity: 1, unitCost: 5 }] }, U.buyer), 404);
+  await rejects(() => suppliers.changeStatus(s.id, 'suspended', '', U.finance), 400);
+  const active = await suppliers.changeStatus(s.id, 'active', null, U.finance);
+  assert.equal(active.status, 'active');
+  assert.ok(active.approvedAt);
+  const o = await suppliers.createOrder({ supplierId: s.id, items: [{ itemId: drug.id, quantity: 2, unitCost: 5, vatRate: 14 }] }, U.buyer);
+  assert.equal(o.status, 'pending_approval');
+  assert.equal(o.total, 11.4);
+  const suspended = await suppliers.changeStatus(s.id, 'suspended', 'تأخر التوريد', U.finance);
+  assert.equal(suspended.status, 'suspended');
+  const { rows: [row] } = await pool.query('SELECT suspension_reason FROM suppliers WHERE id = $1', [s.id]);
+  assert.equal(row.suspension_reason, 'تأخر التوريد');
+});
