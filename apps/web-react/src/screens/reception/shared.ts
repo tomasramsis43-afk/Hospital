@@ -5,7 +5,12 @@ export type Service = {
   id: number; nameAr: string; code?: string; category?: string; specialty?: string | null; specialtyCode?: string; visitKind?: string;
   priceMode?: 'fixed' | 'open' | 'variable'; price: number | string; minPrice?: number; maxPrice?: number; vatRate?: number | string; isActive?: boolean;
 };
-export type Contract = { id: number; companyName?: string; coveragePercent?: number | string; hospitalSharePercent?: number | string; maxCoverageAmount?: number | string | null };
+export type CategoryRate = { category: string; coveragePercent: number; hospitalSharePercent: number };
+export type Contract = {
+  id: number; companyName?: string; coveragePercent?: number | string; hospitalSharePercent?: number | string; maxCoverageAmount?: number | string | null;
+  /** Departments with their own company % / hospital %; any other department uses the contract's own rates. */
+  categoryRates?: CategoryRate[];
+};
 export type DraftLine = {
   key: string; serviceId: number; nameAr: string; quantity: number; price: number; specialty: string | null;
   open?: boolean; variable?: boolean; doctorWaived?: boolean; minPrice?: number; maxPrice?: number;
@@ -68,14 +73,43 @@ export function describeNationalId(id: string) {
   return `${Number(id[12]) % 2 ? 'ذكر' : 'أنثى'} · ${age} سنة · مواليد ${date}`;
 }
 
-/** Mirrors calculateCoverage() on the server: company % (capped by max), hospital %, patient pays the rest. */
-export function splitShares(contract: Contract | null, total: number) {
-  if (!contract) return null;
-  let company = total * Number(contract.coveragePercent || 0) / 100;
-  if (contract.maxCoverageAmount != null) company = Math.min(company, Number(contract.maxCoverageAmount));
-  const hospital = total * Number(contract.hospitalSharePercent || 0) / 100;
-  return { company, hospital, patient: Math.max(0, total - company - hospital) };
+/** The company % and hospital % the contract gives one department (its own rate, else the contract's). */
+export function contractRate(contract: Contract, category?: string | null) {
+  const own = (contract.categoryRates || []).find((r) => r.category === (category || 'other'));
+  return own
+    ? { company: Number(own.coveragePercent), hospital: Number(own.hospitalSharePercent || 0) }
+    : { company: Number(contract.coveragePercent || 0), hospital: Number(contract.hospitalSharePercent || 0) };
 }
+
+/**
+ * Mirrors splitCoverage() on the server: each line takes its department's company % and hospital %,
+ * the company total is capped by the contract's maximum, and the patient pays the rest.
+ * lines: each line's value after discount and with VAT, and its service category.
+ */
+export function splitShares(contract: Contract | null, lines: Array<{ amount: number; category?: string | null }>) {
+  if (!contract) return null;
+  const total = lines.reduce((a, l) => a + l.amount, 0);
+  let company = 0;
+  let hospital = 0;
+  const pcts = new Set<string>();
+  for (const l of lines) {
+    const r = contractRate(contract, l.category);
+    company += l.amount * r.company / 100;
+    hospital += l.amount * r.hospital / 100;
+    pcts.add(`${r.company}/${r.hospital}`);
+  }
+  if (contract.maxCoverageAmount != null && contract.maxCoverageAmount !== '') company = Math.min(company, Number(contract.maxCoverageAmount));
+  hospital = Math.min(hospital, total - company);
+  // One rate for the whole bill when every line has the same; otherwise the labels say "by department".
+  const one = pcts.size === 1 ? contractRate(contract, lines[0]?.category) : null;
+  return { company, hospital, patient: Math.max(0, total - company - hospital), companyPct: one ? one.company : null, hospitalPct: one ? one.hospital : null };
+}
+
+/** "حصة جهة التعاقد (25%)", or "(حسب القسم)" when the lines of one bill fall under different rates. */
+export const shareLabel = (title: string, pct: number | null) => `${title} (${pct == null ? 'حسب القسم' : pct + '%'})`;
+
+/** A contract's rate for display: the general one, marked when some departments have their own. */
+export const contractPctText = (c: Contract) => `${Number(c.coveragePercent || 0)}%${c.categoryRates?.length ? ' + نسب أقسام' : ''}`;
 
 type UserDoc = { id: number; fullName: string; specialties?: string[] };
 type HrDoc = { id: number; employeeId?: number; userId?: number | null; fullName: string; specialties?: string[] };

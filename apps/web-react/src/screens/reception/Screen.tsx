@@ -7,7 +7,7 @@ import { ErCases, ErForm } from './Er';
 import { PatientBox, dueTag, type Tag } from './PatientBox';
 import { Side, type Pane } from './Side';
 import {
-  OTHER_TITLES, UNPAID, daysAgo, money, todayLocal,
+  OTHER_TITLES, UNPAID, contractPctText, daysAgo, money, todayLocal,
   type Appointment, type Contract, type DraftLine, type Invoice, type OpenVisit, type Patient, type Service, type Tab
 } from './shared';
 
@@ -105,7 +105,7 @@ export function Screen() {
     if (Array.isArray(p.allergies) && p.allergies.length) tags.push({ cls: 'er', text: 'حساسية:', value: p.allergies.join('، ') });
     if ((visits.data || []).some((v) => v.patientId === p.id)) tags.push({ cls: 'ok', text: 'زيارة مفتوحة اليوم' });
     if ((appts.data || []).some((a) => a.patientId === p.id && a.status === 'booked')) tags.push({ cls: 'wr', text: 'عنده موعد محجوز اليوم' });
-    if (ps.contract) tags.push({ cls: 'ok', text: `تأمين ${ps.contract.companyName || ''} · ${Number(ps.contract.coveragePercent || 0)}%` });
+    if (ps.contract) tags.push({ cls: 'ok', text: `تأمين ${ps.contract.companyName || ''} · ${contractPctText(ps.contract)}` });
     const due = dueTag(ps.due);
     if (due) tags.push(due);
   }

@@ -227,7 +227,7 @@ async function applyCostAndWaiver(client, { invoiceId, items, resolved }, user) 
 async function writeItemsAndTotals(client, { invoiceId, branchId, items, discountPercent, contract = null, priceApproval = null }, user) {
   const serviceIds = [...new Set(items.map((item) => item.serviceId))];
   const catalog = await client.query(
-    `SELECT id, name_ar, price, vat_rate, price_mode, min_price, max_price FROM services WHERE id = ANY($1::int[])
+    `SELECT id, name_ar, category, price, vat_rate, price_mode, min_price, max_price FROM services WHERE id = ANY($1::int[])
      AND branch_id = $2 AND is_active = true FOR SHARE`, [serviceIds, branchId]);
   const byId = new Map(catalog.rows.map((service) => [service.id, service]));
   if (byId.size !== serviceIds.length || items.some((item) => !byId.has(item.serviceId))) {
@@ -309,10 +309,24 @@ async function writeItemsAndTotals(client, { invoiceId, branchId, items, discoun
   if (!(Number(upd.rows[0].total) > 0)) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'إجمالي الفاتورة يجب أن يكون أكبر من صفر', 400, { fields: ['items'] });
   }
-  // Apply insurance coverage on the net total (after staff discount)
+  // Apply insurance coverage on the net total (after staff discount). Each line takes its department's rates
+  // (contract_category_rates, else the contract's own); the coverage cap applies to the whole invoice.
   let invRow = upd.rows[0];
   if (contract) {
-    const cov = contracts.calculateCoverage(contract, invRow.total);
+    const { rows: lines } = await client.query(
+      'SELECT id, service_id, amount, quantity, vat_rate FROM invoice_items WHERE invoice_id = $1 ORDER BY id', [invoiceId]);
+    const keep = (100 - Number(discountPercent || 0)) / 100;
+    const cov = contracts.splitCoverage(contract, lines.map((l) => ({
+      category: byId.get(l.service_id)?.category,
+      base: Number(l.amount) * Number(l.quantity) * keep * (1 + Number(l.vat_rate || 0) / 100)
+    })), invRow.total);
+    await client.query(
+      `UPDATE invoice_items it SET coverage_percent = t.cp, hospital_share_percent = t.hp,
+          company_share = t.cs::numeric, hospital_share = t.hs::numeric, patient_share = t.ps::numeric
+         FROM unnest($1::bigint[], $2::int[], $3::int[], $4::text[], $5::text[], $6::text[]) AS t(id, cp, hp, cs, hs, ps)
+        WHERE it.id = t.id`,
+      [lines.map((l) => l.id), cov.lines.map((l) => l.coveragePercent), cov.lines.map((l) => l.hospitalSharePercent),
+       cov.lines.map((l) => l.companyShare), cov.lines.map((l) => l.hospitalShare), cov.lines.map((l) => l.patientShare)]);
     const covUpd = await client.query(
       `UPDATE invoices SET company_share = $2, hospital_share = $3, patient_share = $4,
           coverage_percent = $5, hospital_share_percent = $6
@@ -461,6 +475,7 @@ async function getInvoice(id, user) {
     if (!inv || inv.branch_id !== branchOf(user)) throw new AppError(ErrorCodes.NOT_FOUND, 'الفاتورة غير موجودة', 404);
     const [items, payments, visit] = await Promise.all([
       client.query(`SELECT id, doctor_employee_id, doctor_waived, waived_amount, service_id, description, amount, quantity, vat_rate, amount * quantity AS line_total,
+        coverage_percent, hospital_share_percent, company_share, hospital_share, patient_share,
         price_source, price_doctor_user_id, price_doctor_employee_id, price_doctor_name, price_note
         FROM invoice_items WHERE invoice_id = $1 ORDER BY id`, [id]),
       client.query('SELECT * FROM payments WHERE invoice_id = $1 ORDER BY id', [id]),
@@ -482,6 +497,10 @@ async function getInvoice(id, user) {
       items: items.rows.map((i) => ({ serviceId: i.service_id, description: i.description, amount: i.amount, quantity: i.quantity, vatRate: i.vat_rate, lineTotal: i.line_total,
         priceSource: i.price_source, itemId: i.id, doctorEmployeeId: i.doctor_employee_id,
         doctorWaived: i.doctor_waived, waivedAmount: i.waived_amount,
+        ...(i.company_share != null ? {
+          coveragePercent: i.coverage_percent, hospitalSharePercent: i.hospital_share_percent,
+          companyShare: i.company_share, hospitalShare: i.hospital_share, patientShare: i.patient_share
+        } : {}),
         ...(i.price_source === 'doctor' ? {
           priceDoctorName: i.price_doctor_name, priceNote: i.price_note,
           priceDoctorKey: i.price_doctor_employee_id ? `employee:${i.price_doctor_employee_id}` : `user:${i.price_doctor_user_id}`

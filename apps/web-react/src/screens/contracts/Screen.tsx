@@ -1,10 +1,11 @@
 import { useState, type FormEvent } from 'react';
 import { api, editRecord, patch, toast } from '../../lib/legacy';
 import { useAction, useLoad } from '../../lib/hooks';
-import { date, money } from '../../lib/format';
+import { date, money, SERVICE_CATEGORIES } from '../../lib/format';
 import { PatientPicker, type PatientHit } from '../../components/PatientPicker';
 
-type Contract = { id: number; companyName: string; contractNumber: string; startDate: string; endDate: string; coveragePercent?: number; hospitalSharePercent?: number; patientSharePercent?: number; maxCoverageAmount?: string; requiresApprovalAbove?: string; active: boolean };
+type CategoryRate = { category: string; coveragePercent: number; hospitalSharePercent: number };
+type Contract = { id: number; companyName: string; contractNumber: string; startDate: string; endDate: string; coveragePercent?: number; hospitalSharePercent?: number; patientSharePercent?: number; maxCoverageAmount?: string; requiresApprovalAbove?: string; active: boolean; categoryRates?: CategoryRate[] };
 type Claim = { id: number; companyName: string; year: number; month: number; totalInvoices: number; totalCompanyShare: string; status: string };
 type Service = { id: number; name: string; price?: string };
 
@@ -19,6 +20,86 @@ function ContractSelect({ id, name, list }: { id: string; name: string; list: Co
         <option value="" disabled>اختر العقد</option>
         {list.map((c) => <option key={c.id} value={c.id}>{`${c.companyName} — ${c.contractNumber}`}</option>)}
       </select></div>
+  );
+}
+
+type RateRow = { company: string; hospital: string };
+type RunFn = (fn: () => Promise<void>) => Promise<unknown>;
+
+const savedRows = (c: Contract): Record<string, RateRow> =>
+  Object.fromEntries((c.categoryRates || []).map((r) => [r.category, { company: String(r.coveragePercent), hospital: String(r.hospitalSharePercent) }]));
+
+/** The editable table for one contract; it is remounted (key) when the contract or its saved rates change. */
+function RatesTable({ contract, busy, run, reload }: { contract: Contract; busy: boolean; run: RunFn; reload(): Promise<unknown> }) {
+  const [rows, setRows] = useState<Record<string, RateRow>>(() => savedRows(contract));
+  const set = (cat: string, k: keyof RateRow, value: string) =>
+    setRows((r) => ({ ...r, [cat]: { ...(r[cat] || { company: '', hospital: '' }), [k]: value.replace(/[^0-9]/g, '').slice(0, 3) } }));
+  const generalCompany = Number(contract.coveragePercent || 0);
+  const generalHospital = Number(contract.hospitalSharePercent || 0);
+
+  const save = () => run(async () => {
+    const rates: CategoryRate[] = [];
+    for (const [cat, label] of SERVICE_CATEGORIES) {
+      const r = rows[cat];
+      if (!r || (r.company === '' && r.hospital === '')) continue;
+      const company = r.company === '' ? generalCompany : Number(r.company);
+      const hospital = r.hospital === '' ? generalHospital : Number(r.hospital);
+      if (company > 100 || hospital > 100 || company + hospital > 100) throw new Error(`${label}: الشركة + المستشفى يجب ألا تزيد عن 100%`);
+      rates.push({ category: cat, coveragePercent: company, hospitalSharePercent: hospital });
+    }
+    await api('/contracts/' + contract.id + '/category-rates', { rates }, { method: 'PUT' });
+    toast.success(rates.length ? `تم حفظ نسب ${rates.length} قسم` : 'كل الأقسام على النسبة العامة للعقد');
+    await reload();
+  });
+
+  return (
+    <>
+      <p className="hint">{`القسم المتروك فارغاً يأخذ النسبة العامة للعقد: الشركة ${generalCompany}% · المستشفى ${generalHospital}%`}</p>
+      <div className="table-wrap"><table className="plain-table rates-table" data-no-search data-no-export>
+        <thead><tr><th>القسم</th><th>تحمل الشركة %</th><th>تحمل المستشفى %</th><th>تحمل المريض %</th></tr></thead>
+        <tbody>{SERVICE_CATEGORIES.map(([cat, label]) => {
+          const r = rows[cat] || { company: '', hospital: '' };
+          const own = r.company !== '' || r.hospital !== '';
+          const c = r.company === '' ? generalCompany : Number(r.company);
+          const h = r.hospital === '' ? generalHospital : Number(r.hospital);
+          const patient = 100 - c - h;
+          return (
+            <tr key={cat}>
+              <td>{label}</td>
+              <td><input className="rate-input num" inputMode="numeric" aria-label={`${label}: تحمل الشركة %`} placeholder={String(generalCompany)} value={r.company} onChange={(e) => set(cat, 'company', e.target.value)} /></td>
+              <td><input className="rate-input num" inputMode="numeric" aria-label={`${label}: تحمل المستشفى %`} placeholder={String(generalHospital)} value={r.hospital} onChange={(e) => set(cat, 'hospital', e.target.value)} /></td>
+              <td className={`num${patient < 0 ? ' text-danger' : own ? '' : ' muted'}`}>{patient < 0 ? 'أكثر من 100%' : `${patient}%`}</td>
+            </tr>
+          );
+        })}</tbody>
+      </table></div>
+      <div className="actions">
+        <button className="btn btn-primary" type="button" disabled={busy} onClick={() => void save()}>حفظ نسب الأقسام</button>
+        <button className="btn" type="button" disabled={busy} onClick={() => setRows({})}>الكل على النسبة العامة</button>
+      </div>
+    </>
+  );
+}
+
+/**
+ * Company % and hospital % per department for one contract. A department left empty uses the contract's
+ * own rates (shown as the placeholder), so only the departments that differ need filling in.
+ */
+function DepartmentRates({ contracts, busy, run, reload }: { contracts: Contract[]; busy: boolean; run: RunFn; reload(): Promise<unknown> }) {
+  const [id, setId] = useState('');
+  const contract = contracts.find((c) => String(c.id) === id) || null;
+  return (
+    <section className="panel">
+      <div className="panel-title"><span>نسب الأقسام</span></div>
+      <div className="field"><label htmlFor="r-contract">العقد</label>
+        <select id="r-contract" value={id} onChange={(e) => setId(e.target.value)}>
+          <option value="">اختر العقد</option>
+          {contracts.map((c) => <option key={c.id} value={c.id}>{`${c.companyName} — ${c.contractNumber}`}</option>)}
+        </select></div>
+      {contract
+        ? <RatesTable key={`${contract.id}:${JSON.stringify(contract.categoryRates || [])}:${contract.coveragePercent}:${contract.hospitalSharePercent}`} contract={contract} busy={busy} run={run} reload={reload} />
+        : <p className="hint">اختر العقد لتحديد نسبة خاصة لكل قسم، مثلاً الكشوفات 25% والمعمل 30% والأشعة 40%.</p>}
+    </section>
   );
 }
 
@@ -121,6 +202,8 @@ export function Screen() {
             </form>
           </section>
 
+          <DepartmentRates contracts={contracts} busy={busy} run={run} reload={reload} />
+
           <section className="panel">
             <div className="panel-title"><span>سعر خدمة للعقد</span></div>
             <form onSubmit={submit(async (f) => { await api('/contracts/' + v(f, 'contractId') + '/prices', { serviceId: Number(v(f, 'serviceId')), price: v(f, 'price') }); return 'تم حفظ سعر الخدمة'; })}>
@@ -162,7 +245,8 @@ export function Screen() {
                 <tr key={c.id}>
                   <td>{c.companyName}</td><td className="num">{c.contractNumber}</td>
                   <td className="num">{`${date(c.startDate)} → ${date(c.endDate)}`}</td>
-                  <td className="num">{`${c.coveragePercent || 0}% / ${c.hospitalSharePercent || 0}% / ${c.patientSharePercent ?? '—'}%`}</td>
+                  <td className="num">{`${c.coveragePercent || 0}% / ${c.hospitalSharePercent || 0}% / ${c.patientSharePercent ?? '—'}%`}
+                    {c.categoryRates?.length ? <><br /><small className="muted">{`+ نسب خاصة لـ ${c.categoryRates.length} قسم`}</small></> : null}</td>
                   <td><span className={`badge${c.active ? ' active' : ''}`}>{c.active ? 'نشط' : 'موقوف'}</span></td>
                   <td><button className="btn btn-sm" type="button" onClick={() => void edit(c)}>تعديل</button></td>
                 </tr>

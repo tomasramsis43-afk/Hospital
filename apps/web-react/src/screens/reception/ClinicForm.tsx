@@ -2,7 +2,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 're
 import { useAction, useLoad } from '../../lib/hooks';
 import { api, ask, newKey, toast, user } from '../../lib/legacy';
 import {
-  cairoNow, clinicDoctor, clock, dayTitle, loadVisitDoctors, localDay, money, providerBody, splitShares, todayLocal,
+  cairoNow, clinicDoctor, clock, dayTitle, loadVisitDoctors, localDay, money, providerBody, shareLabel, splitShares, todayLocal,
   type Clinic, type ClinicDay, type ClinicDoc, type Contract, type Doctor, type OpenVisit, type Patient, type Service, type Slot
 } from './shared';
 
@@ -224,10 +224,10 @@ export const ClinicForm = forwardRef<ClinicHandle, Props>(function ClinicForm({ 
     if (mode === 'book') summary.push(['الموعد', slot ? `${date} · ${clock(slot.startsAt)}` : 'لم يُحدد بعد']);
     if (service) {
       const price = unitPrice(service) * (1 + Number(service.vatRate || 0) / 100);
-      const sh = splitShares(contract, price);
+      const sh = splitShares(contract, [{ amount: price, category: service.category }]);
       if (sh && contract) {
-        summary.push([`حصة جهة التعاقد (${Number(contract.coveragePercent || 0)}%)`, '−' + money(sh.company)]);
-        if (sh.hospital) summary.push([`حصة المستشفى (${Number(contract.hospitalSharePercent || 0)}%)`, '−' + money(sh.hospital)]);
+        summary.push([shareLabel('حصة جهة التعاقد', sh.companyPct), '−' + money(sh.company)]);
+        if (sh.hospital) summary.push([shareLabel('حصة المستشفى', sh.hospitalPct), '−' + money(sh.hospital)]);
       }
       if (waived && mode === 'now') summary.push(['تنازل الطبيب', 'يُخصم نصيبه عند الإرسال']);
       summary.push([waived && mode === 'now' ? 'المستحق قبل خصم نصيب الطبيب' : 'المستحق على المريض', money(sh ? sh.patient : price), 'tot']);
