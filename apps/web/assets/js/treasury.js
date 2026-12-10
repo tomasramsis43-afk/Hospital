@@ -1,4 +1,4 @@
-/** Shared treasury pieces: cash count dialog and shift closing report. Needs api.js, edit-dialog.js, print.js. */
+/** Shared treasury pieces: cash count dialog and shift closing report. Needs api.js, print.js and the React dialogs (window.HospitalEdit). */
 (function (global) {
   const NOTES = ['200', '100', '50', '20', '10', '5', '1', '0.5', '0.25'];
   const money = (v) => Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
