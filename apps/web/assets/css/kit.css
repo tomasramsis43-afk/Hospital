@@ -103,7 +103,8 @@
 .person-meta { font-size: 13px; color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
 
 .big-search { position: relative; }
-.big-search input {
+/* Beats the global input padding (input:not([type=checkbox]):not([type=radio])) so text clears the icon. */
+.big-search input:not([type="checkbox"]):not([type="radio"]) {
   inline-size: 100%; font-size: 17px; min-block-size: 52px; padding-inline: 48px 16px; border-radius: 12px;
 }
 .big-search svg { position: absolute; inset-inline-start: 16px; inset-block-start: 50%; transform: translateY(-50%); inline-size: 20px; block-size: 20px; color: var(--color-text-muted); pointer-events: none; }
