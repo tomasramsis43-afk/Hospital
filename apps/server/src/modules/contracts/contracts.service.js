@@ -226,16 +226,25 @@ async function generateMonthlyClaim(contractId, year, month, user) {
     const { rows: c } = await client.query(
       'SELECT id FROM contracts WHERE id = $1 AND branch_id = $2', [contractId, branchOf(user)]);
     if (!c[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'العقد غير موجود', 404);
-    const { rows: agg } = await client.query(
-      `SELECT COUNT(*)::int AS cnt,
-              COALESCE(SUM(company_share),0) AS company_share,
-              COALESCE(SUM(COALESCE(patient_share, total - company_share)),0) AS patient_share
-         FROM invoices
-        WHERE contract_id = $1 AND branch_id = $2
-          AND status NOT IN ('voided')
-          AND EXTRACT(YEAR FROM created_at) = $3
-          AND EXTRACT(MONTH FROM created_at) = $4`,
+    // Only invoices the treasury approved (approved, partly or fully paid) are claimed (F-INS-04);
+    // returned or unapproved ones are not owed by the company yet. An invoice already listed in
+    // another claim is not claimed twice. Months are Cairo months (the session time zone, 0085).
+    const { rows: eligible } = await client.query(
+      `SELECT i.id, i.company_share, COALESCE(i.patient_share, i.total - i.company_share) AS patient_share
+         FROM invoices i
+        WHERE i.contract_id = $1 AND i.branch_id = $2
+          AND i.status IN ('approved', 'partial', 'paid')
+          AND EXTRACT(YEAR FROM i.created_at) = $3
+          AND EXTRACT(MONTH FROM i.created_at) = $4
+          AND NOT EXISTS (
+            SELECT 1 FROM insurance_claim_items ci JOIN insurance_claims oc ON oc.id = ci.claim_id
+             WHERE ci.invoice_id = i.id
+               AND NOT (oc.contract_id = $1 AND oc.period_year = $3 AND oc.period_month = $4 AND oc.branch_id = $2))
+        ORDER BY i.id
+        FOR UPDATE OF i`,
       [contractId, branchOf(user), y, m]);
+    const sum = (k) => eligible.reduce((t, r) => Money.add(t, Money.normalize(r[k] || 0)), '0.00');
+    const agg = [{ cnt: eligible.length, company_share: sum('company_share'), patient_share: sum('patient_share') }];
     const a = agg[0];
     const { rows } = await client.query(
       `INSERT INTO insurance_claims
@@ -251,6 +260,12 @@ async function generateMonthlyClaim(contractId, year, month, user) {
     const claim = rows[0];
     if (!claim) {
       throw new AppError(ErrorCodes.CONFLICT, 'لا يمكن إعادة إنشاء مطالبة تم إرسالها أو تسويتها؛ أعدها لمسودة بعد رفضها أولاً', 409);
+    }
+    await client.query('DELETE FROM insurance_claim_items WHERE claim_id = $1', [claim.id]);
+    for (const r of eligible) {
+      await client.query(
+        `INSERT INTO insurance_claim_items (claim_id, invoice_id, company_share, patient_share) VALUES ($1,$2,$3,$4)`,
+        [claim.id, r.id, Money.normalize(r.company_share || 0), Money.normalize(r.patient_share || 0)]);
     }
     await audit.record(client, { user, action: 'contracts.generate_claim', entity: 'insurance_claim',
       entityId: claim.id, after: { year: y, month: m, totalInvoices: a.cnt } });
@@ -313,6 +328,17 @@ async function updateClaimStatus(id, status, user, { receivedAmount, reason } = 
       throw new AppError(ErrorCodes.CONFLICT, 'انتقال حالة المطالبة غير مسموح؛ المطالبة المسددة نهائية', 409,
         { from: prev.status, to: status });
     }
+    if (status === 'submitted' || status === 'paid') {
+      // A draft can go stale: an invoice voided after the draft was generated is not owed.
+      const { rows: stale } = await client.query(
+        `SELECT i.invoice_number FROM insurance_claim_items ci JOIN invoices i ON i.id = ci.invoice_id
+          WHERE ci.claim_id = $1 AND (i.status NOT IN ('approved', 'partial', 'paid') OR i.company_share IS DISTINCT FROM ci.company_share)
+          LIMIT 5`, [id]);
+      if (stale.length) {
+        throw new AppError(ErrorCodes.CONFLICT,
+          `فواتير في المطالبة تغيّرت أو أُلغيت (${stale.map((r) => r.invoice_number).join('، ')})؛ أعد توليد المطالبة`, 409);
+      }
+    }
     const companyShare = Money.normalize(prev.total_company_share || 0);
     let received = null;
     let shortfall = '0.00';
@@ -355,13 +381,22 @@ async function updateClaimStatus(id, status, user, { receivedAmount, reason } = 
     if (status === 'paid' && Money.isPositive(companyShare)) {
       // The part already accrued as a receivable clears 1300; older (cash-basis) invoices were never
       // booked, so their part is revenue now.
-      const acc = await client.query(
-        `SELECT COALESCE(SUM(i.company_share),0) AS accrued FROM invoices i
-          WHERE i.contract_id = $1 AND i.branch_id = $2 AND i.status <> 'voided'
-            AND EXTRACT(YEAR FROM i.created_at) = $3 AND EXTRACT(MONTH FROM i.created_at) = $4
-            AND EXISTS (SELECT 1 FROM journal_entries je WHERE je.reference_type = 'invoice_issue'
-                        AND je.reference_id = i.id::text AND je.status = 'posted')`,
-        [prev.contract_id, branchOf(user), prev.period_year, prev.period_month]);
+      // Claims generated before claim lines existed (0087) have none and keep the month query.
+      const { rows: [{ n: lineCount }] } = await client.query(
+        'SELECT COUNT(*)::int AS n FROM insurance_claim_items WHERE claim_id = $1', [id]);
+      const acc = lineCount > 0
+        ? await client.query(
+          `SELECT COALESCE(SUM(ci.company_share),0) AS accrued FROM insurance_claim_items ci
+            WHERE ci.claim_id = $1
+              AND EXISTS (SELECT 1 FROM journal_entries je WHERE je.reference_type = 'invoice_issue'
+                          AND je.reference_id = ci.invoice_id::text AND je.status = 'posted')`, [id])
+        : await client.query(
+          `SELECT COALESCE(SUM(i.company_share),0) AS accrued FROM invoices i
+            WHERE i.contract_id = $1 AND i.branch_id = $2 AND i.status <> 'voided'
+              AND EXTRACT(YEAR FROM i.created_at) = $3 AND EXTRACT(MONTH FROM i.created_at) = $4
+              AND EXISTS (SELECT 1 FROM journal_entries je WHERE je.reference_type = 'invoice_issue'
+                          AND je.reference_id = i.id::text AND je.status = 'posted')`,
+          [prev.contract_id, branchOf(user), prev.period_year, prev.period_month]);
       const accruedRaw = Money.normalize(acc.rows[0].accrued || 0);
       const accrued = Money.compare(accruedRaw, companyShare) > 0 ? companyShare : accruedRaw;
       const legacy = Money.subtract(companyShare, accrued);

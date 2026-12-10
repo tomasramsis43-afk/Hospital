@@ -1,0 +1,100 @@
+/**
+ * Insurance claims list their invoices (findings F-INS-03 and F-INS-04 of the forensic audit):
+ * only treasury-approved invoices are claimed, each invoice once, and an invoice inside a
+ * submitted or paid claim can be neither voided nor re-priced.
+ * Needs a migrated database in DATABASE_URL.
+ */
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+
+process.env.JWT_SECRET = process.env.JWT_SECRET || crypto.randomBytes(32).toString('hex');
+
+const { initDb, getPool, isDatabaseMock } = require('../src/core/db/pool');
+const auth = require('../src/modules/auth/auth.service');
+const patients = require('../src/modules/patients/patients.service');
+const billing = require('../src/modules/billing/billing.service');
+const cashier = require('../src/modules/cashier/cashier.service');
+const contracts = require('../src/modules/contracts/contracts.service');
+const { freeTreasury } = require('./helpers/drawers');
+
+const sfx = crypto.randomBytes(3).toString('hex');
+let n = 0;
+const uniq = (p) => `${p}${sfx}${(n++).toString(36)}`;
+const U = {};
+let pool;
+const day = (offset) => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
+
+async function mkUser(key, roles) {
+  const username = uniq(`ic_${key}_`);
+  const u = await auth.createUser({ username, password: 'Insurance-claims-1!', fullName: `IC ${key}`, roles });
+  U[key] = { id: u.id, roles, branchId: 1, fullName: `IC ${key}`, username };
+}
+async function invoiceFor(contractId, price) {
+  const patient = await patients.registerPatient({ fullName: `مريض مطالبة ${uniq('')}`, phone: `011${String(Date.now()).slice(-8)}` }, U.reception);
+  const { rows: [s] } = await pool.query(
+    `INSERT INTO services (code, name_ar, category, price, branch_id, is_active, vat_rate)
+     VALUES ($1, 'خدمة مطالبة', 'clinic', $2, 1, true, 0) RETURNING id`, [uniq('ICS'), price]);
+  return billing.createInvoice({ patientId: patient.id || patient.patient?.id, specialty: 'تأمين', items: [{ serviceId: s.id, quantity: 1 }], contractId }, U.reception);
+}
+const thisMonth = () => { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1]; };
+const claimLines = async (claimId) => (await pool.query(
+  'SELECT invoice_id FROM insurance_claim_items WHERE claim_id = $1 ORDER BY invoice_id', [claimId])).rows.map((r) => r.invoice_id);
+
+test.before(async () => {
+  await initDb({});
+  pool = getPool();
+  if (isDatabaseMock()) return;
+  await mkUser('reception', ['reception']);
+  await mkUser('cashier', ['cashier']);
+  await mkUser('supervisor', ['cashier_supervisor']);
+  await mkUser('admin', ['super_admin']);
+  await freeTreasury();
+  await cashier.openShift('0', U.cashier, { varianceReason: 'اختبار' });
+});
+test.after(async () => { if (pool) await pool.end().catch(() => {}); });
+
+test('a claim lists only approved invoices, each once (F-INS-04)', async (t) => {
+  if (isDatabaseMock()) { t.skip('requires a real PostgreSQL database'); return; }
+  const c = await contracts.createContract({ companyName: uniq('شركة '), contractNumber: uniq('IC'), startDate: day(-30), endDate: day(300),
+    coveragePercent: 100, hospitalSharePercent: 0, requiresApprovalAbove: 0 }, U.admin);
+  const approved = await billing.approve((await invoiceFor(c.id, 300)).id, U.cashier);
+  const returned = await invoiceFor(c.id, 500);
+  await billing.returnInvoice(returned.id, 'بيانات ناقصة', U.cashier);
+  const pending = await invoiceFor(c.id, 700);
+
+  const claim = await contracts.generateMonthlyClaim(c.id, ...thisMonth(), U.admin);
+  assert.equal(claim.totalInvoices, 1);
+  assert.equal(claim.totalCompanyShare, 300);
+  assert.deepEqual(await claimLines(claim.id), [approved.id]);
+  assert.ok(![returned.id, pending.id].some((id) => id === approved.id));
+
+  // Regenerating the draft rebuilds its lines without duplicating them.
+  await billing.approve(pending.id, U.cashier);
+  const again = await contracts.generateMonthlyClaim(c.id, ...thisMonth(), U.admin);
+  assert.equal(again.id, claim.id);
+  assert.equal(again.totalCompanyShare, 1000);
+  assert.deepEqual(await claimLines(claim.id), [approved.id, pending.id].sort((a, b) => a - b));
+});
+
+test('an invoice in a submitted or paid claim cannot be voided; a stale draft cannot be submitted (F-INS-03)', async (t) => {
+  if (isDatabaseMock()) { t.skip('requires a real PostgreSQL database'); return; }
+  const c = await contracts.createContract({ companyName: uniq('شركة '), contractNumber: uniq('IC'), startDate: day(-30), endDate: day(300),
+    coveragePercent: 100, hospitalSharePercent: 0, requiresApprovalAbove: 0 }, U.admin);
+  const a = await billing.approve((await invoiceFor(c.id, 400)).id, U.cashier);
+  const b = await billing.approve((await invoiceFor(c.id, 250)).id, U.cashier);
+  const claim = await contracts.generateMonthlyClaim(c.id, ...thisMonth(), U.admin);
+
+  // Still a draft: voiding is allowed, but the draft must be regenerated before it is sent.
+  await billing.voidInvoice(b.id, 'خطأ', U.supervisor);
+  await assert.rejects(contracts.updateClaimStatus(claim.id, 'submitted', U.admin), (e) => e.statusCode === 409 && /أعد توليد/.test(e.message));
+  const fresh = await contracts.generateMonthlyClaim(c.id, ...thisMonth(), U.admin);
+  assert.equal(fresh.totalCompanyShare, 400);
+  await contracts.updateClaimStatus(claim.id, 'submitted', U.admin);
+
+  await assert.rejects(billing.voidInvoice(a.id, 'بعد الإرسال', U.supervisor), (e) => e.code === 'HL001' && /مطالبة تأمين/.test(e.message));
+  await contracts.updateClaimStatus(claim.id, 'paid', U.admin, { receivedAmount: '400' });
+  await assert.rejects(billing.voidInvoice(a.id, 'بعد التحصيل', U.supervisor), (e) => e.code === 'HL001');
+  const { rows: [inv] } = await pool.query('SELECT status FROM invoices WHERE id = $1', [a.id]);
+  assert.notEqual(inv.status, 'voided');
+});
