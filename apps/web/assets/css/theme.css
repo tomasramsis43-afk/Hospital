@@ -145,6 +145,10 @@ select, textarea, .field select, .field textarea {
   transition: border-color var(--transition-fast), box-shadow var(--transition-fast), background-color var(--transition-fast);
 }
 textarea { min-block-size: 76px; }
+/* The big search field keeps its size and clears the magnifier: same selector chain as the rule above, plus the field. */
+.big-search input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not(.cmdk-input) {
+  font-size: 17px; min-block-size: 52px; padding-inline: 48px 16px; border-radius: 12px;
+}
 .field input:not([type="checkbox"]):not([type="radio"]), .field select, .field textarea { inline-size: 100%; }
 input:not([type="checkbox"]):not([type="radio"]):not(.cmdk-input):hover, select:hover, textarea:hover, .field select:hover, .field textarea:hover { background: var(--glass-control); border-color: var(--color-text-muted); }
 input:not([type="checkbox"]):not([type="radio"]):not(.cmdk-input):focus, select:focus, textarea:focus,
