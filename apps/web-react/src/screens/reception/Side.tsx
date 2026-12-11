@@ -201,6 +201,8 @@ function Appts({ list, date, setDate, reload, specialties }: { list: Appointment
   );
 }
 
+type RefundItem = { itemId: number; description: string; lineTotal: string; refundedAt?: string | null };
+
 function Invoices({ list, reload, onEdit }: { list: Invoice[] | undefined; reload(): Promise<void>; onEdit(inv: Invoice): Promise<void> }) {
   return (
     <>
@@ -238,11 +240,20 @@ function Invoices({ list, reload, onEdit }: { list: Invoice[] | undefined; reloa
                 }} />
               )}
               {canCancel && Number(inv.paidAmount) > 0 && (
-                <Act label="طلب استرداد مبلغ" title="رد جزء من المدفوع مع بقاء الفاتورة (مثل خدمة لم تُقدم). يرسل للخزنة للموافقة" onRun={async () => {
-                  const vals = await ask({ title: 'طلب استرداد مبلغ', saveLabel: 'إرسال الطلب', message: `المدفوع ${money(inv.paidAmount)} ج.م. الخزنة ترد المبلغ بعد موافقتها.`,
-                    fields: [amountField('المبلغ المطلوب رده (ج.م)', ''), reasonField('سبب الاسترداد')] });
+                <Act label="طلب استرداد مبلغ" title="رد خدمة من الفاتورة أو جزء من المدفوع مع بقاء الفاتورة. يرسل للخزنة للموافقة" onRun={async () => {
+                  // A refund for one service takes back only that service's doctor share; an amount spreads over the invoice
+                  const full = await api<{ items?: RefundItem[] }>(`/invoices/${inv.id}`);
+                  const open = (full.items || []).filter((i) => !i.refundedAt);
+                  const pick = open.length > 1 ? await ask({ title: 'طلب استرداد', saveLabel: 'التالي', message: `المدفوع ${money(inv.paidAmount)} ج.م. اختر الخدمة التي لم يأخذها المريض ليُرد ثمنها وتُحذف نسبة الطبيب منها وحدها.`,
+                    fields: [{ name: 'itemId', label: 'الخدمة المستردة', type: 'select', value: '', options: [
+                      ['', 'مبلغ يدوي (بدون تحديد خدمة)'], ...open.map((i): [string, string] => [String(i.itemId), `${i.description} · ${money(i.lineTotal)} ج.م`])] }] }) : { itemId: '' };
+                  if (!pick) return;
+                  const item = open.find((i) => String(i.itemId) === pick.itemId);
+                  const vals = await ask({ title: item ? `استرداد: ${item.description}` : 'طلب استرداد مبلغ', saveLabel: 'إرسال الطلب',
+                    message: item ? 'يُرد ما دفعه المريض لهذه الخدمة بعد موافقة الخزنة.' : `المدفوع ${money(inv.paidAmount)} ج.م. الخزنة ترد المبلغ بعد موافقتها.`,
+                    fields: item ? [reasonField('سبب الاسترداد')] : [amountField('المبلغ المطلوب رده (ج.م)', ''), reasonField('سبب الاسترداد')] });
                   if (!vals) return;
-                  await api(`/invoices/${inv.id}/cancel-request`, { reason: vals.reason, amount: String(vals.amount) }, { idempotencyKey: newKey() });
+                  await api(`/invoices/${inv.id}/cancel-request`, item ? { reason: vals.reason, itemId: item.itemId } : { reason: vals.reason, amount: String(vals.amount) }, { idempotencyKey: newKey() });
                   toast.success('تم إرسال طلب الاسترداد للخزنة');
                   await reload();
                 }} />

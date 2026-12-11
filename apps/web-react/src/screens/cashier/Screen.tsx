@@ -26,7 +26,7 @@ type Invoice = InvRow & {
 type PayResult = { payment: Payment; invoice: Partial<Invoice> & { status: string }; routing?: { clinicQueued?: boolean; orders?: Array<{ orderType: string }> } };
 type Advance = { id: number; receiptNumber: string; kind: 'deposit' | 'refund' | 'applied' | 'returned'; method: string; amount: number; bookReceiptNumber?: string | null; reason?: string | null; invoiceNumber?: string | null; createdAt: string; createdBy?: string | null; approvedBy?: string | null };
 type Advances = { patientId: number; balance: number; movements: Advance[] };
-type CancelReq = { id: number; invoiceId: number; invoiceNumber: string; patientName?: string; total: number; paidAmount: number; reason: string; requestedByName?: string; kind?: 'cancel' | 'refund'; amount?: number | null };
+type CancelReq = { id: number; invoiceId: number; invoiceNumber: string; patientName?: string; total: number; paidAmount: number; reason: string; requestedByName?: string; kind?: 'cancel' | 'refund'; amount?: number | null; itemDescription?: string | null };
 
 const money = (v: unknown) => Number(v || 0).toFixed(2);
 const METHOD: Record<string, string> = { cash: 'نقدي', card: 'بطاقة', transfer: 'تحويل' };
@@ -186,7 +186,7 @@ function CancelRequests({ list, onDone }: { list: CancelReq[]; onDone(invoiceId:
       <div className="panel-title"><span>طلبات إلغاء واسترداد من الاستقبال <span className="status-badge status-returned">{list.length}</span></span>
         <ExportButtons title="طلبات إلغاء واسترداد من الاستقبال" rows={list} columns={[
           { label: 'الفاتورة', value: (r) => r.invoiceNumber }, { label: 'المريض', value: (r) => r.patientName },
-          { label: 'الطلب', value: (r) => (r.kind === 'refund' ? 'استرداد مبلغ' : 'إلغاء الفاتورة') }, { label: 'مبلغ الاسترداد', type: 'money', value: (r) => r.amount ?? '' },
+          { label: 'الطلب', value: (r) => (r.kind === 'refund' ? (r.itemDescription ? `استرداد خدمة: ${r.itemDescription}` : 'استرداد مبلغ') : 'إلغاء الفاتورة') }, { label: 'مبلغ الاسترداد', type: 'money', value: (r) => r.amount ?? '' },
           { label: 'السبب', value: (r) => r.reason }, { label: 'طلب بواسطة', value: (r) => r.requestedByName },
           { label: 'الإجمالي', type: 'money', total: true, value: (r) => r.total }, { label: 'المدفوع', type: 'money', total: true, value: (r) => r.paidAmount }
         ]} /></div>
@@ -225,7 +225,7 @@ function CancelRequests({ list, onDone }: { list: CancelReq[]; onDone(invoiceId:
         return (
           <div className="invoice-row cancel-row" key={r.id}>
             <div><div className="strong"><bdi>{r.invoiceNumber}</bdi> · {r.patientName || ''}</div>
-              <div className="muted"><span>{isRefund ? `استرداد ${money(r.amount)} ج.م من ${money(r.paidAmount)} مدفوع` : `إلغاء · ${money(r.total)} ج.م`}</span>{` — السبب: ${r.reason}${r.requestedByName ? ` — طلبه ${r.requestedByName}` : ''}`}</div></div>
+              <div className="muted"><span>{isRefund ? `استرداد ${money(r.amount)} ج.م${r.itemDescription ? ` (خدمة: ${r.itemDescription})` : ''} من ${money(r.paidAmount)} مدفوع` : `إلغاء · ${money(r.total)} ج.م`}</span>{` — السبب: ${r.reason}${r.requestedByName ? ` — طلبه ${r.requestedByName}` : ''}`}</div></div>
             <div className="actions">
               {paid && <>
                 <select aria-label="طريقة رد المبلغ" data-no-search value={f.method} onChange={(e) => setForm({ ...form, [r.id]: { ...f, method: e.target.value } })}><option value="cash">رد نقدي</option><option value="card">رد على البطاقة</option><option value="transfer">رد بتحويل</option></select>

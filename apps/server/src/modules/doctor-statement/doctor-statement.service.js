@@ -12,7 +12,14 @@
  * - Journal: release  Dr 4100 service revenue / Cr 2440 doctors payable (reversed on refund)
  *            payout   Dr 2440 / Cr cash (posted by the cashbox on approval)
  *            bonus    Dr 5200 / Cr 2440      deduction Dr 2440 / Cr 4300
- * - The account entries are append-only: nothing is edited, corrections are new entries.
+ * - The account entries are append-only: corrections are new entries. Where an entry is SHOWN is not:
+ *   - a reversal (refund, void, doctor change) and the share it takes back leave the statement together
+ *     for the "removed operations" box (statement_box = 'removed'), where they show as a pair (+/-);
+ *     a release bigger than what is taken back is split in two so exactly that part moves;
+ *   - the finance director can cancel the share of a service the patient paid for but never received:
+ *     the share and its cancellation go to the "services not provided" box and the money goes back to
+ *     the hospital's revenue (Dr 2440 / Cr 4100); undo there brings it back ('restored' pair, hidden).
+ *   Each box adds up to zero, so the balance is the same with or without them.
  */
 const { AppError, ErrorCodes } = require('../../core/errors/AppError');
 const { isDatabaseMock, getPool, withTransaction } = require('../../core/db/pool');
@@ -110,7 +117,7 @@ async function syncInvoiceLines(client, invoiceId, user = null) {
     const share = next ? Number(next.share) : 0;
     // Another doctor now: what the old one was released goes back from his account; the new one earns it
     // again below, as the patient's payments allow.
-    const target = next && next.employee_id !== line.employee_id ? 0 : share;
+    const target = line.cancelled_at || (next && next.employee_id !== line.employee_id) ? 0 : share;
     if (Number(line.released_amount) > target) await moveReleased(client, inv, line, target.toFixed(2), user);
     if (!next) await client.query('UPDATE doctor_share_lines SET share_amount = $2 WHERE id = $1', [line.id, 0]);
   }
@@ -120,7 +127,8 @@ async function syncInvoiceLines(client, invoiceId, user = null) {
                                        base_amount, share_type, share_value, share_amount, branch_id)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
        ON CONFLICT (invoice_item_id) DO UPDATE SET employee_id = EXCLUDED.employee_id, base_amount = EXCLUDED.base_amount, share_type = EXCLUDED.share_type,
-         share_value = EXCLUDED.share_value, share_amount = EXCLUDED.share_amount`,
+         share_value = EXCLUDED.share_value,
+         share_amount = CASE WHEN doctor_share_lines.cancelled_at IS NULL THEN EXCLUDED.share_amount ELSE 0 END`,
       [w.employee_id, invoiceId, w.item_id, w.service_id, inv.patient_id, w.description, w.base, w.t, w.v, w.share, inv.branch_id]);
   }
   return wanted.length;
@@ -131,6 +139,46 @@ async function postShare(client, inv, { debitAccount, creditAccount, amount, des
     referenceType, referenceId, debitAccount, creditAccount, amount, description,
     branchId: inv.branch_id, createdBy: Number.isInteger(user?.id) ? user.id : null
   });
+}
+
+const cents = (v) => Math.round(Number(v) * 100);
+const fromCents = (c) => (c / 100).toFixed(2);
+
+/** A copy of an entry for `amount` cents in `box`, split off the visible entry (which keeps the rest). */
+async function splitInto(client, entryId, side, amountCents, box) {
+  await client.query(`UPDATE doctor_account_entries SET ${side} = ${side} - $2::numeric WHERE id = $1`, [entryId, fromCents(amountCents)]);
+  await client.query(
+    `INSERT INTO doctor_account_entries (employee_id, kind, credit, debit, line_id, invoice_id, patient_id, description,
+                                         created_by, branch_id, created_at, statement_box, split_from)
+     SELECT employee_id, kind, ${side === 'credit' ? '$2::numeric' : '0'}, ${side === 'debit' ? '$2::numeric' : '0'},
+            line_id, invoice_id, patient_id, description, created_by, branch_id, created_at, $3, id
+       FROM doctor_account_entries WHERE id = $1`, [entryId, fromCents(amountCents), box]);
+}
+
+/**
+ * Take a reversal off the statement together with the share it undoes: both go to the "removed" box.
+ * The line's latest visible releases are paired first; one bigger than what is left is split.
+ */
+async function removeWithReversal(client, reversalId, lineId) {
+  const { rows: [rev] } = await client.query('SELECT debit FROM doctor_account_entries WHERE id = $1', [reversalId]);
+  const total = cents(rev.debit);
+  let left = total;
+  const { rows: releases } = await client.query(
+    `SELECT id, credit FROM doctor_account_entries
+      WHERE line_id = $1 AND kind = 'share_release' AND statement_box IS NULL ORDER BY id DESC FOR UPDATE`, [lineId]);
+  for (const r of releases) {
+    if (left <= 0) break;
+    const c = cents(r.credit);
+    if (c <= left) {
+      await client.query("UPDATE doctor_account_entries SET statement_box = 'removed' WHERE id = $1", [r.id]);
+      left -= c;
+    } else {
+      await splitInto(client, r.id, 'credit', left, 'removed');
+      left = 0;
+    }
+  }
+  if (left === 0) await client.query("UPDATE doctor_account_entries SET statement_box = 'removed' WHERE id = $1", [reversalId]);
+  else if (left < total) await splitInto(client, reversalId, 'debit', total - left, 'removed');
 }
 
 /** Move a share line's released amount to `target`, writing the doctor's account entry and the journal. */
@@ -150,6 +198,7 @@ async function moveReleased(client, inv, line, target, user) {
     referenceType: 'doctor_share', referenceId: entry.id, amount, description,
     debitAccount: up ? ledger.Accounts.REVENUE : PAYABLE, creditAccount: up ? PAYABLE : ledger.Accounts.REVENUE
   }, user);
+  if (!up) await removeWithReversal(client, entry.id, line.id);
 }
 
 /**
@@ -157,7 +206,9 @@ async function moveReleased(client, inv, line, target, user) {
  * share and the external provider's cost. `inv` is the invoice row AFTER the payment / refund.
  */
 async function releaseForInvoice(client, inv, user) {
-  const due = Number(inv.patient_share != null && inv.patient_share !== '' ? inv.patient_share : inv.total) || 0;
+  // A service refunded on its own leaves what the patient owes; its share and cost go back in full.
+  const due = (Number(inv.patient_share != null && inv.patient_share !== '' ? inv.patient_share : inv.total) || 0)
+    - (Number(inv.item_refunded_amount) || 0);
   // Share earned = what the patient paid of what the patient owes. Nothing due from the patient
   // (contract covers it all): the whole share is earned once the invoice is settled, the doctor does
   // not wait for the company's claim. A voided invoice earns nothing, so anything released is reversed.
@@ -166,14 +217,17 @@ async function releaseForInvoice(client, inv, user) {
   else if (due > 0) { paidPart = String(inv.paid_amount ?? 0); duePart = String(due); }
   else { paidPart = inv.status === 'paid' ? '1' : '0'; duePart = '1'; }
   const { rows: lines } = await client.query(
-    `SELECT id, employee_id, description, released_amount,
-            round(share_amount * LEAST(1, GREATEST(0, $2::numeric) / $3::numeric), 2) AS target
-       FROM doctor_share_lines WHERE invoice_id = $1 ORDER BY id FOR UPDATE`,
+    `SELECT l.id, l.employee_id, l.description, l.released_amount,
+            CASE WHEN ii.refunded_at IS NOT NULL THEN 0
+                 ELSE round(l.share_amount * LEAST(1, GREATEST(0, $2::numeric) / $3::numeric), 2) END AS target
+       FROM doctor_share_lines l JOIN invoice_items ii ON ii.id = l.invoice_item_id
+      WHERE l.invoice_id = $1 ORDER BY l.id FOR UPDATE OF l`,
     [inv.id, paidPart, duePart]);
   for (const line of lines) await moveReleased(client, inv, line, line.target, user);
   const { rows: costs } = await client.query(
     `SELECT id, description, cost_released,
-            round(COALESCE(external_cost, 0) * LEAST(1, GREATEST(0, $2::numeric) / $3::numeric), 2) AS target
+            CASE WHEN refunded_at IS NOT NULL THEN 0
+                 ELSE round(COALESCE(external_cost, 0) * LEAST(1, GREATEST(0, $2::numeric) / $3::numeric), 2) END AS target
        FROM invoice_items WHERE invoice_id = $1 AND (external_cost > 0 OR cost_released <> 0) ORDER BY id FOR UPDATE`,
     [inv.id, paidPart, duePart]);
   for (const item of costs) {
@@ -322,32 +376,39 @@ async function getStatement({ employeeId, from, to }, user) {
 
   const { rows: [open] } = await pool.query(
     `SELECT COALESCE(SUM(credit - debit), 0) AS opening FROM doctor_account_entries
-      WHERE employee_id = $1 AND ($2::date IS NOT NULL AND (created_at AT TIME ZONE 'Africa/Cairo')::date < $2::date)`,
+      WHERE employee_id = $1 AND statement_box IS NULL
+        AND ($2::date IS NOT NULL AND (created_at AT TIME ZONE 'Africa/Cairo')::date < $2::date)`,
     [employeeId, f]);
-  const { rows } = await pool.query(
-    `SELECT a.id, a.kind, a.credit, a.debit, a.description, a.created_at, a.invoice_id,
+  const entriesIn = (box) => pool.query(
+    `SELECT a.id, a.kind, a.credit, a.debit, a.description, a.created_at, a.invoice_id, a.line_id,
             i.invoice_number, p.full_name AS patient_name, p.mrn AS patient_mrn,
-            l.base_amount, l.share_type, l.share_value, ub.full_name AS created_by_name
+            l.base_amount, l.share_type, l.share_value, l.cancelled_at, ub.full_name AS created_by_name
        FROM doctor_account_entries a
        LEFT JOIN invoices i ON i.id = a.invoice_id
        LEFT JOIN patients p ON p.id = a.patient_id
        LEFT JOIN doctor_share_lines l ON l.id = a.line_id
        LEFT JOIN users ub ON ub.id = a.created_by
-      WHERE a.employee_id = $1
+      WHERE a.employee_id = $1 AND a.statement_box IS NOT DISTINCT FROM $4
         AND ($2::date IS NULL OR (a.created_at AT TIME ZONE 'Africa/Cairo')::date >= $2::date)
         AND ($3::date IS NULL OR (a.created_at AT TIME ZONE 'Africa/Cairo')::date <= $3::date)
-      ORDER BY a.created_at, a.id`, [employeeId, f, t]);
+      ORDER BY ${box ? 'a.line_id, a.created_at, a.id' : 'a.created_at, a.id'}`, [employeeId, f, t, box]);
+  const toEntry = (r) => ({
+    id: r.id, kind: r.kind, date: r.created_at, description: r.description, lineId: r.line_id,
+    invoiceId: r.invoice_id, invoiceNumber: r.invoice_number || null,
+    patientName: r.patient_name || null, patientMrn: r.patient_mrn || null,
+    baseAmount: r.base_amount ?? null, shareType: r.share_type || null, shareValue: r.share_value ?? null,
+    credit: r.credit, debit: r.debit, createdByName: r.created_by_name || null
+  });
+  const [{ rows }, { rows: removedRows }, { rows: notProvidedRows }] = await Promise.all([
+    entriesIn(null), entriesIn('removed'), entriesIn('not_provided')]);
   let running = Number(open.opening);
   const movements = rows.map((r) => {
     running = Math.round((running + Number(r.credit) - Number(r.debit)) * 100) / 100;
-    return {
-      id: r.id, kind: r.kind, date: r.created_at, description: r.description,
-      invoiceId: r.invoice_id, invoiceNumber: r.invoice_number || null,
-      patientName: r.patient_name || null, patientMrn: r.patient_mrn || null,
-      baseAmount: r.base_amount ?? null, shareType: r.share_type || null, shareValue: r.share_value ?? null,
-      credit: r.credit, debit: r.debit, balance: running.toFixed(2), createdByName: r.created_by_name || null
-    };
+    // A share the doctor earned can be cancelled as "not provided" (finance director)
+    return { ...toEntry(r), balance: running.toFixed(2), canCancel: r.kind === 'share_release' && r.line_id != null && !r.cancelled_at };
   });
+  // The cancellation row of a line still cancelled carries the undo
+  const notProvided = notProvidedRows.map((r) => ({ ...toEntry(r), canRestore: r.kind === 'share_cancel' && Boolean(r.cancelled_at) }));
 
   // The pending part: share lines (of live invoices) that the patient has not paid for yet
   const { rows: pending } = await pool.query(
@@ -357,6 +418,7 @@ async function getStatement({ employeeId, from, to }, user) {
        FROM doctor_share_lines l
        JOIN invoices i ON i.id = l.invoice_id
        JOIN patients p ON p.id = l.patient_id
+       JOIN invoice_items ii ON ii.id = l.invoice_item_id AND ii.refunded_at IS NULL
       WHERE l.employee_id = $1 AND l.share_amount > l.released_amount
         AND i.status IN ('approved', 'partial', 'paid')
         AND ($2::date IS NULL OR (l.created_at AT TIME ZONE 'Africa/Cairo')::date >= $2::date)
@@ -369,7 +431,7 @@ async function getStatement({ employeeId, from, to }, user) {
             COALESCE(SUM(credit - debit) FILTER (WHERE kind = 'opening'), 0) AS opening,
             COALESCE(SUM(debit) FILTER (WHERE kind = 'payout'), 0) AS paid
        FROM doctor_account_entries
-      WHERE employee_id = $1
+      WHERE employee_id = $1 AND statement_box IS NULL
         AND ($2::date IS NULL OR (created_at AT TIME ZONE 'Africa/Cairo')::date >= $2::date)
         AND ($3::date IS NULL OR (created_at AT TIME ZONE 'Africa/Cairo')::date <= $3::date)`, [employeeId, f, t]);
   const pendingTotal = pending.reduce((s, r) => s + Number(r.pending_amount), 0);
@@ -387,6 +449,8 @@ async function getStatement({ employeeId, from, to }, user) {
       pending: pendingTotal.toFixed(2)
     },
     movements,
+    removed: removedRows.map(toEntry),
+    notProvided,
     pending: pending.map((r) => ({
       id: r.id, date: r.created_at, description: r.description, invoiceNumber: r.invoice_number,
       invoiceStatus: r.invoice_status, patientName: r.patient_name, patientMrn: r.patient_mrn,
@@ -404,12 +468,98 @@ async function listDoctors(user) {
             COALESCE((SELECT SUM(credit - debit) FROM doctor_account_entries a WHERE a.employee_id = e.id), 0) AS balance,
             COALESCE((SELECT SUM(l.share_amount - l.released_amount) FROM doctor_share_lines l
                        JOIN invoices i ON i.id = l.invoice_id
+                       JOIN invoice_items ii ON ii.id = l.invoice_item_id AND ii.refunded_at IS NULL
                       WHERE l.employee_id = e.id AND i.status IN ('approved', 'partial', 'paid')), 0) AS pending
        FROM employees e WHERE e.branch_id = $1 AND e.is_doctor AND e.is_active ORDER BY e.full_name`, [branchOf(user)]);
   return rows.map((r) => ({
     id: r.id, name: r.full_name, code: r.employee_code, jobTitle: r.job_title,
     defaultSharePercent: r.doctor_default_share_percent, balance: r.balance, pending: r.pending
   }));
+}
+
+// ---------- services not provided ----------
+async function lockLine(client, lineId, user) {
+  const { rows: [line] } = await client.query(
+    `SELECT l.*, i.invoice_number FROM doctor_share_lines l JOIN invoices i ON i.id = l.invoice_id
+      WHERE l.id = $1 AND l.branch_id = $2 FOR UPDATE OF l`, [lineId, branchOf(user)]);
+  if (!line) throw new AppError(ErrorCodes.NOT_FOUND, 'العملية غير موجودة في كشف الحساب', 404);
+  return line;
+}
+
+/**
+ * The patient paid for a service and never received it: the doctor's share of it leaves his statement
+ * for the "services not provided" box and the whole amount stays with the hospital as revenue. The
+ * doctor's balance may go below zero (his share was already paid out). Takes a share_release entry.
+ */
+async function cancelShare(entryId, user) {
+  requireDb();
+  return withTransaction(async (client) => {
+    const { rows: [entry] } = await client.query(
+      "SELECT line_id FROM doctor_account_entries WHERE id = $1 AND kind = 'share_release' AND branch_id = $2",
+      [entryId, branchOf(user)]);
+    if (!entry?.line_id) throw new AppError(ErrorCodes.NOT_FOUND, 'العملية غير موجودة في كشف الحساب', 404);
+    const line = await lockLine(client, entry.line_id, user);
+    if (line.cancelled_at) throw new AppError(ErrorCodes.CONFLICT, 'نسبة هذه الخدمة ملغاة بالفعل', 409);
+    await lockDoctor(client, line.employee_id, user);
+    const { rows: shown } = await client.query(
+      `SELECT id, credit, debit FROM doctor_account_entries
+        WHERE line_id = $1 AND statement_box IS NULL AND kind IN ('share_release', 'share_reversal') FOR UPDATE`, [line.id]);
+    const net = shown.reduce((s, r) => s + cents(r.credit) - cents(r.debit), 0);
+    if (net <= 0) throw new AppError(ErrorCodes.CONFLICT, 'لا توجد نسبة مستحقة على هذه العملية', 409);
+    const amount = fromCents(net);
+    await client.query("UPDATE doctor_account_entries SET statement_box = 'not_provided' WHERE id = ANY($1::bigint[])", [shown.map((r) => r.id)]);
+    const description = `خدمة لم تُقدَّم للمريض · ${line.description} · ${line.invoice_number}`;
+    const { rows: [cancel] } = await client.query(
+      `INSERT INTO doctor_account_entries (employee_id, kind, debit, line_id, invoice_id, patient_id, description, created_by, branch_id, statement_box)
+       VALUES ($1,'share_cancel',$2,$3,$4,$5,$6,$7,$8,'not_provided') RETURNING id`,
+      [line.employee_id, amount, line.id, line.invoice_id, line.patient_id, description, user.id, line.branch_id]);
+    await client.query(
+      'UPDATE doctor_share_lines SET cancelled_at = NOW(), cancelled_by = $2, share_amount = 0, released_amount = 0 WHERE id = $1',
+      [line.id, user.id]);
+    // The share returns to the hospital's revenue
+    await ledger.postEntry(client, {
+      referenceType: 'doctor_share_cancel', referenceId: cancel.id, debitAccount: PAYABLE, creditAccount: ledger.Accounts.REVENUE,
+      amount, description, branchId: line.branch_id, createdBy: user.id
+    });
+    await audit.record(client, { user, action: 'doctor_statement.share_cancel', entity: 'employee', entityId: line.employee_id,
+      after: { lineId: line.id, invoiceId: line.invoice_id, amount } });
+    return { lineId: line.id, amount, balance: await balanceOf(client, line.employee_id) };
+  }, user);
+}
+
+/** Undo a "not provided" cancellation: the share comes back to the statement as it was. */
+async function restoreShare(lineId, user) {
+  requireDb();
+  return withTransaction(async (client) => {
+    const line = await lockLine(client, lineId, user);
+    if (!line.cancelled_at) throw new AppError(ErrorCodes.CONFLICT, 'نسبة هذه الخدمة غير ملغاة', 409);
+    await lockDoctor(client, line.employee_id, user);
+    const { rows: [cancel] } = await client.query(
+      `SELECT id, debit FROM doctor_account_entries
+        WHERE line_id = $1 AND kind = 'share_cancel' AND statement_box = 'not_provided' ORDER BY id DESC LIMIT 1 FOR UPDATE`, [line.id]);
+    if (!cancel) throw new AppError(ErrorCodes.CONFLICT, 'لا يوجد إلغاء لهذه الخدمة', 409);
+    const amount = cancel.debit;
+    await client.query(
+      `UPDATE doctor_account_entries SET statement_box = NULL
+        WHERE line_id = $1 AND statement_box = 'not_provided' AND kind IN ('share_release', 'share_reversal')`, [line.id]);
+    await client.query("UPDATE doctor_account_entries SET statement_box = 'restored' WHERE id = $1", [cancel.id]);
+    const description = `تراجع عن إلغاء النسبة · ${line.description} · ${line.invoice_number}`;
+    const { rows: [back] } = await client.query(
+      `INSERT INTO doctor_account_entries (employee_id, kind, credit, line_id, invoice_id, patient_id, description, created_by, branch_id, statement_box)
+       VALUES ($1,'share_restore',$2,$3,$4,$5,$6,$7,$8,'restored') RETURNING id`,
+      [line.employee_id, amount, line.id, line.invoice_id, line.patient_id, description, user.id, line.branch_id]);
+    await ledger.postEntry(client, {
+      referenceType: 'doctor_share_restore', referenceId: back.id, debitAccount: ledger.Accounts.REVENUE, creditAccount: PAYABLE,
+      amount, description, branchId: line.branch_id, createdBy: user.id
+    });
+    await client.query('UPDATE doctor_share_lines SET cancelled_at = NULL, cancelled_by = NULL, share_amount = $2, released_amount = $2 WHERE id = $1',
+      [line.id, amount]);
+    // The share rules and the invoice's payments today decide what it earns now (a refund meanwhile takes its part back)
+    await resyncInvoice(client, line.invoice_id, user);
+    await audit.record(client, { user, action: 'doctor_statement.share_restore', entity: 'employee', entityId: line.employee_id,
+      after: { lineId: line.id, invoiceId: line.invoice_id, amount } });
+    return { lineId: line.id, amount, balance: await balanceOf(client, line.employee_id) };
+  }, user);
 }
 
 // ---------- per-doctor share setup ----------
@@ -538,5 +688,5 @@ module.exports = {
   PAYABLE, PROVIDERS_PAYABLE, visitDoctor, waivedShare, syncInvoiceLines, releaseForInvoice, balanceOf,
   resyncInvoice, resyncVisit, recalculate,
   assertCanRequestPayout, recordPayout,
-  getStatement, listDoctors, getShares, saveShares, addAdjustment
+  getStatement, listDoctors, getShares, saveShares, addAdjustment, cancelShare, restoreShare
 };

@@ -81,6 +81,7 @@ const Permissions = {
   'cashbox:expense_approve': 'اعتماد أو رفض صرف مصروف الخزنة',
   'doctor_statement:read': 'عرض كشف حساب الطبيب',
   'doctor_statement:manage': 'إدارة نسب الأطباء وتسويات حسابهم',
+  'doctor_statement:cancel_share': 'إلغاء نسبة الطبيب لخدمة لم تُقدَّم',
   'discount:request': 'طلب خصم',
   'discount:approve': 'اعتماد خصم',
   'price:approve': 'اعتماد سعر خدمة خارج الحدود المسموحة',
@@ -226,7 +227,7 @@ const RolePermissions = {
     'workorder:create', 'transaction:create', 'complaint:create'
   ],
   [Roles.FINANCIAL_DIRECTOR]: [
-    'accounting:manage', 'period:reopen', 'payroll:approve', 'cashbox:expense_approve', 'doctor_statement:read', 'doctor_statement:manage',
+    'accounting:manage', 'period:reopen', 'payroll:approve', 'cashbox:expense_approve', 'doctor_statement:read', 'doctor_statement:manage', 'doctor_statement:cancel_share',
     'invoice:read', 'invoice:cancel_decide', 'invoice:pay', 'invoice:void', 'invoice:refund', 'discount:approve', 'price:approve',
     'shift:close', 'report:financial', 'audit:read', 'settings:prices',
     'contracts:read', 'contracts:manage', 'inventory:read',

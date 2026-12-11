@@ -294,7 +294,7 @@ const schemas = {
     })).min(2).max(100)
   }),
   returnInvoice: z.object({ reason: text(500) }),
-  cancelRequest: z.object({ reason: text(500), amount: optional(money) }),
+  cancelRequest: z.object({ reason: text(500), amount: optional(money), itemId: optional(z.coerce.number().int().positive()) }),
   cancelApprove: z.object({
     note: optional(text(500)), refundMethod: optional(invoiceMethod), originalReceiptReturned: z.boolean().optional(),
     approvalUsername: optional(text(50)), approvalPassword: optional(z.string().min(1).max(200))

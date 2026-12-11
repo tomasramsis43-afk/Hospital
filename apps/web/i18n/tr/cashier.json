@@ -309,5 +309,7 @@
   "تم رفض طلب الاسترداد، الفاتورة كما هي": "Refund request rejected; the invoice is unchanged",
   "موافقة مشرف على رد المبلغ": "Supervisor approval for the refund",
   "رفض": "Reject",
-  " — طلبه {0}": " — requested by {0}"
+  " — طلبه {0}": " — requested by {0}",
+  "استرداد خدمة: {0}": "Service refund: {0}",
+  "استرداد {0} ج.م (خدمة: {1}) من {2} مدفوع": "Refund EGP {0} (service: {1}) of {2} paid"
 }
