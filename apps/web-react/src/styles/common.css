@@ -53,3 +53,31 @@ form .field-row { margin-block-end: var(--space-3); }
 /* A percentage typed into a table cell (contracts: department rates) */
 .rate-input { inline-size: 5.5rem; text-align: center; }
 .rates-table td.muted { color: var(--color-text-muted); font-weight: var(--weight-regular, 400); }
+
+/* ---------- Phones (≤ 760px): layout only, desktop is unchanged ---------- */
+@media (max-width: 760px) {
+  /* The floating dock covers the page end: leave room for it and the home indicator. */
+  .main-content { padding-block-end: calc(96px + env(safe-area-inset-bottom, 0px)); }
+  .dock { bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
+  /* The credit sits under the page instead of behind the dock. */
+  .app-credit { position: static; display: block; inline-size: fit-content; margin: -84px auto calc(92px + env(safe-area-inset-bottom, 0px)); }
+  /* Segmented controls scroll sideways rather than wrapping or clipping. */
+  .seg { display: flex; max-inline-size: 100%; overflow-x: auto; scrollbar-width: none; }
+  .seg::-webkit-scrollbar { display: none; }
+  .seg button { flex: none; white-space: nowrap; min-block-size: 36px; }
+  /* Drawers fill the phone. */
+  .drawer { inline-size: 100vw; }
+  .drawer-head, .drawer-body { padding-inline: var(--space-4); }
+  .drawer-head { flex-wrap: wrap; }
+  /* Page headings and section rows fit the width. */
+  .h2-row { flex-wrap: wrap; gap: var(--space-2); }
+  .panel { padding: var(--space-4); }
+}
+/* Touch screens: no keyboard hints, comfortable targets, and fields iOS does not zoom into. */
+@media (max-width: 760px) and (pointer: coarse) {
+  kbd, .kbd, .search-kbd { display: none !important; }
+  .btn { min-block-size: 40px; }
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]),
+  select, textarea { font-size: 16px !important; min-block-size: 42px; }
+  input[type="checkbox"], input[type="radio"] { inline-size: 20px; block-size: 20px; }
+}
