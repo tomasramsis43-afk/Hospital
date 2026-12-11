@@ -4,9 +4,9 @@
   position: fixed;
   z-index: 9999;
   inset-inline-end: 1rem;
-  inset-block-start: 1rem;
+  inset-block-end: 1rem;
   display: flex;
-  flex-direction: column;
+  flex-direction: column-reverse;
   gap: 0.5rem;
   max-width: min(360px, calc(100vw - 2rem));
   pointer-events: none;
@@ -22,13 +22,16 @@
   color: var(--color-text-primary);
   box-shadow: 0 8px 28px rgba(0,0,0,.12), 0 0 0 1px var(--color-border);
   opacity: 0;
-  transform: translateY(-8px);
+  transform: translateY(8px);
   transition: opacity .2s ease, transform .2s ease;
   font-size: 0.9rem;
   line-height: 1.4;
 }
 .toast-in { opacity: 1; transform: translateY(0); }
-.toast-out { opacity: 0; transform: translateY(-6px); }
+.toast-out { opacity: 0; transform: translateY(6px); }
+/* Above the floating dock, never on top of page headers and their actions. */
+body:has(.app-layout) .toast-root { inset-block-end: 112px; }
+@media (max-width: 640px) { body:has(.app-layout) .toast-root { inset-block-end: 96px; inset-inline: 1rem; max-width: none; } }
 .toast-icon { flex-shrink: 0; margin-top: 1px; }
 .toast-msg { flex: 1; }
 .toast-close {

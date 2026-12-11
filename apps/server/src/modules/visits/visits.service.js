@@ -223,11 +223,16 @@ async function getVisitByIdDb(id, user) {
   return rowToVisit(visitRow);
 }
 
-async function listOpenVisitsDb({ branchId, specialty, limit = 50 }, user) {
+async function listOpenVisitsDb({ branchId, specialty, limit = 50, mine = false }, user) {
   const where = ["v.status = 'open'"];
   const params = [];
   if (branchId) { params.push(branchId); where.push(`v.branch_id = $${params.length}`); }
   if (specialty) { params.push(specialty); where.push(`v.specialty = $${params.length}`); }
+  // mine: only visits booked with the signed-in doctor (as a user or through the linked HR employee)
+  if (mine && Number.isInteger(user?.id)) {
+    params.push(user.id);
+    where.push(`(v.doctor_id = $${params.length} OR v.doctor_employee_id IN (SELECT id FROM employees WHERE user_id = $${params.length}))`);
+  }
   params.push(Math.min(Math.max(parseInt(limit, 10) || 50, 1), 200));
   return withUserContext(user, async (client) => {
     const res = await client.query(

@@ -147,13 +147,18 @@ function rowToPatient(r) {
     nationalId: r.national_id_enc ? decrypt(r.national_id_enc) : r.national_id,
     dateOfBirth: r.date_of_birth, gender: r.gender,
     address: r.address, bloodType: r.blood_type, allergies: r.allergies || [],
+    chronicConditions: r.chronic_conditions || [], currentMedications: r.current_medications || [],
+    emergencyContact: r.emergency_contact_name || r.emergency_contact_phone
+      ? { name: r.emergency_contact_name, phone: r.emergency_contact_phone, relation: r.emergency_contact_relation }
+      : null,
     branchId: r.branch_id, isActive: r.is_active, createdAt: r.created_at, updatedAt: r.updated_at
   };
 }
 
 async function registerPatientDb(data, user) {
   const { fullName, phone, nationalId, dateOfBirth, gender, address, bloodType,
-    allergies = [] } = data;
+    allergies = [], chronicConditions = [], currentMedications = [],
+    emergencyContactName = null, emergencyContactPhone = null, emergencyContactRelation = null } = data;
   const isSuperAdmin = (user?.roles || []).includes('super_admin');
   const branchId = isSuperAdmin
     ? (Number(data.branchId || user?.branchId) || 1)
@@ -197,11 +202,14 @@ async function registerPatientDb(data, user) {
   const patient = await withTransaction(async (client) => {
     const res = await client.query(
       `INSERT INTO patients (mrn, full_name, phone, national_id_enc, national_id_bidx,
-         date_of_birth, gender, address, blood_type, allergies, branch_id, created_by)
-       VALUES ('MRN' || lpad(nextval('mrn_seq')::text, 8, '0'), $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+         date_of_birth, gender, address, blood_type, allergies, branch_id, created_by,
+         chronic_conditions, current_medications, emergency_contact_name, emergency_contact_phone, emergency_contact_relation)
+       VALUES ('MRN' || lpad(nextval('mrn_seq')::text, 8, '0'), $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING *`,
       [fullName.trim(), phone, nationalId ? encrypt(nationalId) : null, nationalIdBidx,
         birthDate, sex, address || null,
-        bloodType || null, Array.isArray(allergies) ? allergies : [], branchId, Number.isInteger(user?.id) ? user.id : null]
+        bloodType || null, Array.isArray(allergies) ? allergies : [], branchId, Number.isInteger(user?.id) ? user.id : null,
+        Array.isArray(chronicConditions) ? chronicConditions : [], Array.isArray(currentMedications) ? currentMedications : [],
+        emergencyContactName || null, emergencyContactPhone || null, emergencyContactRelation || null]
     );
     const created = rowToPatient(res.rows[0]);
     await audit.record(client, { user, action: 'patient.create', entity: 'patient', entityId: created.id, after: { mrn: created.mrn } });
@@ -288,7 +296,10 @@ async function getPatientByIdDb(id, user) {
 
 const EDITABLE_PATIENT_FIELDS = {
   fullName: 'full_name', phone: 'phone', dateOfBirth: 'date_of_birth', gender: 'gender',
-  address: 'address', bloodType: 'blood_type', allergies: 'allergies'
+  address: 'address', bloodType: 'blood_type', allergies: 'allergies',
+  chronicConditions: 'chronic_conditions', currentMedications: 'current_medications',
+  emergencyContactName: 'emergency_contact_name', emergencyContactPhone: 'emergency_contact_phone',
+  emergencyContactRelation: 'emergency_contact_relation'
 };
 
 async function updatePatientMem(id, data) {
@@ -474,7 +485,7 @@ async function getTimeline(id, user) {
   const none = { rows: [] };
   const q = (client, sql, params) => client.query(sql, params);
 
-  const [visits, notes, labs, rads, invoices, admissions, attachments, appts, sales, nursing, owed] =
+  const [visits, notes, labs, rads, invoices, admissions, attachments, appts, sales, nursing, owed, clinicVitals] =
     await withUserContext(user, async (client) => Promise.all([
       q(client, `SELECT id, visit_number, specialty, status, visit_type, opened_at, closed_at, queue_number
                    FROM visits WHERE patient_id = $1 ORDER BY opened_at DESC LIMIT 60`, [pid]),
@@ -502,7 +513,9 @@ async function getTimeline(id, user) {
       clinical ? q(client, `SELECT id, note, vitals, created_at FROM nursing_notes
                              WHERE patient_id = $1 ORDER BY created_at DESC LIMIT 30`, [pid]) : none,
       q(client, `SELECT COALESCE(SUM(GREATEST(COALESCE(patient_share, total) - credited_amount - COALESCE(paid_amount, 0), 0)), 0)::numeric AS due
-                   FROM invoices WHERE patient_id = $1 AND branch_id = $2 AND status IN ('sent', 'approved', 'partial', 'returned')`, [pid, branch])
+                   FROM invoices WHERE patient_id = $1 AND branch_id = $2 AND status IN ('sent', 'approved', 'partial', 'returned')`, [pid, branch]),
+      clinical ? q(client, `SELECT vitals, recorded_at FROM patient_vitals
+                             WHERE patient_id = $1 ORDER BY recorded_at DESC LIMIT 1`, [pid]) : none
     ]));
 
   const events = [];
@@ -566,7 +579,11 @@ async function getTimeline(id, user) {
     .sort((a, b) => new Date(a.scheduled_at) - new Date(b.scheduled_at))
     .map((a) => ({ id: a.id, at: a.scheduled_at, specialty: a.specialty, doctor: a.doctor_name, status: a.status }));
   const current = admissions.rows.find((a) => !a.discharged_at && a.status !== 'discharged');
-  const latestVitals = nursing.rows.find((n) => n.vitals && Object.keys(n.vitals).length);
+  const nursingVitals = nursing.rows.find((n) => n.vitals && Object.keys(n.vitals).length);
+  const clinicLatest = clinicVitals.rows[0];
+  const latestVitals = clinicLatest && (!nursingVitals || new Date(clinicLatest.recorded_at) >= new Date(nursingVitals.created_at))
+    ? { created_at: clinicLatest.recorded_at, vitals: clinicLatest.vitals }
+    : nursingVitals;
   const diagnoses = [];
   for (const n of notes.rows) for (const d of n.diagnosis || []) if (d && !diagnoses.includes(d)) diagnoses.push(d);
   const lastVisit = visits.rows[0] || null;

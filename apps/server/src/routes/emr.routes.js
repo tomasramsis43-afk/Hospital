@@ -6,6 +6,7 @@ const { authenticate } = require('../middleware/authenticate');
 const { requirePermission, requireAnyPermission } = require('../middleware/rbac');
 const { validate } = require('../middleware/validate');
 const emr = require('../modules/emr/emr.service');
+const vitals = require('../modules/emr/vitals.service');
 const breakGlass = require('../modules/emr/break-glass.service');
 const orders = require('../modules/emr/orders.service');
 const lab = require('../modules/lab/lab.service');
@@ -16,6 +17,12 @@ function registerEmrRoutes(r) {
   // ---------- EMR: clinical notes & orders ----------
   r.post('/emr/notes', authenticate, requirePermission('emr:write'), validate('clinicalNote'), wrap(async (req, res) => {
     res.status(201).json(await emr.createNote(req.body, req.user));
+  }));
+  r.post('/visits/:id/vitals', authenticate, requireAnyPermission('emr:write', 'nursing:write'), intParam, wrap(async (req, res) => {
+    res.status(201).json(await vitals.recordVitals(Number(req.params.id), req.body || {}, req.user, { ensureClinicalAccess: emr.ensureClinicalAccess }));
+  }));
+  r.get('/patients/:id/vitals', authenticate, requirePermission('emr:read'), intParam, wrap(async (req, res) => {
+    res.json(await vitals.listVitals(Number(req.params.id), req.user, { ensureClinicalAccess: emr.ensureClinicalAccess, limit: req.query.limit }));
   }));
   r.post('/emr/orders', authenticate, requirePermission('order:create'), validate('clinicalOrder'), wrap(async (req, res) => {
     res.status(201).json(await emr.createOrder(req.body, req.user));

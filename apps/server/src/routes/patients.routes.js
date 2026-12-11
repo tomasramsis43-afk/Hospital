@@ -48,8 +48,8 @@ function registerPatientsRoutes(r) {
     res.status(201).json(await visits.openVisit(req.body, req.user));
   }));
   r.get('/visits/open', authenticate, requirePermission('visit:read'), wrap(async (req, res) => {
-    const { specialty, limit } = req.query;
-    res.json(await visits.listOpenVisits({ branchId: req.user.branchId, specialty, limit }, req.user));
+    const { specialty, limit, mine } = req.query;
+    res.json(await visits.listOpenVisits({ branchId: req.user.branchId, specialty, limit, mine: mine === '1' || mine === 'true' }, req.user));
   }));
   r.post('/visits/queue/call-next', authenticate, requireAnyPermission('queue:manage', 'emr:write'), validate('callNext'), wrap(async (req, res) => {
     res.json(await visits.callNext(req.body.specialty, req.user));

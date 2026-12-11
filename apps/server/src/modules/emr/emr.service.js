@@ -357,6 +357,7 @@ async function checkDrugInteractions(drugs = []) {
 }
 
 module.exports = {
+  ensureClinicalAccess,
   addAttachment,
   listAttachments,
   checkDrugInteractions,

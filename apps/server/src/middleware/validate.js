@@ -113,6 +113,11 @@ const schemas = {
     address: optional(text(500)),
     bloodType: optional(z.enum(['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'])),
     allergies: z.array(text(100)).max(30).default([]),
+    chronicConditions: z.array(text(120)).max(30).default([]),
+    currentMedications: z.array(text(160)).max(40).default([]),
+    emergencyContactName: optional(text(160)),
+    emergencyContactPhone: optional(z.preprocess(latinDigits, z.string().regex(/^\+?[0-9]{7,19}$/))),
+    emergencyContactRelation: optional(text(60)),
     confirmNotDuplicate: z.boolean().default(false)
   }),
   patientUpdate: z.object({
@@ -123,7 +128,12 @@ const schemas = {
     gender: clearable(z.enum(['male', 'female'])),
     address: clearable(text(500)),
     bloodType: clearable(z.enum(['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'])),
-    allergies: z.array(text(100)).max(30).optional()
+    allergies: z.array(text(100)).max(30).optional(),
+    chronicConditions: z.array(text(120)).max(30).optional(),
+    currentMedications: z.array(text(160)).max(40).optional(),
+    emergencyContactName: clearable(text(160)),
+    emergencyContactPhone: clearable(z.preprocess(latinDigits, z.string().regex(/^\+?[0-9]{7,19}$/))),
+    emergencyContactRelation: clearable(text(60))
   }).refine((o) => Object.keys(o).length > 0),
   visit: z.object({
     patientId: id,
