@@ -494,5 +494,10 @@
   "اختر مريضاً لعرض رسائله": "Choose a patient to see their messages",
   "إعادة الإرسال للرسائل التي فشلت فقط": "Only failed messages can be resent",
   "يمكن إلغاء الرسائل المنتظرة فقط": "Only waiting messages can be cancelled",
-  "الرسالة غير موجودة": "Message not found"
+  "الرسالة غير موجودة": "Message not found",
+  "لا نشاط مسجّل في هذه الفترة": "No activity recorded in this period",
+  "لا بيانات مسجّلة بعد": "Nothing recorded yet",
+  "تظهر المؤشرات هنا بمجرد تسجيل حركة في هذا القسم. جرّب فترة أطول أو اعرض المؤشرات كاملة.": "Indicators appear here as soon as this area records activity. Try a longer period or show the full indicators.",
+  "تظهر المؤشرات هنا بمجرد تسجيل بيانات في هذا القسم.": "Indicators appear here as soon as this area records data.",
+  "عرض المؤشرات": "Show indicators"
 }
