@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type Reac
 import { api, editPatient, fmt, lang, print } from '../../lib/legacy';
 import { SOURCE, Trend, abnormal, type VitalRow, type VitalValues } from '../../lib/vitals';
 import { ExportButtons } from '../../components/ExportButtons';
+import { PatientMessagesCard } from '../../components/PatientMessages';
 
 type Patient = { id: number; fullName: string; mrn: string; phone?: string; dateOfBirth?: string; gender?: string; bloodType?: string; address?: string; createdAt?: string; allergies?: string[]; age?: { label: string };
   chronicConditions?: string[]; currentMedications?: string[]; emergencyContact?: { name?: string; phone?: string; relation?: string } | null };
@@ -291,6 +292,7 @@ function Aside({ data }: { data: Timeline }) {
           <dl className="kv">{upcoming.slice(0, 5).map((a, i) => <div key={i}><dt>{a.specialty || ''}{a.doctor && <span>{` · ${a.doctor}`}</span>}</dt><dd>{`${f.date(a.at, { weekday: 'short', year: undefined })} ${f.time(a.at)}`}</dd></div>)}</dl>
         ) : <span className="muted">لا مواعيد قادمة</span>}
       </section>
+      <PatientMessagesCard patientId={p.id} />
       <section className="panel">
         <div className="section-head"><h2>البيانات الأساسية</h2></div>
         <dl className="kv">{info.map(([k, v]) => <div key={k}><dt>{k}</dt><dd><bdi>{v}</bdi></dd></div>)}</dl>

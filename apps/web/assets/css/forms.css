@@ -541,5 +541,7 @@ html[dir="rtl"] .list-item [dir="auto"] {
 .sheet-body .panel { box-shadow: none; border: 0; background: none; padding: 0; margin: 0; }
 .add-btn { display: inline-flex; align-items: center; gap: 6px; }
 .panel-title .title-actions { display: inline-flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 14px; font-weight: var(--weight-regular); }
-td.row-actions { display: flex; gap: 6px; justify-content: flex-end; }
+/* Stays a table cell (flex here breaks the row borders); buttons sit inline at the end. */
+td.row-actions, .panel td.row-actions { display: table-cell; white-space: nowrap; text-align: end; }
+td.row-actions > * + * { margin-inline-start: 6px; }
 .empty-cell { text-align: center; color: var(--color-text-muted); padding-block: var(--space-6) !important; }

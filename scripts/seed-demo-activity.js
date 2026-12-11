@@ -206,6 +206,13 @@ async function clinicServices() {
 async function main() {
   token = await login(process.env.ADMIN_USERNAME || 'admin', process.env.ADMIN_PASSWORD);
 
+  // Patient messages on WhatsApp, so bookings below queue confirmations and reminders. The server's default
+  // provider (MESSAGING_PROVIDER unset = log) only records them: a demo never texts anyone.
+  await soft('messaging on', async () => {
+    const features = (await api('/settings')).find((r) => r.key === 'features')?.value || {};
+    await api('/settings/features', { ...features, whatsapp: true }, { method: 'PUT' });
+  });
+
   console.log('Staff accounts');
   await ensureStaff();
   console.log('Doctors and schedules');

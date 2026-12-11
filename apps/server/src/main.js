@@ -56,6 +56,12 @@ async function bootstrap() {
   // Relay committed events in this process (event-driven, no polling) unless a separate worker is configured.
   // Without it, nothing hears domain events in a single-service deployment and live screens never update.
   if (!isDatabaseMock() && process.env.RUN_WORKER !== 'false') outbox.startInProcess();
+  // Patient SMS / WhatsApp: queued from domain events, sent by the dispatcher (provider from MESSAGING_PROVIDER).
+  if (!isDatabaseMock() && process.env.RUN_WORKER !== 'false') {
+    const messaging = require('./modules/messaging/messaging.service');
+    messaging.listen(eventBus);
+    messaging.start();
+  }
   require('./core/audit/seal').startSealer();
   if (!isDatabaseMock()) {
     const expire = () => require('./modules/organization/organization.service').expireDueAssignments()

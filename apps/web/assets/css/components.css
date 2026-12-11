@@ -150,3 +150,18 @@ button.is-loading { opacity: .85; cursor: wait; }
 .xm-item:hover, .xm-item:focus-visible { background: var(--color-accent); color: var(--color-on-accent, #fff); }
 .xm-item svg { flex: none; }
 .tt-bar .btn[aria-pressed="true"] { background: var(--color-accent-soft); color: var(--color-accent); border-color: var(--color-accent); }
+
+/* Patient messages (SMS / WhatsApp): the patient-file card and the settings outbox */
+.msg-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); }
+.msg-list > li { padding-block-end: var(--space-3); border-block-end: 1px solid var(--color-border); }
+.msg-list > li:last-child { border-block-end: 0; padding-block-end: 0; }
+.msg-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.msg-body { margin: 6px 0 4px; font-size: .9rem; line-height: 1.6; white-space: pre-wrap; }
+.msg-card .section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.msg-admin .msg-state { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); margin-block-end: var(--space-4); }
+.msg-admin .msg-state .flag { white-space: normal; }
+.msg-admin .seg { margin-block-end: var(--space-3); }
+.msg-admin .msg-scroll { max-block-size: 460px; overflow: auto; }
+.msg-admin .msg-text { max-inline-size: 420px; font-size: .88rem; line-height: 1.55; }
+.msg-admin a { color: var(--color-accent); text-decoration: none; }
+.msg-admin a:hover { text-decoration: underline; }

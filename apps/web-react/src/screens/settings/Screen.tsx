@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { api, toast } from '../../lib/legacy';
 import { useAction, useLoad } from '../../lib/hooks';
 import { HospitalProfile } from './HospitalProfile';
+import { MessagesAdmin } from '../../components/PatientMessages';
 
 type User = { id: number; username: string; fullName?: string; roles?: string[]; isActive?: boolean; specialties?: string[]; employee?: { code: string; jobTitle?: string; department?: string } };
 type Clinic = { id: number; name: string; specialty?: string; floor?: number | null };
@@ -30,6 +31,7 @@ const SETTING_META: Record<string, { title: string; fields: Record<string, Field
   clinic: { title: 'إعدادات العيادات', fields: { openHour: { label: 'ساعة الفتح', type: 'time' }, closeHour: { label: 'ساعة الإغلاق', type: 'time' }, slotMinutes: { label: 'مدة الموعد (دقيقة)', min: 5, max: 240 } } },
   discount: { title: 'حدود الخصم حسب المستوى', fields: { requireReason: { label: 'إلزام كتابة سبب الخصم' }, managerMaxPercent: { label: 'أقصى خصم للمدير (%)', min: 0, max: 100 }, receptionMaxPercent: { label: 'أقصى خصم للاستقبال (%)', min: 0, max: 100 }, supervisorMaxPercent: { label: 'أقصى خصم للمشرف (%)', min: 0, max: 100 } } },
   features: { title: 'مفاتيح الميزات', fields: { sms: { label: 'الرسائل النصية SMS' }, fhir: { label: 'FHIR' }, whatsapp: { label: 'واتساب' }, patientPortal: { label: 'بوابة المريض' }, offlineCashier: { label: 'الكاشير أوفلاين' } } },
+  messaging: { title: 'رسائل المرضى', fields: { appointmentConfirmation: { label: 'رسالة تأكيد عند حجز موعد' }, reminderHoursBefore: { label: 'التذكير قبل الموعد بـ (ساعة، صفر = بدون تذكير)', min: 0, max: 168 }, labReady: { label: 'رسالة عند جاهزية نتيجة التحاليل (غير الحرجة)' } } },
   queue: { title: 'إعدادات النداء', fields: { callWindowSeconds: { label: 'مدة نداء المريض (ثانية)', min: 5, max: 3600 }, displayRefreshSeconds: { label: 'تحديث شاشة العرض (ثانية)', min: 1, max: 600 } } },
   treasury: { title: 'حدود الخزنة والبنك (صفر = بدون حد)', fields: { drawerMax: { label: 'أقصى رصيد في درج الوردية', min: 0 }, directorApprovalAbove: { label: 'صرف من الخزنة يعتمده المدير المالي فوق', min: 0 }, bankOverdraftLimit: { label: 'حد السحب على المكشوف من البنك (صفر = لا سحب فوق الرصيد)', min: 0, default: 0 } } },
   surgery_fees: { title: 'أجر كل دور في العملية', fields: { nurse: { label: 'الممرض', min: 0 }, surgeon: { label: 'الجراح', min: 0 }, assistant: { label: 'المساعد', min: 0 }, anesthetist: { label: 'المخدر', min: 0 } } }
@@ -195,6 +197,8 @@ export function Screen() {
             : specs.data.map((c) => <SpecialtyRow key={`${c.code}-${c.sortOrder}-${c.isActive}-${c.aliases.length}`} c={c} act={specAct} />)}
         </div>
       </section>
+
+      <MessagesAdmin />
 
       <div className="two-col">
         <div className="stack">
