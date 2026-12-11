@@ -449,5 +449,10 @@
   "هاتف للطوارئ": "Emergency contact phone",
   "صلة القرابة": "Relationship",
   "تصدير": "Export",
-  "ملف Excel": "Excel file"
+  "ملف Excel": "Excel file",
+  "يوجد تحويل مفتوح لهذا المريض إلى نفس الجهة": "This patient already has an open referral to the same destination",
+  "حدد التخصص أو الطبيب أو الجهة المحوَّل إليها": "Choose a specialty, doctor or facility to refer to",
+  "لا يمكن تحويل المريض إلى نفسك": "You cannot refer a patient to yourself",
+  "الطبيب المحوَّل إليه غير موجود": "The doctor referred to was not found",
+  "صورة التوقيع غير صالحة": "The signature image is not valid"
 }

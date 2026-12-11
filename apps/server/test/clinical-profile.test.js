@@ -95,3 +95,20 @@ test('the treating doctor records vitals on a visit; another doctor cannot read 
   assert.strictEqual((await call(`/api/patients/${patient.body.id}/vitals`, { token: other })).status, 403);
   assert.strictEqual((await call(`/api/visits/${visit.body.id}/vitals`, { token: reception, body: { pulse: 80 } })).status, 403);
 });
+
+test('medicines the patient reports taking are part of the interaction check', async () => {
+  const reception = await login('cp_reception');
+  const doctor = await login('cp_doctor');
+  const patient = await call('/api/patients', { token: reception, body: {
+    fullName: 'مريض الوارفارين', phone: '01099990009', confirmNotDuplicate: true, currentMedications: ['Warfarin 5 mg يومياً']
+  } });
+  assert.strictEqual(patient.status, 201, JSON.stringify(patient.body));
+  const res = await call('/api/prescriptions/check', { token: doctor, body: {
+    patientId: patient.body.id, items: [{ drugName: 'Aspirin 75mg', genericName: 'aspirin', route: 'oral', timesPerDay: 1, durationDays: 7 }]
+  } });
+  assert.strictEqual(res.status, 200, JSON.stringify(res.body));
+  const hit = res.body.find((a) => a.kind === 'interaction');
+  assert.ok(hit, JSON.stringify(res.body));
+  assert.strictEqual(hit.severity, 'major');
+  assert.match(hit.message, /يتناولها المريض/);
+});

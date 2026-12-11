@@ -46,13 +46,26 @@ async function loadCurrentMedicines(client, patientId, excludeId) {
 }
 
 /**
+ * Medicines the patient reports taking (free text on the patient file, e.g. "Metformin 1000 mg twice daily"),
+ * checked like current prescriptions. The drug name is the leading Latin words, before any dose.
+ */
+function reportedMedicines(list) {
+  const out = [];
+  for (const text of list || []) {
+    const name = String(text || '').match(/^\s*([A-Za-z][A-Za-z\- ]*[A-Za-z])/)?.[1]?.trim();
+    if (name) out.push({ drugName: name, genericName: name, current: true, rxNumber: 'أدوية يتناولها المريض' });
+  }
+  return out;
+}
+
+/**
  * Returns the alerts for a list of items for one patient. Items: { drugName, genericName, strengthMg, timesPerDay }.
  */
 async function evaluate(client, patientId, items, { excludeId } = {}) {
-  const p = await client.query('SELECT allergies FROM patients WHERE id = $1', [patientId]);
+  const p = await client.query('SELECT allergies, current_medications FROM patients WHERE id = $1', [patientId]);
   if (!p.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'المريض غير موجود', 404);
   const allergies = (p.rows[0].allergies || []).map(norm).filter(Boolean);
-  const current = await loadCurrentMedicines(client, patientId, excludeId);
+  const current = [...await loadCurrentMedicines(client, patientId, excludeId), ...reportedMedicines(p.rows[0].current_medications)];
   const all = [...items.map((it, index) => ({ ...it, index })), ...current];
 
   const tokens = new Set();
@@ -444,4 +457,4 @@ async function formulary(q, user) {
   });
 }
 
-module.exports = { formulary, check, evaluate, createPrescription, listPrescriptions, getPrescription, cancelPrescription, dispense, administer, marChart };
+module.exports = { reportedMedicines, formulary, check, evaluate, createPrescription, listPrescriptions, getPrescription, cancelPrescription, dispense, administer, marChart };

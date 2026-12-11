@@ -429,6 +429,27 @@ const schemas = {
     note: optional(text(300))
   }),
   discharge: z.object({ reason: optional(text(500)), type: optional(z.enum(['discharge', 'transfer'])) }),
+  referral: z.object({
+    visitId: id,
+    toSpecialty: optional(text(60)),
+    toDoctorId: optional(id),
+    externalFacility: optional(text(200)),
+    urgency: z.enum(['routine', 'urgent', 'emergency']).default('routine'),
+    reason: z.string().trim().min(3).max(2000)
+  }),
+  referralStatus: z.object({ status: z.enum(['accepted', 'declined', 'completed', 'cancelled']), note: optional(z.string().trim().max(1000)) }),
+  consent: z.object({
+    visitId: id,
+    procedureName: text(200),
+    risksExplained: z.string().trim().min(10).max(4000),
+    alternatives: optional(z.string().trim().max(2000)),
+    decision: z.enum(['consented', 'refused']),
+    signerName: text(160),
+    signerRelation: optional(text(60)),
+    witnessName: optional(text(160)),
+    signature: z.string().max(200000).optional()
+  }),
+  patientMessage: z.object({ patientId: id, body: z.string().trim().min(2).max(600) }),
   handover: z.object({
     shift: z.enum(['day', 'evening', 'night']),
     unit: optional(text(60)),

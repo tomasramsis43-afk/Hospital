@@ -5,6 +5,7 @@ import { escapeHtml as esc } from '../../lib/html';
 import { ExportButtons } from '../../components/ExportButtons';
 import { Segmented } from '../../components/Segmented';
 import { searchIcd, icdLabel } from '../../lib/icd10';
+import { ReferralSheet, ConsentSheet, IncomingReferrals, PatientPapers } from './ReferConsent';
 import { VITALS, SOURCE, ageText, vitalsLine, abnormal, Chips, Trend, type VitalValues, type VitalRow } from '../../lib/vitals';
 
 type Visit = { id: number; patientId: number; patientName?: string; patientMrn?: string; visitNumber: string; specialty?: string; queueNumber?: number; queueStatus?: string; openedAt: string; doctorName?: string };
@@ -281,7 +282,7 @@ function DiagnosisInput({ value, onChange }: { value: string[]; onChange(v: stri
 
 type Tab = 'note' | 'vitals' | 'orders' | 'rx' | 'history';
 
-function EncounterView({ visitId, onClosed, onVisits }: { visitId: number; onClosed(): void; onVisits(): Promise<unknown> }) {
+function EncounterView({ visitId, onClosed, onVisits, specialties }: { visitId: number; onClosed(): void; onVisits(): Promise<unknown>; specialties: string[] }) {
   const canWrite = hasRole('doctor', 'general_manager');
   const canPrescribe = hasRole('doctor', 'medical_director');
   const lead = hasRole('medical_director');
@@ -296,6 +297,8 @@ function EncounterView({ visitId, onClosed, onVisits }: { visitId: number; onClo
   const [orderKey, setOrderKey] = useState(0);
   const [tab, setTab] = useState<Tab>('note');
   const [dx, setDx] = useState<string[]>([]);
+  const [sheet, setSheet] = useState<'' | 'refer' | 'consent'>('');
+  const [papers, setPapers] = useState(0);
 
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
@@ -455,6 +458,7 @@ function EncounterView({ visitId, onClosed, onVisits }: { visitId: number; onClo
           ))}
         </ol>
       )}
+      {pid && <PatientPapers patientId={pid} patient={patient} version={papers} />}
     </section>
   );
 
@@ -473,6 +477,8 @@ function EncounterView({ visitId, onClosed, onVisits }: { visitId: number; onClo
           <div className="enc-actions">
             <a className="btn" href={`../patient-file/?id=${patient.id}`}>ملف المريض</a>
             <button className="btn" type="button" onClick={() => print('printEncounter', e)}>طباعة الملخص</button>
+            {canWrite && <button className="btn" type="button" onClick={() => setSheet('refer')}>تحويل</button>}
+            {canWrite && <button className="btn" type="button" onClick={() => setSheet('consent')}>إقرار موافقة</button>}
             <button className="btn btn-primary" type="button" disabled={busy} onClick={complete}>إنهاء الزيارة</button>
           </div>
         </div>
@@ -489,6 +495,11 @@ function EncounterView({ visitId, onClosed, onVisits }: { visitId: number; onClo
         <span className="muted kbd-hint">Alt+1…5</span>
       </div>
       {pane}
+      {canWrite && <>
+        <ReferralSheet open={sheet === 'refer'} onClose={() => { setSheet(''); setPapers((n) => n + 1); }} visitId={visit.id} specialties={specialties.filter((s) => s !== visit.specialty)}
+          diagnosis={[...new Set([...dx, ...(history.data?.[0]?.visitId === visit.id ? history.data[0].diagnosis || [] : [])])].join('، ')} />
+        <ConsentSheet open={sheet === 'consent'} onClose={() => setSheet('')} visitId={visit.id} patient={patient} onSaved={() => setPapers((n) => n + 1)} />
+      </>}
     </div>
   );
 }
@@ -599,8 +610,8 @@ export function Screen() {
             })}
           </div>
         </section>
-        {current ? <EncounterView key={current} visitId={current} onClosed={() => setCurrent(null)} onVisits={visits.reload} />
-          : <Idle next={list.find((v) => v.queueStatus === 'called') || list.find((v) => v.queueStatus === 'waiting')} waiting={waiting} onOpen={setCurrent} onCall={callNext} busy={busy} />}
+        {current ? <EncounterView key={current} visitId={current} onClosed={() => setCurrent(null)} onVisits={visits.reload} specialties={specialties} />
+          : <div className="idle-col"><IncomingReferrals specialty={specialty} /><Idle next={list.find((v) => v.queueStatus === 'called') || list.find((v) => v.queueStatus === 'waiting')} waiting={waiting} onOpen={setCurrent} onCall={callNext} busy={busy} /></div>}
       </div>
     </>
   );

@@ -7,6 +7,7 @@ const { requirePermission, requireAnyPermission } = require('../middleware/rbac'
 const { validate } = require('../middleware/validate');
 const emr = require('../modules/emr/emr.service');
 const vitals = require('../modules/emr/vitals.service');
+const referrals = require('../modules/emr/referrals.service');
 const breakGlass = require('../modules/emr/break-glass.service');
 const orders = require('../modules/emr/orders.service');
 const lab = require('../modules/lab/lab.service');
@@ -23,6 +24,30 @@ function registerEmrRoutes(r) {
   }));
   r.get('/patients/:id/vitals', authenticate, requirePermission('emr:read'), intParam, wrap(async (req, res) => {
     res.json(await vitals.listVitals(Number(req.params.id), req.user, { ensureClinicalAccess: emr.ensureClinicalAccess, limit: req.query.limit }));
+  }));
+  // ---------- Referrals and informed consent ----------
+  const access = { ensureClinicalAccess: emr.ensureClinicalAccess };
+  r.post('/referrals', authenticate, requirePermission('emr:write'), validate('referral'), wrap(async (req, res) => {
+    res.status(201).json(await referrals.createReferral(req.body, req.user, access));
+  }));
+  r.get('/referrals', authenticate, requirePermission('emr:read'), wrap(async (req, res) => {
+    const { inbox, patientId, specialty } = req.query;
+    res.json(await referrals.listReferrals({ inbox: inbox === '1' || inbox === 'true', patientId, specialty }, req.user, access));
+  }));
+  r.post('/referrals/:id/status', authenticate, requirePermission('emr:write'), intParam, validate('referralStatus'), wrap(async (req, res) => {
+    res.json(await referrals.setReferralStatus(Number(req.params.id), req.body, req.user));
+  }));
+  r.post('/consents', authenticate, requirePermission('emr:write'), validate('consent'), wrap(async (req, res) => {
+    res.status(201).json(await referrals.createConsent(req.body, req.user, access));
+  }));
+  r.get('/patients/:id/consents', authenticate, requirePermission('emr:read'), intParam, wrap(async (req, res) => {
+    res.json(await referrals.listConsents(Number(req.params.id), req.user, access));
+  }));
+  r.get('/consents/:id', authenticate, requirePermission('emr:read'), intParam, wrap(async (req, res) => {
+    res.json(await referrals.getConsent(Number(req.params.id), req.user, access));
+  }));
+  r.post('/consents/:id/withdraw', authenticate, requirePermission('emr:write'), intParam, wrap(async (req, res) => {
+    res.json(await referrals.withdrawConsent(Number(req.params.id), req.body?.reason, req.user, access));
   }));
   r.post('/emr/orders', authenticate, requirePermission('order:create'), validate('clinicalOrder'), wrap(async (req, res) => {
     res.status(201).json(await emr.createOrder(req.body, req.user));
