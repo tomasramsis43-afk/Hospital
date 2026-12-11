@@ -15,7 +15,7 @@ import '../print/export';
 export type { ToastOptions };
 /** sound.js: short interface tones; settings are per device. */
 export type SoundKind = 'success' | 'error' | 'warning' | 'info' | 'alert' | 'confirm' | 'click';
-export type ApiError = Error & { status?: number; details?: { fields?: string[]; [k: string]: unknown }; offline?: boolean };
+export type ApiError = Error & { status?: number; code?: string; details?: { fields?: string[]; [k: string]: unknown }; offline?: boolean };
 
 export type SessionUser = { id: number; username: string; fullName?: string; roles: string[]; permissions?: string[]; branchId?: number; [k: string]: unknown };
 
@@ -43,7 +43,7 @@ export type { EditField, EditFormField } from '../components/dialogs';
 declare global {
   interface Window {
     api: (path: string, body?: unknown, options?: ApiOptions) => Promise<unknown>;
-    session: { token: string | null; user: SessionUser | null; logout(): void; save(result: unknown): void };
+    session: { token: string | null; user: SessionUser | null; logout(opts?: { local?: boolean }): void; save(result: unknown): void };
     i18n?: { lang: 'ar' | 'en'; t(key: string): string; tx(text: string): string; has(key: string): boolean; ready: Promise<unknown>; initToggle?(button: HTMLElement): void };
     toast?: { success(m: string, o?: ToastOptions): void; error(m: string, o?: ToastOptions): void; info(m: string, o?: ToastOptions): void; warning(m: string, o?: ToastOptions): void };
     sound?: { play(kind: SoundKind, opts?: { force?: boolean }): boolean; alert(): boolean; noteWrite(): void; unlock(): void; onChange(fn: () => void): void; enabled: boolean; volume: number; clicks: boolean };

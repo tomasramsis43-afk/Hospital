@@ -1,11 +1,12 @@
 import { useState, type FormEvent } from 'react';
-import { api, toast } from '../../lib/legacy';
+import { api, ask, confirmDialog, toast, type ApiError } from '../../lib/legacy';
 import { useAction, useLoad } from '../../lib/hooks';
 import { HospitalProfile } from './HospitalProfile';
 import { DataImport } from './DataImport';
 import { SpecialtyServices } from './SpecialtyServices';
 import { DoctorShare } from './DoctorShare';
 import { MessagesAdmin } from '../../components/PatientMessages';
+import { SessionsAdmin } from './SessionsAdmin';
 
 type User = { id: number; username: string; fullName?: string; roles?: string[]; isActive?: boolean; specialties?: string[]; employee?: { code: string; jobTitle?: string; department?: string } };
 type Clinic = { id: number; name: string; specialty?: string; floor?: number | null };
@@ -173,6 +174,18 @@ export function Screen() {
     toast.success(u.isActive === false ? 'تم التفعيل' : 'تم التعطيل');
     await users.reload();
   });
+  const resetPassword = async (u: User) => {
+    if (!await confirmDialog('إعادة تعيين كلمة المرور', `ستُنشأ كلمة مرور مؤقتة لـ ${u.fullName || u.username}، ويخرج من كل الأجهزة، ويُطلب منه اختيار كلمة مرور جديدة عند الدخول.`, 'إعادة التعيين')) return;
+    try {
+      const r = await api<{ temporaryPassword: string; username: string }>(`/users/${u.id}/reset-password`, {});
+      // Shown in a field so it can be selected and copied; it is not shown again.
+      await ask({ title: 'كلمة المرور المؤقتة', saveLabel: 'إغلاق',
+        message: `أعطها للمستخدم ${r.username} بنفسك. لا تظهر مرة أخرى، وسيُطلب منه تغييرها عند الدخول.`,
+        fields: [{ name: 'temporaryPassword', label: 'كلمة المرور المؤقتة', value: r.temporaryPassword, dir: 'ltr' }] });
+    } catch (err) {
+      toast.error((err as ApiError).message);
+    }
+  };
   const empInfo = !editing ? 'يُربط الحساب بالموظف من شاشة الموارد البشرية، والتخصصات تؤخذ منه تلقائيًا.'
     : editing.employee ? `${editing.employee.code} · ${editing.employee.jobTitle || 'موظف'} · ${editing.employee.department || ''} — التخصصات: ${(editing.specialties || []).join('، ') || 'غير محددة'}`
       : 'غير مرتبط بموظف — اربطه من شاشة الموارد البشرية لتظهر التخصصات.';
@@ -272,6 +285,7 @@ export function Screen() {
                       <td>{u.isActive === false ? <span className="badge off">معطّل</span> : <span className="badge">نشط</span>}</td>
                       <td className="row-actions">
                         <button className="btn btn-sm" type="button" onClick={() => fillEdit(u)}>تعديل</button>
+                        <button className="btn btn-sm" type="button" disabled={busy || u.isActive === false} onClick={() => void resetPassword(u)}>إعادة تعيين كلمة المرور</button>
                         <button className="btn btn-sm" type="button" disabled={busy} onClick={() => toggleUser(u)}>{u.isActive === false ? 'تفعيل' : 'تعطيل'}</button>
                       </td>
                     </tr>
@@ -280,6 +294,7 @@ export function Screen() {
               </table>
             </div>
           </section>
+          <SessionsAdmin />
         </div>
       </div>
     </div>

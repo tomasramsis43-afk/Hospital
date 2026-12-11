@@ -13,6 +13,7 @@ const { signToken, verifyToken } = require('../../core/auth/token');
 const { config } = require('../../config');
 const totp = require('../../core/auth/totp');
 const { encrypt, decrypt } = require('../../core/crypto/fieldCrypto');
+const sessions = require('./sessions.service');
 
 // Temporary in-memory users for foundation stage
 const users = new Map();
@@ -67,7 +68,8 @@ function mapUser(r) {
   return {
     id: r.id, username: r.username, fullName: r.full_name, roles: r.roles || [],
     branchId: r.branch_id || 1, tokenVersion: r.token_version,
-    twoFactorEnabled: Boolean(r.totp_enabled), mfaRequired: Boolean(r.mfa_required)
+    twoFactorEnabled: Boolean(r.totp_enabled), mfaRequired: Boolean(r.mfa_required),
+    mustChangePassword: Boolean(r.must_change_password)
   };
 }
 
@@ -318,7 +320,11 @@ async function updateUser(id, data, actor) {
       if (String(password).length < 12) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'كلمة المرور 12 حرفاً على الأقل', 400);
       params.push(await hashPassword(password));
       sets.push(`password_hash = $${params.length}`);
-      sets.push('token_version = token_version + 1');
+      sets.push('token_version = token_version + 1', 'password_changed_at = NOW()');
+      // Set by someone else: the user picks their own at the next sign-in.
+      params.push(!actor || Number(actor.id) !== Number(id));
+      sets.push(`must_change_password = $${params.length}`);
+      await sessions.endUserSessions(client, id, { reason: 'reset', by: actor?.id ?? null });
     }
     if (!sets.length) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'لا يوجد ما يُحدَّث', 400);
     params.push(id);
@@ -350,6 +356,7 @@ async function setUserActive(id, isActive, actor) {
       `UPDATE users SET is_active = $2, token_version = CASE WHEN $2 = false THEN token_version + 1 ELSE token_version END
        WHERE id = $1 RETURNING *`, [id, !!isActive]);
     if (!rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'المستخدم غير موجود', 404);
+    if (!isActive) await sessions.endUserSessions(client, id, { reason: 'deactivated', by: actor?.id ?? null });
     await audit.record(client, { user: actor, action: isActive ? 'user.activate' : 'user.deactivate',
       entity: 'user', entityId: id });
     const u = mapUser(rows[0]);
@@ -387,7 +394,16 @@ async function authenticate(username, password, requestId) {
   return mapUser(row);
 }
 
-async function login(username, password, requestId) {
+/** When this user last signed in before now, then records this sign-in. */
+async function stampLogin(userId) {
+  if (isDatabaseMock()) return null;
+  const { rows } = await getPool().query(
+    `UPDATE users u SET last_login_at = NOW() FROM (SELECT last_login_at FROM users WHERE id = $1) prev
+      WHERE u.id = $1 RETURNING prev.last_login_at`, [userId]);
+  return rows[0]?.last_login_at || null;
+}
+
+async function login(username, password, requestId, ctx = {}) {
   const user = await authenticate(username, password, requestId);
   if (user.twoFactorEnabled) {
     // Password accepted. No access token is issued until the second factor arrives.
@@ -400,12 +416,12 @@ async function login(username, password, requestId) {
       user: { username: user.username, fullName: user.fullName }
     };
   }
-  const token = signToken({ sub: user.id, username: user.username, fullName: user.fullName,
-    roles: user.roles, branchId: user.branchId, tv: user.tokenVersion, mfa: false });
-  return { token, user: publicUser(user) };
+  const { token } = await sessions.issueToken(user, { mfa: false, ip: ctx.ip, userAgent: ctx.userAgent });
+  const previousLoginAt = await stampLogin(user.id);
+  return { token, user: publicUser(user), previousLoginAt };
 }
 
-async function verify2fa(challengeToken, code, requestId) {
+async function verify2fa(challengeToken, code, requestId, ctx = {}) {
   let payload;
   try {
     payload = verifyToken(challengeToken);
@@ -444,15 +460,15 @@ async function verify2fa(challengeToken, code, requestId) {
   }
 
   await pool.query(
-    `UPDATE users SET failed_attempts = 0, locked_until = NULL, last_login_at = NOW()
+    `UPDATE users SET failed_attempts = 0, locked_until = NULL
        ${remainingCodes ? ', totp_backup_codes = $2::jsonb' : ''} WHERE id = $1`,
     remainingCodes ? [row.id, JSON.stringify(remainingCodes)] : [row.id]);
   const user = mapUser(row);
   await audit.record(pool, { user: { id: row.id, branchId: row.branch_id }, entity: 'user', entityId: row.id,
     action: 'auth.login_2fa', requestId });
-  const token = signToken({ sub: user.id, username: user.username, fullName: user.fullName,
-    roles: user.roles, branchId: user.branchId, tv: user.tokenVersion, mfa: true });
-  return { token, user: publicUser({ ...user, mfaRequired: row.mfa_required }), backupCodesRemaining: remainingCodes?.length };
+  const { token } = await sessions.issueToken(user, { mfa: true, ip: ctx.ip, userAgent: ctx.userAgent });
+  const previousLoginAt = await stampLogin(user.id);
+  return { token, user: publicUser({ ...user, mfaRequired: row.mfa_required }), backupCodesRemaining: remainingCodes?.length, previousLoginAt };
 }
 
 async function setup2fa(user) {
@@ -485,14 +501,14 @@ async function enable2fa(user, code) {
     throw new AppError(ErrorCodes.UNAUTHORIZED, 'رمز التحقق غير صحيح', 401);
   }
   const backupCodes = totp.generateBackupCodes();
-  await pool.query(
+  const { rows: [upd] } = await pool.query(
     `UPDATE users SET totp_enabled = true, totp_confirmed_at = NOW(),
        totp_backup_codes = $2::jsonb, token_version = token_version + 1
-     WHERE id = $1`, [user.id, JSON.stringify(backupCodes.map(totp.hashCode))]);
+     WHERE id = $1 RETURNING *`, [user.id, JSON.stringify(backupCodes.map(totp.hashCode))]);
+  // Password-only sessions end; this one continues on a new token.
+  await sessions.endUserSessions(pool, user.id, { reason: '2fa', by: user.id });
   await audit.record(pool, { user, action: 'auth.2fa_enabled', entity: 'user', entityId: user.id });
-  const updated = { ...user, tokenVersion: (user.tokenVersion || 0) + 1 };
-  const token = signToken({ sub: updated.id, username: updated.username, fullName: updated.fullName,
-    roles: updated.roles, branchId: updated.branchId, tv: updated.tokenVersion, mfa: true });
+  const { token } = await sessions.issueToken(mapUser(upd), { mfa: true });
   return { enabled: true, backupCodes, token };
 }
 
@@ -513,6 +529,7 @@ async function disable2fa(user, { password, code }) {
   await pool.query(
     `UPDATE users SET totp_enabled = false, totp_secret_enc = NULL, totp_confirmed_at = NULL,
        totp_backup_codes = '[]'::jsonb, token_version = token_version + 1 WHERE id = $1`, [user.id]);
+  await sessions.endUserSessions(pool, user.id, { reason: '2fa', by: user.id });
   await audit.record(pool, { user, action: 'auth.2fa_disabled', entity: 'user', entityId: user.id });
   return { enabled: false };
 }
@@ -607,6 +624,7 @@ function checkPermission(user, permission) {
 }
 
 module.exports = {
+  assertCanManageTarget,
   createUser,
   listUsers,
   updateUser,

@@ -1478,5 +1478,18 @@
   "مبلغ الاسترداد بين 0 والمدفوع ({0})": "The refund amount must be between 0 and the amount paid ({0})",
   "المطلوب رده {0} أكبر من المدفوع الآن {1}": "The requested refund {0} is more than what is paid now ({1})",
   "يوجد طلب إلغاء أو استرداد قيد المراجعة لهذه الفاتورة": "A cancellation or refund request for this invoice is already under review",
-  "حدد طريقة رد المبلغ": "Choose how the amount is refunded"
+  "حدد طريقة رد المبلغ": "Choose how the amount is refunded",
+  "الجلسة غير موجودة": "Session not found",
+  "الجلسة منتهية بالفعل": "The session has already ended",
+  "هذه جلستك الحالية، استخدم زر الخروج": "This is your current session; use Sign out",
+  "الجلسات تحتاج قاعدة بيانات": "Sessions need a database",
+  "كلمة المرور تحتوي على حروف وأرقام": "The password must contain letters and digits",
+  "كلمة المرور لا تحتوي على اسم المستخدم": "The password must not contain the username",
+  "كلمة المرور ليست حرفاً واحداً مكرراً": "The password must not be one character repeated",
+  "كلمة المرور الحالية غير صحيحة": "The current password is incorrect",
+  "اختر كلمة مرور لم تستخدمها في آخر 5 مرات": "Choose a password you have not used in the last 5 changes",
+  "غيّر كلمة مرورك من صفحة حسابي": "Change your own password from My account",
+  "غيّر كلمة المرور المؤقتة أولاً": "Change the temporary password first",
+  "تغيير كلمة المرور يحتاج قاعدة بيانات": "Changing the password needs a database",
+  "إعادة التعيين تحتاج قاعدة بيانات": "Resetting needs a database"
 }

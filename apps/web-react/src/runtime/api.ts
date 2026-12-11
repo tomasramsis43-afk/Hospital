@@ -8,7 +8,12 @@ const session = {
     sessionStorage.setItem('token', token);
     sessionStorage.setItem('user', JSON.stringify(user));
   },
-  logout() {
+  logout(opts: { local?: boolean } = {}) {
+    const token = sessionStorage.getItem('token');
+    // Ends the session on the server too, so it leaves the administrator's list of open sessions.
+    if (token && !opts.local) {
+      fetch('/api/auth/logout', { method: 'POST', keepalive: true, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: '{}' }).catch(() => {});
+    }
     sessionStorage.clear();
     location.href = '../login/';
   }
@@ -28,6 +33,9 @@ const translate = (key: any, fallback: any) => (typeof global.i18n === 'undefine
 function errorMessage(error: any) {
   // Server messages are Arabic; other languages are resolved from the error code
   if (typeof global.i18n === 'undefined' || global.i18n.lang === 'ar') return error?.message || translate('error.generic', 'تعذر تنفيذ الطلب');
+  // A server message with an English translation (tr/server.json) says more than the generic text for its code.
+  const tx = error?.message && typeof global.i18n.tx === 'function' ? global.i18n.tx(error.message) : null;
+  if (tx && tx !== error.message && !/[\u0600-\u06FF]/.test(tx)) return tx;
   const key = `error.${error?.code}`;
   const text = global.i18n.t(global.i18n.has(key) ? key : 'error.generic');
   const fields = error?.details?.fields;
@@ -59,10 +67,15 @@ async function api(path: any, body: any, options: any = {}) {
   // Mark again on the answer: the live signal for this change follows it, and must not ring as someone else's.
   if (method !== 'GET' && global.sound) global.sound.noteWrite();
   const data = await res.json().catch(() => ({}));
-  if (res.status === 401 && session.token) session.logout();
+  if (res.status === 401 && session.token) session.logout({ local: true });
+  // After an administrator's reset, nothing else opens until the user picks a new password.
+  if (res.status === 403 && data.error?.code === 'PASSWORD_CHANGE_REQUIRED' && !location.pathname.includes('/account/')) {
+    location.href = '../account/';
+  }
   if (!res.ok) {
     const err: any = new Error(errorMessage(data.error));
     err.status = res.status;
+    err.code = data.error?.code;
     err.details = data.error?.details;
     throw err;
   }

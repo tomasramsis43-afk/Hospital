@@ -206,13 +206,14 @@ function Shell({ screens, current, aside }: { screens: ScreenRow[]; current: str
           <small data-sidebar="tagline">{t('app.tagline', tr('نظام إدارة المستشفيات', 'Hospital Management'))}</small>
         </div>
       </div>
-      <div className="sidebar-profile">
+      <a className="sidebar-profile" href="../account/" title={tr('حسابي: كلمة المرور والأجهزة المتصلة', 'My account: password and signed-in devices')}
+        aria-current={current === 'account' ? 'page' : undefined}>
         <span className="sidebar-avatar" aria-hidden="true">{initials(name || '?')}</span>
         <div className="sidebar-profile-meta">
           <strong>{name || tr('مستخدم', 'User')}</strong>
           <span>{roles.slice(0, 2).join(' • ') || tr('مستخدم النظام', 'System user')}</span>
         </div>
-      </div>
+      </a>
       <div className="sidebar-nav" ref={navRef} onScroll={saveScroll}>
         <nav className="app-nav" aria-label={t('nav.sections', tr('الأقسام', 'Sections'))}>
           {GROUPS.map(([gAr, gEn, paths]) => {
@@ -221,7 +222,7 @@ function Shell({ screens, current, aside }: { screens: ScreenRow[]; current: str
             rows.forEach((r) => placed.add(r[0]));
             return [<span key={`g-${gEn}`} className="sidebar-label nav-group">{tr(gAr, gEn)}</span>, ...rows.map(link)];
           })}
-          {screens.filter((row) => !placed.has(row[0])).map(link)}
+          {screens.filter((row) => !placed.has(row[0]) && row[0] !== 'account').map(link)}
         </nav>
       </div>
       <div className="sidebar-footer">

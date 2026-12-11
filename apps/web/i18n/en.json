@@ -318,5 +318,6 @@
   "cs.save": "Save",
   "cs.limitsHint": "Zero means no limit.",
   "cs.drawerMax": "Drawer cash that triggers a warning",
-  "cs.directorAbove": "Expenses above this need the financial director"
+  "cs.directorAbove": "Expenses above this need the financial director",
+  "error.PASSWORD_CHANGE_REQUIRED": "Change your temporary password first"
 }
