@@ -11,6 +11,7 @@ const { DomainEvents } = require('../../core/events/EventBus');
 const { isDatabaseMock, getPool, withTransaction, withUserContext } = require('../../core/db/pool');
 const audit = require('../../core/audit/audit');
 const outbox = require('../../jobs/outbox-relay');
+const doctorStatement = require('../doctor-statement/doctor-statement.service');
 
 const branchOf = (user) => user?.branchId || 1;
 const userId = (user) => (Number.isInteger(user?.id) ? user.id : null);
@@ -133,6 +134,7 @@ async function updateTicket(ticketId, data, user) {
         `UPDATE er_tickets SET doctor_id = $2, doctor_employee_id = $3, doctor_specialty = COALESCE($4, doctor_specialty)
           WHERE id = $1`, [ticketId, data.doctorId || null, data.doctorEmployeeId || null, data.doctorSpecialty || null]);
     }
+    if (data.doctorId || data.doctorEmployeeId) await doctorStatement.resyncVisit(client, current.visit_id, user);
     const { rows } = await client.query(
       `UPDATE er_tickets SET complaint = COALESCE($2, complaint), manual_ticket_ref = COALESCE($3, manual_ticket_ref),
          is_manual = is_manual OR $3 IS NOT NULL, companion_name = COALESCE($4, companion_name),
@@ -173,6 +175,7 @@ async function triage(ticketId, data, user) {
          doctor_employee_id = CASE WHEN $5::int IS NULL THEN doctor_employee_id END
        WHERE id = $1 RETURNING *`,
       [ticketId, level, JSON.stringify(vitals), userId(user), doctorId]);
+    if (doctorId) await doctorStatement.resyncVisit(client, rows[0].visit_id, user);
     await audit.record(client, {
       user, action: 'er.ticket.triage', entity: 'er_ticket', entityId: ticketId,
       before: { triageLevel: current.triage_level, status: current.status },
@@ -203,6 +206,9 @@ async function startTreatment(ticketId, doctorId, user) {
                           ELSE doctor_id END,
          doctor_employee_id = CASE WHEN $2::int IS NOT NULL THEN NULL ELSE doctor_employee_id END
        WHERE id = $1 RETURNING *`, [ticketId, doctorId ? Number(doctorId) : null, userId(user)]);
+    if (rows[0].doctor_id !== current.doctor_id || rows[0].doctor_employee_id !== current.doctor_employee_id) {
+      await doctorStatement.resyncVisit(client, rows[0].visit_id, user);
+    }
     await audit.record(client, {
       user, action: 'er.ticket.start', entity: 'er_ticket', entityId: ticketId,
       before: { status: current.status }, after: { status: 'in_treatment' }

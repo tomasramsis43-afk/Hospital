@@ -1470,5 +1470,7 @@
   "هذا الإعداد يُحفظ من شاشته الخاصة": "This setting is saved from its own screen",
   "بيانات النسبة غير صحيحة": "Invalid share data",
   "{0}: النسبة بين 0 و100": "{0}: the percentage must be between 0 and 100",
-  "قسم غير معروف: {0}": "Unknown department: {0}"
+  "قسم غير معروف: {0}": "Unknown department: {0}",
+  "حدد فترة صحيحة (من - إلى)": "Choose a valid period (from - to)",
+  "الفترة أطول من سنة، قسّمها على أكثر من مرة": "The period is longer than a year; split it into several runs"
 }

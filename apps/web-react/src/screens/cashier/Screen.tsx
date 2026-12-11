@@ -20,7 +20,8 @@ type Payment = { receiptNumber: string; bookReceiptNumber?: string };
 type Invoice = InvRow & {
   version?: number; createdBy?: number; subtotal?: number; discount?: number; discountPercent?: number; vatTotal?: number; paidAmount: number; companyShare?: number; hospitalShare?: number; patientShare?: number;
   returnReason?: string; voidReason?: string; cancelRequest?: { status: string; reason?: string }; payments?: Payment[];
-  items?: Array<{ description: string; quantity: number; amount: number; priceSource?: string; priceDoctorName?: string; priceNote?: string }>;
+  items?: Array<{ description: string; quantity: number; amount: number; priceSource?: string; priceDoctorName?: string; priceNote?: string; doctorName?: string | null; doctorSpecialty?: string | null }>;
+  doctorName?: string | null; specialty?: string | null;
 };
 type PayResult = { payment: Payment; invoice: Partial<Invoice> & { status: string }; routing?: { clinicQueued?: boolean; orders?: Array<{ orderType: string }> } };
 type Advance = { id: number; receiptNumber: string; kind: 'deposit' | 'refund' | 'applied' | 'returned'; method: string; amount: number; bookReceiptNumber?: string | null; reason?: string | null; invoiceNumber?: string | null; createdAt: string; createdBy?: string | null; approvedBy?: string | null };
@@ -366,10 +367,11 @@ function Detail({ id, hasShift, onChanged, onClose }: { id: number; hasShift: bo
       <div className="invoice-body">
         <div>
           <h2 className="patient-name" translate="no">{d.patientName || ''}</h2><bdi className="muted">{d.patientMrn || ''}</bdi>
+          {d.doctorName && <div className="muted inv-doctor">الطبيب <bdi translate="no">{d.doctorName}</bdi>{d.specialty ? <> · {d.specialty}</> : null}</div>}
           <div className="lines">
             {d.items?.map((i, k) => (
               <div className="line-item" key={k}>
-                <div><bdi>{i.description}</bdi>{Number(i.quantity) > 1 && <bdi>{` ×${i.quantity}`}</bdi>}{i.priceSource === 'doctor' && <div className="muted">{`سعر حدده د. ${i.priceDoctorName || ''}${i.priceNote ? ` - ${i.priceNote}` : ''}`}</div>}</div>
+                <div><bdi>{i.description}</bdi>{Number(i.quantity) > 1 && <bdi>{` ×${i.quantity}`}</bdi>}{i.doctorName && i.doctorName !== d.doctorName && <div className="muted"><bdi translate="no">{i.doctorName}</bdi>{i.doctorSpecialty ? ` · ${i.doctorSpecialty}` : ''}</div>}{i.priceSource === 'doctor' && <div className="muted">{`سعر حدده د. ${i.priceDoctorName || ''}${i.priceNote ? ` - ${i.priceNote}` : ''}`}</div>}</div>
                 <span>{money(Number(i.amount) * Number(i.quantity))}</span>
               </div>
             ))}
