@@ -113,6 +113,11 @@ const schemas = {
     address: optional(text(500)),
     bloodType: optional(z.enum(['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'])),
     allergies: z.array(text(100)).max(30).default([]),
+    chronicConditions: z.array(text(120)).max(30).default([]),
+    currentMedications: z.array(text(160)).max(40).default([]),
+    emergencyContactName: optional(text(160)),
+    emergencyContactPhone: optional(z.preprocess(latinDigits, z.string().regex(/^\+?[0-9]{7,19}$/))),
+    emergencyContactRelation: optional(text(60)),
     confirmNotDuplicate: z.boolean().default(false)
   }),
   patientUpdate: z.object({
@@ -123,7 +128,12 @@ const schemas = {
     gender: clearable(z.enum(['male', 'female'])),
     address: clearable(text(500)),
     bloodType: clearable(z.enum(['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'])),
-    allergies: z.array(text(100)).max(30).optional()
+    allergies: z.array(text(100)).max(30).optional(),
+    chronicConditions: z.array(text(120)).max(30).optional(),
+    currentMedications: z.array(text(160)).max(40).optional(),
+    emergencyContactName: clearable(text(160)),
+    emergencyContactPhone: clearable(z.preprocess(latinDigits, z.string().regex(/^\+?[0-9]{7,19}$/))),
+    emergencyContactRelation: clearable(text(60))
   }).refine((o) => Object.keys(o).length > 0),
   visit: z.object({
     patientId: id,
@@ -419,6 +429,33 @@ const schemas = {
     note: optional(text(300))
   }),
   discharge: z.object({ reason: optional(text(500)), type: optional(z.enum(['discharge', 'transfer'])) }),
+  referral: z.object({
+    visitId: id,
+    toSpecialty: optional(text(60)),
+    toDoctorId: optional(id),
+    externalFacility: optional(text(200)),
+    urgency: z.enum(['routine', 'urgent', 'emergency']).default('routine'),
+    reason: z.string().trim().min(3).max(2000)
+  }),
+  referralStatus: z.object({ status: z.enum(['accepted', 'declined', 'completed', 'cancelled']), note: optional(z.string().trim().max(1000)) }),
+  consent: z.object({
+    visitId: id,
+    procedureName: text(200),
+    risksExplained: z.string().trim().min(10).max(4000),
+    alternatives: optional(z.string().trim().max(2000)),
+    decision: z.enum(['consented', 'refused']),
+    signerName: text(160),
+    signerRelation: optional(text(60)),
+    witnessName: optional(text(160)),
+    signature: z.string().max(200000).optional()
+  }),
+  patientMessage: z.object({ patientId: id, body: z.string().trim().min(2).max(600) }),
+  handover: z.object({
+    shift: z.enum(['day', 'evening', 'night']),
+    unit: optional(text(60)),
+    summary: optional(z.string().trim().max(2000)),
+    items: z.array(z.object({ admissionId: id, status: z.enum(['stable', 'watch']).default('stable'), note: z.string().trim().max(1000).default('') })).max(100).default([])
+  }),
   nursingNote: z.object({
     note: text(4000),
     vitals: z.record(z.string(), z.union([z.string().max(50), z.number()])).default({})

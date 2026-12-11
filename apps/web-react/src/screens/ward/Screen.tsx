@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
-import { api, ask, confirmDialog, editRecord, hasRole, patch, toast } from '../../lib/legacy';
+import { api, ask, confirmDialog, editRecord, fmt, hasRole, lang, patch, toast, user } from '../../lib/legacy';
+import { Segmented } from '../../components/Segmented';
 import { useAction, useLive, useLoad } from '../../lib/hooks';
 import { PatientPicker, type PatientHit } from '../../components/PatientPicker';
 import { ExportButtons } from '../../components/ExportButtons';
@@ -10,6 +11,16 @@ type Service = { id: number; nameAr: string; price: string; category: string };
 type Note = { nurseName?: string; createdAt: string; note: string; vitals?: { temp?: string; bp?: string; pulse?: number; spo2?: number } };
 type MarItem = { id: number; drugName: string; doseText?: string; route?: string; timesPerDay?: number; instructions?: string; administrations: Array<{ status: string; givenAt: string; givenBy?: string; patientScanned?: boolean; drugScanned?: boolean; note?: string }>; rx: { rxNumber: string; prescriberName?: string } };
 
+type HandoverItem = { admissionId: number; patientName: string; mrn: string; bed?: string | null; status: 'stable' | 'watch'; note: string };
+type Handover = { id: number; shift: string; summary?: string; items: HandoverItem[]; createdBy?: number; createdByName?: string; createdAt: string; acknowledgedByName?: string; acknowledgedAt?: string };
+
+const UNIT: Record<string, string> = { inpatient: 'جناح داخلي', icu: 'عناية مركزة', intermediate: 'عناية متوسطة', nursery: 'حضانة', dialysis: 'غسيل كلى' };
+const SHIFT: Record<string, string> = { day: 'الصباحية', evening: 'المسائية', night: 'الليلية' };
+const SHIFT_EN: Record<string, string> = { day: 'Day', evening: 'Evening', night: 'Night' };
+const shiftTitle = (k: string) => (lang() === 'en' ? `${SHIFT_EN[k] || k} shift` : `الوردية ${SHIFT[k] || k}`);
+/** Floors and rooms that were never named are left out instead of shown as "unspecified". */
+const named = (v?: string) => !!v && !['غير محدد', 'غير محددة'].includes(v);
+const shiftNow = () => { const h = new Date().getHours(); return h >= 7 && h < 15 ? 'day' : h >= 15 && h < 23 ? 'evening' : 'night'; };
 const STATUS: Record<string, string> = { available: 'متاح', occupied: 'مشغول', reserved: 'محجوز', maintenance: 'صيانة', cleaning: 'تنظيف' };
 const ROUTE: Record<string, string> = { oral: 'بالفم', iv: 'وريدي', im: 'عضلي', sc: 'تحت الجلد', topical: 'موضعي', inhaled: 'استنشاق', rectal: 'شرجي', sublingual: 'تحت اللسان', ophthalmic: 'قطرة عين', otic: 'قطرة أذن', nasal: 'بالأنف', other: 'أخرى' };
 const MAR_ST: Record<string, string> = { given: 'أُعطيت', held: 'أُجّلت', refused: 'رفض المريض' };
@@ -29,17 +40,17 @@ function BedBoard({ beds, onBed }: { beds: Bed[]; onBed(b: Bed): void }) {
           <div className="ward-title">{building}</div>
           {groupBy(inB, (b) => b.floor || 'غير محدد').map(([floor, inF]) => (
             <div key={floor}>
-              <div className="ward-title">{`الدور: ${floor}`}</div>
+              {named(floor) && <div className="ward-title">{`الدور: ${floor}`}</div>}
               {groupBy(inF, (b) => b.room || 'غير محددة').map(([room, inR]) => (
                 <div key={room}>
-                  <div className="muted">{`الغرفة: ${room}`}</div>
+                  {named(room) && <div className="muted">{`الغرفة: ${room}`}</div>}
                   <div className="beds">
                     {inR.map((bed) => (
                       <button type="button" key={bed.id} className={`bed ${bed.status}`} onClick={() => onBed(bed)}
                         title={bed.status === 'cleaning' ? 'اضغط لتحويل السرير إلى متاح بعد التنظيف' : bed.status === 'available' ? 'اضغط لتسجيل صيانة' : undefined}>
                         <div className="code"><bdi>{bed.code}</bdi></div>
                         <div>{STATUS[bed.status] || bed.status}</div>
-                        <div className="muted">{`الوحدة: ${bed.unitType || 'inpatient'} · ${bed.ward || ''}`}</div>
+                        <div className="muted">{bed.ward || UNIT[bed.unitType || 'inpatient'] || bed.unitType}</div>
                         {bed.patientName && <div className="who">{bed.patientName}</div>}
                       </button>
                     ))}
@@ -98,6 +109,98 @@ function MarItemCard({ item, canGive, patientScan, onDone }: { item: MarItem; ca
           <div className="actions"><button className="btn btn-primary" type="submit" disabled={busy}>{form === 'given' ? 'تأكيد الإعطاء' : 'تسجيل'}</button><button className="btn" type="button" onClick={() => setForm(null)}>إلغاء</button></div>
         </form>
       )}
+    </div>
+  );
+}
+
+/** Shown beside the bed board when no patient is open: the ward at a glance and the shift handover. */
+function ShiftPanel({ beds, admissions, onOpen }: { beds: Bed[]; admissions: Admission[]; onOpen(id: number): void }) {
+  const canNurse = hasRole('nurse', 'doctor', 'medical_director');
+  const list = useLoad(() => api<Handover[]>('/handovers?limit=5'));
+  const { busy, run } = useAction();
+  const [writing, setWriting] = useState(false);
+  const [shift, setShift] = useState(shiftNow);
+  const [marks, setMarks] = useState<Record<number, 'stable' | 'watch'>>({});
+  const f = fmt();
+  const count = (st: string) => beds.filter((b) => b.status === st).length;
+  const latest = list.data?.[0];
+  const me = user()?.id;
+  const submit = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    void run(async () => {
+      await api('/handovers', {
+        shift, summary: val(form, 'summary') || undefined,
+        items: admissions.map((a) => ({ admissionId: a.id, status: marks[a.id] || 'stable', note: val(form, `n${a.id}`) }))
+      });
+      toast.success('تم تسليم الوردية');
+      setWriting(false); setMarks({});
+      await list.reload();
+    });
+  };
+  const receive = (h: Handover) => void run(async () => {
+    await api(`/handovers/${h.id}/acknowledge`, {});
+    toast.success('تم استلام الوردية');
+    await list.reload();
+  });
+  return (
+    <div>
+      <section className="panel">
+        <div className="panel-title"><span>القسم الآن</span></div>
+        <div className="ward-stats">
+          {([['occupied', 'مشغول'], ['available', 'متاح'], ['cleaning', 'تنظيف'], ['maintenance', 'صيانة']] as const).map(([k, l]) => (
+            <div key={k} className={`ward-stat ${k}`}><b>{f.num(count(k))}</b><span>{l}</span></div>
+          ))}
+        </div>
+        <p className="muted">{lang() === 'en' ? 'Pick a patient from the bed board or the admissions list to give medicines and write notes.' : 'اختر مريضاً من خريطة الأسرّة أو قائمة الإقامات لإعطاء الأدوية وكتابة الملاحظات.'}</p>
+      </section>
+
+      <section className="panel" aria-labelledby="ho-title">
+        <div className="panel-title"><span id="ho-title">تسليم الوردية</span>
+          {canNurse && !writing && <button className="btn btn-sm btn-primary" type="button" onClick={() => setWriting(true)}>تسليم جديد</button>}</div>
+        {writing ? (
+          <form className="ho-form" onSubmit={submit}>
+            <Segmented label="الوردية" value={shift} onChange={setShift} options={Object.entries(SHIFT) as Array<[string, string]>} />
+            {!admissions.length && <p className="muted">لا توجد إقامات نشطة. اكتب ملخص الوردية فقط.</p>}
+            {admissions.map((a) => (
+              <fieldset key={a.id} className={`ho-patient${marks[a.id] === 'watch' ? ' watch' : ''}`}>
+                <legend><bdi>{a.patientName}</bdi>{a.bedCode && <span className="muted">{` · ${a.bedCode}`}</span>}</legend>
+                <label className="ho-watch"><input type="checkbox" checked={marks[a.id] === 'watch'} onChange={(e) => setMarks((m) => ({ ...m, [a.id]: e.target.checked ? 'watch' : 'stable' }))} /> يحتاج متابعة</label>
+                <textarea name={`n${a.id}`} aria-label={`ملاحظة التسليم: ${a.patientName}`} rows={2} maxLength={1000} placeholder="الحالة، ما أُعطي، ما المطلوب في الوردية القادمة" />
+              </fieldset>
+            ))}
+            <div className="field"><label htmlFor="ho-sum">ملخص القسم</label><textarea id="ho-sum" name="summary" rows={2} maxLength={2000} /></div>
+            <div className="actions"><button className="btn btn-primary" type="submit" disabled={busy}>تسليم</button><button className="btn" type="button" onClick={() => setWriting(false)}>إلغاء</button></div>
+          </form>
+        ) : list.error ? <p className="message error">{list.error.message}</p> : !list.data ? <div className="muted">جارٍ التحميل…</div> : !latest ? <div className="muted">لم تُسلَّم أي وردية بعد.</div> : (
+          <div className="ho-card">
+            <div className="ho-head">
+              <strong>{shiftTitle(latest.shift)}</strong>
+              <span className="muted"><bdi>{latest.createdByName || ''}</bdi>{` · ${f.relative(latest.createdAt)}`}</span>
+            </div>
+            {latest.summary && <p className="ho-summary" dir="auto">{latest.summary}</p>}
+            <ul className="ho-items">
+              {latest.items.map((i) => (
+                <li key={i.admissionId} className={i.status}>
+                  <button type="button" className="ho-name" onClick={() => onOpen(i.admissionId)}><bdi>{i.patientName}</bdi>{i.bed && <span className="muted">{` · ${i.bed}`}</span>}</button>
+                  {i.status === 'watch' && <span className="ho-flag">يحتاج متابعة</span>}
+                  {i.note && <div dir="auto">{i.note}</div>}
+                </li>
+              ))}
+            </ul>
+            {latest.acknowledgedAt
+              ? <div className="ho-ack">{lang() === 'en' ? `Received by ${latest.acknowledgedByName || ''} · ${f.relative(latest.acknowledgedAt)}` : `استلمها ${latest.acknowledgedByName || ''} · ${f.relative(latest.acknowledgedAt)}`}</div>
+              : canNurse && latest.createdBy !== me
+                ? <div className="actions"><button className="btn btn-primary" type="button" disabled={busy} onClick={() => receive(latest)}>استلام الوردية</button></div>
+                : <div className="ho-pending">بانتظار استلام الوردية التالية</div>}
+          </div>
+        )}
+        {!writing && list.data && list.data.length > 1 && (
+          <details className="ho-older"><summary>تسليمات سابقة</summary>
+            <ul>{list.data.slice(1).map((h) => <li key={h.id}>{lang() === 'en' ? `${shiftTitle(h.shift)} · ${h.createdByName || ''} · ${f.dateTime(h.createdAt)} · ${h.items.length} patients${h.acknowledgedAt ? '' : ' · not received'}` : `${shiftTitle(h.shift)} · ${h.createdByName || ''} · ${f.dateTime(h.createdAt)} · ${h.items.length} مريض${h.acknowledgedAt ? '' : ' · لم تُستلم'}`}</li>)}</ul>
+          </details>
+        )}
+      </section>
     </div>
   );
 }
@@ -363,7 +466,7 @@ export function Screen() {
               </div>
               <div className="field"><label htmlFor="w-doc">الطبيب المعالج</label><select id="w-doc" name="doctor"><option value="">— اختر الطبيب —</option>{catalog.data?.doctors.map((d) => <option key={d.id} value={d.id}>{d.fullName}</option>)}</select></div>
               <div className="row2">
-                <div className="field"><label htmlFor="w-bed">السرير</label><select id="w-bed" name="bed"><option value="">— اختر سريراً —</option>{freeBeds.map((b) => <option key={b.id} value={b.id}>{`${b.code} · ${b.building || 'المبنى الرئيسي'} / ${b.floor || 'غير محدد'} / ${b.room || 'غير محددة'}`}</option>)}</select></div>
+                <div className="field"><label htmlFor="w-bed">السرير</label><select id="w-bed" name="bed"><option value="">— اختر سريراً —</option>{freeBeds.map((b) => <option key={b.id} value={b.id}>{[b.code, b.ward, named(b.floor) ? b.floor : '', named(b.room) ? b.room : ''].filter(Boolean).join(' · ')}</option>)}</select></div>
                 <div className="field"><label htmlFor="w-dx">التشخيص</label><input id="w-dx" name="diagnosis" /></div>
               </div>
               <div className="row2">
@@ -374,7 +477,8 @@ export function Screen() {
             </form>
           </section>
         </div>
-        {current && <AdmissionDetail key={current} id={current} services={services} onChanged={data.reload} onClosed={() => setCurrent(null)} />}
+        {current ? <AdmissionDetail key={current} id={current} services={services} onChanged={data.reload} onClosed={() => setCurrent(null)} />
+          : data.data && <ShiftPanel beds={beds} admissions={admissions} onOpen={setCurrent} />}
       </div>
     </>
   );

@@ -4,9 +4,9 @@
   position: fixed;
   z-index: 9999;
   inset-inline-end: 1rem;
-  inset-block-start: 1rem;
+  inset-block-end: 1rem;
   display: flex;
-  flex-direction: column;
+  flex-direction: column-reverse;
   gap: 0.5rem;
   max-width: min(360px, calc(100vw - 2rem));
   pointer-events: none;
@@ -22,13 +22,16 @@
   color: var(--color-text-primary);
   box-shadow: 0 8px 28px rgba(0,0,0,.12), 0 0 0 1px var(--color-border);
   opacity: 0;
-  transform: translateY(-8px);
+  transform: translateY(8px);
   transition: opacity .2s ease, transform .2s ease;
   font-size: 0.9rem;
   line-height: 1.4;
 }
 .toast-in { opacity: 1; transform: translateY(0); }
-.toast-out { opacity: 0; transform: translateY(-6px); }
+.toast-out { opacity: 0; transform: translateY(6px); }
+/* Above the floating dock, never on top of page headers and their actions. */
+body:has(.app-layout) .toast-root { inset-block-end: 112px; }
+@media (max-width: 640px) { body:has(.app-layout) .toast-root { inset-block-end: 96px; inset-inline: 1rem; max-width: none; } }
 .toast-icon { flex-shrink: 0; margin-top: 1px; }
 .toast-msg { flex: 1; }
 .toast-close {
@@ -134,3 +137,31 @@ button.is-loading { opacity: .85; cursor: wait; }
 .sound-pop-volume input[type="range"] { inline-size: 100%; min-block-size: 0; block-size: auto; padding: 0; margin: 0; border: 0; background: none; box-shadow: none; accent-color: var(--color-accent-fill); }
 .sound-pop-row:has(input:disabled) { opacity: 0.5; cursor: default; }
 .sound-pop-test { justify-self: start; }
+
+/* Export menu: one button per list, PDF and Excel inside (table toolbars and panel titles). */
+.tt-export { position: relative; }
+.xm-toggle .xm-caret { opacity: .7; }
+.xm-toggle[aria-expanded="true"] { background: var(--color-surface-soft); }
+.xm-menu { position: absolute; z-index: 70; inset-block-start: calc(100% + 4px); inset-inline-end: 0; min-inline-size: 170px; padding: 4px;
+  display: flex; flex-direction: column; gap: 2px; background: var(--color-surface); border: 1px solid var(--color-border-strong); border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(10, 30, 60, .18); }
+.xm-menu[hidden] { display: none; }
+.xm-item { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 7px; cursor: pointer; font-size: 14px; color: var(--color-text-primary); white-space: nowrap; }
+.xm-item:hover, .xm-item:focus-visible { background: var(--color-accent); color: var(--color-on-accent, #fff); }
+.xm-item svg { flex: none; }
+.tt-bar .btn[aria-pressed="true"] { background: var(--color-accent-soft); color: var(--color-accent); border-color: var(--color-accent); }
+
+/* Patient messages (SMS / WhatsApp): the patient-file card and the settings outbox */
+.msg-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); }
+.msg-list > li { padding-block-end: var(--space-3); border-block-end: 1px solid var(--color-border); }
+.msg-list > li:last-child { border-block-end: 0; padding-block-end: 0; }
+.msg-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.msg-body { margin: 6px 0 4px; font-size: .9rem; line-height: 1.6; white-space: pre-wrap; }
+.msg-card .section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.msg-admin .msg-state { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); margin-block-end: var(--space-4); }
+.msg-admin .msg-state .flag { white-space: normal; }
+.msg-admin .seg { margin-block-end: var(--space-3); }
+.msg-admin .msg-scroll { max-block-size: 460px; overflow: auto; }
+.msg-admin .msg-text { max-inline-size: 420px; font-size: .88rem; line-height: 1.55; }
+.msg-admin a { color: var(--color-accent); text-decoration: none; }
+.msg-admin a:hover { text-decoration: underline; }

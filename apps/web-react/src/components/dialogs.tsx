@@ -133,14 +133,23 @@ export const amountField = (label: string, value?: string): EditField => ({ name
 
 const GENDERS: Array<[string, string]> = [['', '—'], ['male', 'ذكر'], ['female', 'أنثى']];
 const BLOOD: Array<[string, string]> = [['', '—'], ...['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'].map((b): [string, string] => [b, b])];
-type PatientFull = { fullName: string; mrn: string; phone?: string; nationalId?: string; dateOfBirth?: string; gender?: string; bloodType?: string; address?: string; allergies?: string[] };
+type PatientFull = {
+  fullName: string; mrn: string; phone?: string; nationalId?: string; dateOfBirth?: string; gender?: string; bloodType?: string; address?: string; allergies?: string[];
+  chronicConditions?: string[]; currentMedications?: string[]; emergencyContact?: { name?: string; phone?: string; relation?: string } | null;
+};
+const LISTS = ['allergies', 'chronicConditions', 'currentMedications'] as const;
 type Api = (path: string, body?: unknown, options?: { method?: string }) => Promise<unknown>;
 
 /** Patient data form, shared by reception and the patient file. */
 export async function editPatient(id: number, onSaved: (patient: unknown) => unknown) {
   const call = window.api as Api;
   const full = (await call(`/patients/${id}`)) as PatientFull;
-  const original: Record<string, unknown> = { ...full, allergies: (full.allergies || []).join('، '), dateOfBirth: (full.dateOfBirth || '').slice(0, 10) };
+  const ec = full.emergencyContact || {};
+  const original: Record<string, unknown> = {
+    ...full, dateOfBirth: (full.dateOfBirth || '').slice(0, 10),
+    ...Object.fromEntries(LISTS.map((k) => [k, (full[k] || []).join('، ')])),
+    emergencyContactName: ec.name || '', emergencyContactPhone: ec.phone || '', emergencyContactRelation: ec.relation || ''
+  };
   return openFormDialog({
     title: `تعديل بيانات ${full.fullName} · ${full.mrn}`,
     fields: [
@@ -151,12 +160,17 @@ export async function editPatient(id: number, onSaved: (patient: unknown) => unk
       { name: 'gender', label: 'النوع', type: 'select', options: GENDERS, value: original.gender },
       { name: 'bloodType', label: 'فصيلة الدم', type: 'select', options: BLOOD, value: original.bloodType },
       { name: 'address', label: 'العنوان', maxLength: 500, value: original.address },
-      { name: 'allergies', label: 'الحساسية', type: 'textarea', value: original.allergies, hint: 'افصل بين كل حساسية والأخرى بفاصلة' }
+      { name: 'allergies', label: 'الحساسية', type: 'textarea', value: original.allergies, hint: 'افصل بين كل حساسية والأخرى بفاصلة' },
+      { name: 'chronicConditions', label: 'أمراض مزمنة', type: 'textarea', value: original.chronicConditions, hint: 'افصل بفاصلة، مثل: سكر، ضغط' },
+      { name: 'currentMedications', label: 'أدوية يتناولها حالياً', type: 'textarea', value: original.currentMedications, hint: 'افصل بفاصلة' },
+      { name: 'emergencyContactName', label: 'اسم للطوارئ', maxLength: 160, value: original.emergencyContactName },
+      { name: 'emergencyContactPhone', label: 'هاتف للطوارئ', type: 'tel', maxLength: 20, value: original.emergencyContactPhone },
+      { name: 'emergencyContactRelation', label: 'صلة القرابة', maxLength: 60, value: original.emergencyContactRelation }
     ],
     onSave: async (values) => {
       const body: Record<string, unknown> = changed(values, original);
       if (!Object.keys(body).length) return;
-      if (typeof body.allergies === 'string') body.allergies = body.allergies.split(/[,،\n]/).map((a) => a.trim()).filter(Boolean);
+      for (const k of LISTS) if (typeof body[k] === 'string') body[k] = (body[k] as string).split(/[,،\n]/).map((a) => a.trim()).filter(Boolean);
       onSaved(await call(`/patients/${id}`, body, { method: 'PATCH' }));
     }
   });

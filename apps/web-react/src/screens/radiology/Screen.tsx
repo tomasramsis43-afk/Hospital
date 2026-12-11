@@ -84,7 +84,13 @@ export function Screen() {
 
         <div className="ld-detail">
           {!selected ? (
-            <section className="panel"><div className="muted">اختر طلب أشعة لكتابة التقرير.</div></section>
+            <section className="panel rad-empty">
+              <div className="empty-state">
+                <svg className="empty-icon" viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="12" cy="12" r="4" /></svg>
+                <p className="empty-title">{orders?.length ? 'اختر طلب أشعة من القائمة' : 'لا توجد طلبات أشعة الآن'}</p>
+                <p className="empty-hint">{orders?.length ? 'افتح الطلب لكتابة التقرير ورفع الصور واعتماد النتيجة.' : 'تظهر الطلبات هنا بعد أن يطلبها الطبيب ويسدد المريض في الخزنة.'}</p>
+              </div>
+            </section>
           ) : (
             <>
               <section className="panel">

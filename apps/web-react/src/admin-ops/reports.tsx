@@ -263,14 +263,25 @@ function Change({ v }: { v: number | null }) {
 }
 
 /** One area's indicators with its own period picker and PDF / Excel export. */
+/** A report with no activity: every count is zero or empty and every list is empty (metadata such as dates is ignored). */
+function quiet(v: unknown): boolean {
+  if (v == null || typeof v === 'string' || typeof v === 'boolean') return true;
+  if (typeof v === 'number') return v === 0;
+  if (Array.isArray(v)) return v.length === 0;
+  if (typeof v === 'object') return Object.values(v as Record<string, unknown>).every(quiet);
+  return true;
+}
+
 export function AreaReport({ area, compact = false }: { area: keyof typeof VIEWS | string; compact?: boolean }) {
   const view = VIEWS[area];
   const [from, setFrom] = useState(cairo(-29));
   const [to, setTo] = useState(cairo());
   const ref = useRef<HTMLDivElement>(null);
+  const [showAll, setShowAll] = useState(false);
   const key = view?.period ? `${area}|${from}|${to}` : String(area);
   const { data, error, loading, reload } = useLoad(() => api<R>(`/admin-ops/reports/${area}${view?.period ? `?from=${from}&to=${to}` : ''}`), key);
   if (!view) return null;
+  const empty = !!data && !showAll && quiet(data);
   return (
     <section className={`ops-report${compact ? ' compact' : ''}`} aria-label={view.title}>
       <div className="ops-filters">
@@ -283,10 +294,19 @@ export function AreaReport({ area, compact = false }: { area: keyof typeof VIEWS
         )}
         <span className="ops-spacer" />
         <button className="btn" type="button" onClick={() => void reload()} disabled={loading}>تحديث</button>
-        {data && <ExportButtons title={view.title} subtitle={view.period ? `${from} — ${to}` : ''} source={() => exportFromContainer(ref.current)} />}
+        {data && !empty && <ExportButtons title={view.title} subtitle={view.period ? `${from} — ${to}` : ''} source={() => exportFromContainer(ref.current)} />}
       </div>
       {error && <p className="message error" role="alert">{error.status === 403 ? 'ليس لديك صلاحية لهذا التقرير.' : error.message}</p>}
-      <div ref={ref}>{data ? view.render(data) : loading && <p className="muted">جاري التحميل…</p>}</div>
+      {empty ? (
+        <div className="ops-empty">
+          <span className="ops-empty-mark" aria-hidden="true" />
+          <div>
+            <strong>{view.period ? 'لا نشاط مسجّل في هذه الفترة' : 'لا بيانات مسجّلة بعد'}</strong>
+            <p className="muted">{view.period ? 'تظهر المؤشرات هنا بمجرد تسجيل حركة في هذا القسم. جرّب فترة أطول أو اعرض المؤشرات كاملة.' : 'تظهر المؤشرات هنا بمجرد تسجيل بيانات في هذا القسم.'}</p>
+          </div>
+          <button className="btn btn-sm btn-ghost" type="button" onClick={() => setShowAll(true)}>عرض المؤشرات</button>
+        </div>
+      ) : <div ref={ref}>{data ? view.render(data) : loading && <p className="muted">جاري التحميل…</p>}</div>}
     </section>
   );
 }

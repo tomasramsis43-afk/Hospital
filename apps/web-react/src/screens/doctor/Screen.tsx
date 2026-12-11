@@ -1,10 +1,15 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { api, ask, editRecord, hasRole, lang, patch, print, reasonField, toast, user } from '../../lib/legacy';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { api, ask, editRecord, fmt, hasRole, lang, patch, print, reasonField, toast, user } from '../../lib/legacy';
 import { useAction, useListNav, useLive, useLoad } from '../../lib/hooks';
 import { escapeHtml as esc } from '../../lib/html';
 import { ExportButtons } from '../../components/ExportButtons';
+import { Segmented } from '../../components/Segmented';
+import { searchIcd, icdLabel } from '../../lib/icd10';
+import { ReferralSheet, ConsentSheet, IncomingReferrals, PatientPapers } from './ReferConsent';
+import { VITALS, SOURCE, ageText, vitalsLine, abnormal, Chips, Trend, type VitalValues, type VitalRow } from '../../lib/vitals';
 
-type Visit = { id: number; patientId: number; patientName?: string; patientMrn?: string; visitNumber: string; specialty?: string; queueNumber?: number; queueStatus?: string; openedAt: string };
+type Visit = { id: number; patientId: number; patientName?: string; patientMrn?: string; visitNumber: string; specialty?: string; queueNumber?: number; queueStatus?: string; openedAt: string; doctorName?: string };
+type Profile = { id: number; dateOfBirth?: string; chronicConditions?: string[]; currentMedications?: string[]; emergencyContact?: { name?: string; phone?: string; relation?: string } | null };
 type Note = { id: number; doctorId?: number; doctorName?: string; createdAt: string; specialty?: string; chiefComplaint?: string; history?: string; examination?: string; diagnosis?: string[]; plan?: string; visitId?: number };
 type Order = { id: number; orderType: string; priority: string; status: string; orderedByName?: string; items?: Array<{ name?: string; description?: string }> };
 type Encounter = { visit: Visit; patient: { id: number; fullName: string; mrn: string; gender?: string; bloodType?: string; phone?: string; allergies?: string[] }; notes: Note[]; orders: Order[] };
@@ -115,7 +120,7 @@ function Prescription({ enc }: { enc: Encounter }) {
   });
 
   return (
-    <section className="panel">
+    <section className="panel enc-pane">
       <div className="panel-title"><span>الوصفة الطبية</span><button className="btn" type="button" onClick={() => setLines((ls) => [...ls, blankLine()])}>إضافة دواء</button></div>
       <datalist id="rx-formulary">{drugs.map((d) => <option key={d.itemId} value={d.name} label={[d.genericName, d.inStock ? 'متوفر' : 'غير متوفر بالصيدلية'].filter(Boolean).join(' · ')} />)}</datalist>
       <div className="rx-lines">
@@ -167,48 +172,178 @@ function Prescription({ enc }: { enc: Encounter }) {
   );
 }
 
-function EncounterView({ visitId, onClosed, onVisits }: { visitId: number; onClosed(): void; onVisits(): Promise<unknown> }) {
+function VitalsPane({ visitId, rows, onSaved, canWrite }: { visitId: number; rows: VitalRow[] | undefined; onSaved(): Promise<unknown>; canWrite: boolean }) {
+  const { busy, run } = useAction();
+  const [formKey, setFormKey] = useState(0);
+  const f = fmt();
+  const save = (ev: FormEvent<HTMLFormElement>) => {
+    ev.preventDefault();
+    const data = Object.fromEntries([...new FormData(ev.currentTarget).entries()].filter(([, v]) => String(v).trim() !== ''));
+    void run(async () => {
+      await api(`/visits/${visitId}/vitals`, data);
+      toast.success('تم حفظ العلامات الحيوية');
+      setFormKey((k) => k + 1);
+      await onSaved();
+    });
+  };
+  const latest = rows?.[0];
+  return (
+    <section className="panel enc-pane">
+      <div className="panel-title"><span>العلامات الحيوية</span>{latest && <span className="muted">{`آخر قياس ${f.relative(latest.at)} · ${SOURCE[latest.source] || latest.source}`}</span>}</div>
+      <form onSubmit={save} key={formKey} className="vitals-form">
+        {VITALS.map(([k, label, unit, attrs]) => (
+          <div className="field" key={k}>
+            <label htmlFor={`vt-${k}`}>{label}{unit && <span className="unit"> {unit}</span>}</label>
+            <input id={`vt-${k}`} name={k} type="number" inputMode="decimal" step={attrs.step ?? 1} min={attrs.min} max={attrs.max} />
+          </div>
+        ))}
+        <div className="field wide"><label htmlFor="vt-note">ملاحظة</label><input id="vt-note" name="note" maxLength={500} /></div>
+        <div className="actions wide"><button className="btn btn-primary" type="submit" disabled={busy || !canWrite}>حفظ القياس</button></div>
+      </form>
+      {!rows ? <div className="muted">جارٍ التحميل…</div> : !rows.length ? <p className="muted">لا توجد قياسات سابقة لهذا المريض.</p> : (
+        <div className="vitals-history">
+          <div className="trend-row">
+            {(['bpSys', 'pulse', 'temp', 'spo2', 'weightKg'] as const).map((k) => {
+              const last = rows.find((r) => typeof r.values[k] === 'number');
+              if (!last) return null;
+              const label = VITALS.find((v) => v[0] === k)?.[1] || k;
+              const value = k === 'bpSys' ? `${last.values.bpSys}/${last.values.bpDia}` : String(last.values[k]);
+              return (
+                <div className={`trend-card${abnormal(k, last.values[k] as number) ? ' warn' : ''}`} key={k}>
+                  <div className="trend-label">{k === 'bpSys' ? 'الضغط' : label}</div>
+                  <div className="trend-value">{value}</div>
+                  <Trend rows={rows} k={k} />
+                </div>
+              );
+            })}
+          </div>
+          <div className="scroll-wrap">
+            <table className="vitals-table">
+              <thead><tr><th>الوقت</th><th>المصدر</th><th>الضغط</th><th>النبض</th><th>الحرارة</th><th>التنفس</th><th>الأكسجين</th><th>الوزن</th><th>السكر</th></tr></thead>
+              <tbody>{rows.slice(0, 20).map((r) => {
+                const cell = (k: keyof VitalValues) => (typeof r.values[k] === 'number' ? <td className={abnormal(k, r.values[k] as number) ? 'warn' : ''}>{r.values[k]}</td> : <td className="muted">—</td>);
+                return (
+                  <tr key={r.id}>
+                    <td>{f.dateTime(r.at)}</td><td>{SOURCE[r.source] || r.source}</td>
+                    <td className={r.values.bpSys && abnormal('bpSys', r.values.bpSys) ? 'warn' : ''}>{r.values.bpSys ? `${r.values.bpSys}/${r.values.bpDia}` : '—'}</td>
+                    {cell('pulse')}{cell('temp')}{cell('rr')}{cell('spo2')}{cell('weightKg')}{cell('glucose')}
+                  </tr>
+                );
+              })}</tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** Diagnosis picker: search the common ICD-10 list or type anything, Enter adds it. */
+function DiagnosisInput({ value, onChange }: { value: string[]; onChange(v: string[]): void }) {
+  const [q, setQ] = useState('');
+  const [active, setActive] = useState(0);
+  const isEn = lang() === 'en';
+  const hits = q.trim().length >= 1 ? searchIcd(q) : [];
+  const add = (text: string) => {
+    const t = text.trim();
+    if (t && !value.includes(t)) onChange([...value, t]);
+    setQ(''); setActive(0);
+  };
+  return (
+    <div className="dx">
+      <div className="dx-chips">
+        {value.map((d) => (
+          <span className="chip" key={d}><bdi>{d}</bdi>
+            <button type="button" className="chip-x" aria-label={`حذف ${d}`} onClick={() => onChange(value.filter((x) => x !== d))}>×</button>
+          </span>
+        ))}
+      </div>
+      <input id="d-dx" role="combobox" aria-expanded={hits.length > 0} aria-controls="dx-list" aria-autocomplete="list" autoComplete="off"
+        placeholder="اكتب الكود أو اسم التشخيص، مثل: J02 أو التهاب" value={q}
+        onChange={(e) => { setQ(e.target.value); setActive(0); }}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown') { e.preventDefault(); setActive((a) => Math.min(a + 1, hits.length - 1)); }
+          else if (e.key === 'ArrowUp') { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); }
+          else if (e.key === 'Enter') { e.preventDefault(); add(hits[active] ? icdLabel(hits[active], isEn) : q); }
+          else if (e.key === 'Backspace' && !q && value.length) onChange(value.slice(0, -1));
+        }} />
+      {!!hits.length && (
+        <ul className="dx-list" id="dx-list" role="listbox">
+          {hits.map((h, i) => (
+            <li key={h[0]} role="option" aria-selected={i === active} className={i === active ? 'active' : ''} onMouseDown={(e) => { e.preventDefault(); add(icdLabel(h, isEn)); }}>
+              <bdi className="code" translate="no">{h[0]}</bdi><span>{isEn ? h[2] : h[1]}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+type Tab = 'note' | 'vitals' | 'orders' | 'rx' | 'history';
+
+function EncounterView({ visitId, onClosed, onVisits, specialties }: { visitId: number; onClosed(): void; onVisits(): Promise<unknown>; specialties: string[] }) {
   const canWrite = hasRole('doctor', 'general_manager');
   const canPrescribe = hasRole('doctor', 'medical_director');
   const lead = hasRole('medical_director');
   const myId = Number(user()?.id);
   const enc = useLoad(() => api<Encounter>(`/visits/${visitId}/encounter`), String(visitId));
-  const history = useLoad(async () => (enc.data ? api<Note[]>(`/patients/${enc.data.patient.id}/notes?limit=10`) : null), `${visitId}-${enc.data?.patient.id}`);
+  const pid = enc.data?.patient.id;
+  const history = useLoad(async () => (pid ? api<Note[]>(`/patients/${pid}/notes?limit=20`) : null), `${visitId}-${pid}`);
+  const profile = useLoad(async () => (pid ? api<Profile>(`/patients/${pid}`).catch(() => null) : null), `p-${pid}`);
+  const vitals = useLoad(async () => (pid ? api<VitalRow[]>(`/patients/${pid}/vitals?limit=40`).catch(() => [] as VitalRow[]) : undefined), `v-${pid}`);
   const { busy, run } = useAction();
   const [noteKey, setNoteKey] = useState(0);
   const [orderKey, setOrderKey] = useState(0);
+  const [tab, setTab] = useState<Tab>('note');
+  const [dx, setDx] = useState<string[]>([]);
+  const [sheet, setSheet] = useState<'' | 'refer' | 'consent'>('');
+  const [papers, setPapers] = useState(0);
+
+  useEffect(() => {
+    const onKey = (ev: KeyboardEvent) => {
+      if (!ev.altKey || ev.ctrlKey || ev.metaKey) return;
+      const order: Tab[] = ['note', 'vitals', 'orders', 'rx', 'history'];
+      const n = Number(ev.code.replace('Digit', ''));
+      if (n >= 1 && n <= order.length) { ev.preventDefault(); setTab(order[n - 1]); }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
+
   const e = enc.data;
-  if (!e) return <section className="panel">{enc.error ? <p className="message error">{enc.error.message}</p> : <div className="muted">جارٍ التحميل…</div>}</section>;
+  if (!e) return <section className="panel">{enc.error ? <p className="message error" role="alert">{enc.error.message}</p> : <div className="muted">جارٍ التحميل…</div>}</section>;
   const { visit, patient } = e;
+  const p = profile.data;
+  const latest = vitals.data?.[0];
 
   const saveNote = (ev: FormEvent<HTMLFormElement>) => {
     ev.preventDefault();
-    const f = new FormData(ev.currentTarget);
-    const v = (k: string) => String(f.get(k) || '').trim();
+    const fd = new FormData(ev.currentTarget);
+    const v = (k: string) => String(fd.get(k) || '').trim();
     void run(async () => {
-      const diagnosis = split(v('diagnosis'));
-      if (!v('chiefComplaint') && !diagnosis.length) throw new Error('أدخل الشكوى أو التشخيص على الأقل');
-      await api('/emr/notes', { visitId: visit.id, chiefComplaint: v('chiefComplaint'), history: v('history'), examination: v('examination'), diagnosis, plan: v('plan'), specialty: v('specialty') || visit.specialty || 'عام' });
+      if (!v('chiefComplaint') && !dx.length) throw new Error('أدخل الشكوى أو التشخيص على الأقل');
+      await api('/emr/notes', { visitId: visit.id, chiefComplaint: v('chiefComplaint'), history: v('history'), examination: v('examination'), diagnosis: dx, plan: v('plan'), specialty: v('specialty') || visit.specialty || 'عام' });
       toast.success('تم حفظ ملاحظة الزيارة');
-      setNoteKey((k) => k + 1);
-      await enc.reload();
+      setNoteKey((k) => k + 1); setDx([]);
+      await Promise.all([enc.reload(), history.reload()]);
     });
   };
   const editNote = (n: Note) => void run(async () => {
     const done = await editRecord({
       title: 'تعديل الملاحظة الطبية', values: n,
       fields: [{ key: 'chiefComplaint', label: 'الشكوى', type: 'textarea' }, { key: 'history', label: 'التاريخ المرضي', type: 'textarea' }, { key: 'examination', label: 'الفحص', type: 'textarea' }, { key: 'diagnosis', label: 'التشخيص (افصل بفاصلة)', type: 'tags', wide: true }, { key: 'plan', label: 'الخطة', type: 'textarea' }],
-      save: (p) => patch(`/emr/notes/${n.id}`, p)
+      save: (pl) => patch(`/emr/notes/${n.id}`, pl)
     });
     if (done) await enc.reload();
   });
   const createOrder = (ev: FormEvent<HTMLFormElement>) => {
     ev.preventDefault();
-    const f = new FormData(ev.currentTarget);
+    const fd = new FormData(ev.currentTarget);
     void run(async () => {
-      const names = split(String(f.get('items') || ''));
+      const names = split(String(fd.get('items') || ''));
       if (!names.length) throw new Error('أدخل فحصاً واحداً على الأقل');
-      await api('/emr/orders', { visitId: visit.id, orderType: f.get('type'), items: names.map((name) => ({ name })), priority: f.get('priority'), notes: String(f.get('notes') || '').trim() });
+      await api('/emr/orders', { visitId: visit.id, orderType: fd.get('type'), items: names.map((name) => ({ name })), priority: fd.get('priority'), notes: String(fd.get('notes') || '').trim() });
       toast.success('تم إرسال الطلب');
       setOrderKey((k) => k + 1);
       await enc.reload();
@@ -223,109 +358,185 @@ function EncounterView({ visitId, onClosed, onVisits }: { visitId: number; onClo
     await enc.reload();
   });
   const complete = () => void run(async () => { await api(`/visits/${visit.id}/complete`, {}); toast.success('تم إنهاء الزيارة'); onClosed(); await onVisits(); });
+  const openOrders = e.orders.filter((o) => o.status !== 'completed' && o.status !== 'cancelled').length;
+  const tabs: Array<[Tab, string]> = [
+    ['note', e.notes.length ? `الكشف (${e.notes.length})` : 'الكشف'],
+    ['vitals', 'العلامات الحيوية'],
+    ['orders', openOrders ? `الطلبات (${openOrders})` : 'الطلبات'],
+    ...(canPrescribe ? [['rx', 'الروشتة'] as [Tab, string]] : []),
+    ['history', history.data?.length ? `السابق (${history.data.length})` : 'السابق']
+  ];
+
+  let pane: ReactNode;
+  if (tab === 'note') pane = (
+    <section className="panel enc-pane">
+      <form onSubmit={saveNote} key={noteKey} className="note-form">
+        <div className="field"><label htmlFor="d-cc">الشكوى الرئيسية</label><textarea id="d-cc" name="chiefComplaint" rows={2} autoFocus /></div>
+        <div className="row2">
+          <div className="field"><label htmlFor="d-hx">التاريخ المرضي</label><textarea id="d-hx" name="history" rows={3} /></div>
+          <div className="field"><label htmlFor="d-ex">الفحص الإكلينيكي</label><textarea id="d-ex" name="examination" rows={3} /></div>
+        </div>
+        <div className="field"><label htmlFor="d-dx">التشخيص (ICD-10)</label><DiagnosisInput value={dx} onChange={setDx} /></div>
+        <div className="row2">
+          <div className="field"><label htmlFor="d-plan">الخطة العلاجية</label><textarea id="d-plan" name="plan" rows={2} /></div>
+          <div className="field"><label htmlFor="d-sp">التخصص</label><input id="d-sp" name="specialty" defaultValue={visit.specialty || 'عام'} /></div>
+        </div>
+        <div className="actions"><button className="btn btn-primary" type="submit" disabled={busy || !canWrite}>حفظ الكشف</button></div>
+      </form>
+      {!!e.notes.length && <div className="panel-title sub">ملاحظات هذه الزيارة</div>}
+      <div className="visit-notes">
+        {e.notes.map((n) => (
+          <article className="note" key={n.id}>
+            <div className="head">
+              <span>{`${n.doctorName || 'طبيب'} · ${dt(n.createdAt)}`}</span>
+              {(!n.doctorId || Number(n.doctorId) === myId || lead) && <button className="btn btn-sm" type="button" onClick={() => editNote(n)}>تعديل</button>}
+            </div>
+            {n.chiefComplaint && <p><strong>الشكوى: </strong>{n.chiefComplaint}</p>}
+            {n.examination && <p><strong>الفحص: </strong>{n.examination}</p>}
+            {!!n.diagnosis?.length && <div className="dx-chips">{n.diagnosis.map((d) => <span className="chip" key={d}><bdi translate="no">{d}</bdi></span>)}</div>}
+            {n.plan && <p><strong>الخطة: </strong>{n.plan}</p>}
+          </article>
+        ))}
+      </div>
+    </section>
+  );
+  else if (tab === 'vitals') pane = <VitalsPane visitId={visit.id} rows={vitals.data} onSaved={vitals.reload} canWrite={canWrite || hasRole('nurse')} />;
+  else if (tab === 'orders') pane = (
+    <section className="panel enc-pane">
+      <div className="panel-title"><span>طلبات المعمل والأشعة والإجراءات</span>
+        <ExportButtons title="طلبات المعمل والأشعة والإجراءات" subtitle={`${patient.fullName} · ${patient.mrn} · ${visit.visitNumber}`} rows={e.orders} columns={[
+          { label: 'النوع', tr: true, value: (o) => (o.orderType === 'lab' ? 'معمل' : o.orderType === 'radiology' ? 'أشعة' : 'إجراء') },
+          { label: 'الفحوصات', value: (o) => (o.items || []).map((i) => i.name || i.description).filter(Boolean).join('، ') },
+          { label: 'الأولوية', tr: true, value: (o) => (o.priority === 'stat' ? 'فورية' : o.priority === 'urgent' ? 'عاجلة' : 'عادية') },
+          { label: 'الطبيب', value: (o) => o.orderedByName }, { label: 'الحالة', tr: true, value: (o) => STATUS[o.status] || o.status }
+        ]} /></div>
+      <form onSubmit={createOrder} key={orderKey}>
+        <div className="row3">
+          <div className="field"><label htmlFor="o-type">نوع الطلب</label><select id="o-type" name="type" data-no-search><option value="lab">معمل</option><option value="radiology">أشعة</option><option value="procedure">إجراء</option></select></div>
+          <div className="field"><label htmlFor="o-pri">الأولوية</label><select id="o-pri" name="priority" data-no-search><option value="normal">عادية</option><option value="urgent">عاجلة</option><option value="stat">فورية</option></select></div>
+          <div className="field"><label htmlFor="o-notes">ملاحظات</label><input id="o-notes" name="notes" /></div>
+        </div>
+        <div className="field"><label htmlFor="o-items">الفحوصات (افصل بفاصلة)</label><input id="o-items" name="items" placeholder="CBC، CRP، سكر صائم" /></div>
+        <div className="actions"><button className="btn btn-primary" type="submit" disabled={busy || !canWrite}>إرسال الطلب</button></div>
+      </form>
+      <div className="order-list">
+        {!e.orders.length ? <p className="muted">لا توجد طلبات لهذه الزيارة.</p> : e.orders.map((o) => {
+          const next = NEXT[o.status];
+          return (
+            <div className="order" key={o.id}>
+              <div>
+                <div className="items">{`${o.orderType === 'lab' ? 'معمل' : o.orderType === 'radiology' ? 'أشعة' : 'إجراء'} — `}<bdi translate="no">{(o.items || []).map((i) => i.name || i.description || '').filter(Boolean).join('، ')}</bdi></div>
+                <div className="muted">{`${o.priority === 'stat' ? 'فورية' : o.priority === 'urgent' ? 'عاجلة' : 'عادية'} · ${o.orderedByName || ''}`}</div>
+              </div>
+              <div className="order-actions">
+                <span className={`status status-${o.status}`}>{STATUS[o.status] || o.status}</span>
+                {next && <button className="btn btn-sm" type="button" disabled={busy} onClick={() => advance(o, next)}>{STATUS[next]}</button>}
+                {o.status !== 'completed' && o.status !== 'cancelled' && <button className="btn btn-sm" type="button" disabled={busy} onClick={() => cancelOrder(o)}>إلغاء</button>}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+  else if (tab === 'rx') pane = <Prescription enc={e} />;
+  else pane = (
+    <section className="panel enc-pane">
+      <div className="panel-title"><span>الزيارات والتشخيصات السابقة</span></div>
+      {!history.data ? <div className="muted">جارٍ التحميل…</div> : !history.data.length ? <p className="muted">لا يوجد تاريخ سابق لهذا المريض.</p> : (
+        <ol className="timeline">
+          {history.data.map((n) => (
+            <li key={n.id}>
+              <div className="when">{new Date(n.createdAt).toLocaleDateString(lang() === 'en' ? 'en-GB' : 'ar-EG-u-nu-latn', { day: 'numeric', month: 'short', year: 'numeric' })}</div>
+              <div className="what">
+                <div className="who">{[n.specialty, n.doctorName].filter(Boolean).join(' · ')}</div>
+                {n.chiefComplaint && <p>{n.chiefComplaint}</p>}
+                {!!n.diagnosis?.length && <div className="dx-chips">{n.diagnosis.map((d) => <span className="chip" key={d}><bdi translate="no">{d}</bdi></span>)}</div>}
+                {n.plan && <p className="muted">{n.plan}</p>}
+              </div>
+            </li>
+          ))}
+        </ol>
+      )}
+      {pid && <PatientPapers patientId={pid} patient={patient} version={papers} />}
+    </section>
+  );
 
   return (
-    <div>
-      <section className="panel">
-        <div className="patient-head">
+    <div className="encounter">
+      <section className="panel enc-banner">
+        <div className="enc-who">
+          <span className="enc-avatar" aria-hidden="true">{patient.fullName.trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('')}</span>
           <div>
             <h2>{patient.fullName}</h2>
-            <div className="muted">{[patient.mrn, patient.gender === 'male' ? 'ذكر' : patient.gender === 'female' ? 'أنثى' : '', patient.bloodType ? `فصيلة ${patient.bloodType}` : '', patient.phone || ''].filter(Boolean).join(' · ')}</div>
-          </div>
-          <div className="muted">{`${visit.visitNumber} · ${visit.specialty || 'عام'} · ${dt(visit.openedAt)}`}</div>
-        </div>
-        {!!patient.allergies?.length && <div className="allergy">{`حساسية: ${patient.allergies.join('، ')}`}</div>}
-        <div className="actions head-actions">
-          <button className="btn btn-primary" type="button" disabled={busy} onClick={complete}>إنهاء الزيارة</button>
-          <button className="btn" type="button" onClick={() => print('printEncounter', e)}>طباعة ملخص الزيارة</button>
-        </div>
-        <details className="history">
-          <summary className="muted">{`التاريخ المرضي السابق (${history.data?.length ?? 0})`}</summary>
-          <div className="history-list">
-            {history.data && !history.data.length && <div className="muted">لا يوجد تاريخ سابق</div>}
-            {history.data?.map((n) => (
-              <div className="note" key={n.id}>
-                <div className="head">{`${n.doctorName || ''} · ${new Date(n.createdAt).toLocaleDateString('ar-EG-u-nu-latn')}`}</div>
-                {n.chiefComplaint && <div>{`الشكوى: ${n.chiefComplaint}`}</div>}
-                {!!n.diagnosis?.length && <div translate="no">{`التشخيص: ${n.diagnosis.join('، ')}`}</div>}
-              </div>
-            ))}
-          </div>
-        </details>
-        <div className="panel-title sub">ملاحظة الزيارة</div>
-        <form onSubmit={saveNote} key={noteKey}>
-          <div className="row2">
-            <div className="field"><label htmlFor="d-cc">الشكوى الرئيسية</label><textarea id="d-cc" name="chiefComplaint" /></div>
-            <div className="field"><label htmlFor="d-sp">التخصص</label><input id="d-sp" name="specialty" defaultValue={visit.specialty || 'عام'} /></div>
-          </div>
-          <div className="field"><label htmlFor="d-hx">التاريخ المرضي</label><textarea id="d-hx" name="history" /></div>
-          <div className="field"><label htmlFor="d-ex">الفحص الإكلينيكي</label><textarea id="d-ex" name="examination" /></div>
-          <div className="row2">
-            <div className="field"><label htmlFor="d-dx">التشخيص (ICD-10، افصل بفاصلة)</label><input id="d-dx" name="diagnosis" placeholder="J06.9، R50.9" /></div>
-            <div className="field"><label htmlFor="d-plan">الخطة العلاجية</label><input id="d-plan" name="plan" /></div>
-          </div>
-          <div className="actions"><button className="btn btn-primary" type="submit" disabled={busy || !canWrite}>حفظ الملاحظة</button></div>
-        </form>
-        <div className="visit-notes">
-          {!e.notes.length ? <div className="muted">لا توجد ملاحظات لهذه الزيارة بعد.</div> : e.notes.map((n) => (
-            <div className="note" key={n.id}>
-              <div className="head">
-                <span>{`${n.doctorName || 'طبيب'} · ${dt(n.createdAt)}`}</span><span>{n.specialty || ''}</span>
-                {(!n.doctorId || Number(n.doctorId) === myId || lead) && <button className="btn btn-sm" type="button" onClick={() => editNote(n)}>تعديل</button>}
-              </div>
-              {n.chiefComplaint && <div>{`الشكوى: ${n.chiefComplaint}`}</div>}
-              {!!n.diagnosis?.length && <div translate="no">{`التشخيص: ${n.diagnosis.join('، ')}`}</div>}
-              {n.plan && <div>{`الخطة: ${n.plan}`}</div>}
+            <div className="muted">
+              {[ageText(p?.dateOfBirth), patient.gender === 'male' ? 'ذكر' : patient.gender === 'female' ? 'أنثى' : '', patient.bloodType ? `فصيلة ${patient.bloodType}` : ''].filter(Boolean).join(' · ')}
+              {' · '}<bdi>{patient.mrn}</bdi>{' · '}<bdi>{visit.visitNumber}</bdi>
             </div>
-          ))}
+          </div>
+          <div className="enc-actions">
+            <a className="btn" href={`../patient-file/?id=${patient.id}`}>ملف المريض</a>
+            <button className="btn" type="button" onClick={() => print('printEncounter', e)}>طباعة الملخص</button>
+            {canWrite && <button className="btn" type="button" onClick={() => setSheet('refer')}>تحويل</button>}
+            {canWrite && <button className="btn" type="button" onClick={() => setSheet('consent')}>إقرار موافقة</button>}
+            <button className="btn btn-primary" type="button" disabled={busy} onClick={complete}>إنهاء الزيارة</button>
+          </div>
+        </div>
+        <div className="enc-facts">
+          <Chips label="حساسية" items={patient.allergies} tone="danger" />
+          <Chips label="أمراض مزمنة" items={p?.chronicConditions} tone="warning" />
+          <Chips label="أدوية حالية" items={p?.currentMedications} tone="neutral" />
+          {latest && <div className="chip-row tone-neutral"><span className="chip-label">آخر قياس</span><span className="vitals-line">{vitalsLine(latest.values)}</span></div>}
+          {!patient.allergies?.length && <div className="chip-row tone-neutral"><span className="chip-label">حساسية</span><span className="muted">لا حساسية مسجلة</span></div>}
         </div>
       </section>
-
-      <section className="panel">
-        <div className="panel-title"><span>الطلبات (معمل / أشعة / إجراء)</span>
-          <ExportButtons title="طلبات المعمل والأشعة والإجراءات" subtitle={`${e.patient.fullName} · ${e.patient.mrn} · ${e.visit.visitNumber}`} rows={e.orders} columns={[
-            { label: 'النوع', tr: true, value: (o) => (o.orderType === 'lab' ? 'معمل' : o.orderType === 'radiology' ? 'أشعة' : 'إجراء') },
-            { label: 'الفحوصات', value: (o) => (o.items || []).map((i) => i.name || i.description).filter(Boolean).join('، ') },
-            { label: 'الأولوية', tr: true, value: (o) => (o.priority === 'stat' ? 'فورية' : o.priority === 'urgent' ? 'عاجلة' : 'عادية') },
-            { label: 'الطبيب', value: (o) => o.orderedByName }, { label: 'الحالة', tr: true, value: (o) => STATUS[o.status] || o.status }
-          ]} /></div>
-        <form onSubmit={createOrder} key={orderKey}>
-          <div className="row2">
-            <div className="field"><label htmlFor="o-type">نوع الطلب</label><select id="o-type" name="type" data-no-search><option value="lab">معمل</option><option value="radiology">أشعة</option><option value="procedure">إجراء</option></select></div>
-            <div className="field"><label htmlFor="o-pri">الأولوية</label><select id="o-pri" name="priority" data-no-search><option value="normal">عادية</option><option value="urgent">عاجلة</option><option value="stat">فورية</option></select></div>
-          </div>
-          <div className="row2">
-            <div className="field"><label htmlFor="o-items">الفحوصات (افصل بفاصلة)</label><input id="o-items" name="items" placeholder="CBC، CRP" /></div>
-            <div className="field"><label htmlFor="o-notes">ملاحظات</label><input id="o-notes" name="notes" /></div>
-          </div>
-          <div className="actions"><button className="btn" type="submit" disabled={busy || !canWrite}>إرسال الطلب</button></div>
-        </form>
-        <div className="order-list">
-          {!e.orders.length ? <div className="muted">لا توجد طلبات.</div> : e.orders.map((o) => {
-            const next = NEXT[o.status];
-            return (
-              <div className="order" key={o.id}>
-                <div>
-                  <div className="items">{`${o.orderType === 'lab' ? 'معمل' : o.orderType === 'radiology' ? 'أشعة' : 'إجراء'} — `}<bdi translate="no">{(o.items || []).map((i) => i.name || i.description || '').filter(Boolean).join('، ')}</bdi></div>
-                  <div className="muted">{`${o.priority === 'stat' ? 'فورية' : o.priority === 'urgent' ? 'عاجلة' : 'عادية'} · ${o.orderedByName || ''}`}</div>
-                </div>
-                <div className="order-actions">
-                  <span className={`status status-${o.status}`}>{STATUS[o.status] || o.status}</span>
-                  {next && <button className="btn btn-sm" type="button" disabled={busy} onClick={() => advance(o, next)}>{STATUS[next]}</button>}
-                  {o.status !== 'completed' && o.status !== 'cancelled' && <button className="btn btn-sm" type="button" disabled={busy} onClick={() => cancelOrder(o)}>إلغاء</button>}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </section>
-      {canPrescribe && <Prescription enc={e} />}
+      <div className="enc-tabs">
+        <Segmented label="أقسام الكشف" value={tab} options={tabs} onChange={setTab} />
+        <span className="muted kbd-hint">Alt+1…5</span>
+      </div>
+      {pane}
+      {canWrite && <>
+        <ReferralSheet open={sheet === 'refer'} onClose={() => { setSheet(''); setPapers((n) => n + 1); }} visitId={visit.id} specialties={specialties.filter((s) => s !== visit.specialty)}
+          diagnosis={[...new Set([...dx, ...(history.data?.[0]?.visitId === visit.id ? history.data[0].diagnosis || [] : [])])].join('، ')} />
+        <ConsentSheet open={sheet === 'consent'} onClose={() => setSheet('')} visitId={visit.id} patient={patient} onSaved={() => setPapers((n) => n + 1)} />
+      </>}
     </div>
   );
 }
 
+function Idle({ next, waiting, onOpen, onCall, busy }: { next?: Visit; waiting: number; onOpen(id: number): void; onCall(): void; busy: boolean }) {
+  return (
+    <section className="panel idle">
+      {next ? (
+        <>
+          <div className="muted">المريض التالي</div>
+          <div className="idle-next">
+            {next.queueNumber != null && <span className="qnum" aria-label={`دور ${next.queueNumber}`}>{next.queueNumber}</span>}
+            <div>
+              <h2>{next.patientName || `مريض #${next.patientId}`}</h2>
+              <div className="muted">{next.specialty || 'عام'}{next.doctorName && <> · <bdi>{next.doctorName}</bdi></>} · {lang() === 'en' ? `${fmt().ago(next.openedAt)} ago` : `منذ ${fmt().ago(next.openedAt)}`}</div>
+            </div>
+          </div>
+          <div className="actions">
+            <button className="btn btn-primary" type="button" onClick={() => onOpen(next.id)}>بدء الكشف</button>
+            <button className="btn" type="button" disabled={busy} onClick={onCall}>نداء التالي على الشاشة</button>
+          </div>
+          <p className="muted">{lang() === 'en' ? `${waiting} waiting. Use the arrow keys to move through the list and Enter to open.` : `${waiting} في الانتظار. الأسهم للتنقل في القائمة وEnter للفتح.`}</p>
+        </>
+      ) : (
+        <>
+          <h2>لا يوجد مرضى في انتظارك</h2>
+          <p className="muted">يظهر المريض هنا بعد تحصيل فاتورة الكشف في الخزنة.</p>
+        </>
+      )}
+    </section>
+  );
+}
+
 export function Screen() {
-  const visits = useLoad(() => api<Visit[]>('/visits/open?limit=100'));
+  const isDoctor = hasRole('doctor');
+  const [scope, setScope] = useState<'mine' | 'all'>(isDoctor ? 'mine' : 'all');
+  const visits = useLoad(() => api<Visit[]>(`/visits/open?limit=100${scope === 'mine' ? '&mine=1' : ''}`), scope);
   const critical = useLoad(() => api<Array<{ patientName: string; mrn?: string; items: Array<{ name: string; value: string; unit?: string }> }>>('/lab/critical/pending').catch(() => []));
   useLive('queue', () => void visits.reload());
   useLive('lab', () => void critical.reload());
@@ -333,13 +544,17 @@ export function Screen() {
   const { busy, run } = useAction();
   const [current, setCurrent] = useState<number | null>(null);
   const [filter, setFilter] = useState('');
-  const [specialty, setSpecialty] = useState('عام');
+  const [specialtyPick, setSpecialty] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  const rank = (v: Visit) => (v.queueStatus === 'waiting' ? 0 : v.queueStatus === 'called' ? 1 : 2);
+  const rank = (v: Visit) => (v.queueStatus === 'called' ? 0 : v.queueStatus === 'waiting' ? 1 : 2);
   const term = filter.trim().toLowerCase();
   const list = (visits.data || []).filter((v) => !term || String(v.patientName || '').toLowerCase().includes(term) || String(v.visitNumber || '').toLowerCase().includes(term))
     .sort((a, b) => rank(a) - rank(b) || (a.queueNumber || 0) - (b.queueNumber || 0));
+  const waiting = list.filter((v) => v.queueStatus === 'waiting' || v.queueStatus === 'called').length;
   useListNav(listRef, `${list.length}-${current}`);
+  const specialties = [...new Set([...SPECIALTIES, ...(visits.data || []).map((v) => v.specialty).filter((x): x is string => !!x)])];
+  // the doctor's own specialty is the default for "call next" until another is picked
+  const specialty = specialtyPick ?? ((scope === 'mine' && visits.data?.find((v) => v.specialty)?.specialty) || 'عام');
 
   const callNext = () => void run(async () => {
     const v = await api<Visit>('/visits/queue/call-next', { specialty });
@@ -358,35 +573,45 @@ export function Screen() {
       )}
       {visits.error && <p className="message error" role="alert">{visits.error.message}</p>}
       <div className="ld doctor-grid">
-        <section className="panel">
-          <div className="panel-title"><span>قائمة الانتظار</span>
-            <ExportButtons title="قائمة الانتظار" meta={filter.trim() ? [['بحث', filter]] : []} rows={list} columns={[
-              { label: 'الدور', type: 'number', value: (v) => v.queueNumber }, { label: 'المريض', value: (v) => v.patientName || `#${v.patientId}` },
-              { label: 'الرقم الطبي', value: (v) => v.patientMrn }, { label: 'الزيارة', value: (v) => v.visitNumber }, { label: 'التخصص', value: (v) => v.specialty || 'عام' },
-              { label: 'الحالة', tr: true, value: (v) => (v.queueStatus === 'waiting' ? 'بانتظار' : v.queueStatus === 'called' ? 'تم النداء' : v.queueStatus || '') },
-              { label: 'وقت الفتح', value: (v) => dt(v.openedAt) }
-            ]} />
+        <section className="panel queue">
+          <div className="panel-title">
+            <span>{`قائمة الانتظار${visits.data ? ` (${waiting})` : ''}`}</span>
             <span className="title-actions">
-              <button className="btn btn-sm" type="button" disabled={busy} onClick={callNext}>نداء التالي</button>
-              <button className="btn btn-sm" type="button" onClick={() => void visits.reload()}>تحديث</button>
+              <button className="btn btn-sm" type="button" aria-label="تحديث القائمة" onClick={() => void visits.reload()}>تحديث</button>
+              <ExportButtons title="قائمة الانتظار" meta={filter.trim() ? [['بحث', filter]] : []} rows={list} columns={[
+                { label: 'الدور', type: 'number', value: (v) => v.queueNumber }, { label: 'المريض', value: (v) => v.patientName || `#${v.patientId}` },
+                { label: 'الرقم الطبي', value: (v) => v.patientMrn }, { label: 'الزيارة', value: (v) => v.visitNumber }, { label: 'التخصص', value: (v) => v.specialty || 'عام' },
+                { label: 'الحالة', tr: true, value: (v) => (v.queueStatus === 'waiting' ? 'بانتظار' : v.queueStatus === 'called' ? 'تم النداء' : v.queueStatus || '') },
+                { label: 'وقت الفتح', value: (v) => dt(v.openedAt) }
+              ]} />
             </span>
           </div>
-          <div className="field"><label htmlFor="d-callsp">تخصص النداء</label><select id="d-callsp" value={specialty} onChange={(e) => setSpecialty(e.target.value)} data-no-search>{SPECIALTIES.map((s) => <option key={s}>{s}</option>)}</select></div>
-          <div className="field"><input id="d-filter" aria-label="بحث بالاسم أو رقم الزيارة" placeholder="بحث بالاسم أو رقم الزيارة" value={filter} onChange={(e) => setFilter(e.target.value)} /></div>
-          <div ref={listRef}>
-            {!visits.data ? <div className="muted">جارٍ التحميل…</div> : !list.length ? <div className="muted">لا توجد زيارات مفتوحة — بعد تحصيل فاتورة الكشف يظهر المريض هنا</div> : list.map((v) => {
-              const q = v.queueStatus === 'waiting' ? 'بانتظار' : v.queueStatus === 'called' ? 'تم النداء' : (v.queueStatus || '');
+          {isDoctor && <Segmented label="عرض القائمة" value={scope} options={[['mine', 'مرضاي'], ['all', 'كل العيادات']]} onChange={(v) => { setScope(v); setCurrent(null); }} />}
+          <div className="queue-tools">
+            <input id="d-filter" aria-label="بحث بالاسم أو رقم الزيارة" placeholder="بحث بالاسم أو رقم الزيارة" value={filter} onChange={(e) => setFilter(e.target.value)} />
+            <div className="call">
+              <select id="d-callsp" aria-label="تخصص النداء" value={specialty} onChange={(e) => setSpecialty(e.target.value)} data-no-search>{specialties.map((s) => <option key={s}>{s}</option>)}</select>
+              <button className="btn btn-primary" type="button" disabled={busy} onClick={callNext}>نداء التالي</button>
+            </div>
+          </div>
+          <div ref={listRef} className="queue-list">
+            {!visits.data ? <div className="muted">جارٍ التحميل…</div> : !list.length ? <p className="muted">{scope === 'mine' ? 'لا يوجد مرضى محجوزون باسمك الآن.' : 'لا توجد زيارات مفتوحة.'}</p> : list.map((v) => {
+              const q = v.queueStatus === 'waiting' ? 'بانتظار' : v.queueStatus === 'called' ? 'تم النداء' : v.queueStatus === 'in_service' ? 'في الكشف' : (v.queueStatus || '');
               return (
-                <div key={v.id} className={`visit-row ld-row stack${current === v.id ? ' active' : ''}`} onClick={() => setCurrent(v.id)}>
-                  <div className="name">{v.patientName || `مريض #${v.patientId}`}</div>
-                  <div className="meta"><bdi>{v.visitNumber}</bdi>{` · ${v.specialty || 'عام'}${v.queueNumber ? ` · دور ${v.queueNumber}` : ''} · ${q}`}{v.patientMrn && <> · <bdi>{v.patientMrn}</bdi></>}</div>
+                <div key={v.id} className={`visit-row ld-row${current === v.id ? ' active' : ''}`} onClick={() => setCurrent(v.id)} aria-current={current === v.id ? 'true' : undefined}>
+                  <span className={`qnum${v.queueStatus === 'called' ? ' called' : ''}`}>{v.queueNumber ?? '–'}</span>
+                  <div className="who">
+                    <div className="name">{v.patientName || `مريض #${v.patientId}`}</div>
+                    <div className="meta">{`${v.specialty || 'عام'} · ${q}`}{v.patientMrn && <> · <bdi>{v.patientMrn}</bdi></>}</div>
+                  </div>
+                  <span className="wait">{fmt().ago(v.openedAt)}</span>
                 </div>
               );
             })}
           </div>
         </section>
-        {current ? <EncounterView key={current} visitId={current} onClosed={() => setCurrent(null)} onVisits={visits.reload} />
-          : <section className="panel"><div className="muted">اختر زيارة من القائمة لبدء الفحص.</div></section>}
+        {current ? <EncounterView key={current} visitId={current} onClosed={() => setCurrent(null)} onVisits={visits.reload} specialties={specialties} />
+          : <div className="idle-col"><IncomingReferrals specialty={specialty} /><Idle next={list.find((v) => v.queueStatus === 'called') || list.find((v) => v.queueStatus === 'waiting')} waiting={waiting} onOpen={setCurrent} onCall={callNext} busy={busy} /></div>}
       </div>
     </>
   );

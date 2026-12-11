@@ -178,3 +178,9 @@ kbd { border: 1px solid currentColor; border-radius: 5px; padding: 0 6px; font-s
   .modebar::-webkit-scrollbar { display: none; }
   .modebar .chip { flex: 1 0 auto; white-space: nowrap; }
 }
+
+/* Optional health data in the new-patient form, folded so the quick path stays two fields. */
+.np-more { margin-block: var(--space-2) var(--space-3); border-block: 1px solid var(--color-border); padding-block: var(--space-2); }
+.np-more summary { cursor: pointer; font-weight: var(--weight-semibold); color: var(--color-accent); padding-block: 4px; }
+.np-more[open] summary { margin-block-end: var(--space-3); }
+.np-more .field { margin-block-end: var(--space-3); }

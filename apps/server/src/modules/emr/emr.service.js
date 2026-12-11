@@ -34,7 +34,8 @@ function clinicalScope(alias, user, params, patientExpr = `${alias}.patient_id`)
   }
   const idParam = params.push(userId(user));
   const carePredicate = roles.includes('doctor')
-    ? `EXISTS (SELECT 1 FROM visits scope_v WHERE scope_v.patient_id = ${patientExpr} AND scope_v.branch_id = $${branchParam} AND (scope_v.doctor_id = $${idParam} OR scope_v.doctor_employee_id IN (SELECT le.id FROM employees le WHERE le.user_id = $${idParam})))`
+    ? `(EXISTS (SELECT 1 FROM visits scope_v WHERE scope_v.patient_id = ${patientExpr} AND scope_v.branch_id = $${branchParam} AND (scope_v.doctor_id = $${idParam} OR scope_v.doctor_employee_id IN (SELECT le.id FROM employees le WHERE le.user_id = $${idParam})))
+        OR EXISTS (SELECT 1 FROM referrals scope_r WHERE scope_r.patient_id = ${patientExpr} AND scope_r.branch_id = $${branchParam} AND scope_r.to_doctor_id = $${idParam} AND scope_r.status IN ('pending', 'accepted')))`
     : roles.includes('nurse')
       ? `EXISTS (SELECT 1 FROM admissions scope_a WHERE scope_a.patient_id = ${patientExpr} AND scope_a.branch_id = $${branchParam} AND scope_a.status = 'active')`
       : 'FALSE';
@@ -357,6 +358,7 @@ async function checkDrugInteractions(drugs = []) {
 }
 
 module.exports = {
+  ensureClinicalAccess,
   addAttachment,
   listAttachments,
   checkDrugInteractions,

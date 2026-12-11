@@ -50,3 +50,11 @@
 }
 @media print { .ops-tabs, .ops-filters { display: none; } }
 .text-warning { color: var(--color-warning); }
+
+/* A report with no activity in its period: one quiet line instead of a wall of zeros. */
+.ops-empty { display: flex; align-items: center; gap: var(--space-4); padding: var(--space-4) var(--space-5); border: 1px dashed var(--color-border-strong); border-radius: 14px; background: color-mix(in srgb, var(--color-surface) 60%, transparent); }
+.ops-empty strong { display: block; font-size: .95rem; }
+.ops-empty p { margin: 2px 0 0; font-size: .85rem; }
+.ops-empty > div { flex: 1; min-inline-size: 0; }
+.ops-empty-mark { inline-size: 10px; block-size: 10px; border-radius: 50%; background: var(--color-border-strong); flex-shrink: 0; }
+@media (max-width: 640px) { .ops-empty { flex-wrap: wrap; } }

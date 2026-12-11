@@ -1476,9 +1476,10 @@ div[id$="Results"]:not(.panel) > *,
 div[id$="Box"]:not(.panel):not(.pf-end):not(.sumbox) > *,
 .scroll-box > * { flex-shrink: 0; }
 
-/* All UI text is bold (no thin weights): form controls and tables included */
-body, button, input, select, textarea, table, th, td, label { font-weight: 700; }
-h1, h2, h3, h4, th, strong, b { font-weight: 800; }
+/* Type weight scale: body text regular, controls and labels semibold, headings and figures bold. No thin weights. */
+body, input, select, textarea, table, td { font-weight: var(--weight-regular); }
+button, label, th, .btn, .field label { font-weight: var(--weight-semibold); }
+h1, h2, h3, h4, strong, b { font-weight: var(--weight-bold); }
 
 /* List and details: a work list on the start side, the open record beside it.
    Rows are hairline-separated inside the list's panel (no second glass layer). */

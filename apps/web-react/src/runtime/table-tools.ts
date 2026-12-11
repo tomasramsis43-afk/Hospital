@@ -9,8 +9,8 @@
 const global = (typeof window !== 'undefined' ? window : globalThis) as any;
 const ar = typeof global.i18n !== 'undefined' ? global.i18n.lang !== 'en' : true;
 const label: any = ar
-  ? { search: 'بحث في الجدول', cols: 'فلتر الأعمدة', none: 'لا نتائج', col: 'فلتر', select: 'بحث في القائمة', pdf: 'طباعة PDF', excel: 'تصدير Excel', failed: 'تعذر التصدير' }
-  : { search: 'Search table', cols: 'Column filters', none: 'No results', col: 'Filter', select: 'Search list', pdf: 'Print PDF', excel: 'Export Excel', failed: 'Export failed' };
+  ? { search: 'بحث في الجدول', cols: 'فلتر الأعمدة', none: 'لا نتائج', col: 'فلتر', select: 'بحث في القائمة', pdf: 'طباعة PDF', excel: 'ملف Excel', menu: 'تصدير', failed: 'تعذر التصدير' }
+  : { search: 'Search table', cols: 'Column filters', none: 'No results', col: 'Filter', select: 'Search list', pdf: 'Print PDF', excel: 'Excel file', menu: 'Export', failed: 'Export failed' };
 
 const norm = (value: any) => String(value ?? '').toLowerCase()
   .replace(/[ً-ٰٟـ]/g, '')
@@ -71,12 +71,43 @@ const exportButtons = (table: any) => {
       (global.toast?.error || console.error)(`${label.failed}: ${err.message || err}`);
     }
   };
+  // One "Export" button with a small menu (PDF / Excel) instead of two buttons on every table.
+  const toggle = Object.assign(document.createElement('button'), { type: 'button', className: 'btn btn-sm xm-toggle' });
+  toggle.innerHTML = `${ICON.pdf}<span>${label.menu}</span><svg class="xm-caret" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>`;
+  toggle.setAttribute('aria-haspopup', 'menu');
+  toggle.setAttribute('aria-expanded', 'false');
+  const menu = Object.assign(document.createElement('div'), { className: 'xm-menu', hidden: true });
+  menu.setAttribute('role', 'menu');
+  const items: HTMLButtonElement[] = [];
+  const close = (focus = false) => {
+    menu.hidden = true; toggle.setAttribute('aria-expanded', 'false');
+    document.removeEventListener('mousedown', away, true);
+    if (focus) toggle.focus();
+  };
+  const away = (e: Event) => { if (!box.contains(e.target as Node)) close(); };
   for (const kind of ['pdf', 'excel']) {
-    const b = Object.assign(document.createElement('button'), { type: 'button', className: 'btn btn-sm' });
+    const b = Object.assign(document.createElement('button'), { type: 'button', className: 'xm-item' });
+    b.setAttribute('role', 'menuitem');
     b.innerHTML = `${ICON[kind]}<span>${label[kind]}</span>`;
-    b.addEventListener('click', run(kind));
-    box.append(b);
+    b.addEventListener('click', () => { close(true); run(kind)(); });
+    items.push(b);
+    menu.append(b);
   }
+  toggle.addEventListener('click', () => {
+    if (!menu.hidden) { close(); return; }
+    menu.hidden = false; toggle.setAttribute('aria-expanded', 'true');
+    document.addEventListener('mousedown', away, true);
+    items[0].focus();
+  });
+  box.addEventListener('keydown', (e: KeyboardEvent) => {
+    if (menu.hidden) return;
+    const i = items.indexOf(document.activeElement as HTMLButtonElement);
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); items[(i + 1) % items.length].focus(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); items[(i - 1 + items.length) % items.length].focus(); }
+    else if (e.key === 'Tab') close();
+  });
+  box.append(toggle, menu);
   return box;
 };
 const canExport = (table: any) => global.HospitalExport && !table.hasAttribute('data-no-export') && !table.closest('[data-no-export], dialog, .cbx-list')
@@ -120,7 +151,13 @@ const enhanceTable = (table: any) => {
       th.append(input);
       filters.append(th);
     }
-    toggle.addEventListener('click', () => { filters.hidden = !filters.hidden; if (!filters.hidden) filters.querySelector('input').focus(); });
+    toggle.setAttribute('aria-pressed', 'false');
+    toggle.classList.add('btn-sm');
+    toggle.addEventListener('click', () => {
+      filters.hidden = !filters.hidden;
+      toggle.setAttribute('aria-pressed', String(!filters.hidden));
+      if (!filters.hidden) filters.querySelector('input').focus();
+    });
     bar.append(toggle);
     table.tHead.append(filters);
   }

@@ -47,6 +47,8 @@ export function PatientBox({ patient, contract, tags, lastText, newOpen, setNewO
     setDup(null);
     const data: Record<string, unknown> = { ...Object.fromEntries(new FormData(form)), confirmNotDuplicate };
     data.nationalId = latinDigits(data.nationalId).trim();
+    for (const k of ['allergies', 'chronicConditions', 'currentMedications']) data[k] = String(data[k] || '').split(/[,،\n]/).map((x) => x.trim()).filter(Boolean);
+    for (const [k, v] of Object.entries(data)) if (v === '') delete data[k];
     let p: Patient;
     try { p = await api<Patient>('/patients', data); }
     catch (e) {
@@ -209,6 +211,21 @@ export function PatientBox({ patient, contract, tags, lastText, newOpen, setNewO
           <div className="field"><label htmlFor="npNid">الرقم القومي</label><input id="npNid" name="nationalId" maxLength={20} inputMode="numeric" /><div className="muted" aria-live="polite">{nid}</div></div>
           <div className="field"><label htmlFor="npAddress">العنوان</label><input id="npAddress" name="address" maxLength={500} /></div>
         </div>
+        <details className="np-more">
+          <summary>بيانات صحية وجهة اتصال (اختياري)</summary>
+          <div className="field-row">
+            <div className="field"><label htmlFor="npDob">تاريخ الميلاد</label><input id="npDob" name="dateOfBirth" type="date" /></div>
+            <div className="field"><label htmlFor="npGender">النوع</label><select id="npGender" name="gender" defaultValue=""><option value="">—</option><option value="male">ذكر</option><option value="female">أنثى</option></select></div>
+          </div>
+          <div className="field"><label htmlFor="npAllergies">الحساسية</label><input id="npAllergies" name="allergies" placeholder="افصل بفاصلة، مثل: البنسلين، السلفا" /></div>
+          <div className="field"><label htmlFor="npChronic">أمراض مزمنة</label><input id="npChronic" name="chronicConditions" placeholder="مثل: سكر، ضغط" /></div>
+          <div className="field"><label htmlFor="npMeds">أدوية يتناولها حالياً</label><input id="npMeds" name="currentMedications" /></div>
+          <div className="field-row">
+            <div className="field"><label htmlFor="npEcName">اسم للطوارئ</label><input id="npEcName" name="emergencyContactName" maxLength={160} /></div>
+            <div className="field"><label htmlFor="npEcPhone">هاتف للطوارئ</label><input id="npEcPhone" name="emergencyContactPhone" type="tel" maxLength={20} /></div>
+          </div>
+          <div className="field"><label htmlFor="npEcRel">صلة القرابة</label><input id="npEcRel" name="emergencyContactRelation" maxLength={60} placeholder="مثل: زوج، ابن" /></div>
+        </details>
         <div className="actions">
           <button className="btn btn-primary" type="submit" disabled={act.busy}>حفظ المريض</button>
           <button className="btn" type="button" onClick={closeNew}>إلغاء</button>

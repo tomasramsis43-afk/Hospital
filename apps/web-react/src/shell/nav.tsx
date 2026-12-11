@@ -9,7 +9,7 @@ import { createPortal } from 'react-dom';
 import { api, lang, session } from '../lib/legacy';
 import { toast } from '../components/Toaster';
 import { startTableTools } from '../runtime/table-tools';
-import { SCREENS, GROUPS, PINNED, ACTIONS, ROLE_NAMES, ICONS, type ScreenRow } from './nav-data';
+import { SCREENS, GROUPS, ACTIONS, ROLE_NAMES, ICONS, DOCK_SHORT, dockFor, type ScreenRow } from './nav-data';
 
 const isEn = lang() === 'en';
 const tr = (ar: string, en: string) => (isEn ? en : ar);
@@ -101,6 +101,32 @@ function useSoundControl() {
   return { button, pop };
 }
 
+// px per screen button and for the fixed parts (search, separators, menu, padding); phones show icons only
+const DOCK_SLOT = { desktop: 72, phone: 54 };
+const DOCK_FIXED = { desktop: 190, phone: 130 };
+
+/** How many dock buttons fit in the window: at most 5 on phones, the rest stay in the full menu. */
+function useDockFit(total: number) {
+  const ref = useRef<HTMLDivElement>(null);
+  const measure = () => {
+    const width = ref.current?.clientWidth || window.innerWidth;
+    const size = width <= 760 ? 'phone' : 'desktop';
+    const cap = size === 'phone' ? 5 : total;
+    return Math.max(1, Math.min(cap, total, Math.floor((width - DOCK_FIXED[size] - 24) / DOCK_SLOT[size])));
+  };
+  const [count, setCount] = useState(() => Math.min(total, 4));
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const update = () => setCount(measure());
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [total]); // eslint-disable-line react-hooks/exhaustive-deps
+  return { ref, count };
+}
+
 function Shell({ screens, current, aside }: { screens: ScreenRow[]; current: string; aside: HTMLElement }) {
   useI18nLoaded(); // re-render the labels once the translations arrive
   const [open, setOpen] = useState(false);
@@ -165,8 +191,9 @@ function Shell({ screens, current, aside }: { screens: ScreenRow[]; current: str
   };
   const switchLang = () => { localStorage.setItem('lang', isEn ? 'ar' : 'en'); location.reload(); };
 
-  const pinned = PINNED.map((p) => byPath.get(p)).filter((r): r is ScreenRow => !!r).slice(0, 4);
-  const dockRows = pinned.length ? pinned : screens.slice(0, 4);
+  const dockAll = useMemo(() => dockFor(session().user?.roles || [], screens), [screens]);
+  const { ref: dockRef, count: dockCount } = useDockFit(dockAll.length);
+  const dockRows = dockAll.slice(0, dockCount);
 
   const sidebar = (
     <>
@@ -208,6 +235,7 @@ function Shell({ screens, current, aside }: { screens: ScreenRow[]; current: str
           {soundUi.button}
         </div>
         {soundUi.pop}
+        <div className="sidebar-credit" translate="no" dir="ltr">Created by TR</div>
         <button className="sidebar-logout" type="button" onClick={() => session().logout()}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><path d="M16 17l5-5-5-5" /><path d="M21 12H9" />
@@ -225,7 +253,7 @@ function Shell({ screens, current, aside }: { screens: ScreenRow[]; current: str
       <button type="button" className="sidebar-toggle sidebar-toggle-floating" aria-label={tr('القائمة', 'Menu')} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <MenuIcon />
       </button>
-      <div className="dock">
+      <div className="dock" ref={dockRef}>
         <nav className="dock-inner" aria-label={tr('تنقل سريع', 'Quick navigation')}>
           <button type="button" className="dock-btn dock-search" aria-label={tr('بحث وأوامر', 'Search and commands')} onClick={() => { setOpen(false); setPalette(true); }}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
@@ -234,11 +262,13 @@ function Shell({ screens, current, aside }: { screens: ScreenRow[]; current: str
           <span className="dock-sep" />
           {dockRows.map((row) => (
             <a key={row[0]} className="dock-btn" href={`../${row[0]}/`} aria-label={labelOf(row)} aria-current={row[0] === current ? 'page' : undefined}>
-              <Icon name={row[0]} /><span className="dock-tip">{labelOf(row)}</span>
+              <Icon name={row[0]} /><span className="dock-label" aria-hidden="true">{DOCK_SHORT[row[0]] ? tr(...DOCK_SHORT[row[0]]) : labelOf(row)}</span>
             </a>
           ))}
           <span className="dock-sep" />
-          <button type="button" className="dock-btn" aria-label={tr('كل الأقسام', 'All sections')} onClick={() => setOpen((o) => !o)}><MenuIcon /></button>
+          <button type="button" className="dock-btn" aria-label={tr('كل الأقسام', 'All sections')} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+            <MenuIcon /><span className="dock-label" aria-hidden="true">{tr('الكل', 'All')}</span>
+          </button>
         </nav>
       </div>
       <CommandPalette open={palette} onClose={() => setPalette(false)} screens={screens} byPath={byPath} />

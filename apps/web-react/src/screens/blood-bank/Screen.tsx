@@ -1,9 +1,12 @@
-import type { FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { api, editRecord, patch, toast } from '../../lib/legacy';
 import { useAction, useLoad } from '../../lib/hooks';
+import { AddButton, Sheet } from '../../components/Sheet';
+import { PatientPicker, type PatientHit } from '../../components/PatientPicker';
 
 type Unit = { id: number; bloodType: string; volumeMl: number; expiryDate?: string; donorId?: string; status: string };
 const TYPES = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
+const UNIT_STATUS: Record<string, string> = { available: 'متاحة', issued: 'صُرفت', reserved: 'محجوزة', expired: 'منتهية', discarded: 'مستبعدة' };
 
 export function Screen() {
   const { data, error, loading, reload } = useLoad(() => Promise.all([
@@ -12,6 +15,9 @@ export function Screen() {
   ]));
   const { busy, run } = useAction();
   const [summary, units] = data || [{}, []];
+  const [adding, setAdding] = useState(false);
+  const [issuing, setIssuing] = useState<Unit | null>(null);
+  const [patient, setPatient] = useState<PatientHit | null>(null);
 
   const add = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -26,18 +32,19 @@ export function Screen() {
       });
       toast.success('تمت الإضافة');
       form.reset();
+      setAdding(false);
       await reload();
     });
   };
 
   const issue = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const form = e.currentTarget;
-    const f = new FormData(form);
+    if (!issuing) return;
     void run(async () => {
-      await api('/blood/issue', { unitId: Number(f.get('unitId')), patientId: Number(f.get('patientId')) });
-      toast.success('تم الصرف');
-      form.reset();
+      if (!patient) throw new Error('اختر المريض أولاً');
+      await api('/blood/issue', { unitId: issuing.id, patientId: patient.id });
+      toast.success(`تم صرف الوحدة #${issuing.id} إلى ${patient.fullName}`);
+      setIssuing(null); setPatient(null);
       await reload();
     });
   };
@@ -64,52 +71,53 @@ export function Screen() {
       <div className="summary-grid">
         {Object.entries(summary).map(([k, v]) => <div className="sum-card" key={k}><span><bdi>{k}</bdi></span><strong>{v}</strong></div>)}
       </div>
-      <div className="two-col">
-        <div className="stack">
-          <section className="panel">
-            <div className="panel-title"><span>إضافة وحدة</span></div>
-            <form onSubmit={add}>
-              <div className="field-row">
-                <div className="field"><label>الفصيلة *</label><select name="bloodType" data-no-search>{TYPES.map((t) => <option key={t}>{t}</option>)}</select></div>
-                <div className="field"><label>الحجم</label><input name="volumeMl" type="number" defaultValue={450} min={50} max={600} /></div>
-              </div>
-              <div className="field-row">
-                <div className="field"><label>الصلاحية *</label><input name="expiryDate" type="date" required /></div>
-                <div className="field"><label>المتبرع</label><input name="donorId" /></div>
-              </div>
-              <div className="actions"><button className="btn btn-primary" type="submit" disabled={busy}>حفظ</button></div>
-            </form>
-          </section>
-          <section className="panel">
-            <div className="panel-title"><span>صرف لمريض</span></div>
-            <form onSubmit={issue}>
-              <div className="field-row">
-                <div className="field"><label>معرّف الوحدة *</label><input name="unitId" required inputMode="numeric" /></div>
-                <div className="field"><label>معرّف المريض *</label><input name="patientId" required inputMode="numeric" /></div>
-              </div>
-              <div className="actions"><button className="btn btn-primary" type="submit" disabled={busy}>صرف</button></div>
-            </form>
-          </section>
-        </div>
-        <section className="panel">
-          <div className="panel-title"><span>الوحدات</span><button className="btn" type="button" onClick={() => void reload()}>تحديث</button></div>
-          <div className="scroll-y">
-            <table className="plain-table">
-              <thead><tr><th>#</th><th>فصيلة</th><th>حجم</th><th>صلاحية</th><th>حالة</th><th></th></tr></thead>
-              <tbody>
-                {loading && !data ? <tr><td colSpan={6}>جارٍ التحميل…</td></tr>
-                  : units.length ? units.map((u) => (
-                    <tr key={u.id}>
-                      <td className="num">{u.id}</td><td><bdi>{u.bloodType}</bdi></td><td className="num">{u.volumeMl}</td>
-                      <td className="num">{u.expiryDate ? String(u.expiryDate).slice(0, 10) : '—'}</td><td>{u.status}</td>
-                      <td>{u.status === 'available' && <button className="btn" type="button" disabled={busy} onClick={() => void edit(u)}>تعديل</button>}</td>
-                    </tr>
-                  )) : <tr><td colSpan={6} style={{ textAlign: 'center' }}>لا وحدات</td></tr>}
-              </tbody>
-            </table>
+      <section className="panel">
+        <div className="panel-title"><span>الوحدات</span>
+          <div className="title-actions">
+            <button className="btn btn-sm" type="button" onClick={() => void reload()}>تحديث</button>
+            <AddButton label="إضافة وحدة" onClick={() => setAdding(true)} />
           </div>
-        </section>
-      </div>
+        </div>
+        <div className="scroll-y">
+          <table className="plain-table">
+            <thead><tr><th>#</th><th>فصيلة</th><th>حجم</th><th>صلاحية</th><th>المتبرع</th><th>حالة</th><th></th></tr></thead>
+            <tbody>
+              {loading && !data ? <tr><td colSpan={7}>جارٍ التحميل…</td></tr>
+                : units.length ? units.map((u) => (
+                  <tr key={u.id}>
+                    <td className="num">{u.id}</td><td><bdi>{u.bloodType}</bdi></td><td className="num">{u.volumeMl}</td>
+                    <td className="num">{u.expiryDate ? String(u.expiryDate).slice(0, 10) : '—'}</td><td><bdi>{u.donorId || '—'}</bdi></td><td>{UNIT_STATUS[u.status] || u.status}</td>
+                    <td className="row-actions">{u.status === 'available' && <>
+                      <button className="btn btn-sm btn-primary" type="button" disabled={busy} onClick={() => { setPatient(null); setIssuing(u); }}>صرف</button>
+                      <button className="btn btn-sm" type="button" disabled={busy} onClick={() => void edit(u)}>تعديل</button>
+                    </>}</td>
+                  </tr>
+                )) : <tr><td colSpan={7} className="empty-cell">لا توجد وحدات دم مسجلة. أضف أول وحدة من زر «إضافة وحدة».</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <Sheet title="إضافة وحدة دم" open={adding} onClose={() => setAdding(false)}>
+        <form onSubmit={add}>
+          <div className="field-row">
+            <div className="field"><label htmlFor="bb-type">الفصيلة *</label><select id="bb-type" name="bloodType" data-no-search>{TYPES.map((t) => <option key={t}>{t}</option>)}</select></div>
+            <div className="field"><label htmlFor="bb-vol">الحجم (مل)</label><input id="bb-vol" name="volumeMl" type="number" defaultValue={450} min={50} max={600} /></div>
+          </div>
+          <div className="field-row">
+            <div className="field"><label htmlFor="bb-exp">الصلاحية *</label><input id="bb-exp" name="expiryDate" type="date" required /></div>
+            <div className="field"><label htmlFor="bb-donor">المتبرع</label><input id="bb-donor" name="donorId" /></div>
+          </div>
+          <div className="actions"><button className="btn btn-primary" type="submit" disabled={busy}>حفظ</button><button className="btn" type="button" onClick={() => setAdding(false)}>إلغاء</button></div>
+        </form>
+      </Sheet>
+
+      <Sheet title={issuing ? `صرف الوحدة #${issuing.id} · ${issuing.bloodType}` : ''} open={!!issuing} onClose={() => setIssuing(null)}>
+        <form onSubmit={issue}>
+          <PatientPicker required value={patient} onChange={setPatient} autoFocus />
+          <div className="actions"><button className="btn btn-primary" type="submit" disabled={busy || !patient}>صرف</button><button className="btn" type="button" onClick={() => setIssuing(null)}>إلغاء</button></div>
+        </form>
+      </Sheet>
     </>
   );
 }
