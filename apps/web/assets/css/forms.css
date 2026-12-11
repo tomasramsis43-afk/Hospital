@@ -530,3 +530,16 @@ html[dir="rtl"] .list-item [dir="auto"] {
   table { width: 100%; border-collapse: collapse; }
   th, td { border-bottom: 1px solid #ccc; }
 }
+
+/* Sheet: a list's data-entry form opened from its "Add" button (apps/web-react/src/components/Sheet.tsx) */
+.edit-dialog.sheet { width: min(620px, calc(100vw - 32px)); overflow: auto; }
+.edit-dialog.sheet.wide { width: min(860px, calc(100vw - 32px)); }
+.sheet-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); border-block-end: 1px solid var(--color-border); padding-inline-end: var(--space-4); }
+.sheet-head h2 { border: 0; }
+.sheet-body { padding: var(--space-5) var(--space-6); }
+.sheet-body .actions { border: 0; padding: var(--space-4) 0 0; }
+.sheet-body .panel { box-shadow: none; border: 0; background: none; padding: 0; margin: 0; }
+.add-btn { display: inline-flex; align-items: center; gap: 6px; }
+.panel-title .title-actions { display: inline-flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 14px; font-weight: var(--weight-regular); }
+td.row-actions { display: flex; gap: 6px; justify-content: flex-end; }
+.empty-cell { text-align: center; color: var(--color-text-muted); padding-block: var(--space-6) !important; }

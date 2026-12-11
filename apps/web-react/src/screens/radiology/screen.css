@@ -8,3 +8,4 @@
 .badge-draft, .badge-in_progress { background: var(--color-warning-soft); color: var(--color-warning); }
 .badge-final, .badge-paid { background: var(--color-accent-soft); color: var(--color-accent); }
 .badge-verified { background: var(--color-success-soft); color: var(--color-success); }
+.rad-empty { min-block-size: 320px; display: grid; place-items: center; }
