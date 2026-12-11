@@ -442,7 +442,9 @@ function printInvoice(inv: any, opts: Doc = {}) {
     const line = Number(it.lineTotal ?? it.line_total ?? (Number(it.amount) * qty));
     // Under a contract with department rates, each line shows the company % it was billed with
     const rate = mixedRates && it.coveragePercent != null ? `تحمل الشركة ${Number(it.coveragePercent)}%` : '';
-    const sub = [it.code, it.doctorName, it.doctorSpecialty, rate].filter(Boolean).map(esc).join(' · ');
+    // the line's doctor when it is not the invoice's (procedures each with their own doctor)
+    const own = it.doctorName && it.doctorName !== inv.doctorName;
+    const sub = [it.code, own && it.doctorName, own && it.doctorSpecialty, rate].filter(Boolean).map(esc).join(' · ');
     return `<tr>
         <td class="num-c">${i + 1}</td>
         <td><div class="it">${esc(it.description || it.name || '')}</div>${sub ? `<div class="it-sub"><bdi>${sub}</bdi></div>` : ''}</td>
@@ -528,7 +530,8 @@ function printPaymentReceipt(inv: any, payment: any) {
   const items = (inv.items || []).map((it: any) => {
     const line = Number(it.lineTotal ?? (Number(it.amount) * Number(it.quantity || 1)));
     const qty = Number(it.quantity || 1) > 1 ? ` ×${it.quantity}` : '';
-    return row(`${it.description || ''}${qty}`, amt(line));
+    const doc = it.doctorName && it.doctorName !== inv.doctorName ? ` (${it.doctorName})` : '';
+    return row(`${it.description || ''}${qty}${doc}`, amt(line));
   }).join('');
   const hasCompany = Number(inv.companyShare) > 0;
   const no = payment.receiptNumber || payment.id;

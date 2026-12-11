@@ -504,15 +504,25 @@ async function getInvoice(id, user) {
         ii.description, ii.amount, ii.quantity, ii.vat_rate, ii.amount * ii.quantity AS line_total,
         ii.coverage_percent, ii.hospital_share_percent, ii.company_share, ii.hospital_share, ii.patient_share,
         ii.price_source, ii.price_doctor_user_id, ii.price_doctor_employee_id, ii.price_doctor_name, ii.price_note,
-        COALESCE(lu.full_name, le.full_name) AS line_doctor_name
+        COALESCE(lu.full_name, le.full_name, se.full_name) AS line_doctor_name
         FROM invoice_items ii
         LEFT JOIN users lu ON lu.id = ii.doctor_user_id
         LEFT JOIN employees le ON le.id = ii.doctor_employee_id
+        -- no doctor named on the line: the doctor who earns its share (visit, ER ticket or admission doctor)
+        LEFT JOIN doctor_share_lines sl ON sl.invoice_item_id = ii.id
+        LEFT JOIN employees se ON se.id = sl.employee_id
         WHERE ii.invoice_id = $1 ORDER BY ii.id`, [id]),
       client.query('SELECT * FROM payments WHERE invoice_id = $1 ORDER BY id', [id]),
       inv.visit_id ? client.query(
         `SELECT v.visit_number, v.specialty, v.queue_number,
-                COALESCE(du.full_name, de.full_name) AS doctor_name
+                COALESCE(du.full_name, de.full_name,
+                  -- an ER stay or an admission opens its own visit without a doctor: show theirs
+                  (SELECT COALESCE(te.full_name, tu.full_name) FROM er_tickets t
+                     LEFT JOIN employees te ON te.id = t.doctor_employee_id LEFT JOIN users tu ON tu.id = t.doctor_id
+                    WHERE t.visit_id = v.id AND (t.doctor_employee_id IS NOT NULL OR t.doctor_id IS NOT NULL)
+                    ORDER BY t.id DESC LIMIT 1),
+                  (SELECT au.full_name FROM admissions a JOIN users au ON au.id = a.attending_doctor_id
+                    WHERE a.visit_id = v.id ORDER BY a.id DESC LIMIT 1)) AS doctor_name
            FROM visits v
            LEFT JOIN users du ON du.id = v.doctor_id
            LEFT JOIN employees de ON de.id = v.doctor_employee_id
@@ -524,7 +534,9 @@ async function getInvoice(id, user) {
     return {
       ...rowToInvoice(inv),
       visitNumber: v?.visit_number || null, specialty: v?.specialty || null,
-      queueNumber: v?.queue_number ?? null, doctorName: v?.doctor_name || null,
+      queueNumber: v?.queue_number ?? null,
+      // the visit's doctor; else the doctors of its lines (procedures each with their own doctor)
+      doctorName: v?.doctor_name || [...new Set(items.rows.map((i) => i.line_doctor_name).filter(Boolean))].join('، ') || null,
       items: items.rows.map((i) => ({ serviceId: i.service_id, description: i.description, amount: i.amount, quantity: i.quantity, vatRate: i.vat_rate, lineTotal: i.line_total,
         priceSource: i.price_source, itemId: i.id, doctorEmployeeId: i.doctor_employee_id,
         doctorId: i.doctor_user_id, doctorName: i.line_doctor_name || null, doctorSpecialty: i.doctor_specialty || null,

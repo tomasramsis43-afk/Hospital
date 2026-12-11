@@ -148,6 +148,12 @@ test("ER services earn the ticket's doctor his share, and follow him when the ti
   const moved = await call(`/api/er/tickets/${ticket.body.id}`, { method: 'PATCH', token: adminTok, body: { doctorEmployeeId: other } });
   assert.equal(moved.status, 200, JSON.stringify(moved.body));
   assert.deepEqual(await linesOf(inv.body.id), [{ doctor: other, share: 60 }]);
+  // The invoice names the ER doctor (the ER visit has none of its own), and each line its doctor
+  const shown = await call(`/api/invoices/${inv.body.id}`, { token: adminTok });
+  assert.equal(shown.status, 200, JSON.stringify(shown.body));
+  assert.equal(shown.body.doctorName, 'د. طوارئ بديل');
+  const erLine = shown.body.items.find((i) => i.serviceId === svc.er);
+  assert.equal(erLine.doctorName, 'د. طوارئ بديل');
 });
 
 test('old invoices take the shares on recalculation: preview changes nothing, apply posts once', async (t) => {
