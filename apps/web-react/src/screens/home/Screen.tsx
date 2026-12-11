@@ -145,12 +145,8 @@ const RENDER: Record<string, (d: Any) => ReactNode> = {
         <Facts items={[['طلبات إجازة', f.num(d.leaves)], ['سلف بانتظار الاعتماد', f.num(d.loans)], ['سلف بانتظار الصرف', f.num(d.loansToPay)], ['مسيرات مسودة', f.num(d.payrollDrafts)]]} />
       </Panel>
     );
-  },
-  approvals: (d) => (
-    <Panel title="الاعتمادات" link="../approvals/" linkText="فتح الاعتمادات">
-      <Facts items={[['طلبات بانتظار قرارك', fmt().num(d.pending), '', d.pending ? 'danger' : '']]} />
-    </Panel>
-  )
+  }
+  // The approvals section is hidden while the approvals screen is out of the menu.
 };
 
 export function Screen() {
