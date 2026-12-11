@@ -259,6 +259,15 @@ test('bulk price change previews, then applies a rounded percentage with history
 
 test('the export with current data uploads back with no errors and no changes', async (t) => {
   if (skip(t)) return;
+  // Data the import itself would not create: a doctor with no specialty, an old exam price with no
+  // visit type next to another, and a price the doctor decides
+  await pool.query(`INSERT INTO employees (employee_code, full_name, department, job_title, is_doctor, branch_id)
+                    VALUES ($1, 'د. بدون تخصص', 'عيادات', 'استشاري', true, 1)`, [`DI-NS-${sfx}`]);
+  await pool.query(`INSERT INTO services (code, name_ar, category, price, branch_id) VALUES ($1, 'كشف قديم', 'clinic', 90, 1), ($2, 'كشف قديم 2', 'clinic', 95, 1)`,
+    [`DI-OLD1-${sfx}`, `DI-OLD2-${sfx}`]);
+  await pool.query(`UPDATE services SET visit_kind = NULL WHERE code IN ($1, $2)`, [`DI-OLD1-${sfx}`, `DI-OLD2-${sfx}`]);
+  await pool.query(`INSERT INTO services (code, name_ar, category, price, price_mode, min_price, max_price, branch_id)
+                    VALUES ($1, 'غرز', 'procedure', 100, 'open', 50, 500, 1)`, [`DI-OPEN-${sfx}`]);
   const exported = await call('/api/data-import/template?withData=1', { token: adminTok });
   assert.equal(exported.status, 200);
   const res = await call('/api/data-import/preview', { token: adminTok, raw: exported.body });

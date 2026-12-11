@@ -85,7 +85,7 @@ const SHEETS = {
       { key: 'vatRate', header: 'الضريبة %', width: 11, hint: 'اختياري. 0 للمعفاة', example: '0' },
       { key: 'shareType', header: 'نوع نصيب الطبيب', width: 16, hint: 'اختياري: نسبة % أو مبلغ ثابت أو بدون', example: 'نسبة %' },
       { key: 'shareValue', header: 'قيمة نصيب الطبيب', width: 16, hint: 'النسبة (حتى 100) أو المبلغ بالجنيه.', example: '30' },
-      { key: 'priceMode', header: 'نوع السعر', width: 12, hint: 'ثابت أو متغير (الاستقبال يقدر يعدّل القيمة). الافتراضي: ثابت', example: 'ثابت' }
+      { key: 'priceMode', header: 'نوع السعر', width: 12, hint: 'ثابت أو متغير (الاستقبال يقدر يعدّل القيمة). الافتراضي: ثابت. فارغ في خدمة موجودة = يبقى كما هو', example: 'ثابت' }
     ]
   }
 };
@@ -219,7 +219,7 @@ async function buildTemplate(user, { withData = false } = {}) {
         s.code, s.name_ar, s.name_en || '', CATEGORIES[s.category] || s.category, s.specialty || '',
         s.category === 'clinic' ? VISIT_KINDS[s.visit_kind] || '' : '', Number(s.price), Number(s.vat_rate) || 0,
         s.doctor_share_type ? SHARE_TYPES[s.doctor_share_type] : '', s.doctor_share_type ? Number(s.doctor_share_value) : '',
-        PRICE_MODES[s.price_mode] || PRICE_MODES.fixed
+        s.price_mode === 'open' ? '' : PRICE_MODES[s.price_mode] || PRICE_MODES.fixed
       ]);
     }
   }
@@ -434,7 +434,6 @@ async function analyse(client, data, user) {
     if ((values.jobTitle || '').length > 120) errors.push('المسمى الوظيفي لا يزيد عن 120 حرفًا');
     const specs = [];
     const list = splitList(values.specialties);
-    if (!list.length) errors.push('اكتب تخصص الطبيب');
     for (const s of list) {
       const spec = specialtyOf(s);
       if (!spec) errors.push(`التخصص «${s}» غير موجود. أضفه في صفحة «التخصصات» بنفس الملف أو اختر من القائمة.`);
@@ -455,6 +454,8 @@ async function analyse(client, data, user) {
       if (matches.length > 1) errors.push('يوجد أكثر من طبيب بنفس الاسم. اكتب كود الطبيب لتحديد المقصود.');
       existing = matches[0] || null;
     }
+    if (!list.length && !existing) errors.push('اكتب تخصص الطبيب');
+    r.keepSpecialties = !list.length;
     if (existing) {
       r.action = 'update';
       r.id = existing.id;
@@ -462,7 +463,7 @@ async function analyse(client, data, user) {
       if (!same(existing.full_name, values.fullName) && values.fullName) r.changes.push(`الاسم: ${existing.full_name} ← ${values.fullName}`);
       const before = new Set((existing.codes || []).map((c) => specByCode.get(c)?.name_ar).filter(Boolean).map(norm));
       const after = new Set(r.specialties.map((s) => norm(s.name)));
-      if (before.size !== after.size || [...after].some((x) => !before.has(x))) r.changes.push(`التخصص: ${r.specialties.map((s) => s.name).join('، ')}`);
+      if (list.length && (before.size !== after.size || [...after].some((x) => !before.has(x)))) r.changes.push(`التخصص: ${r.specialties.map((s) => s.name).join('، ')}`);
       if (values.phone && !same(values.phone, existing.phone)) r.changes.push(`الموبايل: ${values.phone}`);
       if (values.jobTitle && !same(values.jobTitle, existing.job_title)) r.changes.push(`المسمى: ${values.jobTitle}`);
       if (!existing.is_doctor) r.changes.push('يسجَّل كطبيب');
@@ -537,15 +538,17 @@ async function analyse(client, data, user) {
       if (matches.length > 1) errors.push('يوجد أكثر من خدمة بنفس الاسم في هذا القسم. اكتب كود الخدمة لتحديد المقصود.');
       existing = matches[0] || null;
     }
-    if (category === 'clinic' && visitKind && !(spec && spec.pending)) {
-      const twin = svcs.find((s) => clinicTwin(s) && (!existing || s.id !== existing.id));
+    // Only a row that adds a clinic price can duplicate one: existing rows stay as they are
+    if (!existing && category === 'clinic' && visitKind && !(spec && spec.pending)) {
+      const twin = svcs.find(clinicTwin);
       if (twin) errors.push(`يوجد سعر ${VISIT_KINDS[visitKind]} ${spec ? spec.name : 'عام'} بالفعل بالكود ${twin.code}. اكتب هذا الكود لتعديله.`);
     }
-    if (category === 'clinic' && visitKind) {
+    if (!existing && category === 'clinic' && visitKind) {
       const key = `clinic|${spec ? norm(spec.name) : ''}|${visitKind}`;
       if (seenSvc.has(key)) errors.push(`سعر ${VISIT_KINDS[visitKind]} لنفس التخصص مكرر مع الصف ${seenSvc.get(key)}`);
       else seenSvc.set(key, row);
     }
+    if (existing && !values.visitKind) visitKind = null;
     r.next = {
       nameAr: values.nameAr, nameEn: values.nameEn || null, category, visitKind, price,
       vatRate: vat, shareType, shareValue: shareType && shareType !== 'none' ? shareValue : null, priceMode, spec
@@ -668,12 +671,16 @@ async function applyDoctors(client, rows, user) {
          VALUES ($1, $2, $3, $4, $5, true, $6, true, $7, 'doctor') RETURNING *`,
         [code, v.fullName, names[0], v.jobTitle || 'طبيب', v.phone || null, branch, names])).rows[0];
     } else {
+      // An empty specialty cell keeps the doctor's specialties and department as they are
+      const keep = r.keepSpecialties;
       emp = (await client.query(
-        `UPDATE employees SET full_name = $2, specialties = $3, phone = COALESCE(NULLIF($4, ''), phone),
+        `UPDATE employees SET full_name = $2, specialties = CASE WHEN $8 THEN specialties ELSE $3 END,
+                phone = COALESCE(NULLIF($4, ''), phone),
                 job_title = COALESCE(NULLIF($5, ''), job_title), is_doctor = true, staff_category = 'doctor', is_active = true,
-                department = CASE WHEN COALESCE(NULLIF($5, ''), job_title) = 'طبيب' THEN $6 ELSE department END
+                department = CASE WHEN NOT $8 AND COALESCE(NULLIF($5, ''), job_title) = 'طبيب' THEN $6 ELSE department END
           WHERE id = $1 AND branch_id = $7 RETURNING *`,
-        [r.id, v.fullName, names, v.phone || '', v.jobTitle || '', names[0], branch])).rows[0];
+        [r.id, v.fullName, names, v.phone || '', v.jobTitle || '', names[0] || null, branch, keep])).rows[0];
+      if (keep) continue;
     }
     await hr.syncEmployeeSpecialtyAssignments(client, emp);
     if (emp.user_id) await hr.syncUserSpecialties(client, emp.id, emp.user_id);
