@@ -5,7 +5,7 @@
 const { AppError, ErrorCodes } = require('../../core/errors/AppError');
 const { getPool, isDatabaseMock } = require('../../core/db/pool');
 const ledger = require('../ledger/ledger.service');
-const { BRANCH_CASH_SQL, EXPECTED_SQL, FIRST_FLOAT_SQL } = require('./cashier.service');
+const { BRANCH_CASH_SQL, EXPECTED_SQL, UNBOOKED_FLOAT_SQL } = require('./cashier.service');
 
 const branchOf = (user) => user.branchId || 1;
 const round = (n) => Math.round(n * 100) / 100;
@@ -76,12 +76,12 @@ function groupBy(rows, key, value) {
   return [...totals.values()].sort((a, b) => b.total - a.total);
 }
 
-/** Today's drawer: the statement of the cash account plus the first float, so it matches the money on hand. */
+/** Today's drawer: the statement of the cash account plus any first float it does not hold, so it matches the money on hand. */
 async function today(user) {
   if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'الخزينة تحتاج قاعدة بيانات', 503);
   const { rows: [r] } = await getPool().query(
     `SELECT CURRENT_DATE::text AS day,
-            ${FIRST_FLOAT_SQL} AS first_float`,
+            ${UNBOOKED_FLOAT_SQL} AS first_float`,
     [branchOf(user)]);
   const s = await ledger.accountStatement(ledger.Accounts.CASH, { from: r.day, to: r.day }, user);
   const float = Number(r.first_float);
@@ -138,7 +138,7 @@ async function statement({ from, to } = {}, user) {
   const [{ rows: [drawer] }, ledgerNow] = await Promise.all([
     getPool().query(
       `SELECT (${BRANCH_CASH_SQL}) AS balance,
-              ${FIRST_FLOAT_SQL} AS first_float`,
+              ${UNBOOKED_FLOAT_SQL} AS first_float`,
       [branchOf(user)]),
     ledger.accountStatement(ledger.Accounts.CASH, {}, user)
   ]);
