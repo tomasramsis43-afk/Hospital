@@ -1,13 +1,14 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { api, ask, newKey, reasonField, toast, type ExportSpec } from '../../lib/legacy';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { api, ask, confirmDialog, hasRole, newKey, reasonField, toast, type ExportSpec } from '../../lib/legacy';
 import { runExport } from '../../components/ExportButtons';
 import { useAction, useLoad } from '../../lib/hooks';
 import { Segmented } from '../../components/Segmented';
 
 type Doc = { id: number; name: string; jobTitle?: string; balance: string; pending: string };
-type Move = { date: string; description: string; invoiceNumber?: string; patientName?: string; baseAmount?: string | null; shareType?: string; shareValue?: string; credit: string; debit: string; balance: string };
+type Move = { id: number; kind: string; lineId?: number | null; date: string; description: string; invoiceNumber?: string; patientName?: string; baseAmount?: string | null; shareType?: string; shareValue?: string; credit: string; debit: string; balance: string; canCancel?: boolean };
+type BoxRow = Omit<Move, 'balance'> & { canRestore?: boolean };
 type Pend = { date: string; description: string; invoiceNumber: string; patientName: string; shareAmount: string; releasedAmount: string; pendingAmount: string };
-type Statement = { doctor: { id: number; name: string }; summary: Record<'opening' | 'due' | 'paid' | 'otherDebits' | 'closing' | 'pending', string>; movements: Move[]; pending: Pend[] };
+type Statement = { doctor: { id: number; name: string }; summary: Record<'opening' | 'due' | 'paid' | 'otherDebits' | 'closing' | 'pending', string>; movements: Move[]; removed: BoxRow[]; notProvided: BoxRow[]; pending: Pend[] };
 type ShareSvc = { serviceId: number; nameAr: string; price: number; serviceShareType?: string; serviceShareValue?: string; shareType?: string; shareValue?: string | number | null };
 type Shares = { doctor: { defaultSharePercent?: number | null }; services: ShareSvc[] };
 type Provider = { name: string; due: string; paid: string; remaining: string };
@@ -17,6 +18,30 @@ type Tab = 'stmt' | 'shares' | 'all' | 'cost';
 const money = (v: unknown) => Number(v || 0).toFixed(2);
 const day = (d?: string) => (d ? String(d).slice(0, 10) : '');
 const shareText = (t?: string, v?: unknown) => (t === 'percent' ? `${Number(v)}%` : t === 'fixed' ? `${money(v)} ج` : '');
+/** Signed amount of a box row: the operation (+) and what took it off the statement (-). */
+const signed = (r: { credit: string; debit: string }) => Number(r.credit) - Number(r.debit);
+
+/** A box under the statement: operations that left it, each shown with its opposite so they add up to zero. */
+function Box({ title, hint, rows, empty, action }: { title: string; hint: string; rows: BoxRow[]; empty: string; action?: (r: BoxRow) => ReactNode }) {
+  const total = rows.reduce((t, r) => t + Math.max(0, signed(r)), 0);
+  return (
+    <section className="box" aria-label={title}>
+      <h3>{title} <span className="box-count">{rows.filter((r) => signed(r) > 0).length}</span></h3>
+      <p className="muted">{hint}</p>
+      <div className="wrap"><table data-no-search data-export-title={title}>
+        <thead><tr><th>التاريخ</th><th>البيان</th><th>الفاتورة</th><th>المريض</th><th>بالموجب</th><th>بالسالب</th>{action && <th><span className="sr-only">إجراء</span></th>}</tr></thead>
+        <tbody>{rows.length ? rows.map((r) => (
+          <tr key={r.id}>
+            <td className="num">{day(r.date)}</td><td>{r.description}</td><td className="num">{r.invoiceNumber || ''}</td><td>{r.patientName || ''}</td>
+            <td className="num cr">{signed(r) > 0 ? money(signed(r)) : ''}</td><td className="num db">{signed(r) < 0 ? `-${money(-signed(r))}` : ''}</td>
+            {action && <td className="noprint">{action(r)}</td>}
+          </tr>
+        )) : <tr><td colSpan={action ? 7 : 6} className="muted">{empty}</td></tr>}</tbody>
+        {rows.length > 0 && <tfoot><tr><th colSpan={4}>الإجمالي</th><th className="num">{money(total)}</th><th className="num">{`-${money(total)}`}</th>{action && <th />}</tr></tfoot>}
+      </table></div>
+    </section>
+  );
+}
 
 function StatementTab({ docs, doctorId, setDoctorId }: { docs: Doc[]; doctorId: string; setDoctorId(v: string): void }) {
   const [from, setFrom] = useState('');
@@ -30,11 +55,29 @@ function StatementTab({ docs, doctorId, setDoctorId }: { docs: Doc[]; doctorId: 
   }, `${doctorId}|${range}`);
   const { busy, run } = useAction();
   const s = st.data;
+  // Only the finance director cancels a doctor's share (the server checks it as well)
+  const canCancelShare = hasRole('financial_director', 'super_admin');
+  const cancelShare = (r: Move) => run(async () => {
+    const ok = await confirmDialog('خدمة لم تُقدَّم للمريض',
+      `إلغاء نسبة الطبيب (${money(r.credit)}) عن «${r.description}». تُحذف من كشف الحساب وتنتقل إلى صندوق «خدمات لم تُقدَّم للمريض» ويعود المبلغ لإيرادات المستشفى.`,
+      'إلغاء النسبة');
+    if (!ok) return;
+    await api(`/doctor-statement/entries/${r.id}/cancel-share`, {}, { idempotencyKey: newKey() });
+    toast.success('أُلغيت النسبة ونُقلت إلى خدمات لم تُقدَّم');
+    await st.reload();
+  });
+  const restoreShare = (r: BoxRow) => run(async () => {
+    const ok = await confirmDialog('تراجع عن إلغاء النسبة', `تعود نسبة الطبيب عن «${r.description}» إلى كشف الحساب.`, 'تراجع');
+    if (!ok) return;
+    await api(`/doctor-statement/lines/${r.lineId}/restore-share`, {}, { idempotencyKey: newKey() });
+    toast.success('عادت النسبة إلى كشف الحساب');
+    await st.reload();
+  });
 
   const spec = (): ExportSpec | null => (!s ? null : {
     title: `كشف حساب ${s.doctor.name}`, filename: `doctor-statement-${s.doctor.id}${range !== '|' ? `-${range.replace('|', '-')}` : ''}`,
     meta: [['من', range.split('|')[0]], ['إلى', range.split('|')[1]], ['رصيد أول المدة', money(s.summary.opening)], ['إجمالي المستحق', money(s.summary.due)],
-      ['المدفوع', money(s.summary.paid)], ['عكس وخصومات', money(s.summary.otherDebits)], ['الرصيد الحالي', money(s.summary.closing)], ['معلّق', money(s.summary.pending)]],
+      ['المدفوع', money(s.summary.paid)], ['خصومات', money(s.summary.otherDebits)], ['الرصيد الحالي', money(s.summary.closing)], ['معلّق', money(s.summary.pending)]],
     columns: [{ label: 'التاريخ' }, { label: 'البيان' }, { label: 'الفاتورة' }, { label: 'المريض' }, { label: 'المبلغ الأصلي', type: 'money' }, { label: 'نسبة / قيمة' },
       { label: 'مستحق', type: 'money', total: true }, { label: 'مدفوع / مخصوم', type: 'money', total: true }, { label: 'الرصيد', type: 'money' }],
     rows: s.movements.map((r) => [day(r.date), r.description, r.invoiceNumber, r.patientName, r.baseAmount ?? '', shareText(r.shareType, r.shareValue), r.credit, r.debit, r.balance])
@@ -70,20 +113,32 @@ function StatementTab({ docs, doctorId, setDoctorId }: { docs: Doc[]; doctorId: 
         <>
           <h2>{`كشف حساب ${s.doctor.name}`}</h2>
           <div className="metrics">
-            {([['رصيد أول المدة', s.summary.opening, ''], ['إجمالي المستحق', s.summary.due, ''], ['المدفوع', s.summary.paid, ''], ['عكس وخصومات', s.summary.otherDebits, ''], ['الرصيد الحالي', s.summary.closing, 'bal'], ['معلّق لم يُسدَّد', s.summary.pending, 'pend']] as Array<[string, string, string]>)
+            {([['رصيد أول المدة', s.summary.opening, ''], ['إجمالي المستحق', s.summary.due, ''], ['المدفوع', s.summary.paid, ''], ['خصومات', s.summary.otherDebits, ''], ['الرصيد الحالي', s.summary.closing, 'bal'], ['معلّق لم يُسدَّد', s.summary.pending, 'pend']] as Array<[string, string, string]>)
               .map(([k, v, c]) => <div className={`metric ${c}`} key={k}><b>{money(v)}</b>{k}</div>)}
           </div>
           <div className="wrap"><table data-no-search data-no-export>
-            <thead><tr><th>التاريخ</th><th>البيان</th><th>الفاتورة</th><th>المريض</th><th>المبلغ الأصلي</th><th>نسبة / قيمة</th><th>مستحق</th><th>مدفوع / مخصوم</th><th>الرصيد</th></tr></thead>
-            <tbody>{s.movements.length ? s.movements.map((r, i) => (
-              <tr key={i}>
+            <thead><tr><th>التاريخ</th><th>البيان</th><th>الفاتورة</th><th>المريض</th><th>المبلغ الأصلي</th><th>نسبة / قيمة</th><th>مستحق</th><th>مدفوع / مخصوم</th><th>الرصيد</th>{canCancelShare && <th className="noprint"><span className="sr-only">إجراء</span></th>}</tr></thead>
+            <tbody>{s.movements.length ? s.movements.map((r) => (
+              <tr key={r.id}>
                 <td className="num">{day(r.date)}</td><td>{r.description}</td><td className="num">{r.invoiceNumber || ''}</td><td>{r.patientName || ''}</td>
                 <td className="num">{r.baseAmount != null ? money(r.baseAmount) : ''}</td><td className="num">{shareText(r.shareType, r.shareValue)}</td>
                 <td className="num cr">{Number(r.credit) ? money(r.credit) : ''}</td><td className="num db">{Number(r.debit) ? money(r.debit) : ''}</td>
                 <td className="num">{money(r.balance)}</td>
+                {canCancelShare && <td className="noprint">{r.canCancel && (
+                  <button className="btn btn-sm" type="button" disabled={busy} title="المريض دفع ولم يأخذ الخدمة: النسبة تعود للمستشفى"
+                    onClick={() => void cancelShare(r)}>إلغاء النسبة</button>
+                )}</td>}
               </tr>
-            )) : <tr><td colSpan={9} className="muted">لا حركات في هذه الفترة</td></tr>}</tbody>
+            )) : <tr><td colSpan={canCancelShare ? 10 : 9} className="muted">لا حركات في هذه الفترة</td></tr>}</tbody>
           </table></div>
+
+          <Box title="العمليات المحذوفة من كشف الحساب" rows={s.removed} empty="لا توجد عمليات محذوفة في هذه الفترة"
+            hint="عمليات استُردت أو أُلغيت: تظهر العملية بالموجب وعكسها بالسالب، ولا تدخل في رصيد الطبيب." />
+          <Box title="خدمات لم تُقدَّم للمريض" rows={s.notProvided} empty="لا توجد خدمات ملغاة النسبة في هذه الفترة"
+            hint="دفع المريض ثمنها ولم يأخذها: أُلغيت نسبة الطبيب منها وأصبح المبلغ كله إيراداً للمستشفى."
+            action={canCancelShare ? (r) => (r.canRestore ? (
+              <button className="btn btn-sm" type="button" disabled={busy} onClick={() => void restoreShare(r)}>تراجع</button>
+            ) : null) : undefined} />
           <h3>مستحق معلّق (لم يسدده المريض بعد)</h3>
           <div className="wrap"><table data-no-search data-export-title={`مستحق معلّق — ${s.doctor.name}`}>
             <thead><tr><th>التاريخ</th><th>الخدمة</th><th>الفاتورة</th><th>المريض</th><th>حصة الطبيب</th><th>المحرَّر</th><th>المعلّق</th></tr></thead>

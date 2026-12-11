@@ -54,7 +54,7 @@ function registerBillingRoutes(r) {
     res.json(await billing.decideCancellation(req.params.id, { approve: false, note: req.body.note }, req.user));
   }));
   r.post('/invoices/:id/cancel-request', authenticate, requirePermission('invoice:cancel_request'), intParam, idempotent, validate('cancelRequest'), wrap(async (req, res) => {
-    res.status(201).json(await billing.requestCancellation(req.params.id, req.body.reason, req.user, { amount: req.body.amount ?? null }));
+    res.status(201).json(await billing.requestCancellation(req.params.id, req.body.reason, req.user, { amount: req.body.amount ?? null, itemId: req.body.itemId ?? null }));
   }));
   r.get('/invoices/:id', authenticate, requirePermission('invoice:read'), intParam, wrap(async (req, res) => {
     res.json(await billing.getInvoice(req.params.id, req.user));
