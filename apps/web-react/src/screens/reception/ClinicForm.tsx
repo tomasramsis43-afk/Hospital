@@ -288,7 +288,7 @@ export const ClinicForm = forwardRef<ClinicHandle, Props>(function ClinicForm({ 
       </div>
       <div className="field-row">
         <div className="field"><label htmlFor="visitDate">التاريخ</label>
-          <input id="visitDate" type="date" readOnly={mode === 'now'} value={date} onChange={(e) => setDate(e.target.value)} />
+          <input id="visitDate" type="date" readOnly={mode === 'now'} value={mode === 'now' ? (date || todayLocal()) : date} onChange={(e) => setDate(e.target.value)} />
         </div>
         <div className="field"><label htmlFor="visitKind">نوع الكشف</label>
           <select id="visitKind" value={kind} onChange={(e) => setKind(e.target.value)}><option value="exam">كشف</option><option value="consultation">استشارة</option></select>

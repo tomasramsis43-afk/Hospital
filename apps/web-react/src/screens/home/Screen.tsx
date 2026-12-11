@@ -1,6 +1,7 @@
 import { useEffect, type ReactNode } from 'react';
 import { api, fmt, user } from '../../lib/legacy';
 import { useLive, useLoad } from '../../lib/hooks';
+import { Setup } from './Setup';
 
 const LONG_WAIT_MIN = 30;
 type Fact = [string, string, string?, string?];
@@ -175,6 +176,7 @@ export function Screen() {
         <span className="updated" role="status">{error ? error.message : data ? `آخر تحديث ${fmt().time(data.at)}` : ''}</span>
       </div>
       <div className="grid" aria-busy={loading}>
+        <Setup />
         {ws && (panels.length ? panels : (
           <Panel title="لا مهام معلّقة"><p className="empty">استخدم شريط التنقل بالأسفل أو Ctrl+/ للوصول لأي قسم.</p></Panel>
         ))}

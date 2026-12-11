@@ -91,7 +91,12 @@ npm run db:migrate
 # PowerShell: $env:ENABLE_DEMO_SEED='true'; node scripts/seed-demo.js
 # Bash: ENABLE_DEMO_SEED=true node scripts/seed-demo.js
 npm start
+# في نافذة ثانية والسيرفر شغال، لملء النظام بحركة واقعية (أطباء، جداول، مرضى، زيارات، فواتير، روشتات، طوارئ، تنويم):
+# Bash: ENABLE_DEMO_SEED=true npm run db:seed:activity
 ```
+
+حسابات العرض التي ينشئها `db:seed:activity` (كلمة المرور `Demo#Hospital2026` أو قيمة `DEMO_PASSWORD`):
+`reception1` استقبال، `cashier1` خزنة، `nurse1` تمريض، `lab1` معمل، و`dr1`…`dr5` أطباء.
 
 **مهم:** فتح ملفات HTML مباشرة من القرص (`file://`) لن يعمل. يجب تشغيل السيرفر.
 بدون `DATABASE_URL` كل الشاشات ستفشل في الحفظ (وضع عرض فقط).

@@ -2,7 +2,7 @@
 .home .head h1 { margin: 0; font-size: 26px; }
 .home .head p { margin: 4px 0 0; color: var(--color-text-secondary); }
 .home .updated { font-size: 12px; color: var(--color-text-muted); }
-.home .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: var(--space-5); align-items: start; }
+.home .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: var(--space-5); align-items: stretch; }
 .home .grid .wide { grid-column: 1 / -1; }
 .home .panel h2 { margin: 0; font-size: 16px; font-weight: 600; }
 .home .count-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
@@ -29,3 +29,15 @@
 .home .kv-gap { margin-block-start: var(--space-4); }
 .home .qnum.critical { background: var(--color-danger-soft); color: var(--color-danger); }
 .home .facts.count-row { margin-block-start: 0; border-block-start: 0; }
+
+.home .setup-count { font-size: 13px; color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
+.home .setup-track { block-size: 6px; border-radius: 3px; background: var(--color-surface-soft); overflow: hidden; margin-block: var(--space-3) var(--space-4); }
+.home .setup-fill { block-size: 100%; background: var(--color-accent); transition: inline-size .18s ease; }
+.home .setup-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 0 var(--space-5); }
+.home .setup-steps li { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: var(--space-3); align-items: center; padding-block: 10px; border-block-end: 1px solid var(--color-border); }
+.home .setup-mark { inline-size: 22px; block-size: 22px; border-radius: 50%; border: 1.5px solid var(--color-border-strong); display: grid; place-items: center; }
+.home .setup-steps li.done .setup-mark { background: var(--color-success-soft); border-color: transparent; color: var(--color-success); }
+.home .setup-steps li.done .setup-title { color: var(--color-text-muted); }
+.home .setup-title { font-weight: 600; font-size: 14px; }
+.home .setup-hint { font-size: 12.5px; color: var(--color-text-muted); }
+.home .setup-steps .btn { padding-block: 5px; font-size: 13px; }
