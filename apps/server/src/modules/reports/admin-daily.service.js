@@ -33,7 +33,7 @@ async function adminDaily(dateStr, user) {
   const { day, isToday } = await resolveDay(pool, dateStr);
   const p = [branchId, day];
 
-  const [active, roster, faults, beds, incidents, purchase, expenses, supplierPayments, approvals,
+  const [active, roster, faults, beds, incidents, purchase, expenses, supplierPayments,
     workOrders, woDay, complaints, complaintsOverdue, licenses, ops] = await Promise.all([
     pool.query('SELECT COUNT(*)::int AS n FROM employees WHERE branch_id = $1 AND is_active', [branchId]),
     // One row per active employee assigned to a shift that day, with what happened.
@@ -88,11 +88,6 @@ async function adminDaily(dateStr, user) {
          FROM supplier_payment_requests spr JOIN suppliers s ON s.id = spr.supplier_id
         WHERE spr.branch_id = $1 AND spr.status = 'requested' AND (spr.created_at AT TIME ZONE 'Africa/Cairo')::date <= $2::date
         ORDER BY spr.created_at LIMIT ${LIST_LIMIT}`, p),
-    pool.query(
-      `SELECT ar.id, ar.entity_type, ar.amount, ar.created_at, w.name_ar AS workflow
-         FROM approval_requests ar JOIN approval_workflows w ON w.id = ar.workflow_id
-        WHERE ar.branch_id = $1 AND ar.status = 'pending' AND (ar.created_at AT TIME ZONE 'Africa/Cairo')::date <= $2::date
-        ORDER BY ar.created_at LIMIT ${LIST_LIMIT}`, p),
     // Facility faults: every work order still open now.
     pool.query(
       `SELECT w.number, w.title, w.category, w.priority, w.status, w.location, w.assignee, w.reported_at,
@@ -182,8 +177,7 @@ async function adminDaily(dateStr, user) {
   const pending = {
     purchase: purchase.rows.map((r) => ({ number: r.request_number, priority: r.priority, status: r.status, department: r.department, requiredBy: r.required_by, since: r.created_at })),
     expenses: expenses.rows.map((r) => ({ number: r.request_number, amount: Number(r.amount), beneficiary: r.beneficiary, since: r.requested_at })),
-    supplierPayments: supplierPayments.rows.map((r) => ({ id: Number(r.id), supplier: r.supplier, amount: Number(r.amount), since: r.created_at })),
-    approvals: approvals.rows.map((r) => ({ id: Number(r.id), workflow: r.workflow, entityType: r.entity_type, amount: r.amount == null ? null : Number(r.amount), since: r.created_at }))
+    supplierPayments: supplierPayments.rows.map((r) => ({ id: Number(r.id), supplier: r.supplier, amount: Number(r.amount), since: r.created_at }))
   };
 
   const complaintItems = complaints.rows.map((r) => ({
@@ -205,7 +199,7 @@ async function adminDaily(dateStr, user) {
       incidents: items.length,
       workOrders: woDay.rows[0].open,
       complaints: complaintItems.filter((c) => c.kind === 'complaint').length,
-      urgentPending: pending.purchase.length + pending.expenses.length + pending.supplierPayments.length + pending.approvals.length
+      urgentPending: pending.purchase.length + pending.expenses.length + pending.supplierPayments.length
     },
     staff: { active: active.rows[0].n, shifts: shiftList, absentees },
     faults: faultList,

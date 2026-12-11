@@ -25,7 +25,6 @@ type Report = {
     purchase: Array<{ number: string; priority: string; status: string; department: string; requiredBy: string | null; since: string }>;
     expenses: Array<{ number: string; amount: number; beneficiary: string; since: string }>;
     supplierPayments: Array<{ id: number; supplier: string; amount: number; since: string }>;
-    approvals: Array<{ id: number; workflow: string; entityType: string; amount: number | null; since: string }>;
   };
 };
 
@@ -84,7 +83,7 @@ export function Screen() {
 
   const d = data;
   const live = (k: string) => !!d?.liveOnly.includes(k);
-  const pendingCount = d ? d.pending.purchase.length + d.pending.expenses.length + d.pending.supplierPayments.length + d.pending.approvals.length : 0;
+  const pendingCount = d ? d.pending.purchase.length + d.pending.expenses.length + d.pending.supplierPayments.length : 0;
 
   return (
     <div className="admin-daily">
@@ -270,15 +269,6 @@ export function Screen() {
                     <thead><tr><th>المورد</th><th className="n">المبلغ</th><th>منذ</th></tr></thead>
                     <tbody>{d.pending.supplierPayments.map((x) => (
                       <tr key={x.id}><td>{x.supplier}</td><td className="n">{egp(x.amount)}</td><td>{when(x.since)}</td></tr>
-                    ))}</tbody>
-                  </table></div>
-                </>)}
-                {!!d.pending.approvals.length && (<>
-                  <h3>اعتمادات معلقة</h3>
-                  <div className="scroll"><table>
-                    <thead><tr><th>نوع الاعتماد</th><th className="n">المبلغ</th><th>منذ</th></tr></thead>
-                    <tbody>{d.pending.approvals.map((x) => (
-                      <tr key={x.id}><td>{x.workflow}</td><td className="n">{x.amount == null ? '—' : egp(x.amount)}</td><td>{when(x.since)}</td></tr>
                     ))}</tbody>
                   </table></div>
                 </>)}

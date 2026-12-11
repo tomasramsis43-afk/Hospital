@@ -27,7 +27,6 @@ export const SCREENS: ScreenRow[] = [
   ['quality', 'الجودة', 'Quality', ['quality', 'medical_director', 'general_manager', 'admin_director']],
   ['hr', 'الموارد البشرية', 'HR', ['general_manager', 'it_admin', 'admin_director']],
   ['organization', 'الهيكل والتكليفات', 'Organization & assignments', ['general_manager', 'it_admin', 'medical_director', 'reception_supervisor']],
-  ['approvals', 'الاعتمادات', 'Approvals', ['general_manager', 'medical_director', 'financial_director', 'accountant', 'internal_auditor']],
   ['accounting', 'المحاسبة', 'Accounting', ['accountant', 'financial_director', 'general_manager']],
   ['doctor-statement', 'كشف حساب الطبيب', 'Doctor statement', ['accountant', 'financial_director']],
   ['cash-statement', 'كشف حساب الخزنة', 'Cash statement', ['cashier', 'cashier_supervisor', 'accountant', 'financial_director', 'general_manager']],
