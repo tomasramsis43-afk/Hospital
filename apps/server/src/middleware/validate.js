@@ -429,6 +429,12 @@ const schemas = {
     note: optional(text(300))
   }),
   discharge: z.object({ reason: optional(text(500)), type: optional(z.enum(['discharge', 'transfer'])) }),
+  handover: z.object({
+    shift: z.enum(['day', 'evening', 'night']),
+    unit: optional(text(60)),
+    summary: optional(z.string().trim().max(2000)),
+    items: z.array(z.object({ admissionId: id, status: z.enum(['stable', 'watch']).default('stable'), note: z.string().trim().max(1000).default('') })).max(100).default([])
+  }),
   nursingNote: z.object({
     note: text(4000),
     vitals: z.record(z.string(), z.union([z.string().max(50), z.number()])).default({})

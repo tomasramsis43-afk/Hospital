@@ -5,6 +5,7 @@ const { authenticate } = require('../middleware/authenticate');
 const { requirePermission } = require('../middleware/rbac');
 const { validate } = require('../middleware/validate');
 const inpatient = require('../modules/inpatient/inpatient.service');
+const handover = require('../modules/inpatient/handover.service');
 const emergency = require('../modules/emergency/emergency.service');
 const charges = require('../modules/charges/charges.service');
 const surgery = require('../modules/surgery/surgery.service');
@@ -46,6 +47,17 @@ function registerClinicalRoutes(r) {
   }));
   r.get('/admissions/:id/notes', authenticate, requirePermission('nursing:read'), intParam, wrap(async (req, res) => {
     res.json(await inpatient.getNursingNotes(req.params.id, req.user));
+  }));
+
+  // ---------- Nursing shift handover ----------
+  r.get('/handovers', authenticate, requirePermission('nursing:read'), wrap(async (req, res) => {
+    res.json(await handover.listHandovers({ limit: req.query.limit }, req.user));
+  }));
+  r.post('/handovers', authenticate, requirePermission('nursing:write'), validate('handover'), wrap(async (req, res) => {
+    res.status(201).json(await handover.createHandover(req.body, req.user));
+  }));
+  r.post('/handovers/:id/acknowledge', authenticate, requirePermission('nursing:write'), intParam, wrap(async (req, res) => {
+    res.json(await handover.acknowledgeHandover(Number(req.params.id), req.user));
   }));
 
   // ---------- Operating rooms & CSSD ----------

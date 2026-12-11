@@ -8,7 +8,7 @@
  *   ENABLE_DEMO_SEED=true API_URL=http://localhost:3000 ADMIN_USERNAME=admin ADMIN_PASSWORD=... \
  *     node scripts/seed-demo-activity.js
  *
- * Demo staff accounts (reception1, cashier1, nurse1, dr.*) use DEMO_PASSWORD
+ * Demo staff accounts (reception1, cashier1, nurse1, nurse2, dr.*) use DEMO_PASSWORD
  * (default Demo#Hospital2026). Run `npm run db:seed` first. Safe to run twice: doctors and patients are matched by
  * name / national ID; visits and invoices are added again on each run.
  * Never run this against production.
@@ -150,6 +150,7 @@ const STAFF = [
   ['reception1', 'موظف استقبال تجريبي', ['reception']],
   ['cashier1', 'أمين خزنة تجريبي', ['cashier']],
   ['nurse1', 'ممرضة تجريبية', ['nurse']],
+  ['nurse2', 'ممرض الوردية المسائية', ['nurse']],
   ['lab1', 'فني معمل تجريبي', ['lab_tech']]
 ];
 
@@ -282,12 +283,23 @@ async function main() {
 
   console.log('Admissions');
   const beds = list(await api('/beds')).filter((b) => b.status === 'available');
+  const admitted = [];
   for (let k = 0; k < Math.min(3, beds.length); k += 1) {
     const p = pick(patients, k);
     const adm = await soft('admission', () => api('/admissions', { patientId: p.id, bedId: beds[k].id, diagnosis: ['التهاب رئوي', 'كسر بعظمة الفخذ', 'ارتفاع سكر الدم'][k], admissionSource: 'clinic' }));
     if (adm?.id) {
       await soft('nursing note', () => as(nurse, () => api(`/admissions/${adm.id}/notes`, { note: 'المريض مستقر، تم إعطاء العلاج في موعده', vitals: { bp: '125/80', hr: 84, temp: 37.2, spo2: 97 } })));
+      admitted.push(adm.id);
     }
+  }
+  // nurse1 hands the morning shift over; nurse2 can receive it on the ward screen
+  const existing = await as(nurse, () => api('/handovers?limit=1')).catch(() => []);
+  if (admitted.length && !list(existing).length) {
+    const notes = ['حرارة 38.1 صباحاً، أُعطي خافض حرارة، متابعة كل 4 ساعات', 'ألم مسيطر عليه بالمسكن، ممنوع الحركة بدون مساعدة', 'سكر صائم 240، جرعة الأنسولين القادمة 8 مساءً'];
+    await soft('handover', () => as(nurse, () => api('/handovers', {
+      shift: 'day', summary: 'القسم هادئ، لا حالات طارئة. سرير S-02 يحتاج تنظيفاً بعد الخروج.',
+      items: admitted.map((id, i) => ({ admissionId: id, status: i === 0 || i === 2 ? 'watch' : 'stable', note: notes[i] || '' }))
+    })));
   }
 
   console.log('Demo activity complete');
