@@ -14,6 +14,7 @@ const cashbox = require('../modules/cashier/cashbox.service');
 const treasury = require('../modules/cashier/statement.service');
 const treasurySettings = require('../modules/cashier/treasury-settings');
 const { intParam, ifMatch, wrap, isoDate } = require('./helpers');
+const { AppError, ErrorCodes } = require('../core/errors/AppError');
 
 function registerBillingRoutes(r) {
   // ---------- Invoices and payments: every write needs Idempotency-Key ----------
@@ -53,7 +54,7 @@ function registerBillingRoutes(r) {
     res.json(await billing.decideCancellation(req.params.id, { approve: false, note: req.body.note }, req.user));
   }));
   r.post('/invoices/:id/cancel-request', authenticate, requirePermission('invoice:cancel_request'), intParam, idempotent, validate('cancelRequest'), wrap(async (req, res) => {
-    res.status(201).json(await billing.requestCancellation(req.params.id, req.body.reason, req.user));
+    res.status(201).json(await billing.requestCancellation(req.params.id, req.body.reason, req.user, { amount: req.body.amount ?? null }));
   }));
   r.get('/invoices/:id', authenticate, requirePermission('invoice:read'), intParam, wrap(async (req, res) => {
     res.json(await billing.getInvoice(req.params.id, req.user));
@@ -81,12 +82,13 @@ function registerBillingRoutes(r) {
   r.post('/invoices/:id/settle', authenticate, requirePermission('invoice:pay'), intParam, idempotent, wrap(async (req, res) => {
     res.json(await billing.settleNothingDue(req.params.id, req.user));
   }));
-  r.post('/invoices/:id/void', authenticate, requirePermission('invoice:void'), intParam, idempotent, validate('voidInvoice'), wrap(async (req, res) => {
-    res.json(await billing.voidInvoice(req.params.id, req.body.reason, req.user, ifMatch(req)));
-  }));
-  r.post('/invoices/:id/refund', authenticate, requirePermission('invoice:refund'), intParam, idempotent, validate('refund'), wrap(async (req, res) => {
-    res.json(await billing.refund(req.params.id, req.body, req.user, ifMatch(req)));
-  }));
+  // No one cancels or refunds alone: reception requests (/invoices/:id/cancel-request, with an amount for a
+  // refund) and the treasury approves or rejects. The old direct routes answer with that path.
+  const viaRequest = (what) => wrap(async () => {
+    throw new AppError(ErrorCodes.FORBIDDEN, `${what} يتم بطلب من الاستقبال وموافقة الخزنة فقط`, 403, { use: 'cancel-request' });
+  });
+  r.post('/invoices/:id/void', authenticate, viaRequest('إلغاء الفاتورة'));
+  r.post('/invoices/:id/refund', authenticate, viaRequest('الاسترداد'));
 
   // ---------- Shifts ----------
   r.post('/shifts/open', authenticate, requirePermission('shift:open'), idempotent, validate('shiftOpen'), wrap(async (req, res) => {

@@ -1472,5 +1472,11 @@
   "{0}: النسبة بين 0 و100": "{0}: the percentage must be between 0 and 100",
   "قسم غير معروف: {0}": "Unknown department: {0}",
   "حدد فترة صحيحة (من - إلى)": "Choose a valid period (from - to)",
-  "الفترة أطول من سنة، قسّمها على أكثر من مرة": "The period is longer than a year; split it into several runs"
+  "الفترة أطول من سنة، قسّمها على أكثر من مرة": "The period is longer than a year; split it into several runs",
+  "إلغاء الفاتورة يتم بطلب من الاستقبال وموافقة الخزنة فقط": "An invoice is cancelled only on a request from reception approved by the cashier",
+  "الاسترداد يتم بطلب من الاستقبال وموافقة الخزنة فقط": "A refund is made only on a request from reception approved by the cashier",
+  "مبلغ الاسترداد بين 0 والمدفوع ({0})": "The refund amount must be between 0 and the amount paid ({0})",
+  "المطلوب رده {0} أكبر من المدفوع الآن {1}": "The requested refund {0} is more than what is paid now ({1})",
+  "يوجد طلب إلغاء أو استرداد قيد المراجعة لهذه الفاتورة": "A cancellation or refund request for this invoice is already under review",
+  "حدد طريقة رد المبلغ": "Choose how the amount is refunded"
 }

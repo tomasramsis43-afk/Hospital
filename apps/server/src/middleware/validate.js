@@ -293,15 +293,13 @@ const schemas = {
       memo: optional(text(300))
     })).min(2).max(100)
   }),
-  voidInvoice: z.object({ reason: text(500) }),
   returnInvoice: z.object({ reason: text(500) }),
-  cancelRequest: z.object({ reason: text(500) }),
+  cancelRequest: z.object({ reason: text(500), amount: optional(money) }),
   cancelApprove: z.object({
     note: optional(text(500)), refundMethod: optional(invoiceMethod), originalReceiptReturned: z.boolean().optional(),
     approvalUsername: optional(text(50)), approvalPassword: optional(z.string().min(1).max(200))
   }),
   cancelReject: z.object({ note: text(500) }),
-  refund: z.object({ amount: money, method: invoiceMethod, reason: text(500) }),
   // New flow: count the cash physically received from the previous shift.
   // openingBalance remains accepted as a legacy alias for older clients.
   shiftOpen: z.object({

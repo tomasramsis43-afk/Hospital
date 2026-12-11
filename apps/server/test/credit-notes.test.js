@@ -56,10 +56,16 @@ test.before(async () => {
 });
 test.after(async () => { if (pool) await pool.end().catch(() => {}); });
 
+// There is no direct void or refund: reception asks and the treasury decides.
+async function viaRequest(invoiceId, reason, decider, { amount = null, refundMethod = null } = {}) {
+  const req = await billing.requestCancellation(invoiceId, reason, U.reception, { amount });
+  return billing.decideCancellation(req.id, { approve: true, refundMethod, originalReceiptReturned: true }, decider);
+}
+
 test('a partial refund lowers revenue and is not owed again', async (t) => {
   if (isDatabaseMock()) { t.skip('requires a real PostgreSQL database'); return; }
   const inv = await paidInvoice(1000);
-  const r = await billing.refund(inv.id, { amount: '300', method: 'card', reason: 'جزء من الخدمة لم يقدم' }, U.finance);
+  const r = await viaRequest(inv.id, 'جزء من الخدمة لم يقدم', U.finance, { amount: '300', refundMethod: 'card' });
   assert.equal(r.invoice.status, 'paid');
   assert.equal(r.invoice.creditedAmount, '300.00');
   assert.equal(Number(r.invoice.remaining), 0);
@@ -71,7 +77,7 @@ test('a partial refund lowers revenue and is not owed again', async (t) => {
 test('cancelling the rest after a partial refund reverses only what is left', async (t) => {
   if (isDatabaseMock()) { t.skip('requires a real PostgreSQL database'); return; }
   const inv = await paidInvoice(1000);
-  await billing.refund(inv.id, { amount: '300', method: 'card', reason: 'جزء لم يقدم' }, U.finance);
+  await viaRequest(inv.id, 'جزء لم يقدم', U.finance, { amount: '300', refundMethod: 'card' });
   const req = await billing.requestCancellation(inv.id, 'إلغاء الباقي', U.reception);
   // The refund of what is left is approved by finance besides the cashier who decides (F-SOD-04).
   const out = await billing.decideCancellation(req.id, { approve: true, refundMethod: 'card', originalReceiptReturned: true,

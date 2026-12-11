@@ -223,12 +223,14 @@ test('doctor share on a fully covered invoice is earned on approval and reversed
     'SELECT released_amount FROM doctor_share_lines WHERE invoice_id = $1', [inv.body.id])).rows[0].released_amount);
   assert.strictEqual(await released(), 50, 'doctor earns the full share without waiting for the claim');
 
-  const voided = await call(`/api/invoices/${inv.body.id}/void`, { reason: 'إلغاء اختبار' }, tok.admin);
+  const asked = await call(`/api/invoices/${inv.body.id}/cancel-request`, { reason: 'إلغاء اختبار' }, tok.rec);
+  assert.strictEqual(asked.status, 201, JSON.stringify(asked.body));
+  const voided = await call(`/api/invoices/cancel-requests/${asked.body.id}/approve`, {}, tok.cash);
   assert.strictEqual(voided.status, 200, JSON.stringify(voided.body));
   assert.strictEqual(await released(), 0, 'voiding reverses the released share');
 });
 
-test('treasury officer refunds: cash needs an open shift, card does not', async () => {
+test('treasury officer approves refunds: cash needs an open shift, card does not', async () => {
   const u = await auth.createUser({ username: `p2_tsup_${sfx}`, password, fullName: 'P2 Treasury', roles: ['cashier_supervisor'] });
   const tsTok = (await call('/api/auth/login', { username: `p2_tsup_${sfx}`, password }, null, { key: false })).body.token;
   assert.ok(u.id);
@@ -241,15 +243,23 @@ test('treasury officer refunds: cash needs an open shift, card does not', async 
   const paid = await call(`/api/invoices/${inv.body.id}/pay`, { amount: 200, method: 'cash', bookReceiptNumber: `B-${sfx}` }, tok.cash);
   assert.strictEqual(paid.status, 200, JSON.stringify(paid.body));
 
-  const cashNoShift = await call(`/api/invoices/${inv.body.id}/refund`, { amount: 50, method: 'cash', reason: 'اختبار' }, tsTok);
+  // Each refund is asked by reception and decided by the treasury officer
+  const askRefund = async () => {
+    const r = await call(`/api/invoices/${inv.body.id}/cancel-request`, { reason: 'اختبار', amount: 50 }, tok.rec);
+    assert.strictEqual(r.status, 201, JSON.stringify(r.body));
+    return r.body.id;
+  };
+  const decide = (id, method) => call(`/api/invoices/cancel-requests/${id}/approve`, { refundMethod: method }, tsTok);
+  const first = await askRefund();
+  const cashNoShift = await decide(first, 'cash');
   assert.strictEqual(cashNoShift.status, 409, JSON.stringify(cashNoShift.body));
-  const card = await call(`/api/invoices/${inv.body.id}/refund`, { amount: 50, method: 'card', reason: 'اختبار' }, tsTok);
+  const card = await decide(first, 'card');
   assert.strictEqual(card.status, 200, JSON.stringify(card.body));
 
   await freeTreasury();
   const opened = await call('/api/shifts/open', { openingBalance: 0, varianceReason: 'اختبار' }, tsTok);
   assert.ok([200, 201].includes(opened.status), JSON.stringify(opened.body));
-  const cash = await call(`/api/invoices/${inv.body.id}/refund`, { amount: 50, method: 'cash', reason: 'اختبار' }, tsTok);
+  const cash = await decide(await askRefund(), 'cash');
   assert.strictEqual(cash.status, 200, JSON.stringify(cash.body));
   const { rows } = await getPool().query(
     "SELECT shift_id FROM payments WHERE invoice_id = $1 AND kind = 'refund' AND method = 'cash'", [inv.body.id]);

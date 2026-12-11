@@ -54,6 +54,12 @@ test.before(async () => {
 });
 test.after(async () => { if (pool) await pool.end().catch(() => {}); });
 
+// There is no direct void or refund: reception asks and the treasury decides.
+async function viaRequest(invoiceId, reason, decider, { amount = null, refundMethod = null } = {}) {
+  const req = await billing.requestCancellation(invoiceId, reason, U.reception, { amount });
+  return billing.decideCancellation(req.id, { approve: true, refundMethod, originalReceiptReturned: true }, decider);
+}
+
 test('a claim lists only approved invoices, each once (F-INS-04)', async (t) => {
   if (isDatabaseMock()) { t.skip('requires a real PostgreSQL database'); return; }
   const c = await contracts.createContract({ companyName: uniq('شركة '), contractNumber: uniq('IC'), startDate: day(-30), endDate: day(300),
@@ -86,15 +92,18 @@ test('an invoice in a submitted or paid claim cannot be voided; a stale draft ca
   const claim = await contracts.generateMonthlyClaim(c.id, ...thisMonth(), U.admin);
 
   // Still a draft: voiding is allowed, but the draft must be regenerated before it is sent.
-  await billing.voidInvoice(b.id, 'خطأ', U.supervisor);
+  await viaRequest(b.id, 'خطأ', U.supervisor);
   await assert.rejects(contracts.updateClaimStatus(claim.id, 'submitted', U.admin), (e) => e.statusCode === 409 && /أعد توليد/.test(e.message));
   const fresh = await contracts.generateMonthlyClaim(c.id, ...thisMonth(), U.admin);
   assert.equal(fresh.totalCompanyShare, 400);
   await contracts.updateClaimStatus(claim.id, 'submitted', U.admin);
 
-  await assert.rejects(billing.voidInvoice(a.id, 'بعد الإرسال', U.supervisor), (e) => e.code === 'HL001' && /مطالبة تأمين/.test(e.message));
+  // The request stays pending when the treasury's approval is refused, so the same one is tried again.
+  const ask = await billing.requestCancellation(a.id, 'بعد الإرسال', U.reception);
+  const approve = () => billing.decideCancellation(ask.id, { approve: true }, U.supervisor);
+  await assert.rejects(approve(), (e) => e.code === 'HL001' && /مطالبة تأمين/.test(e.message));
   await contracts.updateClaimStatus(claim.id, 'paid', U.admin, { receivedAmount: '400' });
-  await assert.rejects(billing.voidInvoice(a.id, 'بعد التحصيل', U.supervisor), (e) => e.code === 'HL001');
+  await assert.rejects(approve(), (e) => e.code === 'HL001');
   const { rows: [inv] } = await pool.query('SELECT status FROM invoices WHERE id = $1', [a.id]);
   assert.notEqual(inv.status, 'voided');
 });
@@ -113,7 +122,7 @@ test('the hospital-borne share leaves receivables at issue and comes back on voi
     [String(inv.id), type])).rows.map((r) => [r.account_code, r.v]));
   assert.deepEqual(await net(['invoice_issue']), { 1300: '900.00', 4100: '-1000.00', 4160: '100.00' });
 
-  await billing.voidInvoice(inv.id, 'خطأ', U.supervisor);
+  await viaRequest(inv.id, 'خطأ', U.supervisor);
   const all = await net(['invoice_issue', 'invoice_void']);
   assert.ok(Object.values(all).every((v) => v === '0.00'), `void reverses exactly what issue posted: ${JSON.stringify(all)}`);
 });

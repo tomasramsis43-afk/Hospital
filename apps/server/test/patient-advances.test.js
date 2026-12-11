@@ -72,6 +72,12 @@ test.before(async () => {
 });
 test.after(async () => { if (pool) await pool.end().catch(() => {}); });
 
+// There is no direct void or refund: reception asks and the treasury decides.
+async function viaRequest(invoiceId, reason, decider, { amount = null, refundMethod = null } = {}) {
+  const req = await billing.requestCancellation(invoiceId, reason, U.reception, { amount });
+  return billing.decideCancellation(req.id, { approve: true, refundMethod, originalReceiptReturned: true }, decider);
+}
+
 test('an advance of 500 then a service of 800: 500 from the advance, 300 in cash, and the books agree', async (t) => {
   if (isDatabaseMock()) { t.skip('requires a real PostgreSQL database'); return; }
   const patientId = await mkPatient();
@@ -127,7 +133,7 @@ test('a refund of an invoice paid from the advance can go back to the advance', 
   await billing.pay(inv.id, { amount: '400', method: 'deposit' }, U.cashier);
   assert.equal((await deposits.getDeposits(patientId, U.cashier)).balance, 0);
   const before = await snap();
-  await billing.refund(inv.id, { amount: '100', method: 'deposit', reason: 'خدمة لم تُقدَّم' }, U.supervisor);
+  await viaRequest(inv.id, 'خدمة لم تُقدَّم', U.supervisor, { amount: '100', refundMethod: 'deposit' });
   assert.equal((await deposits.getDeposits(patientId, U.cashier)).balance, 100);
   const d = delta(await snap(), before);
   assert.equal(d.cash, 0);

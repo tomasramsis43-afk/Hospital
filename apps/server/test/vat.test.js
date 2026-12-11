@@ -124,6 +124,13 @@ test('changing the service rate does not touch invoices already issued', async (
   await call(`/api/services/${taxable}/vat`, { method: 'PUT', token: aTok, body: { vatRate: 14, reason: 'إعادة النسبة' } });
 });
 
+/** Cancel through reception's request and the treasury's approval (there is no direct void). */
+async function cancelInvoice(invoiceId) {
+  const req = await call(`/api/invoices/${invoiceId}/cancel-request`, { token: rTok, body: { reason: 'إلغاء اختبار' } });
+  assert.equal(req.status, 201, JSON.stringify(req.body));
+  return call(`/api/invoices/cancel-requests/${req.body.id}/approve`, { token: cTok, body: {} });
+}
+
 test('only price managers can change the VAT rate', async () => {
   const denied = await call(`/api/services/${taxable}/vat`, { method: 'PUT', token: rTok, body: { vatRate: 0, reason: 'محاولة' } });
   assert.equal(denied.status, 403);
@@ -133,7 +140,7 @@ test('voiding an invoice reverses revenue and VAT', async () => {
   const inv = await newInvoice([{ serviceId: taxable, quantity: 1 }]);
   await approveInvoice(inv.id);
   assert.equal(await accountNet(inv.id, '2200'), 28);
-  const ret = await call(`/api/invoices/${inv.id}/void`, { token: aTok, body: { reason: 'إلغاء اختبار' } });
+  const ret = await cancelInvoice(inv.id);
   assert.equal(ret.status, 200, JSON.stringify(ret.body));
   assert.equal(await accountNet(inv.id, '2200'), 0);
   assert.equal(await accountNet(inv.id, '4100'), 0);
@@ -177,7 +184,7 @@ test('an invoice booked on sending, taken out by migration 0083, is booked once 
   assert.equal(await accountNet(inv.id, '4100'), 300, 'approval books it once, not on top of the old entry');
   assert.equal(await accountNet(inv.id, '2200'), 28);
   assert.equal(-(await accountNet(inv.id, '1300')), 328);
-  const v = await call(`/api/invoices/${inv.id}/void`, { token: aTok, body: { reason: 'إلغاء اختبار' } });
+  const v = await cancelInvoice(inv.id);
   assert.equal(v.status, 200, JSON.stringify(v.body));
   for (const code of ['4100', '2200', '1300']) assert.equal(await accountNet(inv.id, code), 0, `void leaves ${code} at zero`);
 });

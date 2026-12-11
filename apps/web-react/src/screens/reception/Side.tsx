@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useAction } from '../../lib/hooks';
 import { ExportButtons } from '../../components/ExportButtons';
-import { api, ask, formDialog, newKey, print, reasonField, toast } from '../../lib/legacy';
+import { amountField, api, ask, formDialog, newKey, print, reasonField, toast } from '../../lib/legacy';
 import { APPT_STATUS, INV_STATUS, clock, loadProviders, money, stamp, type Appointment, type Invoice, type OpenVisit } from './shared';
 
 export type Pane = 'queue' | 'appts' | 'inv' | 'online';
@@ -229,7 +229,7 @@ function Invoices({ list, reload, onEdit }: { list: Invoice[] | undefined; reloa
               </div>
               <span className={`badge${inv.status === 'paid' ? ' paid' : inv.status === 'returned' ? ' returned' : ''}`}>{INV_STATUS[inv.status] || inv.status}</span>
               {canCancel && (
-                <Act label={paid ? 'طلب إلغاء/استرداد' : 'طلب إلغاء'} title={paid ? 'الفاتورة مدفوعة: يرسل طلب للخزنة للاسترداد ثم الإلغاء' : 'يرسل للخزنة للموافقة'} onRun={async () => {
+                <Act label={paid ? 'طلب إلغاء الفاتورة' : 'طلب إلغاء'} title={paid ? 'الفاتورة مدفوعة: يرسل طلب للخزنة لرد كل المدفوع وإلغاء الفاتورة' : 'يرسل للخزنة للموافقة'} onRun={async () => {
                   const vals = await ask({ title: paid ? 'طلب إلغاء/استرداد' : 'طلب إلغاء', saveLabel: 'إرسال الطلب', message: paid ? 'الفاتورة مدفوعة وسيتم إرجاع المبلغ من الخزنة.' : undefined, fields: [reasonField('سبب الطلب')] });
                   if (!vals) return;
                   await api(`/invoices/${inv.id}/cancel-request`, { reason: vals.reason }, { idempotencyKey: newKey() });
@@ -237,7 +237,17 @@ function Invoices({ list, reload, onEdit }: { list: Invoice[] | undefined; reloa
                   await reload();
                 }} />
               )}
-              {pending && <span className="muted">بانتظار قرار الخزنة</span>}
+              {canCancel && Number(inv.paidAmount) > 0 && (
+                <Act label="طلب استرداد مبلغ" title="رد جزء من المدفوع مع بقاء الفاتورة (مثل خدمة لم تُقدم). يرسل للخزنة للموافقة" onRun={async () => {
+                  const vals = await ask({ title: 'طلب استرداد مبلغ', saveLabel: 'إرسال الطلب', message: `المدفوع ${money(inv.paidAmount)} ج.م. الخزنة ترد المبلغ بعد موافقتها.`,
+                    fields: [amountField('المبلغ المطلوب رده (ج.م)', ''), reasonField('سبب الاسترداد')] });
+                  if (!vals) return;
+                  await api(`/invoices/${inv.id}/cancel-request`, { reason: vals.reason, amount: String(vals.amount) }, { idempotencyKey: newKey() });
+                  toast.success('تم إرسال طلب الاسترداد للخزنة');
+                  await reload();
+                }} />
+              )}
+              {pending && <span className="muted">{inv.cancelRequest?.kind === 'refund' ? 'طلب استرداد بانتظار الخزنة' : 'بانتظار قرار الخزنة'}</span>}
               <Act label="طباعة" onRun={async () => { print('printInvoice', await api(`/invoices/${inv.id}`)); }} />
               {inv.status === 'returned' && !(Number(inv.paidAmount) > 0) && <Act label="تعديل البنود" onRun={() => onEdit(inv)} />}
               {inv.status === 'returned' && (
