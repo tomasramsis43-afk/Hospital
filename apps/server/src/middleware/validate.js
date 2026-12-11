@@ -53,6 +53,7 @@ const schemas = {
     branchId: id.default(1)
   }),
   login: z.object({ username: text(50), password: z.string().min(1).max(200) }),
+  changePassword: z.object({ currentPassword: z.string().min(1).max(200), newPassword: z.string().min(1).max(200) }),
   pharmacySale: z.object({
     items: z.array(z.object({
       itemId: optional(id),

@@ -7,7 +7,12 @@ const { authenticate } = require('../middleware/authenticate');
 const { requirePermission } = require('../middleware/rbac');
 const { validate } = require('../middleware/validate');
 const auth = require('../modules/auth/auth.service');
+const sessions = require('../modules/auth/sessions.service');
+const { AppError, ErrorCodes } = require('../core/errors/AppError');
 const { intParam, wrap, limited } = require('./helpers');
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const client = (req) => ({ ip: req.ip, userAgent: req.get('user-agent') || null });
 
 function registerAuthRoutes(r) {
   // ---------- Auth ----------
@@ -15,10 +20,23 @@ function registerAuthRoutes(r) {
   const mfaLimit = rateLimit({ windowMs: 15 * 60000, limit: 20, skipSuccessfulRequests: true, handler: limited, standardHeaders: true, legacyHeaders: false });
 
   r.post('/auth/login', loginLimit, validate('login'), wrap(async (req, res) => {
-    res.json(await auth.login(req.body.username, req.body.password, req.requestId));
+    res.json(await auth.login(req.body.username, req.body.password, req.requestId, client(req)));
   }));
   r.post('/auth/2fa/verify', mfaLimit, validate('twoFactorVerify'), wrap(async (req, res) => {
-    res.json(await auth.verify2fa(req.body.challengeToken, req.body.code, req.requestId));
+    res.json(await auth.verify2fa(req.body.challengeToken, req.body.code, req.requestId, client(req)));
+  }));
+  r.post('/auth/logout', authenticate, wrap(async (req, res) => {
+    res.json(await sessions.logout(req.user));
+  }));
+  // Wrong current passwords count against the same limit as wrong sign-ins.
+  r.post('/auth/password', loginLimit, authenticate, validate('changePassword'), wrap(async (req, res) => {
+    res.json(await sessions.changePassword(req.user, req.body, client(req)));
+  }));
+  r.get('/auth/sessions', authenticate, wrap(async (req, res) => {
+    res.json(await sessions.mySessions(req.user));
+  }));
+  r.post('/auth/sessions/end-others', authenticate, wrap(async (req, res) => {
+    res.json(await sessions.endMyOtherSessions(req.user));
   }));
   r.get('/auth/me', authenticate, (req, res) => res.json({ user: req.user }));
   r.post('/auth/2fa/setup', authenticate, wrap(async (req, res) => {
@@ -32,6 +50,22 @@ function registerAuthRoutes(r) {
   }));
   r.post('/auth/2fa/backup-codes', authenticate, validate('twoFactorCode'), wrap(async (req, res) => {
     res.json(await auth.regenerateBackupCodes(req.user, req.body.code));
+  }));
+
+  // ---------- Open sessions (administrator) ----------
+  r.get('/sessions', authenticate, requirePermission('user:manage'), wrap(async (req, res) => {
+    const userId = req.query.userId ? Number(req.query.userId) : null;
+    res.json(await sessions.listSessions(req.user, { userId: Number.isInteger(userId) && userId > 0 ? userId : null }));
+  }));
+  r.post('/sessions/:sid/end', authenticate, requirePermission('user:manage'), wrap(async (req, res) => {
+    if (!UUID.test(req.params.sid)) throw new AppError(ErrorCodes.NOT_FOUND, 'الجلسة غير موجودة', 404);
+    res.json(await sessions.endSession(req.params.sid, req.user));
+  }));
+  r.post('/users/:id/sessions/end', authenticate, requirePermission('user:manage'), intParam, wrap(async (req, res) => {
+    res.json(await sessions.endAllForUser(req.params.id, req.user));
+  }));
+  r.post('/users/:id/reset-password', authenticate, requirePermission('user:manage'), intParam, wrap(async (req, res) => {
+    res.json(await sessions.resetPassword(req.params.id, req.user, auth.assertCanManageTarget));
   }));
 
   // ---------- Users / staff directory ----------

@@ -1,0 +1,23 @@
+{
+  "حسابي": "My account",
+  "تغيير كلمة المرور": "Change password",
+  "بعد التغيير تخرج من كل الأجهزة الأخرى، ويبقى هذا الجهاز متصلاً.": "After the change you are signed out of every other device; this one stays signed in.",
+  "كلمة المرور الحالية": "Current password",
+  "كلمة المرور المؤقتة": "Temporary password",
+  "حفظ كلمة المرور": "Save password",
+  "جارٍ الحفظ…": "Saving…",
+  "جارٍ التحميل…": "Loading…",
+  "كلمة المرور الحالية مؤقتة من مدير النظام. اختر كلمة مرور جديدة لتتمكن من استخدام باقي الشاشات.": "Your current password is a temporary one from the system administrator. Choose a new password to use the other screens.",
+  "تم تغيير كلمة المرور، وخرجت أجهزتك الأخرى من النظام": "Password changed; your other devices were signed out",
+  "أجهزتك المتصلة": "Your signed-in devices",
+  "كل جهاز أو متصفح دخلت منه ولم تخرج. لو رأيت جهازاً لا تعرفه، اخرج منه وغيّر كلمة المرور.": "Every device or browser where you signed in and did not sign out. If you see one you do not recognise, sign it out and change your password.",
+  "خروج من الأجهزة الأخرى": "Sign out other devices",
+  "الخروج من الأجهزة الأخرى": "Sign out other devices",
+  "ستُغلق كل جلساتك ما عدا هذا الجهاز. استخدمها لو نسيت حسابك مفتوحاً على جهاز آخر.": "Every session except this device will be closed. Use it if you left your account open on another computer.",
+  "لا توجد جلسات أخرى": "No other sessions",
+  "تم إغلاق {0} جلسة": "{0} sessions closed",
+  "لا جلسات مفتوحة": "No open sessions",
+  "هذا الجهاز": "This device",
+  "بدأت": "Started",
+  "آخر نشاط": "Last active"
+}

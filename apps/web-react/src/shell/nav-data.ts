@@ -4,6 +4,7 @@ export type ScreenRow = [string, string, string, string[] | '*'];
 
 export const SCREENS: ScreenRow[] = [
   ['home', 'مساحة عملي', 'My workspace', '*'],
+  ['account', 'حسابي', 'My account', '*'],
   ['reception', 'الاستقبال', 'Reception', ['reception', 'reception_supervisor', 'general_manager']],
   ['patient-file', 'ملف المريض', 'Patient file', ['reception', 'reception_supervisor', 'doctor', 'nurse', 'medical_director', 'general_manager']],
   ['clinic-schedules', 'جداول العيادات', 'Clinic schedules', ['reception_supervisor', 'medical_director', 'general_manager']],
@@ -171,6 +172,7 @@ export const ROLE_NAMES: Record<string, [string, string]> = {
 
 /** SVG content (24×24 viewBox) per screen. */
 export const ICONS: Record<string, string> = {
+  account: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
   home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>',
   'clinic-schedules': '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M8 15l2 2 4-4"/>',
   reception: '<path d="M15 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/>',
