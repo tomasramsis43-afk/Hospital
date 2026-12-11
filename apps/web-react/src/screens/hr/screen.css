@@ -70,3 +70,4 @@
 .hr .ot-days { font-size: .8rem; color: var(--color-text-muted); }
 .hr .ot-days summary { cursor: pointer; }
 .hr .ot-days ul { margin: 4px 0 0; padding-inline-start: 18px; }
+@media (max-width: 760px) { .hr .hr-tabs .seg { flex-wrap: nowrap; } .hr .hr-tabs .seg button { flex: 1 0 auto; } }

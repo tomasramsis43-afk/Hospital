@@ -65,6 +65,9 @@ form .field-row { margin-block-end: var(--space-3); }
   .seg { display: flex; max-inline-size: 100%; overflow-x: auto; scrollbar-width: none; }
   .seg::-webkit-scrollbar { display: none; }
   .seg button { flex: none; white-space: nowrap; min-block-size: 36px; }
+  /* List-and-detail layouts stack in one column that never grows past the screen. */
+  .ld { grid-template-columns: minmax(0, 1fr); }
+  .ld > * { min-inline-size: 0; }
   /* Drawers fill the phone. */
   .drawer { inline-size: 100vw; }
   .drawer-head, .drawer-body { padding-inline: var(--space-4); }
