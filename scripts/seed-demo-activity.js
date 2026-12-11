@@ -97,12 +97,26 @@ const PATIENTS = [
   ['ريم أشرف جمال', '01512345612', '28710190112342', 'الزمالك، القاهرة', 'A+', []]
 ];
 
+// Chronic conditions, current medicines and an emergency contact for some of the files.
+const PROFILES = {
+  'محمود علي حسن': { chronicConditions: ['ارتفاع ضغط الدم'], currentMedications: ['Amlodipine 5 mg مرة يومياً'], emergencyContactName: 'سعاد محمود', emergencyContactPhone: '01001234599', emergencyContactRelation: 'زوجة' },
+  'إبراهيم فتحي سليمان': { chronicConditions: ['سكر النوع الثاني', 'ارتفاع ضغط الدم'], currentMedications: ['Metformin 1000 mg مرتين يومياً', 'Lisinopril 10 mg'], emergencyContactName: 'فتحي إبراهيم', emergencyContactPhone: '01045678999', emergencyContactRelation: 'ابن' },
+  'حسن مصطفى زكي': { chronicConditions: ['ربو شعبي'], currentMedications: ['Salbutamol بخاخ عند اللزوم'] },
+  'ريم أشرف جمال': { chronicConditions: ['قصور الغدة الدرقية'], currentMedications: ['Levothyroxine 50 mcg'], emergencyContactName: 'أشرف جمال', emergencyContactPhone: '01512345699', emergencyContactRelation: 'أب' }
+};
+const VITALS = [
+  { bpSys: 128, bpDia: 82, pulse: 84, temp: 37.9, spo2: 97, weightKg: 78 },
+  { bpSys: 150, bpDia: 95, pulse: 92, temp: 37.1, spo2: 98, weightKg: 91 },
+  { bpSys: 118, bpDia: 76, pulse: 76, temp: 38.4, spo2: 96, weightKg: 64 },
+  { bpSys: 135, bpDia: 88, pulse: 88, temp: 36.9, spo2: 95, glucose: 212 }
+];
+
 const NOTES = [
   { chiefComplaint: 'صداع وارتفاع في الحرارة منذ يومين', examination: 'حرارة 38.4، الحلق محتقن، الصدر سليم', diagnosis: ['J02.9 التهاب البلعوم الحاد'], plan: 'مضاد حيوي 5 أيام، خافض حرارة، سوائل وراحة، متابعة بعد أسبوع' },
   { chiefComplaint: 'ألم أسفل الظهر بعد حمل شيء ثقيل', examination: 'شد عضلي بالمنطقة القطنية، لا علامات عصبية', diagnosis: ['M54.5 ألم أسفل الظهر'], plan: 'مسكن ومرخي عضلات، كمادات دافئة، تجنب حمل الأثقال' },
   { chiefComplaint: 'متابعة ضغط الدم', examination: 'ضغط 150/95، النبض 82 منتظم', diagnosis: ['I10 ارتفاع ضغط الدم الأساسي'], plan: 'ضبط جرعة دواء الضغط، تقليل الملح، قياس يومي بالمنزل' },
   { chiefComplaint: 'سعال وكحة ليلية لطفل', examination: 'أزيز خفيف بالصدر، تشبع الأكسجين 97%', diagnosis: ['J20.9 التهاب الشعب الهوائية الحاد'], plan: 'موسع شعب بالبخار، شراب للكحة، متابعة بعد 3 أيام' },
-  { chiefComplaint: 'متابعة حمل الشهر السادس', examination: 'ضغط 110/70، نبض الجنين منتظم', diagnosis: ['Z34.9 متابعة حمل طبيعي'], plan: 'حديد وكالسيوم، سونار بعد 4 أسابيع، تحليل سكر صائم' }
+  { chiefComplaint: 'متابعة حمل الشهر السادس', examination: 'ضغط 110/70، نبض الجنين منتظم', diagnosis: ['Z34.9 متابعة حمل طبيعي'], plan: 'حديد وكالسيوم، سونار بعد 4 أسابيع، تحليل سكر صائم', femaleOnly: true }
 ];
 
 const RX = [
@@ -170,7 +184,7 @@ async function ensurePatients() {
   for (const [fullName, phone, nationalId, address, bloodType, allergies] of PATIENTS) {
     const found = list(await api(`/patients?phone=${encodeURIComponent(phone)}`)).find((p) => (p.fullName || p.full_name) === fullName);
     if (found) { out.push(found); continue; }
-    const p = await soft(`patient ${fullName}`, () => api('/patients', { fullName, phone, nationalId, address, bloodType, allergies, confirmNotDuplicate: true }));
+    const p = await soft(`patient ${fullName}`, () => api('/patients', { fullName, phone, nationalId, address, bloodType, allergies, ...(PROFILES[fullName] || {}), confirmNotDuplicate: true }));
     if (p) out.push(p);
   }
   console.log(`  patients ready: ${out.length}`);
@@ -234,10 +248,12 @@ async function main() {
   // the first half are already seen by the doctor; the rest stay in the waiting list
   const seen = visits.slice(0, Math.ceil(visits.length / 2));
   for (const v of seen) {
-    const note = pick(NOTES, v.i);
+    const fits = NOTES.filter((n) => !n.femaleOnly || v.patient.gender === 'female');
+    const { femaleOnly: _f, ...note } = pick(fits, v.i);
     const dt = doctorTokens[v.doctor.username];
     if (!dt) continue;
     await as(dt, async () => {
+    await soft('vitals', () => api(`/visits/${v.visitId}/vitals`, pick(VITALS, v.i)));
     await soft('note', () => api('/emr/notes', { visitId: v.visitId, specialty: v.doctor.specialties[0], ...note }));
     await soft('rx', () => api('/prescriptions', { patientId: v.patient.id, visitId: v.visitId, items: pick(RX, v.i), overrideReason: 'بيانات تجريبية' }));
     if (v.i % 2 === 0) {

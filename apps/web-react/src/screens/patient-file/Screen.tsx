@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { api, editPatient, fmt, print } from '../../lib/legacy';
+import { api, editPatient, fmt, lang, print } from '../../lib/legacy';
+import { SOURCE, Trend, abnormal, type VitalRow, type VitalValues } from '../../lib/vitals';
 import { ExportButtons } from '../../components/ExportButtons';
 
-type Patient = { id: number; fullName: string; mrn: string; phone?: string; dateOfBirth?: string; gender?: string; bloodType?: string; address?: string; createdAt?: string; allergies?: string[]; age?: { label: string } };
+type Patient = { id: number; fullName: string; mrn: string; phone?: string; dateOfBirth?: string; gender?: string; bloodType?: string; address?: string; createdAt?: string; allergies?: string[]; age?: { label: string };
+  chronicConditions?: string[]; currentMedications?: string[]; emergencyContact?: { name?: string; phone?: string; relation?: string } | null };
 type Event = { id: number; type: string; at: string; title: string; detail?: string; by?: string; amount?: number | null; critical?: boolean };
 type Timeline = {
   patient: Patient; clinical?: boolean; events?: Event[]; upcoming?: Array<{ at: string; specialty?: string; doctor?: string }>;
@@ -41,8 +43,53 @@ const GROUPS: Record<string, string[]> = { clinical: ['visit', 'note', 'admissio
 const GENDER: Record<string, string> = { male: 'ذكر', female: 'أنثى' };
 const FREE_TEXT = ['note', 'radiology', 'nursing', 'attachment'];
 const CLICKABLE = ['invoice', 'lab', 'radiology', 'note'];
-const VLABEL: Record<string, string> = { bp: 'الضغط', pulse: 'النبض', hr: 'النبض', temp: 'الحرارة', temperature: 'الحرارة', spo2: 'الأكسجين', rr: 'التنفس', weight: 'الوزن', height: 'الطول', sugar: 'السكر', glucose: 'السكر' };
 type Filter = 'all' | 'clinical' | 'results' | 'money';
+
+type Recent = { id: number; fullName: string; mrn: string };
+type OpenVisit = { id: number; patientId: number; patientName?: string; patientMrn?: string; specialty?: string; queueNumber?: number; openedAt: string };
+const RECENT_KEY = 'pf.recent';
+function readRecent(): Recent[] {
+  try { const v = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]'); return Array.isArray(v) ? v.slice(0, 8) : []; } catch { return []; }
+}
+function rememberRecent(p: Recent) {
+  try { localStorage.setItem(RECENT_KEY, JSON.stringify([p, ...readRecent().filter((x) => x.id !== p.id)].slice(0, 8))); } catch { /* storage full or blocked */ }
+}
+
+/** Before a search: files opened on this device, and patients in the clinics now. */
+function StartLists({ onOpen }: { onOpen(id: number): void }) {
+  const [recent, setRecent] = useState<Recent[]>(readRecent);
+  const [open, setOpen] = useState<OpenVisit[] | null>(null);
+  useEffect(() => { api<OpenVisit[]>('/visits/open').then((v) => setOpen(v.filter((x, i) => v.findIndex((y) => y.patientId === x.patientId) === i).slice(0, 8))).catch(() => setOpen([])); }, []);
+  const f = fmt();
+  const clear = () => { try { localStorage.removeItem(RECENT_KEY); } catch { /* ignore */ } setRecent([]); };
+  return (
+    <div className="start-lists">
+      <section>
+        <div className="section-head"><h2>فتحتها مؤخراً</h2>{!!recent.length && <button className="btn btn-ghost btn-sm" type="button" onClick={clear}>مسح</button>}</div>
+        {recent.length ? (
+          <ul className="people">{recent.map((p) => (
+            <li key={p.id} className="person" onClick={() => onOpen(p.id)}>
+              <span className="avatar sm" aria-hidden="true">{f.initials(p.fullName)}</span>
+              <div><button type="button" className="link-btn person-name" onClick={(e) => { e.stopPropagation(); onOpen(p.id); }}>{p.fullName}</button><div className="person-meta"><bdi>{p.mrn}</bdi></div></div>
+            </li>
+          ))}</ul>
+        ) : <p className="muted">الملفات التي تفتحها من هذا الجهاز تظهر هنا.</p>}
+      </section>
+      <section>
+        <div className="section-head"><h2>في العيادات الآن</h2></div>
+        {open === null ? <p className="muted">جارٍ التحميل…</p> : open.length ? (
+          <ul className="people">{open.map((v) => (
+            <li key={v.id} className="person" onClick={() => onOpen(v.patientId)}>
+              <span className="avatar sm" aria-hidden="true">{v.queueNumber ?? f.initials(v.patientName || '')}</span>
+              <div><button type="button" className="link-btn person-name" onClick={(e) => { e.stopPropagation(); onOpen(v.patientId); }}>{v.patientName || `#${v.patientId}`}</button><div className="person-meta">{v.specialty}{v.patientMrn && <> · <bdi>{v.patientMrn}</bdi></>}</div></div>
+              <span className="person-meta">{f.ago(v.openedAt)}</span>
+            </li>
+          ))}</ul>
+        ) : <p className="muted">لا توجد زيارات مفتوحة الآن.</p>}
+      </section>
+    </div>
+  );
+}
 
 function Finder({ onOpen }: { onOpen(id: number): void }) {
   const [q, setQ] = useState('');
@@ -88,6 +135,7 @@ function Finder({ onOpen }: { onOpen(id: number): void }) {
           </li>
         ))}
       </ul>
+      {!hits && <StartLists onOpen={onOpen} />}
     </section>
   );
 }
@@ -145,6 +193,7 @@ function Header({ rec, onBack, onEdited, onError }: { rec: Record_; onBack(): vo
         </div>
         <div className="flags">
           {p.allergies?.length ? p.allergies.map((a) => <span key={a} className="flag danger"><Icon k="alert" />{`حساسية: ${a}`}</span>) : <span className="flag">لا حساسية مسجّلة</span>}
+          {p.chronicConditions?.map((c) => <span key={c} className="flag warning"><Icon k="note" /><bdi>{c}</bdi></span>)}
           {!!h.criticalResults && <span className="flag danger"><Icon k="lab" />{`${h.criticalResults} نتيجة حرجة`}</span>}
           {h.admission && <span className="flag info"><Icon k="bed" />{`مقيم: ${h.admission.ward || ''}`}{h.admission.bed && <span>{` · سرير ${h.admission.bed}`}</span>}</span>}
           {contract?.contract && <span className="flag success"><Icon k="shield" /><bdi>{contract.contract.companyName}</bdi><span>{` · تغطية ${contract.contract.coveragePercent}%`}</span></span>}
@@ -160,6 +209,54 @@ function Header({ rec, onBack, onEdited, onError }: { rec: Record_; onBack(): vo
   );
 }
 
+const TREND_KEYS: Array<[keyof VitalValues, string]> = [['bpSys', 'الضغط'], ['pulse', 'النبض'], ['temp', 'الحرارة'], ['spo2', 'الأكسجين'], ['weightKg', 'الوزن'], ['glucose', 'السكر']];
+
+/** Latest value and the trend of each measurement, from every source (clinic, nursing, ER). */
+const LATEST_LABEL: Record<string, string> = { bp: 'الضغط', hr: 'النبض', pulse: 'النبض', temp: 'الحرارة', spo2: 'الأكسجين', rr: 'التنفس', weightKg: 'الوزن', glucose: 'السكر', bmi: 'BMI' };
+/** Latest reading only, from the timeline header (used when the full history is outside this user's clinical scope). */
+function latestOnly(v?: { values: Record<string, string | number> }) {
+  if (!v) return [];
+  const x = { ...v.values };
+  if (x.bpSys && x.bpDia) { x.bp = `${x.bpSys}/${x.bpDia}`; delete x.bpSys; delete x.bpDia; }
+  return Object.entries(x).filter(([k]) => LATEST_LABEL[k]).map(([k, val]) => [LATEST_LABEL[k], String(val)] as [string, string]);
+}
+
+function VitalsCard({ patientId, fallback }: { patientId: number; fallback?: { at: string; values: Record<string, string | number> } }) {
+  const [rows, setRows] = useState<VitalRow[] | null>(null);
+  const [err, setErr] = useState(false);
+  useEffect(() => { api<VitalRow[]>(`/patients/${patientId}/vitals?limit=40`).then(setRows).catch(() => setErr(true)); }, [patientId]);
+  const f = fmt();
+  const latest = rows?.[0];
+  const shown = TREND_KEYS.filter(([k]) => rows?.some((r) => typeof r.values[k] === 'number'));
+  return (
+    <section className="panel">
+      <div className="section-head"><h2>العلامات الحيوية</h2>
+        {latest ? <span className="muted small">{`${f.relative(latest.at)} · ${SOURCE[latest.source] || latest.source}`}</span>
+          : err && fallback && <span className="muted small">{f.relative(fallback.at)}</span>}
+      </div>
+      {err ? (latestOnly(fallback).length
+        ? <div className="vitals">{latestOnly(fallback).map(([l, v]) => <div className="vital" key={l}><b>{v}</b><span>{l}</span></div>)}</div>
+        : <span className="muted">لم تُسجّل علامات حيوية</span>) : !rows ? <span className="muted">جارٍ التحميل…</span> : !shown.length ? <span className="muted">لم تُسجّل علامات حيوية</span> : (
+        <div className="vitals">
+          {shown.map(([k, label]) => {
+            const last = rows.find((r) => typeof r.values[k] === 'number')!;
+            const v = last.values;
+            const text = k === 'bpSys' && v.bpDia ? `${v.bpSys}/${v.bpDia}` : String(v[k]);
+            const warn = abnormal(k, v[k] as number) || (k === 'bpSys' && !!v.bpDia && abnormal('bpDia', v.bpDia));
+            return (
+              <div className={`vital${warn ? ' warn' : ''}`} key={k}>
+                <b>{text}</b><span>{label}</span>
+                <Trend rows={rows} k={k} />
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {!!rows?.length && <p className="muted small vitals-count">{lang() === 'en' ? `${rows.length} readings on file` : `${rows.length} قياس مسجّل`}</p>}
+    </section>
+  );
+}
+
 function Aside({ data }: { data: Timeline }) {
   const f = fmt();
   const h = data.header || {};
@@ -168,6 +265,8 @@ function Aside({ data }: { data: Timeline }) {
     ['تاريخ الميلاد', p.dateOfBirth ? f.date(p.dateOfBirth) : '—'], ['الهاتف', p.phone || '—'], ['العنوان', p.address || '—'],
     ['فصيلة الدم', p.bloodType || '—'], ['تاريخ التسجيل', p.createdAt ? f.date(p.createdAt) : '—']
   ];
+  const ec = p.emergencyContact;
+  if (ec?.name || ec?.phone) info.push(['للطوارئ', [ec.name, ec.relation && `(${ec.relation})`, ec.phone].filter(Boolean).join(' ')]);
   const upcoming = data.upcoming || [];
   return (
     <aside>
@@ -177,14 +276,15 @@ function Aside({ data }: { data: Timeline }) {
           <div className="tag-list">{h.diagnoses?.length ? h.diagnoses.map((d) => <span key={d} className="tag" translate="no">{d}</span>) : <span className="muted">لا تشخيصات مسجّلة</span>}</div>
         </section>
       )}
-      {data.clinical && (
-        <section className="panel">
-          <div className="section-head"><h2>آخر علامات حيوية</h2>{h.vitals && <span className="muted small">{f.relative(h.vitals.at)}</span>}</div>
-          <div className="vitals">
-            {h.vitals ? Object.entries(h.vitals.values).map(([k, v]) => <div className="vital" key={k}><b>{v}</b><span>{VLABEL[k.toLowerCase()] || k}</span></div>) : <span className="muted">لم تُسجّل علامات حيوية</span>}
-          </div>
-        </section>
-      )}
+      {data.clinical && <VitalsCard patientId={p.id} fallback={h.vitals} />}
+      <section className="panel">
+        <div className="section-head"><h2>الملف الصحي</h2></div>
+        <dl className="kv health">
+          <div><dt>الحساسية</dt><dd>{p.allergies?.length ? p.allergies.map((a) => <span key={a} className="tag danger"><bdi>{a}</bdi></span>) : <span className="muted">لا يوجد</span>}</dd></div>
+          <div><dt>أمراض مزمنة</dt><dd>{p.chronicConditions?.length ? p.chronicConditions.map((a) => <span key={a} className="tag"><bdi>{a}</bdi></span>) : <span className="muted">لا يوجد</span>}</dd></div>
+          <div><dt>أدوية حالية</dt><dd>{p.currentMedications?.length ? p.currentMedications.map((a) => <span key={a} className="tag" translate="no"><bdi>{a}</bdi></span>) : <span className="muted">لا يوجد</span>}</dd></div>
+        </dl>
+      </section>
       <section className="panel">
         <div className="section-head"><h2>المواعيد القادمة</h2></div>
         {upcoming.length ? (
@@ -241,6 +341,7 @@ export function Screen() {
       labCache.current = null;
       history.replaceState(null, '', `?id=${id}`);
       setRec({ id, data, contract });
+      rememberRecent({ id, fullName: data.patient.fullName, mrn: data.patient.mrn });
       window.scrollTo({ top: 0 });
     } catch (e) { fail((e as Error).message); }
   }, []);

@@ -108,5 +108,21 @@
   "ملف المريض": "Patient file",
   "ملف المريض | Patient File": "Patient File",
   "نتائج البحث": "Search results",
-  "هاتف: {0} · النوع: {1} · الميلاد: {2}": "Phone: {0} · gender: {1} · born: {2}"
+  "هاتف: {0} · النوع: {1} · الميلاد: {2}": "Phone: {0} · gender: {1} · born: {2}",
+  "فتحتها مؤخراً": "Recently opened",
+  "مسح": "Clear",
+  "الملفات التي تفتحها من هذا الجهاز تظهر هنا.": "Files you open on this device appear here.",
+  "في العيادات الآن": "In clinics now",
+  "جارٍ التحميل…": "Loading…",
+  "لا توجد زيارات مفتوحة الآن.": "No open visits right now.",
+  "العلامات الحيوية": "Vital signs",
+  "العيادة": "Clinic",
+  "التمريض": "Nursing",
+  "الطوارئ": "Emergency",
+  "{0} قياس مسجّل": "{0} readings on file",
+  "الملف الصحي": "Health profile",
+  "الحساسية": "Allergies",
+  "أمراض مزمنة": "Chronic conditions",
+  "أدوية حالية": "Current medications",
+  "للطوارئ": "Emergency contact"
 }

@@ -27,3 +27,25 @@
 .free-text { white-space: pre-wrap; line-height: 1.8; }
 /* The search text starts after the magnifier (the global input padding would put it under the icon). */
 .pf .big-search input:not([type="checkbox"]):not([type="radio"]) { padding-inline: 48px 16px; }
+
+/* Before a search */
+.pf .start-lists { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-6); margin-block-start: var(--space-6); padding-block-start: var(--space-5); border-block-start: 1px solid var(--color-border); }
+.pf .start-lists h2 { font-size: 15px; margin: 0; }
+.pf .start-lists .section-head { margin-block-end: var(--space-2); }
+.pf .start-lists .person { cursor: pointer; }
+.pf .link-btn { all: unset; cursor: pointer; display: block; }
+.pf .link-btn:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; border-radius: 4px; }
+
+/* Vitals with trends */
+.pf .vital { color: var(--color-accent); }
+.pf .vital b { color: var(--color-text-primary); }
+.pf .vital.warn, .pf .vital.warn b { color: var(--color-warning); }
+.pf .vital .trend { margin-block-start: 2px; }
+.pf .vitals-count { margin: var(--space-3) 0 0; }
+
+/* Health profile */
+.pf .kv.health dt { white-space: nowrap; }
+.pf .kv.health dd { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+.pf .tag.danger { background: var(--color-danger-soft); color: var(--color-danger); }
+
+@media (max-width: 760px) { .pf .start-lists { grid-template-columns: 1fr; } }
