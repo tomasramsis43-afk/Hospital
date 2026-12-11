@@ -76,7 +76,7 @@ const normalize = (username) => String(username || '').trim().toLowerCase();
 
 // Roles that must protect the account with a second factor.
 const MFA_ROLES = new Set(['super_admin', 'general_manager', 'financial_director', 'accountant',
-  'cashier', 'cashier_supervisor', 'data_protection_officer', 'it_admin']);
+  'cashier', 'cashier_supervisor', 'data_protection_officer', 'it_admin', 'admin_director']);
 const requiresMfa = (roles = []) => roles.some((r) => MFA_ROLES.has(r));
 
 const MAX_FAILED = 5;

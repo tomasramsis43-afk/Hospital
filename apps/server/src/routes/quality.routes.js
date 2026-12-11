@@ -13,6 +13,7 @@ const home = require('../modules/reports/home.service');
 const live = require('../modules/live/live.service');
 const { dailyMovementReport } = require('../modules/reports/daily-movement.service');
 const management = require('../modules/reports/management.service');
+const { adminDaily } = require('../modules/reports/admin-daily.service');
 const { intParam, wrap, limitOf } = require('./helpers');
 
 function registerQualityRoutes(r) {
@@ -120,6 +121,9 @@ function registerQualityRoutes(r) {
 
   r.get('/reports/management', authenticate, requirePermission('report:financial'), wrap(async (req, res) => {
     res.json(await management.managementDashboard(String(req.query.period || 'day'), req.user));
+  }));
+  r.get('/reports/admin-daily', authenticate, requirePermission('report:admin_daily'), wrap(async (req, res) => {
+    res.json(await adminDaily(req.query.date, req.user));
   }));
   r.get('/reports/group', authenticate, requirePermission('report:financial'), wrap(async (req, res) => {
     res.json(await management.groupDashboard(String(req.query.period || 'day'), req.user));
