@@ -4,6 +4,7 @@ import { useAction, useLoad } from '../../lib/hooks';
 import { HospitalProfile } from './HospitalProfile';
 import { DataImport } from './DataImport';
 import { SpecialtyServices } from './SpecialtyServices';
+import { DoctorShare } from './DoctorShare';
 import { MessagesAdmin } from '../../components/PatientMessages';
 
 type User = { id: number; username: string; fullName?: string; roles?: string[]; isActive?: boolean; specialties?: string[]; employee?: { code: string; jobTitle?: string; department?: string } };
@@ -181,6 +182,7 @@ export function Screen() {
       <HospitalProfile />
       <DataImport onSaved={() => { setImported((n) => n + 1); void specs.reload(); void users.reload(); }} />
       <SpecialtyServices key={imported} specs={specs.data || []} />
+      <DoctorShare />
       <section className="panel">
         <div className="panel-title"><span>العيادات والأسعار</span><a className="btn btn-primary" href="../services/">إدارة الخدمات والأسعار</a></div>
         <p className="list-meta">العيادات المعرفة في النظام (قوالب الكشف). الأسعار تُدار من صفحة الخدمات.</p>
@@ -241,7 +243,7 @@ export function Screen() {
             <h2>إعدادات النظام</h2>
             <div className="settings-box">
               {settings.error ? <p className="muted">{settings.error.message || 'لا يمكن عرض الإعدادات'}</p> : !settings.data ? <p className="muted">جارٍ التحميل…</p>
-                : !settings.data.length ? <p className="muted">لا إعدادات مسجّلة بعد</p> : settings.data.filter((r) => r.key !== 'hospital_profile').map((r) => <SettingCard key={r.key} row={r} />)}
+                : !settings.data.length ? <p className="muted">لا إعدادات مسجّلة بعد</p> : settings.data.filter((r) => r.key !== 'hospital_profile' && r.key !== 'doctor_share').map((r) => <SettingCard key={r.key} row={r} />)}
             </div>
           </section>
         </div>

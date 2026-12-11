@@ -28,7 +28,9 @@ const isoDate = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ?
 
 // ---------- accrual: share lines created with the invoice items ----------
 
-// The share that applies to a line: override on this line -> doctor+service -> doctor default -> the service's own.
+// The share that applies to a line: override on this line -> doctor+service -> doctor default -> the service's own
+// -> the hospital's percentage for the department. The two automatic percentages (doctor default, hospital)
+// never apply to lab, radiology or pharmacy; a share set on purpose for one of their services still does.
 const SHARE_RULE = (employee, service, override) => `
   SELECT t, v FROM (
     ${override}
@@ -36,10 +38,14 @@ const SHARE_RULE = (employee, service, override) => `
       FROM doctor_service_shares d WHERE d.employee_id = ${employee} AND d.service_id = ${service}
     UNION ALL
     SELECT 2, 'percent', e.doctor_default_share_percent FROM employees e
+     JOIN services sd ON sd.id = ${service} AND NOT doctor_share_excluded(sd.category)
      WHERE e.id = ${employee} AND e.doctor_default_share_percent IS NOT NULL
     UNION ALL
     SELECT 3, s.doctor_share_type::text, s.doctor_share_value FROM services s
      WHERE s.id = ${service} AND s.doctor_share_type IS NOT NULL
+    UNION ALL
+    SELECT 4, 'percent', doctor_share_percent(sh.category) FROM services sh
+     WHERE sh.id = ${service} AND doctor_share_percent(sh.category) > 0
   ) c ORDER BY pri LIMIT 1`;
 
 const visitDoctor = async (client, visitId) => {

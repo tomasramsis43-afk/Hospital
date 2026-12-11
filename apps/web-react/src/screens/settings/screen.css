@@ -101,3 +101,11 @@
 .settings .ss-add .field { margin: 0; min-inline-size: 130px; }
 .settings .ss-add .field.grow { flex: 2 1 220px; }
 .settings .ss-add .field.price { inline-size: 120px; min-inline-size: 0; }
+
+/* Doctor share: one general percentage, optional per department */
+.settings .doctor-share h3 { margin: var(--space-4) 0 2px; font-size: .95rem; }
+.settings .dsh-all { max-inline-size: 260px; }
+.settings .dsh-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px 14px; margin-block-start: 8px; }
+.settings .dsh-grid .field { margin: 0; }
+.settings .dsh-grid small { display: block; margin-block-start: 2px; }
+.settings .dsh-excluded { margin: var(--space-3) 0 4px; padding: 8px 12px; border-radius: 10px; background: var(--color-surface-soft); border: 1px solid var(--color-border); font-weight: 600; font-size: .88rem; }

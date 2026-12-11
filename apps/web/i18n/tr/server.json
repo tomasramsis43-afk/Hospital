@@ -1465,5 +1465,10 @@
   "يوجد أكثر من خدمة بنفس الاسم في هذا القسم. اكتب كود الخدمة لتحديد المقصود.": "More than one service in this department has this name. Enter the service code to choose.",
   "اختر التخصص أو القسم": "Choose a specialty or department",
   "النسبة بين -90% و500% ولا تساوي صفرًا": "The percentage must be between -90% and 500% and not zero",
-  "التقريب غير صحيح": "Invalid rounding"
+  "التقريب غير صحيح": "Invalid rounding",
+  "المعمل والأشعة والصيدلية بدون نسبة للطبيب": "Laboratory, radiology and pharmacy carry no doctor share",
+  "هذا الإعداد يُحفظ من شاشته الخاصة": "This setting is saved from its own screen",
+  "بيانات النسبة غير صحيحة": "Invalid share data",
+  "{0}: النسبة بين 0 و100": "{0}: the percentage must be between 0 and 100",
+  "قسم غير معروف: {0}": "Unknown department: {0}"
 }
