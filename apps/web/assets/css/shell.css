@@ -46,7 +46,7 @@ body.sidebar-open .sidebar-backdrop { opacity: 1; pointer-events: auto; }
   gap: 4px;
   padding: 6px;
   max-width: calc(100vw - 20px);
-  border-radius: 999px;
+  border-radius: 22px;
   background: var(--glass-bar);
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
@@ -55,44 +55,37 @@ body.sidebar-open .sidebar-backdrop { opacity: 1; pointer-events: auto; }
 .dock-btn {
   position: relative;
   display: inline-flex;
+  flex-direction: column;
   align-items: center;
-  gap: 8px;
-  height: 42px;
-  min-width: 42px;
   justify-content: center;
-  padding: 0 12px;
+  gap: 3px;
+  height: 52px;
+  min-width: 60px;
+  max-width: 76px;
+  padding: 0 6px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 14px;
   background: transparent;
   color: var(--color-text-secondary);
   font: inherit;
-  font-size: 0.86rem;
-  font-weight: var(--weight-medium, 500);
   cursor: pointer;
   text-decoration: none;
-  white-space: nowrap;
+  transition: background-color 0.15s, color 0.15s;
 }
 .dock-btn svg { width: 20px; height: 20px; flex: none; }
+.dock-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  line-height: 1.2;
+  font-weight: var(--weight-medium, 500);
+}
 .dock-btn:hover { background: var(--glass-field); color: var(--color-text-primary); }
 .dock-btn[aria-current="page"] { background: var(--color-accent); color: #fff; }
-.dock-btn .dock-tip {
-  position: absolute;
-  bottom: 52px;
-  inset-inline-start: 50%;
-  transform: translateX(-50%);
-  padding: 4px 10px;
-  border-radius: 8px;
-  background: var(--color-text-primary);
-  color: var(--color-surface);
-  font-size: 0.76rem;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.15s;
-}
-html[dir="rtl"] .dock-btn .dock-tip { transform: translateX(50%); }
-.dock-btn:hover .dock-tip { opacity: 1; }
 .dock-sep { width: 1px; height: 22px; background: var(--color-border-strong); margin-inline: 4px; }
-.dock-search { background: var(--glass-field); }
+.dock-search { background: var(--glass-field); flex-direction: row; gap: 8px; height: 44px; max-width: none; padding: 0 14px; border-radius: 999px; font-size: 0.86rem; font-weight: var(--weight-medium, 500); white-space: nowrap; }
 .dock-search kbd {
   font: inherit;
   font-size: 0.7rem;
@@ -105,8 +98,16 @@ html[dir="rtl"] .dock-btn .dock-tip { transform: translateX(50%); }
 }
 @media (max-width: 760px) {
   .dock-search span.lbl, .dock-search kbd { display: none; }
-  .dock-btn { padding: 0 10px; }
+  .dock-search { padding: 0 12px; }
+  .dock-btn { min-width: 48px; }
+  .dock-label { display: none; }
+  .dock-btn { height: 46px; }
 }
+.main-content { padding-bottom: 104px; }
+
+/* Creator credit lives at the foot of the full menu on signed-in screens */
+.sidebar-credit { font: 500 11px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif; letter-spacing: 0.02em; color: var(--color-text-muted); text-align: center; padding-block: 6px 2px; }
+.app-layout ~ .app-credit, body:has(.app-layout) .app-credit { display: none; }
 
 /* Command palette */
 .cmdk-overlay {

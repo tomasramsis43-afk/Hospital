@@ -57,8 +57,79 @@ export const GROUPS: Array<[string, string, string[]]> = [
   ['الإدارة والدعم', 'Operations', ['inventory', 'suppliers', 'supplier-reports', 'equipment', 'quality', 'hr', 'reports', 'settings']]
 ];
 
-/** The dock shows the first four of these that the user may open. */
+/** Fallback dock order for roles without their own list. */
 export const PINNED = ['home', 'reception', 'patient-file', 'doctor', 'lab', 'radiology', 'pharmacy', 'cashier', 'dashboard', 'er', 'ward'];
+
+/**
+ * The dock per role, in order. A user with several roles gets the lists merged in order without repeats,
+ * then filtered by what they may open. The dock shows as many as fit; the rest stay in the full menu.
+ */
+export const DOCK_BY_ROLE: Record<string, string[]> = {
+  super_admin: ['home', 'dashboard', 'reception', 'patient-file', 'doctor', 'cashier', 'lab', 'ward', 'er', 'pharmacy', 'reports', 'settings'],
+  general_manager: ['home', 'dashboard', 'management', 'reports', 'patient-file', 'cashier', 'ward', 'hr', 'admin-daily', 'quality'],
+  medical_director: ['home', 'dashboard', 'patient-file', 'doctor', 'ward', 'er', 'lab', 'radiology', 'or', 'quality', 'reports'],
+  financial_director: ['home', 'dashboard', 'management', 'cashier', 'accounting', 'cash-statement', 'doctor-statement', 'contracts', 'reports'],
+  accountant: ['home', 'accounting', 'cashier', 'cash-statement', 'doctor-statement', 'contracts', 'suppliers', 'reports'],
+  cashier: ['home', 'cashier', 'waiting-receipt', 'cash-statement'],
+  cashier_supervisor: ['home', 'cashier', 'waiting-receipt', 'cash-statement'],
+  reception: ['home', 'reception', 'patient-file', 'waiting-receipt', 'queue-display', 'er', 'complaints'],
+  reception_supervisor: ['home', 'reception', 'patient-file', 'clinic-schedules', 'waiting-receipt', 'queue-display', 'er', 'organization'],
+  doctor: ['home', 'doctor', 'patient-file', 'lab', 'radiology', 'er', 'ward', 'or'],
+  nurse: ['home', 'ward', 'er', 'patient-file', 'doctor', 'or', 'blood-bank', 'queue-display'],
+  lab_tech: ['home', 'lab', 'blood-bank'],
+  radiology_tech: ['home', 'radiology'],
+  pharmacist: ['home', 'pharmacy', 'inventory', 'suppliers'],
+  storekeeper: ['home', 'inventory', 'suppliers', 'supplier-reports', 'fixed-assets', 'admin-purchasing'],
+  quality: ['home', 'quality', 'complaints', 'compliance', 'reports'],
+  it_admin: ['home', 'settings', 'hr', 'organization', 'dashboard', 'equipment'],
+  admin_director: ['home', 'admin-daily', 'admin-kpis', 'maintenance', 'complaints', 'transactions', 'hr', 'ward', 'quality'],
+  facility_engineer: ['home', 'maintenance', 'equipment', 'admin-purchasing', 'transactions'],
+  services_supervisor: ['home', 'hotel-services', 'fleet', 'complaints', 'admin-purchasing', 'transactions'],
+  security_officer: ['home', 'security', 'complaints', 'transactions']
+};
+
+/** Short dock labels where the full screen name does not fit under an icon: [Arabic, English]. */
+export const DOCK_SHORT: Record<string, [string, string]> = {
+  home: ['الرئيسية', 'Home'],
+  dashboard: ['القيادة', 'Dashboard'],
+  'patient-file': ['ملف المريض', 'Patient'],
+  'clinic-schedules': ['الجداول', 'Schedules'],
+  'waiting-receipt': ['الإيصال', 'Receipt'],
+  'queue-display': ['شاشة الدور', 'Queue'],
+  lab: ['المعمل', 'Lab'],
+  ward: ['الداخلي', 'Wards'],
+  or: ['العمليات', 'OR'],
+  suppliers: ['الموردون', 'Suppliers'],
+  'supplier-reports': ['تقارير الموردين', 'Supplier rpt'],
+  equipment: ['الأجهزة', 'Equipment'],
+  'blood-bank': ['بنك الدم', 'Blood'],
+  organization: ['الهيكل', 'Structure'],
+  'doctor-statement': ['حساب الطبيب', 'Dr statement'],
+  'cash-statement': ['كشف الخزنة', 'Cash stmt'],
+  management: ['الإدارة', 'Management'],
+  services: ['الأسعار', 'Prices'],
+  settings: ['الإعدادات', 'Settings'],
+  'admin-daily': ['اليومي', 'Daily'],
+  'admin-kpis': ['المؤشرات', 'KPIs'],
+  maintenance: ['الصيانة', 'Maintenance'],
+  complaints: ['الشكاوى', 'Complaints'],
+  security: ['الأمن', 'Security'],
+  compliance: ['التراخيص', 'Licenses'],
+  'hotel-services': ['الفندقية', 'Hotel'],
+  fleet: ['الحركة', 'Fleet'],
+  'fixed-assets': ['الأصول', 'Assets'],
+  'admin-purchasing': ['المشتريات', 'Purchasing'],
+  transactions: ['المعاملات', 'Requests']
+};
+
+/** Screens for the dock, in role order, limited to what the user may open. */
+export function dockFor(roles: string[], screens: ScreenRow[]): ScreenRow[] {
+  const byPath = new Map(screens.map((row) => [row[0], row]));
+  const order: string[] = [];
+  for (const role of roles) for (const p of DOCK_BY_ROLE[role] || []) if (!order.includes(p)) order.push(p);
+  if (!order.length) order.push(...PINNED, ...screens.map((row) => row[0]));
+  return [...new Set(order)].map((p) => byPath.get(p)).filter((r): r is ScreenRow => !!r);
+}
 
 /** Quick actions in the command palette: [path, Arabic, English]. */
 export const ACTIONS: Array<[string, string, string]> = [
