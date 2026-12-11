@@ -146,7 +146,7 @@ function SharesTab({ docs }: { docs: Doc[] }) {
         <div className="actions"><button className="btn btn-primary" type="button" disabled={busy || !sh} onClick={() => void save()}>حفظ</button></div>
       </div>
       {data.error && <p className="message error" role="alert">{data.error.message}</p>}
-      <p className="muted">الأولوية: إعداد الطبيب للخدمة ← نسبته الافتراضية ← نصيب الطبيب المسجل على الخدمة نفسها. إن لم يوجد شيء لا يُستحق للطبيب شيء.</p>
+      <p className="muted">الأولوية: إعداد الطبيب للخدمة ← نسبته الافتراضية (لا تشمل المعمل والأشعة والصيدلية) ← نصيب الطبيب المسجل على الخدمة نفسها ← نسبة الطبيب العامة من الإعدادات. إن لم يوجد شيء لا يُستحق للطبيب شيء.</p>
       <div className="wrap"><table>
         <thead><tr><th>الخدمة</th><th>السعر</th><th>نصيب الخدمة العام</th><th>النوع</th><th>القيمة</th><th>حصة الطبيب</th></tr></thead>
         <tbody>{(sh?.services || []).map((s) => {
