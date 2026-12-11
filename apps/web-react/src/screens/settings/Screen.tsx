@@ -2,6 +2,8 @@ import { useState, type FormEvent } from 'react';
 import { api, toast } from '../../lib/legacy';
 import { useAction, useLoad } from '../../lib/hooks';
 import { HospitalProfile } from './HospitalProfile';
+import { DataImport } from './DataImport';
+import { SpecialtyServices } from './SpecialtyServices';
 import { MessagesAdmin } from '../../components/PatientMessages';
 
 type User = { id: number; username: string; fullName?: string; roles?: string[]; isActive?: boolean; specialties?: string[]; employee?: { code: string; jobTitle?: string; department?: string } };
@@ -134,6 +136,7 @@ export function Screen() {
   const [editing, setEditing] = useState<User | null>(null);
   const [roles, setRoles] = useState<string[]>([]);
   const [formKey, setFormKey] = useState(0);
+  const [imported, setImported] = useState(0);
 
   const resetForm = () => { setEditing(null); setRoles([]); setFormKey((k) => k + 1); };
   const fillEdit = (u: User) => { setEditing(u); setRoles(u.roles || []); setFormKey((k) => k + 1); window.scrollTo({ top: 0, behavior: 'smooth' }); };
@@ -176,6 +179,8 @@ export function Screen() {
   return (
     <div className="settings">
       <HospitalProfile />
+      <DataImport onSaved={() => { setImported((n) => n + 1); void specs.reload(); void users.reload(); }} />
+      <SpecialtyServices key={imported} specs={specs.data || []} />
       <section className="panel">
         <div className="panel-title"><span>العيادات والأسعار</span><a className="btn btn-primary" href="../services/">إدارة الخدمات والأسعار</a></div>
         <p className="list-meta">العيادات المعرفة في النظام (قوالب الكشف). الأسعار تُدار من صفحة الخدمات.</p>

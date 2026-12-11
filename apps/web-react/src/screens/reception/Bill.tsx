@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { ask, toast } from '../../lib/legacy';
 import { DoctorSelect, autoDoctor, doctorName, type DoctorBook } from './Doctors';
 import { askOpenPrice, isProcedure, lineSpecialty, money, shareLabel, splitShares, type Contract, type DraftLine, type Service } from './shared';
@@ -6,35 +6,58 @@ import { askOpenPrice, isProcedure, lineSpecialty, money, shareLabel, splitShare
 export type BillFields = { discount: string; reason: string; approver: string; pass: string; approvalOpen: boolean };
 export const EMPTY_BILL: BillFields = { discount: '0', reason: '', approver: '', pass: '', approvalOpen: false };
 
-/** Searchable service list that opens under its input (combobox). */
+/** Arabic spelling variants compare equal (أحمد / احمد, ة / ه, ى / ي), and Arabic digits as Latin. */
+const fold = (v: unknown) => String(v ?? '').toLowerCase()
+  .replace(/[\u064B-\u065F\u0670\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي')
+  .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660)).replace(/\s+/g, ' ').trim();
+
+/** Searchable service list that opens under its input (combobox): by name, code or specialty; arrows + Enter. */
 function ServicePicker({ services, category, onPick }: { services: Service[]; category: string; onPick(s: Service): void }) {
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const close = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
     document.addEventListener('click', close);
     return () => document.removeEventListener('click', close);
   }, []);
-  const term = q.trim().toLowerCase();
-  const list = services.filter((s) => (category === 'all' || s.category === category) && (!term || `${s.nameAr || ''} ${s.code || ''}`.toLowerCase().includes(term)));
+  const words = fold(q).split(' ').filter(Boolean);
+  const list = services.filter((s) => (category === 'all' || s.category === category)
+    && (!words.length || ((hay) => words.every((w) => hay.includes(w)))(fold(`${s.nameAr || ''} ${s.nameEn || ''} ${s.code || ''} ${s.specialty || ''}`))));
+  const shown = list.slice(0, 40);
+  const cur = Math.min(active, Math.max(shown.length - 1, 0));
+  useEffect(() => { document.getElementById(`svc-opt-${cur}`)?.scrollIntoView({ block: 'nearest' }); }, [cur, open]);
+  const pick = (s: Service) => { setQ(''); setOpen(false); setActive(0); onPick(s); };
+  const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Escape') { setOpen(false); return; }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      setOpen(true);
+      if (shown.length) setActive((cur + (e.key === 'ArrowDown' ? 1 : shown.length - 1)) % shown.length);
+      return;
+    }
+    if (e.key === 'Enter' && open && shown[cur]) { e.preventDefault(); pick(shown[cur]); }
+  };
   return (
     <div className={`svc-combo${open ? ' open' : ''}`} ref={box}>
       <div className="field">
         <label htmlFor="svcFilter">بحث خدمة</label>
-        <input id="svcFilter" placeholder="اختر أو اكتب اسم الخدمة…" autoComplete="off" role="combobox" aria-expanded={open} aria-controls="svcList" value={q}
-          onChange={(e) => { setQ(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)} onClick={() => setOpen(true)}
-          onKeyDown={(e) => { if (e.key === 'Escape') setOpen(false); }} />
+        <input id="svcFilter" placeholder="اكتب اسم الخدمة أو التخصص…" autoComplete="off" role="combobox" aria-expanded={open} aria-controls="svcList"
+          aria-autocomplete="list" aria-activedescendant={open && shown.length ? `svc-opt-${cur}` : undefined} value={q}
+          onChange={(e) => { setQ(e.target.value); setActive(0); setOpen(true); }} onFocus={() => setOpen(true)} onClick={() => setOpen(true)}
+          onKeyDown={onKey} />
       </div>
-      <div className="svc-list" id="svcList">
-        {!services.length ? <div className="muted">لا توجد خدمات. ادخل كمدير وافتح «إدارة الخدمات والأسعار» أو أعد docker compose مع seed.</div>
+      <div className="svc-list" id="svcList" role="listbox" aria-label="الخدمات">
+        {!services.length ? <div className="muted">لا توجد خدمات. ادخل كمدير وافتح «الإعدادات» ثم «استيراد البيانات من Excel» أو «إدارة الخدمات والأسعار».</div>
           : !list.length ? <div className="muted">لا نتائج لهذا التصنيف</div>
-            : list.slice(0, 40).map((s) => (
-              <div className="svc-item" key={s.id} onClick={() => { setQ(''); setOpen(false); onPick(s); }}>
+            : shown.map((s, i) => (
+              <div className={`svc-item${i === cur ? ' is-active' : ''}`} key={s.id} id={`svc-opt-${i}`} role="option" aria-selected={i === cur}
+                onMouseEnter={() => setActive(i)} onClick={() => pick(s)}>
                 <div>
                   <div dir="auto">{s.nameAr}</div>
                   <div className="muted">
-                    {s.category || ''} · <bdi>{s.code || ''}</bdi>
+                    {s.specialty ? `${s.specialty} · ` : ''}{s.category || ''} · <bdi>{s.code || ''}</bdi>
                     {s.priceMode === 'open' && ' · سعر يحدده الطبيب'}
                     {s.priceMode === 'variable' && ' · قيمة متغيرة'}
                   </div>
@@ -42,6 +65,7 @@ function ServicePicker({ services, category, onPick }: { services: Service[]; ca
                 <div className="price"><bdi>{s.priceMode === 'open' ? `${money(s.minPrice)} – ${money(s.maxPrice)}` : money(s.price)}</bdi></div>
               </div>
             ))}
+        {list.length > shown.length && <div className="muted">{`و${list.length - shown.length} خدمة أخرى — اكتب أكثر لتضييق البحث`}</div>}
       </div>
     </div>
   );

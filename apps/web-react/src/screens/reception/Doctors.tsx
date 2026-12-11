@@ -95,17 +95,17 @@ export function DoctorSelect({ id, label, book, specialty, value, required, onCh
   return (
     <div className="field doctor-pick">
       <label htmlFor={id}>{label}{required && ' *'}</label>
-      <select id={id} value={value} required={required} aria-invalid={missing || undefined} data-doctor-pick={missing ? 'missing' : 'ok'}
+      <select id={id} value={value} required={required} aria-invalid={missing || undefined} data-doctor-pick={missing ? 'missing' : 'ok'} data-search
         onChange={(e) => onChange(e.target.value)}>
         <option value="">{book.doctors.length ? '— اختر الطبيب —' : 'لا يوجد أطباء مسجلون'}</option>
         {inSpec.length > 0 && (
           <optgroup label={`أطباء ${spec}`}>
-            {order(inSpec).map((d) => <option key={d.key} value={d.key}>{text(d)}</option>)}
+            {order(inSpec).map((d) => <option key={d.key} value={d.key} data-keywords={norm(d.specialties).join(' ')}>{text(d)}</option>)}
           </optgroup>
         )}
         {rest.length > 0 && (
           <optgroup label={inSpec.length ? 'أطباء آخرون' : 'كل الأطباء'}>
-            {order(rest).map((d) => <option key={d.key} value={d.key}>{text(d)}</option>)}
+            {order(rest).map((d) => <option key={d.key} value={d.key} data-keywords={norm(d.specialties).join(' ')}>{text(d)}</option>)}
           </optgroup>
         )}
       </select>

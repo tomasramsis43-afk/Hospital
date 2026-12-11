@@ -12,9 +12,16 @@ async function listServices(category,user){
   return rows.map(mapService);
  });
 }
+/** Next free automatic code (SVC-0001 …), for a service added without one. */
+async function nextServiceCode(client,branch){
+ await client.query('SELECT pg_advisory_xact_lock($1)',[880000+Number(branch)]);
+ const {rows}=await client.query("SELECT COALESCE(MAX(substring(code FROM 5)::bigint),0)+1 AS n FROM services WHERE branch_id=$1 AND code ~ '^SVC-[0-9]{1,15}$'",[branch]);
+ return 'SVC-'+String(rows[0].n).padStart(4,'0');
+}
 async function createService(data,user){
  requireDb();
  return withTransaction(async client=>{
+  if(!data.code)data={...data,code:await nextServiceCode(client,branchOf(user))};
   const {rows}=await client.query(`INSERT INTO services(code,name_ar,name_en,category,price,specialty,branch_id,created_by,visit_kind,vat_rate,price_mode) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,[data.code,data.nameAr,data.nameEn||null,data.category,data.price,data.specialty||null,branchOf(user),user.id,data.category==='clinic'?(data.visitKind||'exam'):null,data.vatRate||0,data.priceVariable?'variable':'fixed']);
   const s=rows[0];
   await client.query(`INSERT INTO service_price_history(service_id,branch_id,old_price,new_price,changed_by,reason) VALUES($1,$2,NULL,$3,$4,'إنشاء الخدمة')`,[s.id,branchOf(user),s.price,user.id]);
@@ -136,4 +143,40 @@ async function useGeneralPrice(id,user){
   return {id:s.id};
  },user);
 }
-module.exports={setClinicGeneral,setClinicException,useGeneralPrice,listServices,createService,changePrice,changeVat,changeDoctorShare,changeOpenPricing,getPriceHistory};
+/**
+ * Raise or lower the prices of a group of services by a percentage: one specialty, one department,
+ * or both. `apply: false` only lists what would change. Open-price services (the doctor decides)
+ * are left out. Every changed price goes to the price history with the reason.
+ */
+async function bulkPrice({specialtyCode,category,percent,roundTo=0,reason,apply=false},user){
+ requireDb();
+ if(!specialtyCode&&!category)throw new AppError(ErrorCodes.VALIDATION_ERROR,'اختر التخصص أو القسم',400,{fields:['specialtyCode','category']});
+ const pct=Number(percent);
+ if(!Number.isFinite(pct)||pct===0||pct<-90||pct>500)throw new AppError(ErrorCodes.VALIDATION_ERROR,'النسبة بين -90% و500% ولا تساوي صفرًا',400,{fields:['percent']});
+ const step=Number(roundTo)||0;
+ if(![0,0.5,1,5,10,50,100].includes(step))throw new AppError(ErrorCodes.VALIDATION_ERROR,'التقريب غير صحيح',400,{fields:['roundTo']});
+ const run=async client=>{
+  const p=[branchOf(user)];const c=[];
+  if(specialtyCode){p.push(specialtyCode);c.push('specialty_code=$'+p.length)}
+  if(category){p.push(category);c.push('category=$'+p.length)}
+  const {rows}=await client.query("SELECT id,code,name_ar,price FROM services WHERE branch_id=$1 AND is_active=true AND COALESCE(price_mode,'fixed')<>'open' AND "+c.join(' AND ')+' ORDER BY name_ar'+(apply?' FOR UPDATE':''),p);
+  const changes=[];
+  for(const s of rows){
+   let next=Number(s.price)*(1+pct/100);
+   next=step?Math.round(next/step)*step:Math.round(next*100)/100;
+   next=Math.max(0,Math.round(next*100)/100);
+   if(next===Number(s.price))continue;
+   changes.push({id:s.id,code:s.code,nameAr:s.name_ar,oldPrice:Number(s.price),newPrice:next});
+  }
+  if(!apply)return {count:changes.length,matched:rows.length,changes};
+  const why=reason||('تعديل جماعي '+(pct>0?'+':'')+pct+'%');
+  for(const ch of changes){
+   await client.query('UPDATE services SET price=$2 WHERE id=$1',[ch.id,ch.newPrice]);
+   await client.query('INSERT INTO service_price_history(service_id,branch_id,old_price,new_price,changed_by,reason) VALUES($1,$2,$3,$4,$5,$6)',[ch.id,branchOf(user),ch.oldPrice,ch.newPrice,user.id,why]);
+  }
+  await audit.record(client,{user,action:'service.bulk_price',entity:'service',entityId:null,after:{specialtyCode:specialtyCode||null,category:category||null,percent:pct,roundTo:step,count:changes.length,reason:why}});
+  return {count:changes.length,matched:rows.length,changes};
+ };
+ return apply?withTransaction(run,user):withUserContext(user,run);
+}
+module.exports={bulkPrice,setClinicGeneral,setClinicException,useGeneralPrice,listServices,createService,changePrice,changeVat,changeDoctorShare,changeOpenPricing,getPriceHistory};

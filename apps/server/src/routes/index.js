@@ -24,6 +24,7 @@ const { registerSuppliersRoutes } = require('./suppliers.routes');
 const { registerPrescriptionRoutes } = require('./prescriptions.routes');
 const { registerAdminOpsRoutes } = require('./admin-ops.routes');
 const { registerMessagingRoutes } = require('./messaging.routes');
+const { registerDataImportRoutes } = require('./data-import.routes');
 
 function buildApiRouter() {
   const r = express.Router();
@@ -47,6 +48,7 @@ function buildApiRouter() {
   registerSuppliersRoutes(r);
   registerAdminOpsRoutes(r);
   registerMessagingRoutes(r);
+  registerDataImportRoutes(r);
 
   r.use((req, res, next) => next(new AppError(ErrorCodes.NOT_FOUND, 'Route not found', 404)));
   return r;

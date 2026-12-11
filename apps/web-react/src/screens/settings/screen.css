@@ -49,3 +49,55 @@
 .settings .hp-logo .row-actions { justify-content: center; }
 .settings .hp-logo label.btn { cursor: pointer; }
 @media (max-width: 960px) { .settings .hp-body { grid-template-columns: 1fr; } }
+
+/* Excel import: two steps, then a row-by-row review before saving */
+.settings .di-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: var(--space-4); margin: var(--space-4) 0 0; padding: 0; list-style: none; counter-reset: di; }
+.settings .di-steps li { counter-increment: di; display: grid; gap: 6px; align-content: start; padding: var(--space-4); border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-surface-soft); }
+.settings .di-steps li strong::before { content: counter(di) ". "; color: var(--color-accent); }
+.settings .di-steps .row-actions { margin-block-start: 6px; align-items: center; }
+.settings .di-steps label.btn { cursor: pointer; }
+.settings .di-steps label.btn.disabled { opacity: .5; pointer-events: none; }
+.settings .di-steps label.btn:has(+ input:focus-visible) { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.settings .di-file { font-size: .85rem; color: var(--color-text-secondary); overflow-wrap: anywhere; }
+.settings .di-preview { display: grid; gap: var(--space-3); margin-block-start: var(--space-5); }
+.settings .di-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.settings .di-card { display: grid; gap: 2px; padding: 12px; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-surface); font-size: .85rem; color: var(--color-text-secondary); }
+.settings .di-card b { font-size: 1.4rem; color: var(--color-text-primary); font-variant-numeric: tabular-nums; }
+.settings .di-card small { color: var(--color-text-muted); }
+.settings .di-card.has-error { border-color: var(--color-danger); }
+.settings .di-card.has-error small { color: var(--color-danger); }
+.settings .message.di-ok { background: var(--color-success-soft); color: var(--color-success); }
+.settings .di-toolbar { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; }
+.settings .di-table { max-block-size: 420px; border: 1px solid var(--color-border); border-radius: 12px; }
+.settings .di-table th { position: sticky; inset-block-start: 0; background: var(--color-surface); z-index: 1; }
+.settings .di-table tr.di-error td { background: var(--color-danger-soft); }
+.settings .di-badge { display: inline-block; padding: 2px 8px; border-radius: var(--radius-pill); font-size: .75rem; font-weight: 700; white-space: nowrap; background: var(--color-surface-soft); color: var(--color-text-secondary); }
+.settings .di-badge.create { background: var(--color-accent-soft); color: var(--color-accent); }
+.settings .di-badge.update { background: var(--color-warning-soft); color: var(--color-warning); }
+.settings .di-badge.error { background: var(--color-danger); color: var(--color-surface); }
+.settings .di-list { margin: 0; padding-inline-start: 1.1em; font-size: .84rem; }
+.settings .di-list.errors { color: var(--color-danger); font-weight: 600; }
+@media (max-width: 720px) { .settings .di-summary { grid-template-columns: 1fr; } }
+
+/* Specialties, each with its own services and prices */
+.settings .ss-search { max-inline-size: 420px; margin-block: var(--space-3); }
+.settings .ss-groups { display: grid; gap: 8px; }
+.settings .ss-group { border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-surface); overflow: hidden; }
+.settings .ss-group > summary { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; padding: 12px 16px; cursor: pointer; list-style: none; }
+.settings .ss-group > summary::-webkit-details-marker { display: none; }
+.settings .ss-group > summary::before { content: ""; inline-size: 7px; block-size: 7px; border-right: 2px solid var(--color-text-muted); border-bottom: 2px solid var(--color-text-muted); transform: rotate(-45deg); transition: transform .15s ease; flex: none; }
+[dir="rtl"] .settings .ss-group > summary::before { transform: rotate(135deg); }
+.settings .ss-group[open] > summary::before, [dir="rtl"] .settings .ss-group[open] > summary::before { transform: rotate(45deg); }
+.settings .ss-group > summary:hover { background: var(--color-surface-soft); }
+.settings .ss-group > summary:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+.settings .ss-group[open] > summary { border-block-end: 1px solid var(--color-border); }
+.settings .ss-name { font-weight: 700; margin-inline-end: auto; }
+.settings .ss-meta { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: .82rem; color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
+.settings .ss-body { padding: 8px 16px 16px; display: grid; gap: 10px; }
+.settings .ss-tools { justify-content: flex-end; }
+.settings .ss-table td { vertical-align: middle; }
+.settings .ss-empty { margin: 4px 0; }
+.settings .ss-add { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; padding-block-start: 10px; border-block-start: 1px dashed var(--color-border); }
+.settings .ss-add .field { margin: 0; min-inline-size: 130px; }
+.settings .ss-add .field.grow { flex: 2 1 220px; }
+.settings .ss-add .field.price { inline-size: 120px; min-inline-size: 0; }
