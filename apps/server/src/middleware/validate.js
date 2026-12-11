@@ -230,7 +230,7 @@ const schemas = {
     priceApprovalPassword: z.string().max(200).optional()
   }),
   serviceCreate: z.object({
-    code: text(40).transform((v) => v.toUpperCase()), nameAr: text(160), nameEn: optional(text(160)),
+    code: optional(text(40).transform((v) => v.toUpperCase())), nameAr: text(160), nameEn: optional(text(160)),
     category: z.enum(['clinic','dental','emergency','lab','radiology','pharmacy','inpatient','intermediate','icu','nursery','dialysis','procedure','other','room','nursing']),
     price: moneyOrZero, specialty: optional(text(50)), visitKind: optional(z.enum(['exam', 'consultation'])),
     vatRate: z.number().min(0).max(100).optional(), priceVariable: z.boolean().optional()
@@ -238,6 +238,10 @@ const schemas = {
   clinicGeneral: z.object({ exam: optional(moneyOrZero), consultation: optional(moneyOrZero), applyToAll: z.boolean().optional(), reason: text(300) }),
   clinicException: z.object({ specialty: text(50), visitKind: z.enum(['exam', 'consultation']), price: moneyOrZero, reason: text(300) }),
   servicePrice: z.object({ price: moneyOrZero, reason: text(300) }),
+  serviceBulkPrice: z.object({
+    specialtyCode: optional(text(50)), category: optional(text(30)), percent: z.coerce.number(),
+    roundTo: z.coerce.number().optional(), reason: optional(text(300)), apply: z.boolean().optional()
+  }),
   serviceDoctorShare: z.object({
     type: z.enum(['percent', 'fixed', 'none']), value: z.coerce.number().min(0).max(1000000).default(0), reason: text(300)
   }).refine((d) => d.type !== 'percent' || d.value <= 100, { message: 'النسبة لا تزيد عن 100%', path: ['value'] }),

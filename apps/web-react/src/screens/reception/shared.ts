@@ -2,7 +2,7 @@ import { api, ask, lang } from '../../lib/legacy';
 
 export type Patient = { id: number; fullName: string; mrn?: string; phone?: string; gender?: string; dateOfBirth?: string | null; allergies?: string[]; [k: string]: unknown };
 export type Service = {
-  id: number; nameAr: string; code?: string; category?: string; specialty?: string | null; specialtyCode?: string; visitKind?: string;
+  id: number; nameAr: string; nameEn?: string | null; code?: string; category?: string; specialty?: string | null; specialtyCode?: string; visitKind?: string;
   priceMode?: 'fixed' | 'open' | 'variable'; price: number | string; minPrice?: number; maxPrice?: number; vatRate?: number | string; isActive?: boolean;
 };
 export type CategoryRate = { category: string; coveragePercent: number; hospitalSharePercent: number };

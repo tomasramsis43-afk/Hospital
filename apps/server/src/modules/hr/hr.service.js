@@ -922,5 +922,7 @@ async function remitWithholdings({ accountCode, amount, method = 'bank', referen
 module.exports = {
   listRemittances, remitWithholdings,
   listEmployees, listDoctors, getEmployeeProfile, terminateEmployee, upsertEmployee, linkAccount, createAccount, listAttendance, checkIn, checkOut, markAbsent,
-  generatePayroll, listPayrollRuns, getPayrollRun, approvePayroll, payPayroll
+  generatePayroll, listPayrollRuns, getPayrollRun, approvePayroll, payPayroll,
+  // used by the Excel import, which writes doctors inside its own transaction
+  nextEmployeeCode, syncEmployeeSpecialtyAssignments, syncUserSpecialties
 };

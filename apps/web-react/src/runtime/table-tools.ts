@@ -204,9 +204,13 @@ const enhanceTable = (table: any) => {
 // source of truth, so screen code that reads or sets select.value, refills its options or listens for change keeps working.
 let cbxSeq: any = 0;
 const chevron = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+// Lists people pick by name (doctors, services, specialties, patients) are searchable at any length:
+// a short list grows, and typing a name is faster than scanning it. Others only from 8 options.
+const PEOPLE_LIST = /doctor|provider|physician|service|svc|specialt|spec(?!t)|patient|clinic|surgeon|anesth/i;
+const alwaysSearch = (select: any) => select.hasAttribute('data-search') || PEOPLE_LIST.test(`${select.id} ${select.name}`);
 const enhanceSelect = (select: any) => {
   if (select.dataset.tt || select.multiple || select.size > 1 || select.hasAttribute('data-no-search') || select.closest('[data-no-search]')) return;
-  if (select.options.length < 8) return;
+  if (select.options.length < (alwaysSearch(select) ? 2 : 8)) return;
   select.dataset.tt = '1';
   const n = ++cbxSeq;
   const wrap = document.createElement('div');
@@ -262,7 +266,8 @@ const enhanceSelect = (select: any) => {
     items = [];
     let group: any = null;
     for (const o of selectable()) {
-      if (q && (o.value === '' || !norm(o.textContent).includes(q))) continue;
+      // data-keywords: words an option is found by besides its text (a doctor's specialties)
+      if (q && (o.value === '' || !norm(`${o.textContent} ${o.dataset.keywords || ''}`).includes(q))) continue;
       const g = o.parentElement.tagName === 'OPTGROUP' ? o.parentElement : null;
       if (g && g !== group) list.append(Object.assign(document.createElement('div'), { className: 'cbx-group', textContent: g.label }));
       group = g;
@@ -347,6 +352,8 @@ const enhanceSelect = (select: any) => {
 const scan = (root: any) => {
   if (root.matches?.('table')) enhanceTable(root);
   if (root.matches?.('select')) enhanceSelect(root);
+  // Options filled in after the list exists: look at their list again
+  if (root.matches?.('option, optgroup')) { const sel = root.closest('select'); if (sel) enhanceSelect(sel); }
   root.querySelectorAll?.('table').forEach(enhanceTable);
   root.querySelectorAll?.('select').forEach(enhanceSelect);
 };

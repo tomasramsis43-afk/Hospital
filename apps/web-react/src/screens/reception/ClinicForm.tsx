@@ -260,8 +260,8 @@ export const ClinicForm = forwardRef<ClinicHandle, Props>(function ClinicForm({ 
     <form className="box-section" id="consultForm" hidden={!active}
       onSubmit={(e) => { e.preventDefault(); act.run(mode === 'book' ? bookVisit : sendVisit); }}
       onKeyDown={(e) => {
-        // Selects do not submit on Enter by themselves
-        if (e.key === 'Enter' && !e.ctrlKey && (e.target as HTMLElement).tagName !== 'BUTTON') { e.preventDefault(); e.currentTarget.requestSubmit(); }
+        // Selects do not submit on Enter by themselves; an Enter a searchable list used to pick an option is not a submit
+        if (e.key === 'Enter' && !e.ctrlKey && !e.nativeEvent.defaultPrevented && (e.target as HTMLElement).tagName !== 'BUTTON') { e.preventDefault(); e.currentTarget.requestSubmit(); }
       }}>
       <div className="modebar" role="group" aria-label="طريقة الكشف">
         <button className="chip" type="button" aria-pressed={mode === 'now'} onClick={() => setMode('now')}>كشف الآن (بدون حجز)</button>
@@ -279,7 +279,7 @@ export const ClinicForm = forwardRef<ClinicHandle, Props>(function ClinicForm({ 
             <option value="">{placeholder}</option>
             {specDocs.map((d) => {
               const c = working.get(d.key);
-              return <option key={d.key} value={d.key}>{(c ? `${d.fullName} — اليوم ${c.startTime}–${c.endTime}` : d.fullName) + waitingText(d.key)}</option>;
+              return <option key={d.key} value={d.key} data-keywords={(d.specialties || []).join(' ')}>{(c ? `${d.fullName} — اليوم ${c.startTime}–${c.endTime}` : d.fullName) + waitingText(d.key)}</option>;
             })}
           </select>
           {hint && <div className="muted">{hint}</div>}

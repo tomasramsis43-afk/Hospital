@@ -353,5 +353,8 @@
   "اسم للطوارئ": "Emergency contact name",
   "هاتف للطوارئ": "Emergency contact phone",
   "صلة القرابة": "Relationship",
-  "مثل: زوج، ابن": "e.g. husband, son"
+  "مثل: زوج، ابن": "e.g. husband, son",
+  "اكتب اسم الخدمة أو التخصص…": "Type a service or specialty…",
+  "لا توجد خدمات. ادخل كمدير وافتح «الإعدادات» ثم «استيراد البيانات من Excel» أو «إدارة الخدمات والأسعار».": "No services yet. Sign in as a manager and open Settings, then \"Import data from Excel\" or \"Services & pricing\".",
+  "و{0} خدمة أخرى — اكتب أكثر لتضييق البحث": "and {0} more services — type more to narrow the search"
 }
