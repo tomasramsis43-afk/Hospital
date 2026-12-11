@@ -43,3 +43,4 @@
 @media (max-width: 1000px) { .pharmacy .layout { grid-template-columns: 1fr; } }
 .pharmacy .cart-line + .field-row, .pharmacy [class] > p.list-meta + .field-row { margin-block-start: 10px; }
 .pharmacy .cart { margin-block-end: 12px; }
+@media (max-width: 760px) { .pharmacy .tabs-row .seg { flex-wrap: nowrap; } }

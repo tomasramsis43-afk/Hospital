@@ -168,3 +168,13 @@ kbd { border: 1px solid currentColor; border-radius: 5px; padding: 0 6px; font-s
 .bydoc-num b { font-size: 18px; font-variant-numeric: tabular-nums; }
 .svc-tab kbd { font-size: 10px; }
 .doctor-hint { font-size: 12px; margin-block-start: 2px; }
+@media (max-width: 760px) {
+  .svc-tabs { overflow-x: auto; scrollbar-width: none; }
+  .svc-tabs::-webkit-scrollbar { display: none; }
+  .svc-tab { flex: none; white-space: nowrap; }
+}
+@media (max-width: 760px) {
+  .modebar { display: flex; max-inline-size: 100%; overflow-x: auto; scrollbar-width: none; }
+  .modebar::-webkit-scrollbar { display: none; }
+  .modebar .chip { flex: 1 0 auto; white-space: nowrap; }
+}

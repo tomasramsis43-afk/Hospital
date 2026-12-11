@@ -1,6 +1,7 @@
 .admin-daily .toolbar { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; justify-content: space-between; margin-bottom: var(--space-4);}
 .admin-daily .date-field { display: inline-flex; align-items: center; gap: 8px; font-size: 0.85rem; color: var(--color-text-muted);}
 .admin-daily .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: var(--space-3); margin-bottom: var(--space-4);}
+.admin-daily .kpis > .panel { margin: 0; }
 .admin-daily .kpi .label { font-size: 0.8rem; color: var(--color-text-muted);}
 .admin-daily .kpi .value { font-size: 1.6rem; font-weight: 800; line-height: 1.4; font-variant-numeric: tabular-nums;}
 .admin-daily .kpi.warn .value { color: var(--color-warning);}

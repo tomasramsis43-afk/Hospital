@@ -40,7 +40,8 @@
   .ops-kpi b { font-size: 1.15rem; }
   .ops-cols { grid-template-columns: 1fr; }
   .ops-filters select { flex: 1 1 100%; }
-  .ops-date { flex: 1 1 calc(50% - var(--space-2)); min-inline-size: 0; }
+  .ops-date { flex: 1 1 100%; min-inline-size: 0; }
+  .ops-date span { min-inline-size: 2.5em; }
   .ops-date input { flex: 1; min-inline-size: 0; }
   .ops-spacer { display: none; }
   .ops-filters .btn { flex: 1 1 auto; }
