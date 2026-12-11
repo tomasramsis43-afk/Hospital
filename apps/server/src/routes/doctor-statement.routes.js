@@ -4,7 +4,7 @@
  * Payouts are NOT here: they go through POST /cashbox/expenses with doctorEmployeeId (accountant approves).
  */
 const { authenticate } = require('../middleware/authenticate');
-const { requirePermission } = require('../middleware/rbac');
+const { requirePermission, requireAnyPermission } = require('../middleware/rbac');
 const { validate } = require('../middleware/validate');
 const { idempotent } = require('../middleware/idempotency');
 const doctorStatement = require('../modules/doctor-statement/doctor-statement.service');
@@ -25,6 +25,11 @@ function registerDoctorStatementRoutes(r) {
   }));
   r.post('/doctor-statement/doctors/:employeeId/adjustments', authenticate, requirePermission('doctor_statement:manage'), employeeParam, idempotent, validate('doctorAdjustment'), wrap(async (req, res) => {
     res.status(201).json(await doctorStatement.addAdjustment(req.params.employeeId, req.body, req.user));
+  }));
+  // Whoever sets the shares (finance, or the price settings) can bring old invoices in line with them
+  r.post('/doctor-statement/recalculate', authenticate, requireAnyPermission('doctor_statement:manage', 'settings:prices'), wrap(async (req, res) => {
+    const b = req.body || {};
+    res.json(await doctorStatement.recalculate({ from: b.from, to: b.to, apply: b.apply === true }, req.user));
   }));
   r.post('/doctor-statement/doctors/:employeeId/opening-balance', authenticate, requirePermission('doctor_statement:manage'), employeeParam, idempotent, validate('doctorOpening'), wrap(async (req, res) => {
     res.status(201).json(await doctorStatement.setOpeningBalance(req.params.employeeId, req.body, req.user));

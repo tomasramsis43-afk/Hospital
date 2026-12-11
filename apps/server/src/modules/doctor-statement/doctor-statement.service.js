@@ -1,7 +1,8 @@
 /**
  * Doctor account statement (كشف حساب الطبيب)
  * - Every invoice item of a visit that belongs to a doctor creates a share line (pending).
- *   Share per item: doctor+service override -> doctor default percent -> the service's own share.
+ *   Share per item: line override -> doctor+service -> doctor default percent -> the service's own share
+ *   -> department / general percent from settings (lab, radiology and pharmacy excluded from defaults).
  *   No configured share anywhere = no line.
  * - The share becomes DUE only as the patient pays: released = share x min(1, paid / patient due).
  *   A refund lowers `paid`, so the released part is reversed automatically. A voided or returned
@@ -48,10 +49,18 @@ const SHARE_RULE = (employee, service, override) => `
      WHERE sh.id = ${service} AND doctor_share_percent(sh.category) > 0
   ) c ORDER BY pri LIMIT 1`;
 
+// The doctor of a visit: the one chosen at reception, else the ER ticket's doctor (an ER stay opens
+// its own visit without one), else the attending doctor of the admission.
 const visitDoctor = async (client, visitId) => {
   const { rows: [r] } = await client.query(
     `SELECT COALESCE(v.doctor_employee_id,
-              (SELECT e.id FROM employees e WHERE e.user_id = v.doctor_id AND e.is_doctor LIMIT 1)) AS employee_id
+              (SELECT e.id FROM employees e WHERE e.user_id = v.doctor_id AND e.is_doctor LIMIT 1),
+              (SELECT COALESCE(t.doctor_employee_id,
+                        (SELECT e.id FROM employees e WHERE e.user_id = t.doctor_id AND e.is_doctor LIMIT 1))
+                 FROM er_tickets t WHERE t.visit_id = v.id AND (t.doctor_employee_id IS NOT NULL OR t.doctor_id IS NOT NULL)
+                ORDER BY t.id DESC LIMIT 1),
+              (SELECT e.id FROM admissions a JOIN employees e ON e.user_id = a.attending_doctor_id AND e.is_doctor
+                WHERE a.visit_id = v.id ORDER BY a.id DESC LIMIT 1)) AS employee_id
        FROM visits v WHERE v.id = $1`, [visitId]);
   return r?.employee_id || null;
 };
@@ -99,7 +108,10 @@ async function syncInvoiceLines(client, invoiceId, user = null) {
   for (const line of existing) {
     const next = wanted.find((w) => w.item_id === line.invoice_item_id);
     const share = next ? Number(next.share) : 0;
-    if (Number(line.released_amount) > share) await moveReleased(client, inv, line, share.toFixed(2), user);
+    // Another doctor now: what the old one was released goes back from his account; the new one earns it
+    // again below, as the patient's payments allow.
+    const target = next && next.employee_id !== line.employee_id ? 0 : share;
+    if (Number(line.released_amount) > target) await moveReleased(client, inv, line, target.toFixed(2), user);
     if (!next) await client.query('UPDATE doctor_share_lines SET share_amount = $2 WHERE id = $1', [line.id, 0]);
   }
   for (const w of wanted) {
@@ -107,7 +119,7 @@ async function syncInvoiceLines(client, invoiceId, user = null) {
       `INSERT INTO doctor_share_lines (employee_id, invoice_id, invoice_item_id, service_id, patient_id, description,
                                        base_amount, share_type, share_value, share_amount, branch_id)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
-       ON CONFLICT (invoice_item_id) DO UPDATE SET base_amount = EXCLUDED.base_amount, share_type = EXCLUDED.share_type,
+       ON CONFLICT (invoice_item_id) DO UPDATE SET employee_id = EXCLUDED.employee_id, base_amount = EXCLUDED.base_amount, share_type = EXCLUDED.share_type,
          share_value = EXCLUDED.share_value, share_amount = EXCLUDED.share_amount`,
       [w.employee_id, invoiceId, w.item_id, w.service_id, inv.patient_id, w.description, w.base, w.t, w.v, w.share, inv.branch_id]);
   }
@@ -174,6 +186,81 @@ async function releaseForInvoice(client, inv, user) {
       description: `${up ? 'تكلفة مورد' : 'عكس تكلفة مورد'} · ${item.description} · ${inv.invoice_number}`,
       debitAccount: up ? ledger.Accounts.REVENUE : PROVIDERS_PAYABLE, creditAccount: up ? PROVIDERS_PAYABLE : ledger.Accounts.REVENUE
     }, user);
+  }
+}
+
+/** Re-apply the share rules to one invoice and release what its payments earn. */
+async function resyncInvoice(client, invoiceId, user) {
+  await syncInvoiceLines(client, invoiceId, user);
+  const { rows: [inv] } = await client.query('SELECT * FROM invoices WHERE id = $1', [invoiceId]);
+  await releaseForInvoice(client, inv, user);
+}
+
+/** The visit's doctor changed (ER ticket): its invoices follow. */
+async function resyncVisit(client, visitId, user) {
+  if (!visitId) return;
+  const { rows } = await client.query("SELECT id FROM invoices WHERE visit_id = $1 AND status <> 'voided' ORDER BY id", [visitId]);
+  for (const r of rows) await resyncInvoice(client, r.id, user);
+}
+
+class Preview extends Error { constructor(result) { super('preview'); this.result = result; } }
+const MAX_RECALC_DAYS = 366;
+
+/**
+ * Apply today's share rules to the invoices issued between `from` and `to` (old invoices, or after a
+ * percentage changed). Lines grow or shrink to the new share and what the patient already paid is
+ * released (or reversed) through the doctor's account and the journal. `apply` false = preview only:
+ * the same work runs and is rolled back, so the preview is exactly what applying would do.
+ */
+async function recalculate({ from, to, apply = false }, user) {
+  requireDb();
+  const f = isoDate(from); const t = isoDate(to);
+  if (!f || !t || f > t) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'حدد فترة صحيحة (من - إلى)', 400, { fields: ['from', 'to'] });
+  if ((Date.parse(t) - Date.parse(f)) / 86400000 > MAX_RECALC_DAYS) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'الفترة أطول من سنة، قسّمها على أكثر من مرة', 400, { fields: ['from', 'to'] });
+  }
+  const run = async (client) => {
+    await client.query('SELECT pg_advisory_xact_lock($1)', [881000 + branchOf(user)]);
+    const { rows: invoices } = await client.query(
+      `SELECT id FROM invoices WHERE branch_id = $1 AND status <> 'voided'
+          AND created_at >= $2::date AND created_at < $3::date + 1 ORDER BY id`, [branchOf(user), f, t]);
+    const ids = invoices.map((r) => r.id);
+    const snapshot = async () => (await client.query(
+      `SELECT l.employee_id, COALESCE(SUM(l.share_amount), 0) AS share, COALESCE(SUM(l.released_amount), 0) AS released
+         FROM doctor_share_lines l WHERE l.invoice_id = ANY($1::int[]) GROUP BY l.employee_id`, [ids])).rows;
+    const before = await snapshot();
+    for (const id of ids) await resyncInvoice(client, id, user);
+    const after = await snapshot();
+    const byDoctor = new Map();
+    for (const [rows, side] of [[before, 'before'], [after, 'after']]) {
+      for (const r of rows) {
+        const d = byDoctor.get(r.employee_id) || { employeeId: r.employee_id, shareBefore: 0, shareAfter: 0, releasedBefore: 0, releasedAfter: 0 };
+        d[side === 'before' ? 'shareBefore' : 'shareAfter'] = Number(r.share);
+        d[side === 'before' ? 'releasedBefore' : 'releasedAfter'] = Number(r.released);
+        byDoctor.set(r.employee_id, d);
+      }
+    }
+    const { rows: names } = await client.query(
+      'SELECT id, full_name FROM employees WHERE id = ANY($1::int[])', [[...byDoctor.keys()]]);
+    const nameOf = new Map(names.map((n) => [n.id, n.full_name]));
+    const doctors = [...byDoctor.values()]
+      .filter((d) => d.shareBefore !== d.shareAfter || d.releasedBefore !== d.releasedAfter)
+      .map((d) => ({ ...d, name: nameOf.get(d.employeeId) || '',
+        shareBefore: d.shareBefore.toFixed(2), shareAfter: d.shareAfter.toFixed(2),
+        releasedBefore: d.releasedBefore.toFixed(2), releasedAfter: d.releasedAfter.toFixed(2),
+        releasedChange: (d.releasedAfter - d.releasedBefore).toFixed(2) }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+    const result = { from: f, to: t, invoices: ids.length, doctors, applied: Boolean(apply) };
+    if (!apply) throw new Preview(result);
+    await audit.record(client, { user, action: 'doctor_share.recalculate', entity: 'doctor_share', entityId: null,
+      after: { from: f, to: t, invoices: ids.length, doctors: doctors.map((d) => ({ employeeId: d.employeeId, releasedChange: d.releasedChange })) } });
+    return result;
+  };
+  try {
+    return await withTransaction(run, user);
+  } catch (err) {
+    if (err instanceof Preview) return err.result;
+    throw err;
   }
 }
 
@@ -449,6 +536,7 @@ async function setOpeningBalance(employeeId, { amount, side, date = null, note }
 module.exports = {
   setOpeningBalance,
   PAYABLE, PROVIDERS_PAYABLE, visitDoctor, waivedShare, syncInvoiceLines, releaseForInvoice, balanceOf,
+  resyncInvoice, resyncVisit, recalculate,
   assertCanRequestPayout, recordPayout,
   getStatement, listDoctors, getShares, saveShares, addAdjustment
 };

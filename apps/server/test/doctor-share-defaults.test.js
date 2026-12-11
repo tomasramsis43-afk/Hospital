@@ -118,3 +118,65 @@ test('lab, radiology and pharmacy cannot be given a percentage; values stay with
   const denied = await call('/api/settings/doctor-share', { method: 'PUT', token: recTok, body: { allPercent: 10 } });
   assert.equal(denied.status, 403);
 });
+
+const setShare = async (body) => {
+  const put = await call('/api/settings/doctor-share', { method: 'PUT', token: adminTok, body });
+  assert.equal(put.status, 200, JSON.stringify(put.body));
+};
+const newDoctor = async (name) => (await pool.query(
+  `INSERT INTO employees (employee_code, full_name, department, job_title, is_doctor, branch_id)
+   VALUES ($1, $2, 'طوارئ', 'أخصائي', true, 1) RETURNING id`, [`DSH${sfx}${crypto.randomInt(1e6)}`, name])).rows[0].id;
+const linesOf = async (invoiceId) => (await pool.query(
+  'SELECT employee_id, share_amount FROM doctor_share_lines WHERE invoice_id = $1 ORDER BY id', [invoiceId])).rows
+  .map((r) => ({ doctor: r.employee_id, share: Number(r.share_amount) }));
+
+test("ER services earn the ticket's doctor his share, and follow him when the ticket changes doctor", async (t) => {
+  if (skip(t)) return;
+  await setShare({ allPercent: 20, departments: { emergency: 30 } });
+  const patient = await call('/api/patients', { token: recTok, body: { fullName: 'مريض طوارئ نسبة', phone: `01${String(Date.now()).slice(-9)}` } });
+  const ticket = await call('/api/er/tickets', { token: adminTok, body: { patientId: patient.body.id, complaint: 'ألم', doctorEmployeeId: doctorId } });
+  assert.equal(ticket.status, 201, JSON.stringify(ticket.body));
+  const charge = await call(`/api/er/tickets/${ticket.body.id}/charges`, { token: adminTok, body: { serviceId: svc.er } });
+  assert.equal(charge.status, 201, JSON.stringify(charge.body));
+  assert.equal((await call(`/api/er/tickets/${ticket.body.id}/charges`, { token: adminTok, body: { serviceId: svc.lab, chargeType: 'lab' } })).status, 201);
+  const inv = await call(`/api/er/tickets/${ticket.body.id}/payment-request`, { token: adminTok, body: {} });
+  assert.equal(inv.status, 201, JSON.stringify(inv.body));
+  // ER line 30% of 200 to the ticket's doctor; the lab line earns nothing
+  assert.deepEqual(await linesOf(inv.body.id), [{ doctor: doctorId, share: 60 }]);
+
+  const other = await newDoctor('د. طوارئ بديل');
+  const moved = await call(`/api/er/tickets/${ticket.body.id}`, { method: 'PATCH', token: adminTok, body: { doctorEmployeeId: other } });
+  assert.equal(moved.status, 200, JSON.stringify(moved.body));
+  assert.deepEqual(await linesOf(inv.body.id), [{ doctor: other, share: 60 }]);
+});
+
+test('old invoices take the shares on recalculation: preview changes nothing, apply posts once', async (t) => {
+  if (skip(t)) return;
+  await setShare({ allPercent: null, departments: {} });
+  const patient = await call('/api/patients', { token: recTok, body: { fullName: 'مريض فاتورة قديمة', phone: `01${String(Date.now()).slice(-9)}` } });
+  const inv = await call('/api/invoices', { token: recTok, body: {
+    patientId: patient.body.id, doctorEmployeeId: doctorId, items: [{ serviceId: svc.clinic, quantity: 1 }, { serviceId: svc.rad, quantity: 1 }] } });
+  assert.equal(inv.status, 201, JSON.stringify(inv.body));
+  assert.deepEqual(await linesOf(inv.body.id), [], 'no percentage yet: no share');
+  // An old invoice: alone on its day, so the recalculation touches nothing else
+  const day = `2003-0${1 + crypto.randomInt(9)}-1${crypto.randomInt(10)}`;
+  await pool.query('UPDATE invoices SET created_at = $2::date + time \'10:00\' WHERE id = $1', [inv.body.id, day]);
+  await setShare({ allPercent: 25, departments: {} });
+
+  const bad = await call('/api/doctor-statement/recalculate', { token: adminTok, body: { from: '2003-01-01', to: '2005-01-02' } });
+  assert.equal(bad.status, 400, 'more than a year at once is refused');
+  assert.equal((await call('/api/doctor-statement/recalculate', { token: recTok, body: { from: day, to: day } })).status, 403);
+
+  const preview = await call('/api/doctor-statement/recalculate', { token: adminTok, body: { from: day, to: day } });
+  assert.equal(preview.status, 200, JSON.stringify(preview.body));
+  assert.equal(preview.body.applied, false);
+  const mine = preview.body.doctors.find((d) => d.employeeId === doctorId);
+  assert.equal(mine?.shareAfter, '75.00', JSON.stringify(preview.body));
+  assert.deepEqual(await linesOf(inv.body.id), [], 'the preview is rolled back');
+
+  const applied = await call('/api/doctor-statement/recalculate', { token: adminTok, body: { from: day, to: day, apply: true } });
+  assert.equal(applied.status, 200, JSON.stringify(applied.body));
+  assert.deepEqual(await linesOf(inv.body.id), [{ doctor: doctorId, share: 75 }], 'clinic 25% of 300, radiology nothing');
+  const again = await call('/api/doctor-statement/recalculate', { token: adminTok, body: { from: day, to: day, apply: true } });
+  assert.deepEqual(again.body.doctors, [], 'a second run changes nothing');
+});
