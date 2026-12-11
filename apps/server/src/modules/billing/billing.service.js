@@ -60,7 +60,7 @@ const rowToInvoice = (r) => ({
   patientShare: r.patient_share != null ? r.patient_share : undefined,
   patientName: r.patient_name, patientMrn: r.patient_mrn,
   cancelRequest: r.cancel_status ? { status: r.cancel_status, reason: r.cancel_reason,
-    decisionNote: r.cancel_note, requestedAt: r.cancel_requested_at } : null
+    decisionNote: r.cancel_note, requestedAt: r.cancel_requested_at, kind: r.cancel_kind || 'cancel', amount: r.cancel_amount ?? null } : null
 });
 
 const rowToPayment = (p) => ({
@@ -493,7 +493,7 @@ async function getInvoice(id, user) {
       `SELECT i.*, GREATEST(0, COALESCE(i.patient_share, i.total) - i.credited_amount - i.paid_amount) AS remaining, p.full_name AS patient_name, p.mrn AS patient_mrn, cr.*
        FROM invoices i JOIN patients p ON p.id = i.patient_id
        LEFT JOIN LATERAL (
-         SELECT status AS cancel_status, reason AS cancel_reason, decision_note AS cancel_note, requested_at AS cancel_requested_at
+         SELECT status AS cancel_status, reason AS cancel_reason, decision_note AS cancel_note, requested_at AS cancel_requested_at, kind AS cancel_kind, amount AS cancel_amount
          FROM invoice_cancel_requests WHERE invoice_id = i.id ORDER BY id DESC LIMIT 1
        ) cr ON true
        WHERE i.id = $1`, [id]);
@@ -578,7 +578,7 @@ async function listInvoices({ visitId, patientId, status, number, limit = 50 }, 
       `SELECT i.*, GREATEST(0, COALESCE(i.patient_share, i.total) - i.credited_amount - i.paid_amount) AS remaining, p.full_name AS patient_name, p.mrn AS patient_mrn, cr.*
        FROM invoices i JOIN patients p ON p.id = i.patient_id
        LEFT JOIN LATERAL (
-         SELECT status AS cancel_status, reason AS cancel_reason, decision_note AS cancel_note, requested_at AS cancel_requested_at
+         SELECT status AS cancel_status, reason AS cancel_reason, decision_note AS cancel_note, requested_at AS cancel_requested_at, kind AS cancel_kind, amount AS cancel_amount
          FROM invoice_cancel_requests WHERE invoice_id = i.id ORDER BY id DESC LIMIT 1
        ) cr ON true
        WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT $${params.length}`, params);
@@ -783,36 +783,13 @@ async function routeAfterPayment(client, { invoiceId, visitId, patientId, branch
   return summary;
 }
 
-async function voidInvoice(invoiceId, reason, user, ifMatch) {
-  requireDb();
-  const voided = await withTransaction(async (client) => {
-    const inv = await lockInvoice(client, invoiceId, user, ifMatch);
-    if (inv.status === 'voided') throw new AppError(ErrorCodes.CONFLICT, 'الفاتورة ملغاة بالفعل', 409);
-    if (Number(inv.paid_amount) > 0) {
-      throw new AppError(ErrorCodes.CONFLICT, 'الفاتورة عليها مدفوعات، استرد المبالغ أولاً', 409, { paidAmount: inv.paid_amount });
-    }
-    const { rows } = await client.query(
-      `UPDATE invoices SET status = 'voided', voided_at = NOW(), void_reason = $2, voided_by = $3, version = version + 1
-       WHERE id = $1 RETURNING *, total - paid_amount AS remaining`, [invoiceId, reason, userId(user)]);
-    await ledger.reverseInvoiceAccrual(client, {
-      invoiceId, invoiceNumber: inv.invoice_number, total: inv.total, vatTotal: inv.vat_total, branchId: inv.branch_id, createdBy: userId(user) });
-    await releaseVoidedInvoice(client, inv, user);
-    await audit.record(client, { user, action: 'invoice.void', entity: 'invoice', entityId: invoiceId,
-      before: { status: inv.status }, after: { status: 'voided', reason } });
-    await outbox.enqueue(client, DomainEvents.INVOICE_VOIDED, {
-      invoiceId, invoiceNumber: inv.invoice_number, reason });
-    return rowToInvoice(rows[0]);
-  }, user);
-  outbox.notify();
-  return voided;
-}
-
-async function refund(invoiceId, { amount, method, reason }, user, ifMatch) {
-  requireDb();
-  const result = await withTransaction(async (client) => {
-    // Lock a drawer before the invoice, matching payment and shift-close lock order.
-    const shift = await lockOpenShift(client, user.id);
-    const inv = await lockInvoice(client, invoiceId, user, ifMatch);
+/**
+ * Give back part of what was paid on an invoice: a refund receipt, a credit note, the doctor's share
+ * and provider cost follow. Only through a refund request from reception that the treasury approved
+ * (decideCancellation); there is no direct refund.
+ */
+async function applyRefund(client, inv, { amount, method, reason, shift }, user) {
+    const invoiceId = inv.id;
     if (inv.status === 'voided') throw new AppError(ErrorCodes.CONFLICT, 'الفاتورة ملغاة', 409);
     // Cash refunds are paid out of the treasury officer's drawer, so it must be open to show the cash leaving.
     if (method === 'cash' && !shift) {
@@ -844,10 +821,7 @@ async function refund(invoiceId, { amount, method, reason }, user, ifMatch) {
       after: { paidAmount: upd.rows[0].paid_amount, status: upd.rows[0].status, receipt: payment.receipt_number, amount, reason } });
     await outbox.enqueue(client, DomainEvents.REFUND_ISSUED, {
       invoiceId, invoiceNumber: inv.invoice_number, receiptNumber: payment.receipt_number, amount, reason });
-    return { invoice: rowToInvoice(upd.rows[0]), payment: rowToPayment(payment) };
-  }, user);
-  outbox.notify();
-  return result;
+    return { invoice: upd.rows[0], payment };
 }
 
 async function approve(invoiceId, user, ifMatch) {
@@ -939,20 +913,25 @@ async function releaseVoidedInvoice(client, inv, user = null) {
  * For a paid invoice the treasury confirms the original receipt is back in hand, and the refund
  * and the cancellation happen in one transaction.
  */
-async function requestCancellation(invoiceId, reason, user) {
+async function requestCancellation(invoiceId, reason, user, { amount = null } = {}) {
   requireDb();
   const request = await withTransaction(async (client) => {
     const inv = await lockInvoice(client, invoiceId, user);
     if (inv.status === 'voided') throw new AppError(ErrorCodes.CONFLICT, 'الفاتورة ملغاة بالفعل', 409);
+    // With an amount it asks to give that much back and keep the invoice; without, to cancel it all.
+    const kind = amount != null ? 'refund' : 'cancel';
+    if (kind === 'refund' && !(Number(amount) > 0 && Number(amount) <= Number(inv.paid_amount))) {
+      throw new AppError(ErrorCodes.VALIDATION_ERROR, `مبلغ الاسترداد بين 0 والمدفوع (${inv.paid_amount})`, 400, { fields: ['amount'], paidAmount: inv.paid_amount });
+    }
     // Paid/partially-paid invoices can be requested too; cashier refunds then approves.
     const pending = await client.query(
       "SELECT 1 FROM invoice_cancel_requests WHERE invoice_id = $1 AND status = 'pending'", [invoiceId]);
-    if (pending.rows[0]) throw new AppError(ErrorCodes.CONFLICT, 'يوجد طلب إلغاء قيد المراجعة لهذه الفاتورة', 409);
+    if (pending.rows[0]) throw new AppError(ErrorCodes.CONFLICT, 'يوجد طلب إلغاء أو استرداد قيد المراجعة لهذه الفاتورة', 409);
     const { rows } = await client.query(
-      `INSERT INTO invoice_cancel_requests (invoice_id, reason, requested_by, branch_id)
-       VALUES ($1,$2,$3,$4) RETURNING *`, [invoiceId, reason, userId(user), inv.branch_id]);
-    await audit.record(client, { user, action: 'invoice.cancel_request', entity: 'invoice', entityId: invoiceId,
-      after: { requestId: rows[0].id, reason, status: inv.status } });
+      `INSERT INTO invoice_cancel_requests (invoice_id, reason, requested_by, branch_id, kind, amount)
+       VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`, [invoiceId, reason, userId(user), inv.branch_id, kind, kind === 'refund' ? amount : null]);
+    await audit.record(client, { user, action: kind === 'refund' ? 'invoice.refund_request' : 'invoice.cancel_request', entity: 'invoice', entityId: invoiceId,
+      after: { requestId: rows[0].id, reason, status: inv.status, ...(kind === 'refund' ? { amount } : {}) } });
     await outbox.enqueue(client, DomainEvents.INVOICE_CANCEL_REQUESTED, {
       invoiceId, invoiceNumber: inv.invoice_number, requestId: rows[0].id, reason, branchId: inv.branch_id });
     return rows[0];
@@ -963,6 +942,7 @@ async function requestCancellation(invoiceId, reason, user) {
 
 const rowToCancelRequest = (r) => ({
   id: r.id, invoiceId: r.invoice_id, reason: r.reason, status: r.status,
+  kind: r.kind || 'cancel', amount: r.amount ?? null,
   requestedBy: r.requested_by, requestedByName: r.requested_by_name, requestedAt: r.requested_at,
   decidedBy: r.decided_by, decidedAt: r.decided_at, decisionNote: r.decision_note,
   invoiceNumber: r.invoice_number, invoiceStatus: r.invoice_status, total: r.total,
@@ -1014,7 +994,23 @@ async function decideCancellation(requestId, { approve, note = null, refundMetho
     const inv = await lockInvoice(client, req.invoice_id, user);
     let invoice = inv;
     let refundPayment = null;
-    if (approve) {
+    if (approve && req.kind === 'refund') {
+      // Part of what was paid goes back; the invoice stays. Same checks as giving back on a cancellation.
+      if (!refundMethod) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'حدد طريقة رد المبلغ', 400, { fields: ['refundMethod'] });
+      if (Number(req.amount) > Number(inv.paid_amount)) {
+        throw new AppError(ErrorCodes.CONFLICT, `المطلوب رده ${req.amount} أكبر من المدفوع الآن ${inv.paid_amount}`, 409, { paidAmount: inv.paid_amount });
+      }
+      if (!canRefund && !refundApprover) {
+        throw new AppError(ErrorCodes.INSUFFICIENT_PERMISSION, `رد ${req.amount} يحتاج موافقة مشرف`, 403, { requiresApproval: true });
+      }
+      if (refundApprover && Number(refundApprover.id) === Number(req.requested_by)) {
+        throw new AppError(ErrorCodes.FORBIDDEN, 'من طلب الاسترداد لا يعتمد رد مبلغه', 403);
+      }
+      if (refundMethod === 'cash' && !shift) throw new AppError(ErrorCodes.FINANCIAL_LOCK, 'افتح وردية أولاً قبل رد أي مبلغ نقدي', 409);
+      const done = await applyRefund(client, inv, { amount: req.amount, method: refundMethod, reason: req.reason, shift }, user);
+      invoice = done.invoice;
+      refundPayment = done.payment;
+    } else if (approve) {
       if (inv.status === 'voided') throw new AppError(ErrorCodes.CONFLICT, 'الفاتورة ملغاة بالفعل', 409);
       if (Number(inv.paid_amount) > 0) {
         if (!refundMethod) {
@@ -1054,13 +1050,16 @@ async function decideCancellation(requestId, { approve, note = null, refundMetho
     const { rows } = await client.query(
       `UPDATE invoice_cancel_requests SET status = $2, decided_by = $3, decided_at = NOW(), decision_note = $4, refund_approved_by = $5
        WHERE id = $1 RETURNING *`, [requestId, approve ? 'approved' : 'rejected', userId(user), note, refundPayment ? (refundApprover ? refundApprover.id : userId(user)) : null]);
-    await audit.record(client, { user, action: approve ? 'invoice.cancel_approve' : 'invoice.cancel_reject',
+    const refundKind = req.kind === 'refund';
+    await audit.record(client, { user, action: `invoice.${refundKind ? 'refund' : 'cancel'}_${approve ? 'approve' : 'reject'}`,
       entity: 'invoice', entityId: inv.id,
       before: { status: inv.status, paidAmount: inv.paid_amount },
       after: { status: invoice.status, requestId, reason: req.reason, note,
         refundReceipt: refundPayment?.receipt_number || null, originalReceiptReturned: Boolean(refundPayment) } });
-    await outbox.enqueue(client, approve ? DomainEvents.INVOICE_VOIDED : DomainEvents.INVOICE_CANCEL_REJECTED, {
-      invoiceId: inv.id, invoiceNumber: inv.invoice_number, requestId, reason: approve ? req.reason : note });
+    if (!(refundKind && approve)) {
+      await outbox.enqueue(client, approve ? DomainEvents.INVOICE_VOIDED : DomainEvents.INVOICE_CANCEL_REJECTED, {
+        invoiceId: inv.id, invoiceNumber: inv.invoice_number, requestId, reason: approve ? req.reason : note });
+    }
     return { request: rowToCancelRequest(rows[0]), invoice: rowToInvoice(invoice),
       refund: refundPayment ? rowToPayment(refundPayment) : null };
   }, user);
@@ -1219,5 +1218,5 @@ async function todaySummary(user) {
   });
 }
 
-module.exports = { todaySummary, resolveDiscount, createInvoice, getInvoice, listInvoices, approve, returnInvoice, editReturned, resendReturned, pay, settleNothingDue, voidInvoice, refund, listCollections,
+module.exports = { todaySummary, resolveDiscount, createInvoice, getInvoice, listInvoices, approve, returnInvoice, editReturned, resendReturned, pay, settleNothingDue, listCollections,
   requestCancellation, listCancelRequests, decideCancellation };

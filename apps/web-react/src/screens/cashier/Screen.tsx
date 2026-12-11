@@ -26,7 +26,7 @@ type Invoice = InvRow & {
 type PayResult = { payment: Payment; invoice: Partial<Invoice> & { status: string }; routing?: { clinicQueued?: boolean; orders?: Array<{ orderType: string }> } };
 type Advance = { id: number; receiptNumber: string; kind: 'deposit' | 'refund' | 'applied' | 'returned'; method: string; amount: number; bookReceiptNumber?: string | null; reason?: string | null; invoiceNumber?: string | null; createdAt: string; createdBy?: string | null; approvedBy?: string | null };
 type Advances = { patientId: number; balance: number; movements: Advance[] };
-type CancelReq = { id: number; invoiceId: number; invoiceNumber: string; patientName?: string; total: number; paidAmount: number; reason: string; requestedByName?: string };
+type CancelReq = { id: number; invoiceId: number; invoiceNumber: string; patientName?: string; total: number; paidAmount: number; reason: string; requestedByName?: string; kind?: 'cancel' | 'refund'; amount?: number | null };
 
 const money = (v: unknown) => Number(v || 0).toFixed(2);
 const METHOD: Record<string, string> = { cash: 'نقدي', card: 'بطاقة', transfer: 'تحويل' };
@@ -183,50 +183,55 @@ function CancelRequests({ list, onDone }: { list: CancelReq[]; onDone(invoiceId:
   if (!list.length) return null;
   return (
     <section className="panel">
-      <div className="panel-title"><span>طلبات إلغاء من الاستقبال <span className="status-badge status-returned">{list.length}</span></span>
-        <ExportButtons title="طلبات إلغاء من الاستقبال" rows={list} columns={[
+      <div className="panel-title"><span>طلبات إلغاء واسترداد من الاستقبال <span className="status-badge status-returned">{list.length}</span></span>
+        <ExportButtons title="طلبات إلغاء واسترداد من الاستقبال" rows={list} columns={[
           { label: 'الفاتورة', value: (r) => r.invoiceNumber }, { label: 'المريض', value: (r) => r.patientName },
+          { label: 'الطلب', value: (r) => (r.kind === 'refund' ? 'استرداد مبلغ' : 'إلغاء الفاتورة') }, { label: 'مبلغ الاسترداد', type: 'money', value: (r) => r.amount ?? '' },
           { label: 'السبب', value: (r) => r.reason }, { label: 'طلب بواسطة', value: (r) => r.requestedByName },
           { label: 'الإجمالي', type: 'money', total: true, value: (r) => r.total }, { label: 'المدفوع', type: 'money', total: true, value: (r) => r.paidAmount }
         ]} /></div>
-      <p className="muted">الفاتورة لا تُلغى إلا باعتمادك. لو لم تعتمد أو رفضت، تبقى كما هي.</p>
+      <p className="muted">لا إلغاء ولا استرداد إلا بطلب من الاستقبال واعتمادك. لو لم تعتمد أو رفضت، تبقى الفاتورة كما هي.</p>
       {list.map((r) => {
-        const paid = Number(r.paidAmount) > 0;
+        const isRefund = r.kind === 'refund';
+        const paid = isRefund || Number(r.paidAmount) > 0;
         const f = form[r.id] || { method: 'cash', returned: false };
         const approve = () => void run(async () => {
-          if (paid && !f.returned) throw new Error('استلم الإيصال الأصلي من المريض ثم أكد ذلك');
-          if (!(await confirmDialog('إلغاء الفاتورة', `تأكيد إلغاء الفاتورة ${r.invoiceNumber}؟`, 'تأكيد الإلغاء'))) return;
+          if (paid && !isRefund && !f.returned) throw new Error('استلم الإيصال الأصلي من المريض ثم أكد ذلك');
+          if (!(await confirmDialog(isRefund ? 'استرداد مبلغ' : 'إلغاء الفاتورة',
+            isRefund ? `تأكيد رد ${money(r.amount)} من الفاتورة ${r.invoiceNumber}؟` : `تأكيد إلغاء الفاتورة ${r.invoiceNumber}؟`,
+            isRefund ? 'تأكيد الاسترداد' : 'تأكيد الإلغاء'))) return;
           type Decided = { refund?: { amount: number; receiptNumber: string } };
-          const body = paid ? { refundMethod: f.method, originalReceiptReturned: true } : {};
+          const body = isRefund ? { refundMethod: f.method } : paid ? { refundMethod: f.method, originalReceiptReturned: true } : {};
           let out: Decided;
           try { out = await api<Decided>(`/invoices/cancel-requests/${r.id}/approve`, body, { idempotencyKey: newKey() }); } catch (e) {
             // A refund from the drawer needs a supervisor's approval when the cashier cannot refund.
             const err = e as ApiError;
             if (!(err.status === 403 && err.details?.requiresApproval)) throw e;
-            const sup = await ask({ title: 'موافقة مشرف على رد المبلغ', saveLabel: 'اعتماد وإلغاء الفاتورة', message: err.message, fields: [{ name: 'username', label: 'اسم مستخدم المشرف', required: true, maxLength: 50 }, { name: 'password', label: 'كلمة مرور المشرف', type: 'password', required: true, maxLength: 200 }] });
+            const sup = await ask({ title: 'موافقة مشرف على رد المبلغ', saveLabel: isRefund ? 'اعتماد الاسترداد' : 'اعتماد وإلغاء الفاتورة', message: err.message, fields: [{ name: 'username', label: 'اسم مستخدم المشرف', required: true, maxLength: 50 }, { name: 'password', label: 'كلمة مرور المشرف', type: 'password', required: true, maxLength: 200 }] });
             if (!sup) return;
             out = await api<Decided>(`/invoices/cancel-requests/${r.id}/approve`, { ...body, approvalUsername: sup.username, approvalPassword: sup.password }, { idempotencyKey: newKey() });
           }
-          toast.success(out.refund ? `تم إلغاء ${r.invoiceNumber} ورد ${money(out.refund.amount)} — إيصال رد ${out.refund.receiptNumber}` : `تم إلغاء الفاتورة ${r.invoiceNumber}`, { duration: 7000 });
+          toast.success(isRefund && out.refund ? `تم رد ${money(out.refund.amount)} من ${r.invoiceNumber} — إيصال رد ${out.refund.receiptNumber}`
+            : out.refund ? `تم إلغاء ${r.invoiceNumber} ورد ${money(out.refund.amount)} — إيصال رد ${out.refund.receiptNumber}` : `تم إلغاء الفاتورة ${r.invoiceNumber}`, { duration: 7000 });
           await onDone(r.invoiceId);
         });
         const reject = () => void run(async () => {
-          const v = await ask({ title: 'رفض طلب الإلغاء', saveLabel: 'رفض', fields: [reasonField('سبب الرفض (يظهر للاستقبال)')] });
+          const v = await ask({ title: isRefund ? 'رفض طلب الاسترداد' : 'رفض طلب الإلغاء', saveLabel: 'رفض', fields: [reasonField('سبب الرفض (يظهر للاستقبال)')] });
           if (!v) return;
           await api(`/invoices/cancel-requests/${r.id}/reject`, { note: v.reason }, { idempotencyKey: newKey() });
-          toast.success('تم رفض طلب الإلغاء، الفاتورة كما هي');
+          toast.success(isRefund ? 'تم رفض طلب الاسترداد، الفاتورة كما هي' : 'تم رفض طلب الإلغاء، الفاتورة كما هي');
           await onDone(r.invoiceId);
         });
         return (
           <div className="invoice-row cancel-row" key={r.id}>
             <div><div className="strong"><bdi>{r.invoiceNumber}</bdi> · {r.patientName || ''}</div>
-              <div className="muted">{`${money(r.total)} ج.م — السبب: ${r.reason}${r.requestedByName ? ` — طلبه ${r.requestedByName}` : ''}`}</div></div>
+              <div className="muted"><span>{isRefund ? `استرداد ${money(r.amount)} ج.م من ${money(r.paidAmount)} مدفوع` : `إلغاء · ${money(r.total)} ج.م`}</span>{` — السبب: ${r.reason}${r.requestedByName ? ` — طلبه ${r.requestedByName}` : ''}`}</div></div>
             <div className="actions">
               {paid && <>
                 <select aria-label="طريقة رد المبلغ" data-no-search value={f.method} onChange={(e) => setForm({ ...form, [r.id]: { ...f, method: e.target.value } })}><option value="cash">رد نقدي</option><option value="card">رد على البطاقة</option><option value="transfer">رد بتحويل</option></select>
-                <label className="check"><input type="checkbox" checked={f.returned} onChange={(e) => setForm({ ...form, [r.id]: { ...f, returned: e.target.checked } })} /> استلمت الإيصال الأصلي</label>
+                {!isRefund && <label className="check"><input type="checkbox" checked={f.returned} onChange={(e) => setForm({ ...form, [r.id]: { ...f, returned: e.target.checked } })} /> استلمت الإيصال الأصلي</label>}
               </>}
-              <button className="btn btn-primary" type="button" disabled={busy} onClick={approve}>{paid ? `تأكيد الإلغاء ورد ${money(r.paidAmount)}` : 'تأكيد الإلغاء'}</button>
+              <button className="btn btn-primary" type="button" disabled={busy} onClick={approve}>{isRefund ? `تأكيد رد ${money(r.amount)}` : paid ? `تأكيد الإلغاء ورد ${money(r.paidAmount)}` : 'تأكيد الإلغاء'}</button>
               <button className="btn" type="button" disabled={busy} onClick={reject}>رفض</button>
             </div>
           </div>
@@ -258,8 +263,6 @@ function Detail({ id, hasShift, onChanged, onClose }: { id: number; hasShift: bo
   // Contract or exemption covers everything: nothing to collect, so no amount or book receipt
   const nothingDue = !!d && (awaiting || collectable) && !(Math.round(remaining * 100) > 0);
   const lastPayment = d?.payments?.length ? d.payments[d.payments.length - 1] : null;
-  const canRefund = hasRole('super_admin', 'financial_director', 'cashier_supervisor');
-  const canVoid = canRefund;
   useEffect(() => { if ((awaiting || collectable) && !nothingDue) bookRef.current?.focus(); }, [awaiting, collectable, nothingDue]);
   const after = async () => { setAmount(null); setBook(''); setReceived(''); setAmount2(''); await Promise.all([inv.reload(), adv.reload(), onChanged()]); };
   const advBalance = Number(adv.data?.balance || 0);
@@ -348,15 +351,6 @@ function Detail({ id, hasShift, onChanged, onClose }: { id: number; hasShift: bo
     await api(`/invoices/${id}/${path}`, { reason: v.reason }, { idempotencyKey: newKey(), ifMatch: d!.version });
     toast.success(done); await after();
   });
-  const refund = () => void run(async () => {
-    const v = await ask({ title: 'استرداد مبلغ', saveLabel: 'تسجيل الاسترداد', fields: [
-      amountField('مبلغ الاسترداد (ج.م)', money(d!.paidAmount)),
-      { name: 'method', label: 'الرد إلى', type: 'select', value: 'cash', options: [...Object.entries(METHOD), ['deposit', 'رصيد الدفعات المقدمة للمريض']] },
-      reasonField('سبب الاسترداد')] });
-    if (!v) return;
-    await api(`/invoices/${id}/refund`, { amount: String(v.amount), method: v.method || 'cash', reason: v.reason }, { idempotencyKey: newKey(), ifMatch: d!.version });
-    toast.success('تم تسجيل الاسترداد'); await after();
-  });
   const quick = (q: string) => setAmount(money(q === 'full' ? remaining : q === 'half' ? remaining / 2 : Math.min(Number(q), remaining)));
   const diff = Math.round((Number(received) - Number(amt)) * 100) / 100;
 
@@ -428,8 +422,6 @@ function Detail({ id, hasShift, onChanged, onClose }: { id: number; hasShift: bo
         <button className="btn" type="button" onClick={() => print('printInvoice', d)}>طباعة الفاتورة</button>
         {lastPayment && <button className="btn" type="button" onClick={() => print('printPaymentReceipt', d, lastPayment)}>طباعة آخر إيصال</button>}
         {awaiting && <button className="btn" type="button" disabled={busy} onClick={() => withReason('إرجاع الفاتورة للاستقبال', 'سبب الإرجاع', 'return', 'تم إرجاع الفاتورة للاستقبال')}>إرجاع للاستقبال</button>}
-        {canRefund && Number(d.paidAmount) > 0 && <button className="btn" type="button" disabled={busy} onClick={refund}>استرداد</button>}
-        {canVoid && d.status === 'approved' && Number(d.paidAmount) === 0 && <button className="btn" type="button" disabled={busy} onClick={() => withReason('إلغاء الفاتورة', 'سبب إلغاء الفاتورة', 'void', 'تم إلغاء الفاتورة')}>إلغاء الفاتورة</button>}
       </div>
     </section>
   );

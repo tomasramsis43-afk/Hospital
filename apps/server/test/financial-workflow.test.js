@@ -197,12 +197,15 @@ test('a sent invoice is not in the books; treasury approval books a receivable, 
   assert.equal(b['4100'], -total);
   assert.equal(b['1100'], undefined, 'no cash before collection');
 
-  const v = await call(`/api/invoices/${inv.body.id}/void`, { body: { reason: 'اختبار عكس الاستحقاق' }, token: cTok, key: crypto.randomUUID() });
+  // Cancelled through reception's request, approved by the treasury (no direct void)
+  const req = await call(`/api/invoices/${inv.body.id}/cancel-request`, { body: { reason: 'اختبار عكس الاستحقاق' }, token: rTok, key: crypto.randomUUID() });
+  assert.equal(req.status, 201, JSON.stringify(req.body));
+  const v = await call(`/api/invoices/cancel-requests/${req.body.id}/approve`, { body: {}, token: cTok, key: crypto.randomUUID() });
   assert.ok([200, 201].includes(v.status), JSON.stringify(v.body));
   b = await net(['invoice_issue', 'invoice_void']);
   assert.equal(b['1300'], 0, 'receivable reversed');
   assert.equal(b['4100'], 0, 'revenue reversed');
-  const again = await call(`/api/invoices/${inv.body.id}/void`, { body: { reason: 'تكرار' }, token: cTok, key: crypto.randomUUID() });
+  const again = await call(`/api/invoices/${inv.body.id}/cancel-request`, { body: { reason: 'تكرار' }, token: rTok, key: crypto.randomUUID() });
   assert.equal(again.status, 409);
   const cnt = await pool.query(`SELECT COUNT(*)::int AS n FROM journal_entries WHERE reference_type = 'invoice_void' AND reference_id = $1::text`, [inv.body.id]);
   assert.equal(cnt.rows[0].n, 1, 'reversal posted once');

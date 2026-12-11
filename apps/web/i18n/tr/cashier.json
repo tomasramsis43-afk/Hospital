@@ -292,5 +292,22 @@
   "لا يوجد مبلغ على المريض (تعاقد أو إعفاء)، تُعتمد الفاتورة بدون تحصيل ولا سند قبض.": "The patient owes nothing (contract or exemption): the invoice is approved with no collection and no receipt book number.",
   "اعتماد بدون تحصيل": "Approve without collection",
   "تم اعتماد الفاتورة بدون تحصيل{0}": "Invoice approved without collection{0}",
-  "الطبيب": "Doctor"
+  "الطبيب": "Doctor",
+  "طلبات إلغاء واسترداد من الاستقبال": "Cancellation and refund requests from reception",
+  "لا إلغاء ولا استرداد إلا بطلب من الاستقبال واعتمادك. لو لم تعتمد أو رفضت، تبقى الفاتورة كما هي.": "No cancellation or refund without a request from reception and your approval. If you do not approve, or you reject it, the invoice stays as it is.",
+  "الطلب": "Request",
+  "مبلغ الاسترداد": "Refund amount",
+  "إلغاء · {0} ج.م": "Cancellation · EGP {0}",
+  "استرداد {0} ج.م من {1} مدفوع": "Refund EGP {0} of {1} paid",
+  "اعتماد الاسترداد": "Approve refund",
+  "اعتماد وإلغاء الفاتورة": "Approve and cancel invoice",
+  "رفض طلب الاسترداد": "Reject refund request",
+  "تأكيد الاسترداد": "Confirm refund",
+  "تأكيد رد {0} من الفاتورة {1}؟": "Refund {0} from invoice {1}?",
+  "تأكيد رد {0}": "Confirm refund of {0}",
+  "تم رد {0} من {1} — إيصال رد {2}": "{0} refunded from {1} — refund receipt {2}",
+  "تم رفض طلب الاسترداد، الفاتورة كما هي": "Refund request rejected; the invoice is unchanged",
+  "موافقة مشرف على رد المبلغ": "Supervisor approval for the refund",
+  "رفض": "Reject",
+  " — طلبه {0}": " — requested by {0}"
 }

@@ -356,5 +356,15 @@
   "مثل: زوج، ابن": "e.g. husband, son",
   "اكتب اسم الخدمة أو التخصص…": "Type a service or specialty…",
   "لا توجد خدمات. ادخل كمدير وافتح «الإعدادات» ثم «استيراد البيانات من Excel» أو «إدارة الخدمات والأسعار».": "No services yet. Sign in as a manager and open Settings, then \"Import data from Excel\" or \"Services & pricing\".",
-  "و{0} خدمة أخرى — اكتب أكثر لتضييق البحث": "and {0} more services — type more to narrow the search"
+  "و{0} خدمة أخرى — اكتب أكثر لتضييق البحث": "and {0} more services — type more to narrow the search",
+  "طلب إلغاء الفاتورة": "Request invoice cancellation",
+  "طلب استرداد مبلغ": "Request a refund",
+  "طلب استرداد بانتظار الخزنة": "Refund request awaiting the cashier",
+  "المبلغ المطلوب رده (ج.م)": "Amount to refund (EGP)",
+  "سبب الاسترداد": "Reason for refund",
+  "إرسال الطلب": "Send request",
+  "تم إرسال طلب الاسترداد للخزنة": "Refund request sent to the cashier",
+  "الفاتورة مدفوعة: يرسل طلب للخزنة لرد كل المدفوع وإلغاء الفاتورة": "The invoice is paid: a request goes to the cashier to refund everything paid and cancel the invoice",
+  "المدفوع {0} ج.م. الخزنة ترد المبلغ بعد موافقتها.": "Paid EGP {0}. The cashier refunds the amount after approving.",
+  "رد جزء من المدفوع مع بقاء الفاتورة (مثل خدمة لم تُقدم). يرسل للخزنة للموافقة": "Refund part of what was paid and keep the invoice (for example, a service not given). Sent to the cashier for approval"
 }

@@ -678,23 +678,32 @@ test('invoice, payment, refund and shift close: money rules hold end to end', as
   assert.strictEqual(fix.body.invoice.status, 'paid');
   assert.strictEqual((await callMoney(`/api/invoices/${id}/pay`, { amount: '1', method: 'cash', bookReceiptNumber: bk() }, cash, newKey())).status, 409);
 
-  // refunds: only finance, never above what was paid, new rows with a reason
-  const refundBody = { amount: '20', method: 'cash', reason: 'خدمة لم تُقدم' };
-  assert.strictEqual((await callMoney(`/api/invoices/${id}/refund`, refundBody, cash, newKey())).status, 403);
-  assert.strictEqual((await callMoney(`/api/invoices/${id}/refund`, { ...refundBody, amount: '999' }, fin, newKey())).status, 409);
-  assert.strictEqual((await callMoney(`/api/invoices/${id}/refund`, refundBody, fin, newKey(), { 'If-Match': '1' })).status, 412);
-  // Cash comes out of a drawer: without an open shift finance cannot pay it out; a card refund needs no drawer.
-  const noDrawer = await callMoney(`/api/invoices/${id}/refund`, refundBody, fin, newKey());
+  // refunds: no one refunds alone. Reception asks with an amount, the treasury approves; the direct route is closed.
+  assert.strictEqual((await callMoney(`/api/invoices/${id}/refund`, { amount: '20', method: 'card', reason: 'x' }, fin, newKey())).status, 403);
+  assert.strictEqual((await callMoney(`/api/invoices/${id}/cancel-request`, { reason: 'خدمة لم تُقدم', amount: '999' }, rec, newKey())).status, 400, 'never above what was paid');
+  assert.strictEqual((await callMoney(`/api/invoices/${id}/cancel-request`, { reason: 'خدمة لم تُقدم', amount: '20' }, cash, newKey())).status, 403, 'the treasury does not ask itself');
+  const asked = await callMoney(`/api/invoices/${id}/cancel-request`, { reason: 'خدمة لم تُقدم', amount: '20' }, rec, newKey());
+  assert.strictEqual(asked.status, 201, JSON.stringify(asked.body));
+  assert.strictEqual(asked.body.kind, 'refund');
+  assert.strictEqual((await callMoney(`/api/invoices/${id}/cancel-request`, { reason: 'تكرار', amount: '5' }, rec, newKey())).status, 409, 'one open request at a time');
+  const decide = (token, body) => callMoney(`/api/invoices/cancel-requests/${asked.body.id}/approve`, body, token, newKey());
+  // A cashier without refund rights needs a supervisor; cash comes out of a drawer, so finance needs an open shift.
+  const noSup = await decide(cash, { refundMethod: 'cash' });
+  assert.strictEqual(noSup.status, 403);
+  assert.strictEqual(noSup.body.error.details.requiresApproval, true);
+  const noDrawer = await decide(fin, { refundMethod: 'cash' });
   assert.strictEqual(noDrawer.status, 409);
   assert.strictEqual(noDrawer.body.error.code, 'FINANCIAL_LOCK');
-  const refund = await callMoney(`/api/invoices/${id}/refund`, { ...refundBody, method: 'card' }, fin, newKey());
-  assert.strictEqual(refund.status, 200);
+  const refund = await decide(fin, { refundMethod: 'card' });
+  assert.strictEqual(refund.status, 200, JSON.stringify(refund.body));
+  assert.strictEqual(refund.body.refund.amount, '20.00');
   assert.strictEqual(refund.body.invoice.paidAmount, '130.80');
   // The refund is a credit note (F-REV-01): the 20 is not owed again, so the invoice stays settled.
   assert.strictEqual(refund.body.invoice.creditedAmount, '20.00');
   assert.strictEqual(Number(refund.body.invoice.remaining), 0);
   assert.strictEqual(refund.body.invoice.status, 'paid');
-  assert.strictEqual((await callMoney(`/api/invoices/${id}/void`, { reason: 'x' }, sup, newKey())).status, 409, 'paid invoice cannot be voided');
+  assert.strictEqual(refund.body.request.status, 'approved');
+  assert.strictEqual((await callMoney(`/api/invoices/${id}/void`, { reason: 'x' }, sup, newKey())).status, 403, 'no direct cancellation');
 
   // the books balance: ledger matches the payment rows, entry by entry
   const detail = await call(`/api/invoices/${id}`, null, cash);
@@ -732,12 +741,13 @@ test('cancelling: reception asks, the treasury decides, no approval means no can
   const shift = await callMoney('/api/shifts/open', { openingBalance: '0', varianceReason: 'فرق اختبار' }, cash, newKey());
   assert.strictEqual(shift.status, 201);
 
-  // a supervisor of the treasury can still void directly; the treasury desk and reception cannot
+  // nobody voids directly, a treasury supervisor included: only reception's request approved by the treasury
   const a = await send();
-  assert.strictEqual((await callMoney(`/api/invoices/${a.body.id}/void`, { reason: 'خطأ إدخال' }, cash, newKey())).status, 403);
-  assert.strictEqual((await callMoney(`/api/invoices/${a.body.id}/void`, { reason: 'خطأ إدخال' }, rec, newKey())).status, 403);
-  assert.strictEqual((await callMoney(`/api/invoices/${a.body.id}/void`, { reason: 'خطأ إدخال' }, sup, newKey(), { 'If-Match': '7' })).status, 412);
-  assert.strictEqual((await callMoney(`/api/invoices/${a.body.id}/void`, { reason: 'خطأ إدخال' }, sup, newKey(), { 'If-Match': '1' })).body.status, 'voided');
+  for (const who of [cash, rec, sup, fin]) {
+    assert.strictEqual((await callMoney(`/api/invoices/${a.body.id}/void`, { reason: 'خطأ إدخال' }, who, newKey())).status, 403);
+  }
+  const askA = await ask(a, 'خطأ إدخال');
+  assert.strictEqual((await decide(askA, 'approve', {})).body.invoice.status, 'voided');
   assert.strictEqual((await callMoney(`/api/invoices/${a.body.id}/pay`, { amount: '10', method: 'cash', bookReceiptNumber: bk() }, cash, newKey())).status, 409);
 
   // treasury returns an invoice with a reason; it cannot be approved or paid
@@ -793,11 +803,11 @@ test('cancelling: reception asks, the treasury decides, no approval means no can
   // approval is blocked while money is still on the invoice (treasury must refund first)
   assert.strictEqual((await decide(askE, 'approve', {})).status, 409, 'refund required before approval');
   assert.strictEqual((await decide(askE, 'approve', { refundMethod: 'cash' })).status, 400, 'original receipt must be back');
-  const refund = await callMoney(`/api/invoices/${e.body.id}/refund`, { amount: '10', method: 'card', reason: 'إلغاء بعد الدفع' }, fin, newKey()); // finance has no drawer: card
-  assert.strictEqual(refund.status, 200);
-  const approvedAfterRefund = await decide(askE, 'approve', { note: 'تم الاسترداد ثم الإلغاء' });
-  assert.strictEqual(approvedAfterRefund.status, 200);
-  assert.strictEqual(approvedAfterRefund.body.invoice.status, 'voided');
+  // the cashier with the open drawer gives the money back on the card, a supervisor approving, original receipt in hand
+  const approvedWithRefund = await decide(askE, 'approve', { refundMethod: 'card', originalReceiptReturned: true, note: 'رد ثم إلغاء', approvalUsername: 'sup1', approvalPassword: password });
+  assert.strictEqual(approvedWithRefund.status, 200, JSON.stringify(approvedWithRefund.body));
+  assert.strictEqual(approvedWithRefund.body.invoice.status, 'voided');
+  assert.strictEqual(Number(approvedWithRefund.body.refund.amount), 10);
 
   // the treasury confirms the cancellation, returns the money and takes the original receipt in one step
   const f = await send('60');
