@@ -54,7 +54,7 @@ export const clock = (iso: string) => new Date(iso).toLocaleTimeString(locale(),
 export const stamp = (iso: string) => new Date(iso).toLocaleString(locale());
 
 export const APPT_STATUS: Record<string, string> = { booked: 'محجوز', checked_in: 'حضر', cancelled: 'ملغي', no_show: 'لم يحضر' };
-export const INV_STATUS: Record<string, string> = { sent: 'مرسلة للخزنة', approved: 'معتمدة', partial: 'جزئي', paid: 'مسددة', returned: 'مرتجعة', voided: 'ملغاة' };
+export const INV_STATUS: Record<string, string> = { draft: 'في المعمل/الأشعة', sent: 'مرسلة للخزنة', approved: 'معتمدة', partial: 'جزئي', paid: 'مسددة', returned: 'مرتجعة', voided: 'ملغاة' };
 export const ER_STATUS: Record<string, string> = { waiting: 'ينتظر', triaged: 'تم الفرز', in_treatment: 'قيد العلاج', admitted: 'دخول', discharged: 'خروج', left: 'انصراف' };
 export const UNPAID = ['sent', 'approved', 'partial', 'returned'];
 /** Procedure lines are grouped by their service's specialty; one doctor performs each group. */

@@ -61,10 +61,11 @@ async function createReport(data, user) {
       throw new AppError(ErrorCodes.VALIDATION_ERROR, 'هذا الطلب ليس طلب أشعة', 400);
     }
     if (!['paid', 'in_progress'].includes(order.status)) {
-      throw new AppError(ErrorCodes.CONFLICT, 'لا يمكن كتابة تقرير قبل سداد الطلب', 409, {
+      throw new AppError(ErrorCodes.CONFLICT, 'الطلب غير جاهز لكتابة التقرير', 409, {
         orderStatus: order.status
       });
     }
+    let sent = null;
     const status = finalize ? 'final' : 'draft';
     const { rows } = await client.query(
       `INSERT INTO radiology_reports (order_id, patient_id, visit_id, modality, body_part,
@@ -74,6 +75,8 @@ async function createReport(data, user) {
         recommendation, status, userId(user), order.branch_id]);
     if (finalize) {
       await client.query("UPDATE clinical_orders SET status = 'completed' WHERE id = $1", [order.id]);
+      // A request sent before payment: the service is done, so its invoice goes to the treasury now
+      sent = await require('../billing/billing.service').releaseAfterService(client, order.id, user);
       await outbox.enqueue(client, DomainEvents.RADIOLOGY_REPORT_READY, {
         reportId: rows[0].id, orderId, patientId: order.patient_id, visitId: order.visit_id, modality
       });
@@ -82,7 +85,7 @@ async function createReport(data, user) {
       user, action: 'radiology.report.create', entity: 'radiology_report', entityId: rows[0].id,
       after: { orderId, modality, status }
     });
-    return rowToReport({ ...rows[0], reported_by_name: user?.fullName || user?.username });
+    return { ...rowToReport({ ...rows[0], reported_by_name: user?.fullName || user?.username }), sentToCashier: sent?.invoiceNumber || null };
   }, user);
   if (finalize) outbox.notify();
   logger.info('Radiology report created', { reportId: report.id, modality, orderId });

@@ -411,7 +411,8 @@ async function queueName(client, items, specialty, branchId) {
 
 async function createInvoice({ visitId = null, patientId = null, specialty = null, doctorId = null, doctorEmployeeId = null, items,
   contractId = undefined, discountPercent = 0, discountReason = null,
-  approvalUsername = null, approvalPassword = null, priceApprovalUsername = null, priceApprovalPassword = null }, user) {
+  approvalUsername = null, approvalPassword = null, priceApprovalUsername = null, priceApprovalPassword = null,
+  serviceFirst = false }, user) {
   requireDb();
   if (doctorId && doctorEmployeeId) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'اختر طبيبًا واحدًا فقط', 400);
   const discount = await resolveDiscount(user, discountPercent, discountReason, approvalUsername, approvalPassword);
@@ -472,6 +473,15 @@ async function createInvoice({ visitId = null, patientId = null, specialty = nul
     const inv = await writeItemsAndTotals(client, {
       invoiceId, branchId: visit.branch_id, items, discountPercent: discount.percent, contract,
       priceApproval: { username: priceApprovalUsername, password: priceApprovalPassword } }, user);
+    // An outpatient lab or radiology request goes to the department first; the invoice waits (draft)
+    // and reaches the treasury when the department finishes the service (releaseAfterService).
+    if (serviceFirst && await departmentOnly(client, invoiceId)) {
+      await client.query("UPDATE invoices SET status = 'draft', sent_at = NULL WHERE id = $1", [invoiceId]);
+      const opened = await openDepartmentOrders(client, { invoiceId, visitId: visit.id, patientId: visit.patient_id, branchId: visit.branch_id, user });
+      await audit.record(client, { user, action: 'invoice.hold_for_service', entity: 'invoice', entityId: invoiceId,
+        after: { invoiceNumber: inv.invoice_number, total: inv.total, orders: opened.map((o) => o.orderId) } });
+      return { ...rowToInvoice({ ...inv, status: 'draft', sent_at: null }), heldForService: true, orders: opened };
+    }
     // No journal yet: the invoice becomes owed when the treasury approves it (F-REV-02).
     await audit.record(client, { user, action: 'invoice.send', entity: 'invoice', entityId: invoiceId,
       after: { invoiceNumber: inv.invoice_number, subtotal: inv.subtotal,
@@ -765,8 +775,55 @@ async function routeAfterPayment(client, { invoiceId, visitId, patientId, branch
     summary.clinicQueued = true;
   }
 
-  for (const orderType of ['lab', 'radiology', 'procedure']) {
-    const group = byType[orderType];
+  summary.orders.push(...await openOrderGroups(client, { invoiceId, visitId, patientId, branchId, user }, byType, ['lab', 'radiology', 'procedure']));
+  return summary;
+}
+
+/** Every line of the invoice is a lab test or an X-ray: the request can go to the department before payment. */
+async function departmentOnly(client, invoiceId) {
+  const { rows } = await client.query(
+    `SELECT DISTINCT COALESCE(s.category, 'clinic') AS category
+       FROM invoice_items ii LEFT JOIN services s ON s.id = ii.service_id WHERE ii.invoice_id = $1`, [invoiceId]);
+  return rows.length > 0 && rows.every((r) => r.category === 'lab' || r.category === 'radiology');
+}
+
+async function openDepartmentOrders(client, ctx) {
+  const { rows } = await client.query(
+    `SELECT ii.description, ii.quantity, ii.service_id, s.category, s.code, s.name_ar
+       FROM invoice_items ii JOIN services s ON s.id = ii.service_id
+      WHERE ii.invoice_id = $1 AND s.category IN ('lab', 'radiology')`, [ctx.invoiceId]);
+  const byType = { lab: rows.filter((r) => r.category === 'lab'), radiology: rows.filter((r) => r.category === 'radiology') };
+  return openOrderGroups(client, ctx, byType, ['lab', 'radiology']);
+}
+
+/**
+ * The department finished an order (lab result entered, radiology report final). When it was the last
+ * open order of an invoice held for the service, the invoice goes to the treasury now.
+ */
+async function releaseAfterService(client, orderId, user) {
+  const { rows: [order] } = await client.query('SELECT notes, visit_id FROM clinical_orders WHERE id = $1', [orderId]);
+  const invoiceId = Number(/^auto from invoice:(\d+)$/.exec(order?.notes || '')?.[1]);
+  if (!invoiceId) return null;
+  const { rows: [inv] } = await client.query(
+    'SELECT id, invoice_number, total, patient_id, visit_id, branch_id, status FROM invoices WHERE id = $1 FOR UPDATE', [invoiceId]);
+  if (!inv || inv.status !== 'draft') return null;
+  const { rows: [left] } = await client.query(
+    `SELECT COUNT(*)::int AS n FROM clinical_orders
+      WHERE visit_id = $1 AND notes = $2 AND status NOT IN ('completed', 'cancelled')`, [inv.visit_id, order.notes]);
+  if (left.n > 0) return null;
+  await client.query("UPDATE invoices SET status = 'sent', sent_at = NOW() WHERE id = $1", [invoiceId]);
+  await audit.record(client, { user, action: 'invoice.send', entity: 'invoice', entityId: invoiceId,
+    before: { status: 'draft' }, after: { status: 'sent', reason: 'service_done', orderId } });
+  await outbox.enqueue(client, DomainEvents.INVOICE_SENT, {
+    invoiceId, invoiceNumber: inv.invoice_number, total: inv.total,
+    patientId: inv.patient_id, visitId: inv.visit_id, branchId: inv.branch_id });
+  return { invoiceId, invoiceNumber: inv.invoice_number };
+}
+
+async function openOrderGroups(client, { invoiceId, visitId, patientId, branchId, user }, byType, types) {
+  const opened = [];
+  for (const orderType of types) {
+    const group = byType[orderType] || [];
     if (!group.length) continue;
     const payload = group.map((r) => ({
       code: r.code || null,
@@ -776,13 +833,13 @@ async function routeAfterPayment(client, { invoiceId, visitId, patientId, branch
     }));
     const exists = await client.query(
       `SELECT id FROM clinical_orders
-       WHERE visit_id = $1 AND order_type = $2 AND notes LIKE $3
-       LIMIT 1`, [visitId, orderType, `%invoice:${invoiceId}%`]);
+       WHERE visit_id = $1 AND order_type = $2 AND notes ~ ('invoice:' || $3 || '(\\D|$)')
+       LIMIT 1`, [visitId, orderType, String(invoiceId)]);
     if (exists.rows[0]) {
       await client.query(
         `UPDATE clinical_orders SET status = 'paid' WHERE id = $1 AND status IN ('pending','paid')`,
         [exists.rows[0].id]);
-      summary.orders.push({ orderType, orderId: exists.rows[0].id, reused: true });
+      opened.push({ orderType, orderId: exists.rows[0].id, reused: true });
       continue;
     }
     const { rows } = await client.query(
@@ -793,9 +850,9 @@ async function routeAfterPayment(client, { invoiceId, visitId, patientId, branch
     await outbox.enqueue(client, DomainEvents.ORDER_CREATED, {
       orderId: rows[0].id, visitId, patientId, orderType, status: 'paid', invoiceId
     });
-    summary.orders.push({ orderType, orderId: rows[0].id, reused: false });
+    opened.push({ orderType, orderId: rows[0].id, reused: false });
   }
-  return summary;
+  return opened;
 }
 
 /**
@@ -1260,4 +1317,4 @@ async function todaySummary(user) {
 }
 
 module.exports = { todaySummary, resolveDiscount, createInvoice, getInvoice, listInvoices, approve, returnInvoice, editReturned, resendReturned, pay, settleNothingDue, listCollections,
-  requestCancellation, listCancelRequests, decideCancellation };
+  requestCancellation, listCancelRequests, decideCancellation, releaseAfterService };

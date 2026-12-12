@@ -166,7 +166,8 @@ function Entry({ active, sample, catalog, panels, canWork, onSaved, onReload }: 
       message = 'تم حفظ نسخة معدّلة، وهي بانتظار الاعتماد';
     } else {
       if (!sample) throw new Error('استلم العينة أولاً');
-      const saved = await api<{ consumableShortages?: Array<{ name: string }> }>('/lab/results', { orderId: order.id, tests });
+      const saved = await api<{ consumableShortages?: Array<{ name: string }>; sentToCashier?: string | null }>('/lab/results', { orderId: order.id, tests });
+      if (saved.sentToCashier) message += ` — انتهت الخدمة وأُرسلت الفاتورة ${saved.sentToCashier} للخزنة`;
       const short = (saved.consumableShortages || []).map((s) => s.name).join('، ');
       if (short) message += ` — رصيد غير كافٍ: ${short}`;
     }

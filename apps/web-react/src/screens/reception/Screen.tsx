@@ -219,7 +219,8 @@ export function Screen() {
     setDraft([]);
     setBill(EMPTY_BILL);
     const who = [...new Set(draft.filter((d) => d.doctor).map((d) => doctorName(book, d.doctor)))].filter(Boolean);
-    toast.success(`تم إرسال ${inv.invoiceNumber} للخزنة · ${money(inv.total)}${who.length ? ` · ${who.join('، ')}` : ''}`);
+    if ((inv as Invoice & { heldForService?: boolean }).heldForService) toast.success(`أُرسل الطلب ${inv.invoiceNumber} للمعمل/الأشعة، وتذهب الفاتورة للخزنة بعد إنهاء الخدمة`);
+    else toast.success(`تم إرسال ${inv.invoiceNumber} للخزنة · ${money(inv.total)}${who.length ? ` · ${who.join('، ')}` : ''}`);
     await Promise.all([invoices.reload(), loadHistory(p)]);
   }
 

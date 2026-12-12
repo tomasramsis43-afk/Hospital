@@ -42,7 +42,7 @@ test.before(async () => {
   pool = getPool();
   await pool.query(`INSERT INTO services (code, name_ar, category, price, branch_id, is_active, vat_rate) VALUES
     ('VAT-T', 'سلعة خاضعة للضريبة', 'other', 200, 1, true, 14),
-    ('VAT-E', 'خدمة طبية معفاة', 'lab', 100, 1, true, 0)
+    ('VAT-E', 'خدمة طبية معفاة', 'clinic', 100, 1, true, 0)
     ON CONFLICT DO NOTHING`);
   taxable = (await pool.query("SELECT id FROM services WHERE code = 'VAT-T'")).rows[0].id;
   exempt = (await pool.query("SELECT id FROM services WHERE code = 'VAT-E'")).rows[0].id;

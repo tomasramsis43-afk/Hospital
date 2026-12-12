@@ -47,7 +47,7 @@ test.before(async () => {
   pool = getPool();
   server = createApp().listen(0);
   base = `http://127.0.0.1:${server.address().port}`;
-  for (const [key, role] of [['rec', 'reception'], ['nurse', 'nurse'], ['lab', 'lab_tech'], ['cash', 'cashier'], ['admin', 'super_admin']]) {
+  for (const [key, role] of [['rec', 'reception'], ['nurse', 'nurse'], ['lab', 'lab_tech'], ['rad', 'radiology_tech'], ['cash', 'cashier'], ['admin', 'super_admin']]) {
     await auth.createUser({ username: `er_${key}_${sfx}`, password, fullName: key, roles: [role] });
     const res = await fetch(`${base}/api/auth/login`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -175,4 +175,31 @@ test("the patient file shows a nurse no invoices, amounts or debt; reception sti
   assert.strictEqual(rec.financial, true);
   assert.ok(rec.summary.invoices > 0, 'reception sees the invoices');
   assert.strictEqual(typeof rec.header.outstanding, 'number');
+});
+
+test('outpatient lab and X-ray: the departments first, the treasury once both are finished', async () => {
+  const xray = (await ok('/api/services', 'admin', { code: `XR-${sfx}`, nameAr: `أشعة صدر ${sfx}`, category: 'radiology', price: '200' })).id;
+  const p = await ok('/api/patients', 'rec', { fullName: `مريض معمل وأشعة ${sfx}`, phone: `012${sfx}3`, confirmNotDuplicate: true });
+  const inv = await ok('/api/invoices', 'rec', { patientId: p.id, items: [{ serviceId: ids.labSvc, quantity: 1 }, { serviceId: xray, quantity: 1 }] });
+  assert.strictEqual(inv.status, 'draft');
+  assert.strictEqual(inv.heldForService, true);
+  const sent = async () => (await ok('/api/invoices?status=sent&limit=200', 'cash')).map((i) => i.id);
+  assert.ok(!(await sent()).includes(inv.id));
+
+  const radOrder = (await ok('/api/orders/worklist/radiology?status=paid', 'rad')).find((o) => o.patientId === p.id);
+  const labOrder = (await ok('/api/orders/worklist/lab?status=paid', 'lab')).find((o) => o.patientId === p.id);
+  assert.ok(radOrder && labOrder, 'both departments see the request before payment');
+
+  const report = await ok('/api/radiology/reports', 'rad', { orderId: radOrder.id, modality: 'XRAY', bodyPart: 'صدر', findings: 'سليم', impression: 'سليم', finalize: true });
+  assert.strictEqual(report.sentToCashier, null, 'the lab test is still open');
+  assert.ok(!(await sent()).includes(inv.id));
+
+  await ok('/api/lab/samples', 'lab', { orderId: labOrder.id, sampleType: 'blood' });
+  const result = await ok('/api/lab/results', 'lab', { orderId: labOrder.id, tests: [{ name: 'CBC', value: '1' }] });
+  assert.strictEqual(result.sentToCashier, inv.invoiceNumber);
+  assert.ok((await sent()).includes(inv.id), 'at the treasury once both are finished');
+
+  // A clinic visit is not held: it still goes straight to the treasury
+  const clinic = await ok('/api/invoices', 'rec', { patientId: p.id, items: [{ serviceId: ids.erSvc, quantity: 1 }] });
+  assert.strictEqual(clinic.status, 'sent');
 });
