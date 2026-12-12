@@ -20,6 +20,15 @@ function registerClinicalRoutes(r) {
   r.post('/beds/:id/status', authenticate, requirePermission('bed:manage'), intParam, validate('bedStatus'), wrap(async (req, res) => {
     res.json(await inpatient.setBedStatus(req.params.id, req.body.status, req.user));
   }));
+  r.post('/beds', authenticate, requirePermission('bed:configure'), validate('bedCreate'), wrap(async (req, res) => {
+    res.status(201).json(await inpatient.createBed(req.body, req.user));
+  }));
+  r.patch('/beds/:id', authenticate, requirePermission('bed:configure'), intParam, validate('bedUpdate'), wrap(async (req, res) => {
+    res.json(await inpatient.updateBed(req.params.id, req.body, req.user));
+  }));
+  r.delete('/beds/:id', authenticate, requirePermission('bed:configure'), intParam, wrap(async (req, res) => {
+    res.json(await inpatient.deleteBed(req.params.id, req.user));
+  }));
   r.get('/admissions', authenticate, requirePermission('admission:read'), wrap(async (req, res) => {
     res.json(await inpatient.listAdmissions(req.user, req.query.status || 'active'));
   }));

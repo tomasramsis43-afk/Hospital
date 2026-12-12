@@ -114,3 +114,12 @@
 .settings .dsh-range .field { margin: 0; min-inline-size: 160px; }
 .settings .dsh-recalc .num { font-variant-numeric: tabular-nums; text-align: end; }
 .settings .dsh-recalc .neg { color: var(--color-danger); }
+
+/* Beds: add/edit form above the bed list */
+.settings .beds-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; align-items: end; margin-block: var(--space-3); }
+.settings .beds-form .field { margin: 0; }
+.settings .beds-form-actions { display: flex; gap: 8px; }
+.settings .beds-count { margin-block: var(--space-3) 0; }
+.settings .beds-scroll { overflow: auto; max-block-size: 480px; }
+.settings .beds-scroll tr.is-editing td { background: var(--color-accent-soft); }
+.settings .num { font-variant-numeric: tabular-nums; }

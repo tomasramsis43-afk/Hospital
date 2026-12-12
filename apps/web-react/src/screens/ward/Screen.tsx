@@ -424,7 +424,8 @@ export function Screen() {
                 { label: 'السرير', value: (b) => b.code }, { label: 'المبنى', value: (b) => b.building }, { label: 'الدور', value: (b) => b.floor },
                 { label: 'الغرفة', value: (b) => b.room }, { label: 'القسم', value: (b) => b.ward }, { label: 'الحالة', tr: true, value: (b) => STATUS[b.status] || b.status },
                 { label: 'المريض', value: (b) => b.patientName }
-              ]} /><button className="btn btn-sm" type="button" disabled={busy} onClick={() => void data.reload()}>تحديث</button></div>
+              ]} /><button className="btn btn-sm" type="button" disabled={busy} onClick={() => void data.reload()}>تحديث</button>
+              {hasRole('general_manager') && <a className="btn btn-sm" href="../settings/#beds">إضافة وتعديل الأسرّة</a>}</div>
             {!data.data ? <div className="muted">جارٍ التحميل…</div> : <BedBoard beds={beds} onBed={bedAction} />}
           </section>
           <section className="panel">

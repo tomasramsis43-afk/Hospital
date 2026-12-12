@@ -6,6 +6,7 @@ import { DataImport } from './DataImport';
 import { SpecialtyServices } from './SpecialtyServices';
 import { DoctorShare } from './DoctorShare';
 import { ConsentSettings } from './ConsentSettings';
+import { BedsAdmin } from './BedsAdmin';
 import { MessagesAdmin } from '../../components/PatientMessages';
 import { SessionsAdmin } from './SessionsAdmin';
 
@@ -198,6 +199,7 @@ export function Screen() {
       <SpecialtyServices key={imported} specs={specs.data || []} />
       <DoctorShare />
       <ConsentSettings />
+      <BedsAdmin />
       <section className="panel">
         <div className="panel-title"><span>العيادات والأسعار</span><a className="btn btn-primary" href="../services/">إدارة الخدمات والأسعار</a></div>
         <p className="list-meta">العيادات المعرفة في النظام (قوالب الكشف). الأسعار تُدار من صفحة الخدمات.</p>
