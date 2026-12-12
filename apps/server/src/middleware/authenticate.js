@@ -44,9 +44,11 @@ async function authenticate(req, res, next) {
     if (row.must_change_password && !String(req.originalUrl).startsWith('/api/auth/')) {
       return next(new AppError(ErrorCodes.PASSWORD_CHANGE_REQUIRED, 'غيّر كلمة المرور المؤقتة أولاً', 403));
     }
-    if (config.security.require2fa && !row.totp_enabled
-      && (row.mfa_required || requiresMfa(row.roles))
-      && !String(req.originalUrl).startsWith('/api/auth/')) {
+    // Two-factor is mandatory for this account and not set up yet: /auth/me reports it, so the
+    // account screen can ask for 2FA instead of leaving the user on the password form.
+    req.user.mfaPending = Boolean(config.security.require2fa && !row.totp_enabled
+      && (row.mfa_required || requiresMfa(row.roles)));
+    if (req.user.mfaPending && !String(req.originalUrl).startsWith('/api/auth/')) {
       return next(new AppError(ErrorCodes.MFA_REQUIRED,
         'يجب تفعيل التحقق بخطوتين لهذا الحساب قبل استخدام النظام', 403));
     }

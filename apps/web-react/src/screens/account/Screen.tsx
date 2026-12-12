@@ -6,7 +6,7 @@ import { dateTime } from '../../lib/format';
 import { deviceName, type SessionRow } from '../../lib/device';
 import { NewPasswordFields, readNewPassword } from '../../components/PasswordFields';
 
-type Me = { id: number; username: string; fullName: string; roles: string[]; twoFactorEnabled?: boolean; mustChangePassword?: boolean };
+type Me = { id: number; username: string; fullName: string; roles: string[]; twoFactorEnabled?: boolean; mustChangePassword?: boolean; mfaPending?: boolean };
 
 type Setup = { secret: string; otpauthUrl: string };
 
@@ -86,6 +86,9 @@ export function Screen() {
   const [error, setError] = useState('');
   const [formKey, setFormKey] = useState(0);
   const forced = !!me.data?.mustChangePassword;
+  // The server requires two-factor for this account and it is not on yet: every other screen
+  // sends the user here, so say so and put the 2FA panel first. A new password does not lift it.
+  const needs2fa = !!me.data?.mfaPending;
 
   async function change(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -99,7 +102,7 @@ export function Screen() {
       session().save({ token: result.token, user: { ...session().user, ...result.user } });
       toast.success('تم تغيير كلمة المرور، وخرجت أجهزتك الأخرى من النظام');
       setFormKey((k) => k + 1);
-      if (forced) { location.href = '../home/'; return; }
+      if (forced && !needs2fa) { location.href = '../home/'; return; }
       await Promise.all([me.reload(), sessions.reload()]);
     } catch (err) {
       setError((err as ApiError).message);
@@ -120,6 +123,9 @@ export function Screen() {
   }
 
   const others = (sessions.data || []).filter((s) => !s.current).length;
+  // Once 2FA was what held the user here, saving the backup codes takes them into the system.
+  const twoFactor = <TwoFactorPanel enabled={!!me.data?.twoFactorEnabled}
+    onDone={() => { if (needs2fa && !forced) location.href = '../home/'; else void me.reload(); }} />;
 
   return (
     <div className="account">
@@ -132,7 +138,10 @@ export function Screen() {
 
       {forced && <p className="account-forced" role="alert">كلمة المرور الحالية مؤقتة من مدير النظام. اختر كلمة مرور جديدة لتتمكن من استخدام باقي الشاشات.</p>}
 
+      {needs2fa && <p className="account-forced" role="alert">حسابك يحتاج تفعيل التحقق بخطوتين قبل استخدام النظام. فعّله من الخانة التالية بتطبيق مصادقة على تليفونك، وبعدها تدخل على باقي الشاشات مباشرة. تغيير كلمة المرور لا يغني عن هذه الخطوة.</p>}
+
       <div className="account-grid">
+        {needs2fa && twoFactor}
         <section className="panel">
           <div className="panel-title"><span>تغيير كلمة المرور</span></div>
           <p className="list-meta">بعد التغيير تخرج من كل الأجهزة الأخرى، ويبقى هذا الجهاز متصلاً.</p>
@@ -146,7 +155,7 @@ export function Screen() {
           </form>
         </section>
 
-        <TwoFactorPanel enabled={!!me.data?.twoFactorEnabled} onDone={() => void me.reload()} />
+        {!needs2fa && twoFactor}
 
         {!forced && (
           <section className="panel">
