@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
+import QRCode from 'qrcode';
 import { api, confirmDialog, session, toast, type ApiError } from '../../lib/legacy';
 import { useLoad } from '../../lib/hooks';
 import { dateTime } from '../../lib/format';
@@ -6,6 +7,77 @@ import { deviceName, type SessionRow } from '../../lib/device';
 import { NewPasswordFields, readNewPassword } from '../../components/PasswordFields';
 
 type Me = { id: number; username: string; fullName: string; roles: string[]; twoFactorEnabled?: boolean; mustChangePassword?: boolean };
+
+type Setup = { secret: string; otpauthUrl: string };
+
+function TwoFactorPanel({ enabled, onDone }: { enabled: boolean; onDone: () => void }) {
+  const [setup, setSetup] = useState<Setup | null>(null);
+  const [qr, setQr] = useState('');
+  const [code, setCode] = useState('');
+  const [codes, setCodes] = useState<string[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!setup) return undefined;
+    let live = true;
+    QRCode.toDataURL(setup.otpauthUrl, { margin: 1, width: 220 }).then((url) => { if (live) setQr(url); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [setup]);
+
+  async function start() {
+    setBusy(true); setError('');
+    try { setSetup(await api<Setup>('/auth/2fa/setup', {})); } catch (err) { setError((err as ApiError).message); } finally { setBusy(false); }
+  }
+
+  async function confirm(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true); setError('');
+    try {
+      const r = await api<{ backupCodes?: string[]; token?: string }>('/auth/2fa/enable', { code: code.trim() });
+      if (r.token) session().save({ token: r.token, user: { ...session().user, twoFactorEnabled: true } });
+      setCodes(r.backupCodes || []);
+      setSetup(null); setCode('');
+      toast.success('تم تفعيل التحقق بخطوتين');
+    } catch (err) { setError((err as ApiError).message); } finally { setBusy(false); }
+  }
+
+  return (
+    <section className="panel">
+      <div className="panel-title"><span>التحقق بخطوتين</span>{enabled && !setup && !codes && <span className="badge">مفعّل</span>}</div>
+      {codes ? (
+        <>
+          <p className="list-meta">احفظ أكواد الطوارئ دي في مكان آمن. كل كود يُستخدم مرة واحدة لو فقدت تليفونك، ولن تظهر مرة تانية.</p>
+          <ul className="twofa-codes" dir="ltr">{codes.map((c) => <li key={c}>{c}</li>)}</ul>
+          <div className="form-actions"><button className="btn btn-primary" type="button" onClick={() => { setCodes(null); onDone(); }}>حفظتها</button></div>
+        </>
+      ) : enabled ? (
+        <p className="list-meta">حسابك محمي بالتحقق بخطوتين عن طريق تطبيق المصادقة.</p>
+      ) : !setup ? (
+        <>
+          <p className="list-meta">أضف طبقة حماية ثانية: كل دخول يطلب رمزاً من تطبيق مصادقة على تليفونك (Google Authenticator أو Microsoft Authenticator).</p>
+          <p className="message error" role="alert">{error}</p>
+          <div className="form-actions"><button className="btn btn-primary" type="button" disabled={busy} onClick={() => void start()}>{busy ? 'جارٍ التجهيز…' : 'تفعيل التحقق بخطوتين'}</button></div>
+        </>
+      ) : (
+        <form className="account-form" onSubmit={(e) => void confirm(e)}>
+          <p className="list-meta">1) امسح الرمز بتطبيق المصادقة. 2) اكتب الرمز المكوّن من 6 أرقام اللي بيظهر في التطبيق.</p>
+          {qr && <img className="twofa-qr" src={qr} alt="رمز QR للتحقق بخطوتين" width={220} height={220} />}
+          <p className="list-meta">لو مش قادر تمسح الرمز، اكتب المفتاح ده في التطبيق يدوياً:</p>
+          <p className="twofa-secret" dir="ltr"><bdi>{setup.secret}</bdi></p>
+          <div className="field"><label htmlFor="acc-2fa">الرمز المكوّن من 6 أرقام</label>
+            <input id="acc-2fa" inputMode="numeric" autoComplete="one-time-code" maxLength={8} dir="ltr" required value={code} onChange={(e) => setCode(e.target.value)} />
+          </div>
+          <p className="message error" role="alert">{error}</p>
+          <div className="form-actions">
+            <button className="btn btn-primary" type="submit" disabled={busy || !code.trim()}>{busy ? 'جارٍ التأكيد…' : 'تأكيد وتفعيل'}</button>
+            <button className="btn" type="button" onClick={() => { setSetup(null); setError(''); }}>إلغاء</button>
+          </div>
+        </form>
+      )}
+    </section>
+  );
+}
 
 export function Screen() {
   const me = useLoad(() => api<{ user: Me }>('/auth/me').then((r) => r.user));
@@ -73,6 +145,8 @@ export function Screen() {
             <div className="form-actions"><button className="btn btn-primary" type="submit" disabled={busy}>{busy ? 'جارٍ الحفظ…' : 'حفظ كلمة المرور'}</button></div>
           </form>
         </section>
+
+        <TwoFactorPanel enabled={!!me.data?.twoFactorEnabled} onDone={() => void me.reload()} />
 
         {!forced && (
           <section className="panel">

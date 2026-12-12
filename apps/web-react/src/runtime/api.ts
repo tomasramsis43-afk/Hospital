@@ -72,6 +72,10 @@ async function api(path: any, body: any, options: any = {}) {
   if (res.status === 403 && data.error?.code === 'PASSWORD_CHANGE_REQUIRED' && !location.pathname.includes('/account/')) {
     location.href = '../account/';
   }
+  // A privileged account without two-factor can only reach the account screen, where it can switch it on.
+  if (res.status === 403 && data.error?.code === 'MFA_REQUIRED' && !location.pathname.includes('/account/')) {
+    location.href = '../account/';
+  }
   if (!res.ok) {
     const err: any = new Error(errorMessage(data.error));
     err.status = res.status;
