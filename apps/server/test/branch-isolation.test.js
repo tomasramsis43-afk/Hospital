@@ -143,3 +143,11 @@ test('records edited through the shared edit endpoints stay inside their branch'
   const { rows: [sv] } = await getPool().query('SELECT name_ar FROM services WHERE id = $1', [service1]);
   assert.strictEqual(sv.name_ar, 'خدمة الفرع الأول');
 });
+
+test('the audit trail shows a branch only its own entries', async () => {
+  const list = await call('/audit?limit=200', null, admin2);
+  assert.strictEqual(list.status, 200, JSON.stringify(list.body));
+  assert.ok(list.body.length > 0, 'branch 2 has its own entries (its staff signed in)');
+  assert.ok(list.body.every((e) => Number(e.branch_id) === 2), 'no entry of another branch');
+  assert.ok(!JSON.stringify(list.body).includes(patient1.mrn));
+});

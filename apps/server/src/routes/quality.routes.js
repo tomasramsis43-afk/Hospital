@@ -81,8 +81,11 @@ function registerQualityRoutes(r) {
   r.get('/audit', authenticate, requirePermission('audit:read'), wrap(async (req, res) => {
     const limit = limitOf(req.query.limit, 50, 200);
     const before = parseInt(req.query.before, 10) || null;
+    // Entries name patients and amounts, so each branch reads only its own; super_admin reads every branch.
     const { rows } = await getPool().query(
-      'SELECT * FROM audit_log WHERE ($1::bigint IS NULL OR id < $1) ORDER BY id DESC LIMIT $2', [before, limit]);
+      `SELECT * FROM audit_log WHERE ($1::bigint IS NULL OR id < $1) AND ($3::boolean OR branch_id = $4)
+        ORDER BY id DESC LIMIT $2`,
+      [before, limit, (req.user.roles || []).includes('super_admin'), Number(req.user.branchId) || 1]);
     res.json(rows);
   }));
 
