@@ -75,7 +75,7 @@ const ENTITIES = {
     }
   },
   accounts: {
-    table: 'chart_of_accounts', label: 'الحساب', pk: 'code',
+    table: 'chart_of_accounts', label: 'الحساب', pk: 'code', scope: 'hospital',
     fields: {
       name_ar: ['nameAr', 'str', { max: 200, required: true }],
       name_en: ['nameEn', 'str', { max: 200, nullable: true }],
@@ -121,7 +121,7 @@ const ENTITIES = {
     }
   },
   emrNotes: {
-    table: 'emr_notes', label: 'الملاحظة الطبية',
+    table: 'emr_notes', label: 'الملاحظة الطبية', scope: 'visit',
     guard: (row, actor) => {
       const roles = (actor && actor.roles) || [];
       const lead = roles.includes('super_admin') || roles.includes('medical_director');
@@ -209,6 +209,19 @@ function toCamel(row) {
   return out;
 }
 
+/**
+ * Which rows of the entity the user may edit. Records carry their branch (branch_id) unless the spec says
+ * otherwise: clinical notes belong to their visit's branch, and the chart of accounts is hospital-wide.
+ * super_admin edits every branch. Returns SQL for the row lookup; $2 and $3 are the super_admin flag and branch.
+ */
+function branchCondition(spec) {
+  if (spec.scope === 'hospital') return '';
+  if (spec.scope === 'visit') {
+    return ` AND ($2::boolean OR EXISTS (SELECT 1 FROM visits v WHERE v.id = ${spec.table}.visit_id AND v.branch_id = $3))`;
+  }
+  return ' AND ($2::boolean OR branch_id = $3)';
+}
+
 async function updateEntity(key, id, body, actor) {
   const spec = ENTITIES[key];
   if (!spec) throw new AppError(ErrorCodes.NOT_FOUND, 'نوع غير معروف', 404);
@@ -224,7 +237,10 @@ async function updateEntity(key, id, body, actor) {
   if (spec.touch) sets.push('updated_at = NOW()');
   return withTransaction(async (client) => {
     const pk = spec.pk || 'id';
-    const { rows: before } = await client.query(`SELECT * FROM ${spec.table} WHERE ${pk} = $1 FOR UPDATE`, [id]);
+    const scoped = branchCondition(spec);
+    const { rows: before } = await client.query(
+      `SELECT * FROM ${spec.table} WHERE ${pk} = $1${scoped} FOR UPDATE`,
+      scoped ? [id, (actor?.roles || []).includes('super_admin'), Number(actor?.branchId) || 1] : [id]);
     if (!before[0]) throw new AppError(ErrorCodes.NOT_FOUND, `${spec.label} غير موجود`, 404);
     const blocked = spec.guard && spec.guard(before[0], actor);
     if (blocked) throw new AppError(ErrorCodes.INSUFFICIENT_PERMISSION, blocked, 403);

@@ -17,8 +17,8 @@ const password = 'Test-password-123';
 const suffix = crypto.randomBytes(3).toString('hex');
 let server, base;
 let reception1, doctor1, nurse1;
-let reception2, doctor2, nurse2, pharmacist2, admin2;
-let patient1, rx1, message1;
+let reception2, doctor2, nurse2, pharmacist2, admin2, director2;
+let patient1, rx1, message1, note1, service1;
 
 async function call(path, body, tok, method) {
   const res = await fetch(base + '/api' + path, {
@@ -47,6 +47,7 @@ test.before(async () => {
   nurse2 = await login('iso_nurse2', ['nurse'], 2);
   pharmacist2 = await login('iso_ph2', ['pharmacist'], 2);
   admin2 = await login('iso_gm2', ['general_manager'], 2);
+  director2 = await login('iso_md2', ['medical_director'], 2);
 
   const phone = '015' + String(parseInt(suffix, 16)).padStart(8, '0').slice(-8);
   const p = await call('/patients', { fullName: 'مريض الفرع الأول للعزل', phone, allergies: ['بنسلين'] }, reception1);
@@ -60,6 +61,14 @@ test.before(async () => {
     `INSERT INTO patient_messages (patient_id, channel, to_phone, kind, body, branch_id)
      VALUES ($1, 'sms', $2, 'manual', 'رسالة الفرع الأول', 1) RETURNING id`, [patient1.id, phone]);
   message1 = Number(rows[0].id);
+  const visit = await call('/visits', { patientId: patient1.id, specialty: 'باطنة' }, reception1);
+  assert.strictEqual(visit.status, 201, JSON.stringify(visit.body));
+  note1 = Number((await getPool().query(
+    `INSERT INTO emr_notes (visit_id, patient_id, chief_complaint, diagnosis) VALUES ($1, $2, 'صداع', '{}') RETURNING id`,
+    [visit.body.id, patient1.id])).rows[0].id);
+  service1 = Number((await getPool().query(
+    `INSERT INTO services (code, name_ar, category, price, branch_id) VALUES ($1, 'خدمة الفرع الأول', 'other', 100, 1) RETURNING id`,
+    [`ISO-${suffix}`])).rows[0].id);
 });
 
 test.after(async () => {
@@ -121,4 +130,16 @@ test('patient messages of another branch are neither listed nor retried or cance
   assert.strictEqual(cancel.status, 404, JSON.stringify(cancel.body));
   const { rows: [m] } = await getPool().query('SELECT status FROM patient_messages WHERE id = $1', [message1]);
   assert.strictEqual(m.status, 'queued');
+});
+
+test('records edited through the shared edit endpoints stay inside their branch', async () => {
+  const note = await call(`/emr/notes/${note1}`, { chiefComplaint: 'تعديل من فرع آخر' }, director2, 'PATCH');
+  assert.strictEqual(note.status, 404, JSON.stringify(note.body));
+  assert.ok(!JSON.stringify(note.body).includes('صداع'), 'the note must not be returned to the other branch');
+  const svc = await call(`/services/${service1}`, { nameAr: 'اسم من فرع آخر' }, admin2, 'PATCH');
+  assert.strictEqual(svc.status, 404, JSON.stringify(svc.body));
+  const { rows: [n] } = await getPool().query('SELECT chief_complaint FROM emr_notes WHERE id = $1', [note1]);
+  assert.strictEqual(n.chief_complaint, 'صداع');
+  const { rows: [sv] } = await getPool().query('SELECT name_ar FROM services WHERE id = $1', [service1]);
+  assert.strictEqual(sv.name_ar, 'خدمة الفرع الأول');
 });
