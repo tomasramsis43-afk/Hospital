@@ -18,10 +18,13 @@ export type DraftLine = {
   priceDoctor?: string; priceDoctorName?: string; priceNote?: string;
   /** Procedures: the doctor who performs the line (user:ID or employee:ID), one per specialty. */
   doctor?: string;
+  /** Whose revenue the line is: the doctor's share as usual, or the administration keeps it all. */
+  revenueTo?: 'doctor' | 'hospital';
 };
 export type InvoiceItem = {
   serviceId: number; description: string; quantity: number | string; amount: number | string; priceSource?: string; priceDoctorKey?: string; priceDoctorName?: string; priceNote?: string; doctorWaived?: boolean;
   doctorId?: number | null; doctorEmployeeId?: number | null; doctorName?: string | null; doctorSpecialty?: string | null;
+  revenueTo?: 'doctor' | 'hospital';
 };
 /** The performing doctor of an invoice line, as a picker key. */
 export const itemDoctorKey = (i: InvoiceItem) => (i.doctorEmployeeId ? `employee:${i.doctorEmployeeId}` : i.doctorId ? `user:${i.doctorId}` : undefined);

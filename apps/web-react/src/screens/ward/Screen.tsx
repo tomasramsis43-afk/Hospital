@@ -3,11 +3,13 @@ import { api, ask, confirmDialog, editRecord, fmt, hasRole, lang, patch, toast, 
 import { Segmented } from '../../components/Segmented';
 import { useAction, useLive, useLoad } from '../../lib/hooks';
 import { PatientPicker, type PatientHit } from '../../components/PatientPicker';
+import { withPrice } from '../../lib/format';
 import { ExportButtons } from '../../components/ExportButtons';
 
 type Bed = { id: number; code: string; status: string; unitType?: string; ward?: string; building?: string; floor?: string; room?: string; patientName?: string; currentAdmissionId?: number };
 type Admission = { id: number; patientId: number; patientName: string; mrn: string; bedCode?: string; ward?: string; doctorName?: string; diagnosis?: string; admittedAt: string; allergies?: string[]; finalInvoiceId?: number | null };
-type Service = { id: number; nameAr: string; price: string; category: string };
+type Service = { id: number; nameAr: string; price?: string; category: string };
+type WCharge = { chargeDate?: string; serviceName: string; quantity: number; lineTotal?: string; invoiceId?: number; revenueTo?: string };
 type Note = { nurseName?: string; createdAt: string; note: string; vitals?: { temp?: string; bp?: string; pulse?: number; spo2?: number } };
 type MarItem = { id: number; drugName: string; doseText?: string; route?: string; timesPerDay?: number; instructions?: string; administrations: Array<{ status: string; givenAt: string; givenBy?: string; patientScanned?: boolean; drugScanned?: boolean; note?: string }>; rx: { rxNumber: string; prescriberName?: string } };
 
@@ -212,7 +214,7 @@ function AdmissionDetail({ id, services, onChanged, onClosed }: { id: number; se
   const canGive = hasRole('nurse');
   const d = useLoad(() => api<Admission>(`/admissions/${id}`), String(id));
   const notes = useLoad(() => api<Note[]>(`/admissions/${id}/notes`), String(id));
-  const charges = useLoad(() => api<{ charges: Array<{ chargeDate?: string; serviceName: string; quantity: number; lineTotal: string; invoiceId?: number }>; runningTotal: string }>(`/admissions/${id}/charges`), String(id));
+  const charges = useLoad(() => api<{ charges: WCharge[]; runningTotal: string | null }>(`/admissions/${id}/charges`), String(id));
   const mar = useLoad(async () => {
     if (!canReadRx || !d.data) return [] as MarItem[];
     const list = await api<Array<{ rxNumber: string; prescriberName?: string; items: Omit<MarItem, 'rx'>[] }>>(`/prescriptions/mar?patientId=${d.data.patientId}`);
@@ -226,6 +228,7 @@ function AdmissionDetail({ id, services, onChanged, onClosed }: { id: number; se
   const [svc, setSvc] = useState('');
   const [ctype, setCtype] = useState('');
   const [qty, setQty] = useState('1');
+  const [revenueTo, setRevenueTo] = useState<'doctor' | 'hospital'>('doctor');
   const [dtype, setDtype] = useState('discharge');
   const svcId = svc || String(chargeable[0]?.id ?? '');
   const chargeType = ctype || CHARGE_BY_CAT[services.find((s) => String(s.id) === svcId)?.category || ''] || 'service';
@@ -237,15 +240,15 @@ function AdmissionDetail({ id, services, onChanged, onClosed }: { id: number; se
   const discharge = () => void run(async () => {
     const v = await ask({ title: 'اعتماد الخروج', saveLabel: 'اعتماد الخروج', fields: [{ name: 'reason', label: 'سبب/ملخص الخروج', type: 'textarea', required: true, maxLength: 500, value: 'تحسن الحالة' }] });
     if (!v) return;
-    const out = await api<{ finalInvoice?: { invoiceNumber: string; total: string }; billingWarning?: string }>(`/admissions/${id}/discharge`, { reason: v.reason.trim(), type: dtype });
-    toast.success(out.finalInvoice ? `تم اعتماد الخروج وإرسال الفاتورة النهائية ${out.finalInvoice.invoiceNumber} (${out.finalInvoice.total}) للخزنة` : `تم اعتماد الخروج وتحويل السرير للتنظيف — ${out.billingWarning || 'لا توجد رسوم'}`);
+    const out = await api<{ finalInvoice?: { invoiceNumber: string; total?: string }; billingWarning?: string }>(`/admissions/${id}/discharge`, { reason: v.reason.trim(), type: dtype });
+    toast.success(out.finalInvoice ? `تم اعتماد الخروج وإرسال الفاتورة النهائية ${out.finalInvoice.invoiceNumber}${out.finalInvoice.total ? ` (${out.finalInvoice.total})` : ''} للخزنة` : `تم اعتماد الخروج وتحويل السرير للتنظيف — ${out.billingWarning || 'لا توجد رسوم'}`);
     onClosed();
     await onChanged();
   });
   const addCharge = () => void run(async () => {
     const quantity = Number(qty);
     if (!Number.isInteger(quantity) || quantity < 1) throw new Error('الكمية غير صحيحة');
-    await api(`/admissions/${id}/charges`, { serviceId: Number(svcId), quantity, chargeType });
+    await api(`/admissions/${id}/charges`, { serviceId: Number(svcId), quantity, chargeType, revenueTo });
     await charges.reload();
   });
   const addNote = (e: FormEvent<HTMLFormElement>) => {
@@ -303,18 +306,20 @@ function AdmissionDetail({ id, services, onChanged, onClosed }: { id: number; se
         <div className="panel-title"><span>الرسوم التراكمية</span>
           <ExportButtons title="الرسوم التراكمية" subtitle={`${a.patientName} · ${a.mrn}`} rows={charges.data?.charges} columns={[
             { label: 'التاريخ', value: (c) => (c.chargeDate ? String(c.chargeDate).slice(0, 10) : '') }, { label: 'الخدمة', value: (c) => c.serviceName },
-            { label: 'الكمية', type: 'number', value: (c) => c.quantity }, { label: 'القيمة', type: 'money', total: true, value: (c) => c.lineTotal },
+            { label: 'الكمية', type: 'number', value: (c) => c.quantity },
+            ...(charges.data?.runningTotal != null ? [{ label: 'القيمة', type: 'money' as const, total: true, value: (c: WCharge) => c.lineTotal }] : []),
             { label: 'الحالة', tr: true, value: (c) => (c.invoiceId ? 'أُرسلت للخزنة' : '') }
           ]} /></div>
         <div className="row3">
           <div className="field"><label htmlFor="w-ct">نوع الرسم</label><select id="w-ct" value={chargeType} onChange={(e) => setCtype(e.target.value)} data-no-search>{CHARGE_TYPES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>
-          <div className="field"><label htmlFor="w-svc">خدمة/دواء/مستهلك</label><select id="w-svc" value={svcId} onChange={(e) => { setSvc(e.target.value); setCtype(''); }}>{chargeable.map((s) => <option key={s.id} value={s.id}>{`${s.nameAr} — ${s.price}`}</option>)}</select></div>
+          <div className="field"><label htmlFor="w-svc">خدمة/دواء/مستهلك</label><select id="w-svc" value={svcId} onChange={(e) => { setSvc(e.target.value); setCtype(''); }}>{chargeable.map((s) => <option key={s.id} value={s.id}>{withPrice(s.nameAr, s.price)}</option>)}</select></div>
           <div className="field"><label htmlFor="w-qty">الكمية</label><input id="w-qty" inputMode="numeric" value={qty} onChange={(e) => setQty(e.target.value)} /></div>
         </div>
+        <div className="field"><label htmlFor="w-rev">الإيراد على</label><select id="w-rev" value={revenueTo} onChange={(e) => setRevenueTo(e.target.value as 'doctor' | 'hospital')} data-no-search><option value="doctor">الطبيب المعالج (نصيبه حسب النسبة)</option><option value="hospital">الإدارة (بدون نصيب طبيب)</option></select></div>
         <div className="actions"><button className="btn" type="button" disabled={busy} onClick={addCharge}>إضافة رسم</button></div>
         <div className="muted charges">
-          {charges.data?.charges.map((c, i) => <div key={i}>{`${c.chargeDate ? String(c.chargeDate).slice(0, 10) : ''} · `}<bdi>{c.serviceName}</bdi>{` × ${c.quantity} = ${c.lineTotal}`}{c.invoiceId && <span className="sent"> · أُرسلت للخزنة</span>}</div>)}
-          {charges.data && <strong>{`الإجمالي التراكمي: ${charges.data.runningTotal}`}</strong>}
+          {charges.data?.charges.map((c, i) => <div key={i}>{`${c.chargeDate ? String(c.chargeDate).slice(0, 10) : ''} · `}<bdi>{c.serviceName}</bdi>{` × ${c.quantity}${c.lineTotal != null ? ` = ${c.lineTotal}` : ''}`}{c.revenueTo === 'hospital' && <span className="muted"> · الإدارة</span>}{c.invoiceId && <span className="sent"> · أُرسلت للخزنة</span>}</div>)}
+          {charges.data?.runningTotal != null && <strong>{`الإجمالي التراكمي: ${charges.data.runningTotal}`}</strong>}
         </div>
       </section>
 
@@ -389,8 +394,8 @@ export function Screen() {
     if (done) { toast.success('تم تعديل الإقامة'); await data.reload(); }
   });
   const sendInvoice = (a: Admission) => void run(async () => {
-    const inv = await api<{ invoiceNumber: string; total: string }>(`/admissions/${a.id}/final-invoice`, {});
-    toast.success(`أُرسلت الفاتورة ${inv.invoiceNumber} (${inv.total}) للخزنة`);
+    const inv = await api<{ invoiceNumber: string; total?: string }>(`/admissions/${a.id}/final-invoice`, {});
+    toast.success(`أُرسلت الفاتورة ${inv.invoiceNumber}${inv.total ? ` (${inv.total})` : ''} للخزنة`);
     await data.reload();
   });
   const admit = (e: FormEvent<HTMLFormElement>) => {
@@ -472,8 +477,8 @@ export function Screen() {
                 <div className="field"><label htmlFor="w-dx">التشخيص</label><input id="w-dx" name="diagnosis" /></div>
               </div>
               <div className="row2">
-                <div className="field"><label htmlFor="w-room">رسم الغرفة اليومي</label><select id="w-room" name="room"><option value="">بدون رسم يومي</option>{services.filter((s) => s.category === 'room').map((s) => <option key={s.id} value={s.id}>{`${s.nameAr} — ${s.price}`}</option>)}</select></div>
-                <div className="field"><label htmlFor="w-nurs">رسم التمريض اليومي</label><select id="w-nurs" name="nursing"><option value="">بدون رسم يومي</option>{services.filter((s) => s.category === 'nursing').map((s) => <option key={s.id} value={s.id}>{`${s.nameAr} — ${s.price}`}</option>)}</select></div>
+                <div className="field"><label htmlFor="w-room">رسم الغرفة اليومي</label><select id="w-room" name="room"><option value="">بدون رسم يومي</option>{services.filter((s) => s.category === 'room').map((s) => <option key={s.id} value={s.id}>{withPrice(s.nameAr, s.price)}</option>)}</select></div>
+                <div className="field"><label htmlFor="w-nurs">رسم التمريض اليومي</label><select id="w-nurs" name="nursing"><option value="">بدون رسم يومي</option>{services.filter((s) => s.category === 'nursing').map((s) => <option key={s.id} value={s.id}>{withPrice(s.nameAr, s.price)}</option>)}</select></div>
               </div>
               <div className="actions"><button className="btn btn-primary" type="submit" disabled={busy || !canAdmit}>تسجيل الإدخال</button></div>
             </form>

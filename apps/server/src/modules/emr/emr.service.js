@@ -35,7 +35,12 @@ function clinicalScope(alias, user, params, patientExpr = `${alias}.patient_id`)
   const idParam = params.push(userId(user));
   const carePredicate = roles.includes('doctor')
     ? `(EXISTS (SELECT 1 FROM visits scope_v WHERE scope_v.patient_id = ${patientExpr} AND scope_v.branch_id = $${branchParam} AND (scope_v.doctor_id = $${idParam} OR scope_v.doctor_employee_id IN (SELECT le.id FROM employees le WHERE le.user_id = $${idParam})))
-        OR EXISTS (SELECT 1 FROM referrals scope_r WHERE scope_r.patient_id = ${patientExpr} AND scope_r.branch_id = $${branchParam} AND scope_r.to_doctor_id = $${idParam} AND scope_r.status IN ('pending', 'accepted')))`
+        OR EXISTS (SELECT 1 FROM referrals scope_r WHERE scope_r.patient_id = ${patientExpr} AND scope_r.branch_id = $${branchParam} AND scope_r.to_doctor_id = $${idParam} AND scope_r.status IN ('pending', 'accepted'))
+        OR EXISTS (SELECT 1 FROM er_tickets scope_t WHERE scope_t.patient_id = ${patientExpr} AND scope_t.branch_id = $${branchParam}
+                     AND scope_t.status NOT IN ('discharged', 'admitted', 'left')
+                     AND (scope_t.doctor_id = $${idParam} OR scope_t.doctor_employee_id IN (SELECT le.id FROM employees le WHERE le.user_id = $${idParam})
+                          OR EXISTS (SELECT 1 FROM er_ticket_doctors scope_td WHERE scope_td.ticket_id = scope_t.id AND scope_td.removed_at IS NULL
+                                       AND (scope_td.doctor_user_id = $${idParam} OR scope_td.doctor_employee_id IN (SELECT le.id FROM employees le WHERE le.user_id = $${idParam}))))))`
     : roles.includes('nurse')
       ? `EXISTS (SELECT 1 FROM admissions scope_a WHERE scope_a.patient_id = ${patientExpr} AND scope_a.branch_id = $${branchParam} AND scope_a.status = 'active')`
       : 'FALSE';
@@ -133,6 +138,44 @@ async function createNote(data, user) {
 }
 
 /**
+ * A lab or radiology order on a visit that belongs to an open ER ticket or a current admission is
+ * not paid at reception: each item becomes a charge on that account (settled at the ER batch or the
+ * discharge invoice) and the order opens ready for the department. Every item must match a catalog
+ * service by code; otherwise nothing changes and the order waits for payment as before.
+ * Returns 'er' | 'admission' when charged, null otherwise.
+ */
+async function chargeToEncounter(client, order, visit, items, user) {
+  if (!['lab', 'radiology'].includes(order.order_type)) return null;
+  const { rows: [er] } = await client.query(
+    `SELECT id FROM er_tickets WHERE visit_id = $1 AND status NOT IN ('discharged', 'admitted', 'left')
+      ORDER BY id DESC LIMIT 1`, [visit.id]);
+  const { rows: [adm] } = er ? { rows: [] } : await client.query(
+    `SELECT id FROM admissions WHERE visit_id = $1 AND discharged_at IS NULL AND final_invoice_id IS NULL
+      ORDER BY id DESC LIMIT 1`, [visit.id]);
+  if (!er && !adm) return null;
+  const codes = items.map((i) => String(i.code || '').trim());
+  if (codes.some((c) => !c)) return null;
+  const { rows: services } = await client.query(
+    'SELECT id, code FROM services WHERE branch_id = $1 AND is_active AND code = ANY($2::text[])',
+    [visit.branch_id || branchOf(user), codes]);
+  const byCode = new Map(services.map((s) => [s.code, s.id]));
+  if (codes.some((c) => !byCode.has(c))) return null;
+  // The ordering doctor gave the service and earns its share.
+  const isDoctor = (user?.roles || []).includes('doctor');
+  for (const item of items) {
+    await client.query(
+      `INSERT INTO encounter_charges (branch_id, patient_id, er_ticket_id, admission_id, service_id, quantity,
+         charge_type, note, created_by, doctor_user_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+      [visit.branch_id || branchOf(user), visit.patient_id, er ? er.id : null, adm ? adm.id : null,
+        byCode.get(String(item.code).trim()), Number(item.quantity) > 0 ? Number(item.quantity) : 1,
+        order.order_type, `order:${order.id}`, userId(user), isDoctor ? userId(user) : null]);
+  }
+  await client.query("UPDATE clinical_orders SET status = 'paid' WHERE id = $1", [order.id]);
+  return er ? 'er' : 'admission';
+}
+
+/**
  * Create a clinical order (lab / radiology / procedure).
  */
 async function createOrder(data, user) {
@@ -155,9 +198,12 @@ async function createOrder(data, user) {
        VALUES ($1,$2,$3,$4::jsonb,$5,$6,$7,$8) RETURNING *`,
       [visit.id, visit.patient_id, orderType, JSON.stringify(items), priority, notes,
         userId(user), visit.branch_id || branchOf(user)]);
+    // ER and inpatient requests go to the department straight away and are billed on the case account.
+    const billed = await chargeToEncounter(client, rows[0], visit, items, user);
+    if (billed) rows[0].status = 'paid';
     await audit.record(client, {
       user, action: 'order.create', entity: 'clinical_order', entityId: rows[0].id,
-      after: { visitId: visit.id, patientId: visit.patient_id, orderType, priority, items }
+      after: { visitId: visit.id, patientId: visit.patient_id, orderType, priority, items, billedTo: billed }
     });
     await outbox.enqueue(client, DomainEvents.ORDER_CREATED, {
       orderId: rows[0].id, visitId: visit.id, patientId: visit.patient_id, orderType, priority

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, formDialog, hasRole, print, reasonField, toast } from '../../lib/legacy';
 import { useAction, useListNav, useLive, useLoad } from '../../lib/hooks';
+import { withPrice } from '../../lib/format';
 import { ExportButtons, type ExportCol } from '../../components/ExportButtons';
 import { escapeHtml as esc } from '../../lib/html';
 
@@ -132,11 +133,11 @@ function Entry({ active, sample, catalog, panels, canWork, onSaved, onReload }: 
     onSave: async (v) => { await api(`/lab/samples/${s.id}/reject`, { reason: v.reason }); toast.success('تم رفض العينة، اسحب عينة جديدة على نفس الطلب بدون رسوم'); await onReload(); }
   }));
   const addOn = () => void run(async () => {
-    const services = await api<Array<{ id: number; nameAr?: string; name_ar?: string; price: string }>>('/services?category=lab');
+    const services = await api<Array<{ id: number; nameAr?: string; name_ar?: string; price?: string }>>('/services?category=lab');
     if (!services.length) throw new Error('لا توجد خدمات معمل في قائمة الأسعار');
     await formDialog({
       title: 'إضافة تحليل للطلب', saveLabel: 'إرسال للخزنة',
-      fields: [{ name: 'choice', label: 'التحليل أو الباقة', type: 'select', required: true, options: [...panels.map((p): [string, string] => [`p${p.id}`, `باقة: ${p.name}`]), ...services.map((x): [string, string] => [`s${x.id}`, `${x.nameAr || x.name_ar} — ${x.price}`])] }],
+      fields: [{ name: 'choice', label: 'التحليل أو الباقة', type: 'select', required: true, options: [...panels.map((p): [string, string] => [`p${p.id}`, `باقة: ${p.name}`]), ...services.map((x): [string, string] => [`s${x.id}`, withPrice(String(x.nameAr || x.name_ar), x.price)])] }],
       onSave: async ({ choice }) => {
         let serviceIds = [Number(choice.slice(1))];
         if (choice[0] === 'p') {

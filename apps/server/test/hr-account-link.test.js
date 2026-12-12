@@ -113,7 +113,7 @@ test('a linked doctor can open patients booked under his HR record; others canno
   assert.strictEqual(acc.status, 201);
   await auth.createUser({ username: `doc_${suffix}_other`, password, fullName: 'Other Doctor', roles: ['doctor'] });
 
-  const p = await call('/api/patients', { fullName: `Scope Patient ${suffix}`, phone: `01${digits()}77` }, adminToken);
+  const p = await call('/api/patients', { fullName: `Scope Patient ${suffix}`, phone: `010${digits()}777` }, adminToken);
   assert.strictEqual(p.status, 201, JSON.stringify(p.body));
   const v = await call('/api/visits', { patientId: p.body.id, specialty: 'باطنة', doctorEmployeeId: emp.id }, adminToken);
   assert.strictEqual(v.status, 201, JSON.stringify(v.body));

@@ -353,8 +353,24 @@ function hasPermission(userRoles = [], permission) {
   return false;
 }
 
+/**
+ * Service prices and amounts are shown only to reception and the accounts side (treasury,
+ * accounting, finance and general management, internal audit). Nurses, doctors, technicians and
+ * everyone else work with services without seeing what they cost.
+ */
+const PRICE_ROLES = new Set([
+  Roles.SUPER_ADMIN, Roles.GENERAL_MANAGER, Roles.FINANCIAL_DIRECTOR, Roles.ACCOUNTANT,
+  Roles.CASHIER, Roles.CASHIER_SUPERVISOR, Roles.RECEPTION, Roles.RECEPTION_SUPERVISOR,
+  Roles.INTERNAL_AUDITOR
+]);
+function canSeePrices(userRoles = []) {
+  return (userRoles || []).some((r) => PRICE_ROLES.has(r));
+}
+
 module.exports = {
   Roles,
+  PRICE_ROLES,
+  canSeePrices,
   Permissions,
   RolePermissions,
   hasPermission

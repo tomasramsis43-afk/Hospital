@@ -1,20 +1,31 @@
 import { useEffect, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { api, hasRole, newKey, toast } from '../../lib/legacy';
 import { useAction, useLive, useLoad } from '../../lib/hooks';
+import { withPrice } from '../../lib/format';
 import { ExportButtons } from '../../components/ExportButtons';
 import { PatientPicker, type PatientHit } from '../../components/PatientPicker';
 
 type Ticket = { id: number; ticketNumber: string; patientName: string; mrn: string; complaint: string; status: string; triageLevel?: number | null; doctorName?: string; doctorSpecialty?: string | null };
-type Detail = Ticket & { vitals: { temp?: string; bp?: string; pulse?: number; spo2?: number }; allergies?: string[]; manualTicketRef?: string; companion?: { name?: string; phone?: string; relation?: string } };
-type Service = { id: number; nameAr: string; price: string; category: string };
-type Charges = { charges: Array<{ serviceName: string; quantity: number; lineTotal: string; invoiceId?: number | null }>; runningTotal: string };
+type TeamMember = { id: number; level: string; levelLabel: string; key: string; doctorId: number | null; doctorEmployeeId: number | null; name: string };
+type ErDoctor = { key: string; name: string; specialties: string[] };
+type Detail = Ticket & { team?: TeamMember[]; vitals: { temp?: string; bp?: string; pulse?: number; spo2?: number }; allergies?: string[]; manualTicketRef?: string; companion?: { name?: string; phone?: string; relation?: string } };
+type Service = { id: number; nameAr: string; price?: string; category: string };
+type Charges = { charges: Array<{ serviceName: string; quantity: number; lineTotal?: string; invoiceId?: number | null; doctorName?: string | null; revenueTo?: string }>; runningTotal: string | null };
+
+// Who gave a service: a doctor of the case team, or nobody (the administration keeps the revenue).
+const HOSPITAL = 'hospital';
+const LEVEL_OPTIONS: [string, string][] = [['resident', 'مقيم'], ['specialist', 'أخصائي'], ['consultant', 'استشاري']];
+const doctorBody = (key: string) => {
+  const [kind, id] = key.split(':');
+  return kind === 'user' ? { doctorId: Number(id) } : kind === 'employee' ? { doctorEmployeeId: Number(id) } : {};
+};
 
 const STATUS: Record<string, string> = { waiting: 'بانتظار الفرز', triaged: 'مفروز', in_treatment: 'تحت العلاج', admitted: 'داخل', discharged: 'خرج', left: 'انصرف' };
 const LEVELS: [string, string][] = [['1', '1 — حرج'], ['2', '2 — عاجل جداً'], ['3', '3 — عاجل'], ['4', '4 — أقل إلحاحاً'], ['5', '5 — غير عاجل']];
 const diagnostic = (s: Service) => ['lab', 'radiology'].includes(s.category);
 const val = (f: FormData, k: string) => String(f.get(k) || '').trim();
 
-function TicketDetail({ id, services, onChanged, onClosed }: { id: number; services: Service[]; onChanged(): Promise<unknown>; onClosed(): void }) {
+function TicketDetail({ id, services, doctors, onChanged, onClosed }: { id: number; services: Service[]; doctors: ErDoctor[]; onChanged(): Promise<unknown>; onClosed(): void }) {
   const canTriage = hasRole('nurse', 'doctor', 'medical_director');
   const canManage = hasRole('doctor', 'medical_director', 'general_manager');
   const d = useLoad(() => api<Detail>(`/er/tickets/${id}`), String(id));
@@ -23,21 +34,40 @@ function TicketDetail({ id, services, onChanged, onClosed }: { id: number; servi
   const [lab, setLab] = useState('');
   const [svc, setSvc] = useState('');
   const [qty, setQty] = useState('1');
+  const [by, setBy] = useState('');
+  const [newDoc, setNewDoc] = useState('');
+  const [newLevel, setNewLevel] = useState('resident');
   const labs = services.filter(diagnostic);
   const others = services.filter((s) => !diagnostic(s));
   const t = d.data;
+  const team = t?.team || [];
   const reloadBoth = async () => { await Promise.all([d.reload(), onChanged()]); };
 
   const addCharge = (serviceId: number, quantity: number) => run(async () => {
     const s = services.find((x) => x.id === serviceId);
     if (!s) throw new Error('لا توجد تحاليل أو أشعة في قائمة الخدمات');
     if (!Number.isInteger(quantity) || quantity < 1) throw new Error('الكمية غير صحيحة');
-    await api(`/er/tickets/${id}/charges`, { serviceId, quantity, chargeType: diagnostic(s) ? s.category : 'service' });
+    const who = by || team[0]?.key || HOSPITAL;
+    await api(`/er/tickets/${id}/charges`, { serviceId, quantity, chargeType: diagnostic(s) ? s.category : 'service',
+      ...(who === HOSPITAL ? { revenueTo: 'hospital' } : { ...doctorBody(who), revenueTo: 'doctor' }) });
+    if (diagnostic(s)) toast.success(`أُرسل طلب ${s.nameAr} للمعمل/الأشعة`);
     await ch.reload();
   });
+  const addMember = () => run(async () => {
+    if (!newDoc) throw new Error('اختر الطبيب');
+    await api(`/er/tickets/${id}/team`, { ...doctorBody(newDoc), level: newLevel });
+    toast.success('أُضيف الطبيب لفريق الحالة');
+    setNewDoc('');
+    await d.reload();
+  });
+  const removeMember = (m: TeamMember) => run(async () => {
+    await api(`/er/tickets/${id}/team/${m.id}`, undefined, { method: 'DELETE' });
+    if (by === m.key) setBy('');
+    await d.reload();
+  });
   const payRequest = () => run(async () => {
-    const inv = await api<{ invoiceNumber: string; total: string }>(`/er/tickets/${id}/payment-request`, {});
-    toast.success(`أُرسل طلب السداد للخزنة — فاتورة ${inv.invoiceNumber} بإجمالي ${inv.total}`);
+    const inv = await api<{ invoiceNumber: string; total?: string }>(`/er/tickets/${id}/payment-request`, {});
+    toast.success(`أُرسل طلب السداد للخزنة — فاتورة ${inv.invoiceNumber}${inv.total ? ` بإجمالي ${inv.total}` : ''}`);
     await ch.reload();
   });
   const canPay = !!ch.data?.charges.some((c) => !c.invoiceId);
@@ -124,19 +154,42 @@ function TicketDetail({ id, services, onChanged, onClosed }: { id: number; servi
         </form>
       </details>
 
+      <div className="panel-title sub">أطباء الحالة</div>
+      <ul className="er-team">
+        {team.length ? team.map((m) => (
+          <li key={`${m.level}-${m.id}`}>
+            <span className={`badge lvl-${m.level}`}>{m.levelLabel}</span>
+            <bdi translate="no">{m.name}</bdi>
+            {m.level !== 'responsible' && <button className="btn btn-sm btn-ghost" type="button" disabled={busy} onClick={() => void removeMember(m)} aria-label={`إزالة ${m.name} من فريق الحالة`}>إزالة</button>}
+          </li>
+        )) : <li className="muted">لم يُحدد طبيب للحالة بعد</li>}
+      </ul>
+      <div className="row3">
+        <div className="field"><label htmlFor="er-newdoc">إضافة طبيب</label><select id="er-newdoc" value={newDoc} onChange={(e) => setNewDoc(e.target.value)}><option value="">اختر الطبيب</option>{doctors.filter((x) => !team.some((m) => m.key === x.key)).map((x) => <option key={x.key} value={x.key}>{x.specialties.length ? `${x.name} — ${x.specialties.join('، ')}` : x.name}</option>)}</select></div>
+        <div className="field"><label htmlFor="er-newlvl">الدرجة</label><select id="er-newlvl" value={newLevel} onChange={(e) => setNewLevel(e.target.value)} data-no-search>{LEVEL_OPTIONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>
+        <div className="field end"><button className="btn" type="button" disabled={busy || !newDoc} onClick={() => void addMember()}>إضافة للفريق</button></div>
+      </div>
+
       <div onKeyDown={onChargeKey}>
+        <div className="field"><label htmlFor="er-by">الخدمة قدّمها</label>
+          <select id="er-by" value={by || team[0]?.key || HOSPITAL} onChange={(e) => setBy(e.target.value)} data-no-search>
+            {team.map((m) => <option key={m.key} value={m.key}>{`${m.name} (${m.levelLabel})`}</option>)}
+            <option value={HOSPITAL}>الإدارة (الإيراد للمستشفى بدون نصيب طبيب)</option>
+          </select>
+        </div>
         <div className="panel-title sub">طلبات المعمل والأشعة</div>
         <div className="row3">
-          <div className="field span2"><label htmlFor="er-lab">التحليل أو الأشعة</label><select id="er-lab" value={lab || String(labs[0]?.id ?? '')} onChange={(e) => setLab(e.target.value)}>{labs.map((s) => <option key={s.id} value={s.id}>{`${s.nameAr} — ${s.price}`}</option>)}</select></div>
+          <div className="field span2"><label htmlFor="er-lab">التحليل أو الأشعة</label><select id="er-lab" value={lab || String(labs[0]?.id ?? '')} onChange={(e) => setLab(e.target.value)}>{labs.map((s) => <option key={s.id} value={s.id}>{withPrice(s.nameAr, s.price)}</option>)}</select></div>
           <div className="field end"><button className="btn" type="button" disabled={busy} onClick={() => void addCharge(Number(lab || labs[0]?.id), 1)}>إضافة الطلب</button></div>
         </div>
         <div className="panel-title sub"><span>الخدمات المقدمة</span>
           <ExportButtons title="خدمات الطوارئ المقدمة" subtitle={`${t.patientName} · ${t.mrn} · ${t.ticketNumber}`} rows={ch.data?.charges} columns={[
             { label: 'الخدمة', value: (c) => c.serviceName }, { label: 'الكمية', type: 'number', value: (c) => c.quantity },
-            { label: 'القيمة', type: 'money', total: true, value: (c) => c.lineTotal }, { label: 'الحالة', tr: true, value: (c) => (c.invoiceId ? 'أُرسلت للخزنة' : '') }
+            { label: 'قدّمها', value: (c) => (c.revenueTo === 'hospital' ? 'الإدارة' : c.doctorName || '') },
+            ...(ch.data?.runningTotal != null ? [{ label: 'القيمة', type: 'money' as const, total: true, value: (c: Charges['charges'][number]) => c.lineTotal }] : []), { label: 'الحالة', tr: true, value: (c) => (c.invoiceId ? 'أُرسلت للخزنة' : '') }
           ]} /></div>
         <div className="row3">
-          <div className="field span2"><label htmlFor="er-svc">الخدمة</label><select id="er-svc" value={svc || String(others[0]?.id ?? '')} onChange={(e) => setSvc(e.target.value)}>{others.map((s) => <option key={s.id} value={s.id}>{`${s.nameAr} — ${s.price}`}</option>)}</select></div>
+          <div className="field span2"><label htmlFor="er-svc">الخدمة</label><select id="er-svc" value={svc || String(others[0]?.id ?? '')} onChange={(e) => setSvc(e.target.value)}>{others.map((s) => <option key={s.id} value={s.id}>{withPrice(s.nameAr, s.price)}</option>)}</select></div>
           <div className="field"><label htmlFor="er-qty">الكمية</label><input id="er-qty" inputMode="numeric" value={qty} onChange={(e) => setQty(e.target.value)} /></div>
         </div>
         <div className="actions">
@@ -144,8 +197,8 @@ function TicketDetail({ id, services, onChanged, onClosed }: { id: number; servi
           <button className="btn btn-primary" type="button" disabled={busy || !canPay} onClick={() => void payRequest()}>إرسال طلب السداد للخزنة (Enter)</button>
         </div>
         <div className="muted charges">
-          {(ch.data?.charges || []).map((c, i) => <div key={i}><bdi>{c.serviceName}</bdi>{` × ${c.quantity} = ${c.lineTotal}`}{c.invoiceId && <span className="sent"> · أُرسلت للخزنة</span>}</div>)}
-          {ch.data && <strong>{`الإجمالي: ${ch.data.runningTotal}`}</strong>}
+          {(ch.data?.charges || []).map((c, i) => <div key={i}><bdi>{c.serviceName}</bdi>{` × ${c.quantity}${c.lineTotal != null ? ` = ${c.lineTotal}` : ''}`}<span className="by">{c.revenueTo === 'hospital' ? ' · الإدارة' : c.doctorName ? <> · <bdi translate="no">{c.doctorName}</bdi></> : null}</span>{c.invoiceId && <span className="sent"> · أُرسلت للخزنة</span>}</div>)}
+          {ch.data?.runningTotal != null && <strong>{`الإجمالي: ${ch.data.runningTotal}`}</strong>}
         </div>
       </div>
 
@@ -165,6 +218,7 @@ export function Screen() {
   const canCreate = hasRole('reception', 'reception_supervisor', 'nurse', 'doctor', 'medical_director', 'general_manager');
   const tickets = useLoad(() => api<Ticket[]>('/er/tickets'));
   const services = useLoad(() => api<Service[]>('/services').catch(() => [] as Service[]));
+  const doctors = useLoad(() => api<ErDoctor[]>('/er/doctors').catch(() => [] as ErDoctor[]));
   const [current, setCurrent] = useState<number | null>(null);
   const [patient, setPatient] = useState<PatientHit | null>(null);
   const [showNew, setShowNew] = useState(false);
@@ -270,7 +324,7 @@ export function Screen() {
           </section>
         </div>
 
-        {current && <TicketDetail key={current} id={current} services={services.data || []} onChanged={tickets.reload} onClosed={() => setCurrent(null)} />}
+        {current && <TicketDetail key={current} id={current} services={services.data || []} doctors={doctors.data || []} onChanged={tickets.reload} onClosed={() => setCurrent(null)} />}
       </div>
     </>
   );

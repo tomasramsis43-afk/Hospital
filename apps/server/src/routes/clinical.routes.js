@@ -8,6 +8,10 @@ const inpatient = require('../modules/inpatient/inpatient.service');
 const handover = require('../modules/inpatient/handover.service');
 const emergency = require('../modules/emergency/emergency.service');
 const charges = require('../modules/charges/charges.service');
+const { canSeePrices } = require('../../../../packages/shared/roles');
+// A payment request answers a nurse with the invoice number only, never its amounts.
+const priced = (user, inv) => (canSeePrices(user?.roles) ? inv
+  : { id: inv.id, invoiceNumber: inv.invoiceNumber, status: inv.status });
 const surgery = require('../modules/surgery/surgery.service');
 const cssd = require('../modules/cssd/cssd.service');
 const { intParam, wrap } = require('./helpers');
@@ -39,7 +43,8 @@ function registerClinicalRoutes(r) {
     res.json(await inpatient.getAdmission(req.params.id, req.user));
   }));
   r.post('/admissions/:id/discharge', authenticate, requirePermission('admission:discharge'), intParam, validate('discharge'), wrap(async (req, res) => {
-    res.json(await inpatient.approveDischarge(req.params.id, req.user, req.body.reason, req.body.type));
+    const out = await inpatient.approveDischarge(req.params.id, req.user, req.body.reason, req.body.type);
+    res.json(out && out.finalInvoice ? { ...out, finalInvoice: priced(req.user, out.finalInvoice) } : out);
   }));
   r.get('/admissions/:id/charges', authenticate, requirePermission('admission:read'), intParam, wrap(async (req, res) => {
     await charges.accrueDaily(req.params.id, req.user);
@@ -49,7 +54,7 @@ function registerClinicalRoutes(r) {
     res.status(201).json(await charges.addCharge({ admissionId: Number(req.params.id) }, req.body, req.user));
   }));
   r.post('/admissions/:id/final-invoice', authenticate, requirePermission('admission:discharge'), intParam, wrap(async (req, res) => {
-    res.status(201).json(await charges.requestPayment({ admissionId: Number(req.params.id) }, req.user));
+    res.status(201).json(priced(req.user, await charges.requestPayment({ admissionId: Number(req.params.id) }, req.user)));
   }));
   r.post('/admissions/:id/notes', authenticate, requirePermission('nursing:write'), intParam, validate('nursingNote'), wrap(async (req, res) => {
     res.status(201).json(await inpatient.addNursingNote(req.params.id, req.body, req.user));
@@ -133,6 +138,18 @@ function registerClinicalRoutes(r) {
   r.post('/er/tickets/:id/triage', authenticate, requirePermission('er:triage'), intParam, validate('erTriage'), wrap(async (req, res) => {
     res.json(await emergency.triage(req.params.id, req.body, req.user));
   }));
+  // The ER team: several doctors (resident, specialist, consultant) following one ticket.
+  r.get('/er/doctors', authenticate, requirePermission('er:read'), wrap(async (req, res) => {
+    res.json(await emergency.listErDoctors(req.user));
+  }));
+  r.post('/er/tickets/:id/team', authenticate, requirePermission('er:create'), intParam, validate('erTeamDoctor'), wrap(async (req, res) => {
+    res.status(201).json(await emergency.addTeamDoctor(req.params.id, req.body, req.user));
+  }));
+  r.delete('/er/tickets/:id/team/:memberId', authenticate, requirePermission('er:create'), intParam, wrap(async (req, res) => {
+    const memberId = Number(req.params.memberId);
+    if (!Number.isInteger(memberId) || memberId < 1) return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'غير موجود' } });
+    res.json(await emergency.removeTeamDoctor(req.params.id, memberId, req.user));
+  }));
   r.get('/er/tickets/:id/charges', authenticate, requirePermission('er:read'), intParam, wrap(async (req, res) => {
     res.json(await charges.listCharges({ erTicketId: Number(req.params.id) }, req.user));
   }));
@@ -140,7 +157,7 @@ function registerClinicalRoutes(r) {
     res.status(201).json(await charges.addCharge({ erTicketId: Number(req.params.id) }, req.body, req.user));
   }));
   r.post('/er/tickets/:id/payment-request', authenticate, requirePermission('er:create'), intParam, validate('erPaymentRequest'), wrap(async (req, res) => {
-    res.status(201).json(await charges.requestPayment({ erTicketId: Number(req.params.id) }, req.user, req.body));
+    res.status(201).json(priced(req.user, await charges.requestPayment({ erTicketId: Number(req.params.id) }, req.user, req.body)));
   }));
   r.post('/er/tickets/:id/start', authenticate, requirePermission('er:manage'), intParam, validate('erStart'), wrap(async (req, res) => {
     res.json(await emergency.startTreatment(req.params.id, req.body.doctorId, req.user));

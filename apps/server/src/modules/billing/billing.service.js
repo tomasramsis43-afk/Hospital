@@ -207,6 +207,8 @@ async function applyCostAndWaiver(client, { invoiceId, items, resolved }, user) 
     line.doctorUserId = items[i].doctorId || null;
     line.doctorSpecialty = items[i].doctorSpecialty ? String(items[i].doctorSpecialty).trim() || null : null;
     line.waivedAmount = 0;
+    // 'hospital': the administration keeps the whole line and no doctor share accrues on it.
+    line.revenueTo = items[i].revenueTo === 'hospital' ? 'hospital' : 'doctor';
     const refuse = (message) => { throw new AppError(ErrorCodes.VALIDATION_ERROR, `${message}: "${line.description}"`, 400, { fields: ['items'] }); };
     if (line.doctorUserId && line.doctorEmployeeId) refuse('اختر طبيبًا واحدًا للبند');
     let lineEmployee = line.doctorEmployeeId;
@@ -221,7 +223,7 @@ async function applyCostAndWaiver(client, { invoiceId, items, resolved }, user) 
         'SELECT id FROM employees WHERE id = $1 AND is_active = true AND is_doctor = true', [line.doctorEmployeeId]);
       if (!doc) refuse('الطبيب المنفذ غير موجود في الموارد البشرية أو غير مفعّل');
     }
-    if (!items[i].doctorWaived) continue;
+    if (!items[i].doctorWaived || line.revenueTo === 'hospital') continue;
     const employeeId = line.doctorUserId ? lineEmployee : (lineEmployee || fallback);
     if (!employeeId) refuse('اختر الطبيب قبل تسجيل التنازل');
     if (line.needsProvider) refuse('الخدمة لها أكثر من مورد ولا يحسب التنازل قبل تحديده');
@@ -283,17 +285,17 @@ async function writeItemsAndTotals(client, { invoiceId, branchId, items, discoun
     `INSERT INTO invoice_items (invoice_id, service_id, description, amount, quantity, vat_rate,
        doctor_employee_id, needs_provider, provider_id, external_cost, doctor_waived, waived_amount,
        price_source, price_doctor_user_id, price_doctor_employee_id, price_doctor_name, price_note, price_entered_by, price_approved_by,
-       doctor_user_id, doctor_specialty)
-     SELECT $1, sid, d, a::numeric, q, v::numeric, de, np, pid, ec::numeric, dw, wa::numeric, ps, pdu, pde, pdn, pn, peb, pab, du, ds
+       doctor_user_id, doctor_specialty, revenue_to)
+     SELECT $1, sid, d, a::numeric, q, v::numeric, de, np, pid, ec::numeric, dw, wa::numeric, ps, pdu, pde, pdn, pn, peb, pab, du, ds, rt
        FROM unnest($2::int[], $3::text[], $4::text[], $5::int[], $6::text[], $7::text[], $8::int[], $9::int[], $10::text[], $11::text[], $12::int[], $13::int[],
-                   $14::int[], $15::boolean[], $16::int[], $17::text[], $18::boolean[], $19::text[], $20::int[], $21::text[])
-         AS t(sid,d,a,q,v,ps,pdu,pde,pdn,pn,peb,pab,de,np,pid,ec,dw,wa,du,ds)`,
+                   $14::int[], $15::boolean[], $16::int[], $17::text[], $18::boolean[], $19::text[], $20::int[], $21::text[], $22::text[])
+         AS t(sid,d,a,q,v,ps,pdu,pde,pdn,pn,peb,pab,de,np,pid,ec,dw,wa,du,ds,rt)`,
     [invoiceId, resolved.map(i=>i.serviceId), resolved.map(i=>i.description), resolved.map(i=>i.amount), resolved.map(i=>i.quantity), resolved.map(i=>i.vatRate),
      resolved.map(i=>i.priceSource || 'catalog'), resolved.map(i=>i.priceDoctorUserId ?? null), resolved.map(i=>i.priceDoctorEmployeeId ?? null),
      resolved.map(i=>i.priceDoctorName ?? null), resolved.map(i=>i.priceNote ?? null), resolved.map(i=>i.priceEnteredBy ?? null), resolved.map(i=>i.priceApprovedBy ?? null),
      resolved.map(i=>i.doctorEmployeeId), resolved.map(i=>i.needsProvider), resolved.map(i=>i.providerId), resolved.map(i=>i.externalCost),
      resolved.map(i=>Boolean(i.doctorWaived)), resolved.map(i=>String(i.waivedAmount)),
-     resolved.map(i=>i.doctorUserId ?? null), resolved.map(i=>i.doctorSpecialty ?? null)]);
+     resolved.map(i=>i.doctorUserId ?? null), resolved.map(i=>i.doctorSpecialty ?? null), resolved.map(i=>i.revenueTo || 'doctor')]);
   const openPriced = resolved.filter((i) => i.priceSource === 'doctor');
   if (openPriced.length) {
     await audit.record(client, { user, action: 'invoice.open_price', entity: 'invoice', entityId: invoiceId,
@@ -500,7 +502,7 @@ async function getInvoice(id, user) {
     const inv = rows[0];
     if (!inv || inv.branch_id !== branchOf(user)) throw new AppError(ErrorCodes.NOT_FOUND, 'الفاتورة غير موجودة', 404);
     const [items, payments, visit] = await Promise.all([
-      client.query(`SELECT ii.id, ii.doctor_employee_id, ii.doctor_user_id, ii.doctor_specialty, ii.doctor_waived, ii.waived_amount, ii.service_id,
+      client.query(`SELECT ii.id, ii.doctor_employee_id, ii.doctor_user_id, ii.doctor_specialty, ii.doctor_waived, ii.waived_amount, ii.revenue_to, ii.service_id,
         ii.description, ii.amount, ii.quantity, ii.vat_rate, ii.amount * ii.quantity AS line_total, ii.refunded_at, ii.refunded_amount,
         ii.coverage_percent, ii.hospital_share_percent, ii.company_share, ii.hospital_share, ii.patient_share,
         ii.price_source, ii.price_doctor_user_id, ii.price_doctor_employee_id, ii.price_doctor_name, ii.price_note,
@@ -543,7 +545,7 @@ async function getInvoice(id, user) {
         priceSource: i.price_source, itemId: i.id, doctorEmployeeId: i.doctor_employee_id,
         refundedAt: i.refunded_at || null, refundedAmount: i.refunded_amount ?? null,
         doctorId: i.doctor_user_id, doctorName: i.line_doctor_name || null, doctorSpecialty: i.doctor_specialty || null,
-        doctorWaived: i.doctor_waived, waivedAmount: i.waived_amount,
+        doctorWaived: i.doctor_waived, waivedAmount: i.waived_amount, revenueTo: i.revenue_to || 'doctor',
         ...(i.company_share != null ? {
           coveragePercent: i.coverage_percent, hospitalSharePercent: i.hospital_share_percent,
           companyShare: i.company_share, hospitalShare: i.hospital_share, patientShare: i.patient_share
@@ -737,6 +739,16 @@ async function routeAfterPayment(client, { invoiceId, visitId, patientId, branch
     else if (['room', 'nursing', 'inpatient', 'emergency', 'intermediate', 'icu', 'nursery', 'dialysis'].includes(cat)) continue; // ER/inpatient lines never queue a clinic
     else byType.clinic.push(row);
   }
+
+  // ER lab and radiology requests reach the department when they are charged (before payment), so a
+  // paid ER batch must not open them again. Charges from before that rule have no order and still route here.
+  const { rows: [er] } = await client.query(
+    `SELECT COUNT(*)::int AS total,
+            COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM clinical_orders o WHERE o.notes = 'er charge:' || c.id)
+                               OR c.note LIKE 'order:%')::int AS ordered
+       FROM encounter_charges c JOIN services s ON s.id = c.service_id
+      WHERE c.invoice_id = $1 AND c.er_ticket_id IS NOT NULL AND s.category IN ('lab', 'radiology')`, [invoiceId]);
+  if (er.total > 0 && er.ordered === er.total) { byType.lab = []; byType.radiology = []; }
 
   const summary = { visitId, clinicQueued: false, orders: [] };
 

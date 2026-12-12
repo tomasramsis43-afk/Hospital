@@ -44,7 +44,7 @@ export function ErForm({ children, active, patient, draft, services, book, onDon
     if (!target) {
       if (!unknown) throw new Error('اختر مريضاً أو فعّل «مريض مجهول»');
       const t = new Date().toLocaleTimeString('en-GB');
-      target = await api<Patient>('/patients', { fullName: `مريض مجهول ${t}`, phone: '0000000000', confirmNotDuplicate: true });
+      target = await api<Patient>('/patients', { fullName: `مريض مجهول ${t}`, phone: '00000000000', confirmNotDuplicate: true });
     }
     if (draft.some((d) => d.open)) throw new Error('خدمة «سعر الطبيب» لا تضاف على حالة طوارئ، فعّل لها «قيمة متغيرة» من قائمة الأسعار');
     const body: Record<string, unknown> = { patientId: target.id, complaint: text, ...doctorBody(doctor, specialty) };

@@ -27,7 +27,9 @@ const invoiceItem = z.object({
   doctorEmployeeId: optional(id),
   doctorId: optional(id),
   doctorSpecialty: optional(text(50)),
-  doctorWaived: z.boolean().optional()
+  doctorWaived: z.boolean().optional(),
+  // Whose revenue the line is: the doctor earns his share ('doctor', default) or the administration keeps it all.
+  revenueTo: z.enum(['doctor', 'hospital']).optional()
 }).refine((d) => !(d.doctorId && d.doctorEmployeeId), { message: 'اختر طبيبًا واحدًا لكل بند', path: ['doctorId'] });
 const clearable = (schema) => z.union([z.literal(''), schema]).optional();
 const roles = z.array(z.string().max(40)).max(10);
@@ -42,6 +44,10 @@ const labTests = z.array(z.object({
   referenceRange: optional(text(80)),
   flag: z.enum(['normal', 'low', 'high', 'critical']).default('normal')
 })).min(1).max(100);
+
+// Patient registration: an Egyptian mobile is 11 digits, a national ID 14 digits.
+const mobile11 = z.preprocess(latinDigits, z.string().trim().regex(/^[0-9]{11}$/, 'رقم الموبايل لازم يكون 11 رقم'));
+const nationalId14 = z.preprocess(latinDigits, z.string().trim().regex(/^[0-9]{14}$/, 'الرقم القومي لازم يكون 14 رقم'));
 
 const schemas = {
   onlineBooking: z.object({
@@ -108,8 +114,8 @@ const schemas = {
   approvalAction: z.object({ action: z.enum(['approve', 'reject', 'return', 'cancel']), note: optional(text(1000)) }),
   patient: z.object({
     fullName: text(200),
-    phone: z.preprocess(latinDigits, z.string().regex(/^\+?[0-9]{7,19}$/)),
-    nationalId: optional(text(20)),
+    phone: mobile11,
+    nationalId: optional(nationalId14),
     dateOfBirth: optional(z.iso.date()),
     gender: optional(z.enum(['male', 'female'])),
     address: optional(text(500)),
@@ -124,8 +130,8 @@ const schemas = {
   }),
   patientUpdate: z.object({
     fullName: text(200).optional(),
-    phone: z.preprocess(latinDigits, z.string().regex(/^\+?[0-9]{7,19}$/)).optional(),
-    nationalId: clearable(text(20)),
+    phone: mobile11.optional(),
+    nationalId: clearable(nationalId14),
     dateOfBirth: clearable(z.iso.date()),
     gender: clearable(z.enum(['male', 'female'])),
     address: clearable(text(500)),
@@ -447,8 +453,17 @@ const schemas = {
     chargeType: z.enum(['service', 'nursing', 'doctor_visit', 'medication', 'supply', 'lab', 'radiology', 'surgery']).default('service'),
     unitPrice: optional(money),
     doctorWaived: z.boolean().optional(),
+    // The doctor who gave the service (one of the ER ticket's doctors) and who keeps its revenue.
+    doctorId: optional(id),
+    doctorEmployeeId: optional(id),
+    revenueTo: z.enum(['doctor', 'hospital']).optional(),
     note: optional(text(300))
-  }),
+  }).refine((d) => !(d.doctorId && d.doctorEmployeeId), { message: 'اختر طبيبًا واحدًا فقط', path: ['doctorId'] }),
+  erTeamDoctor: z.object({
+    doctorId: optional(id),
+    doctorEmployeeId: optional(id),
+    level: z.enum(['resident', 'specialist', 'consultant'])
+  }).refine((d) => Boolean(d.doctorId) !== Boolean(d.doctorEmployeeId), { message: 'اختر طبيبًا واحدًا', path: ['doctorId'] }),
   discharge: z.object({ reason: optional(text(500)), type: optional(z.enum(['discharge', 'transfer'])) }),
   referral: z.object({
     visitId: id,
@@ -638,7 +653,7 @@ const labels = {
   roomId: 'غرفة العمليات', surgeonId: 'الجراح', procedureName: 'اسم العملية', team: 'الفريق', validDays: 'مدة صلاحية التعقيم', code: 'الكود',
   username: 'اسم المستخدم', password: 'كلمة المرور (12 حرفاً على الأقل)', fullName: 'الاسم الكامل',
   phone: 'رقم الهاتف', nationalId: 'الرقم القومي', dateOfBirth: 'تاريخ الميلاد', gender: 'النوع',
-  bloodType: 'فصيلة الدم', amount: 'المبلغ', method: 'طريقة الدفع', items: 'بنود الفاتورة', visitId: 'الزيارة', openingBalance: 'رصيد الافتتاح', closingBalance: 'رصيد الإقفال', scheduledAt: 'موعد الحجز', durationMin: 'مدة الموعد', doctorId: 'الطبيب', reason: 'السبب', sourceId: 'الملف المراد دمجه', targetId: 'الملف المراد الإبقاء عليه', allergies: 'الحساسية', patientId: 'المريض', specialty: 'التخصص', discountPercent: 'نسبة الخصم', discountReason: 'سبب الخصم', approvalUsername: 'اسم المشرف المعتمد', approvalPassword: 'كلمة مرور المشرف', unitPrice: 'سعر الخدمة', priceDoctor: 'الطبيب الذي قرر السعر', priceNote: 'ملاحظة السعر', priceApprovalUsername: 'اسم المشرف المعتمد للسعر', priceApprovalPassword: 'كلمة مرور المشرف', chiefComplaint: 'الشكوى الرئيسية', history: 'التاريخ المرضي', examination: 'الفحص الإكلينيكي', diagnosis: 'التشخيص', plan: 'الخطة العلاجية', orderType: 'نوع الطلب', priority: 'الأولوية', status: 'الحالة', note: 'ملاحظة', sampleType: 'نوع العينة', barcode: 'الباركود', name: 'اسم الفحص', value: 'النتيجة', unit: 'الوحدة', referenceRange: 'المعدل الطبيعي', flag: 'التنبيه', modality: 'نوع الأشعة', bodyPart: 'منطقة التصوير', findings: 'الوصف', impression: 'الانطباع التشخيصي', recommendation: 'التوصية', bedId: 'السرير', diagnosis: 'التشخيص', attendingDoctorId: 'الطبيب المعالج', doctorEmployeeId: 'الطبيب المعالج', vitals: 'العلامات الحيوية', complaint: 'الشكوى', triageLevel: 'درجة الفرز', disposition: 'مصير الحالة',
+  bloodType: 'فصيلة الدم', amount: 'المبلغ', method: 'طريقة الدفع', items: 'بنود الفاتورة', visitId: 'الزيارة', openingBalance: 'رصيد الافتتاح', closingBalance: 'رصيد الإقفال', scheduledAt: 'موعد الحجز', durationMin: 'مدة الموعد', doctorId: 'الطبيب', reason: 'السبب', sourceId: 'الملف المراد دمجه', targetId: 'الملف المراد الإبقاء عليه', allergies: 'الحساسية', patientId: 'المريض', specialty: 'التخصص', discountPercent: 'نسبة الخصم', discountReason: 'سبب الخصم', approvalUsername: 'اسم المشرف المعتمد', approvalPassword: 'كلمة مرور المشرف', unitPrice: 'سعر الخدمة', level: 'درجة الطبيب', revenueTo: 'الإيراد على', priceDoctor: 'الطبيب الذي قرر السعر', priceNote: 'ملاحظة السعر', priceApprovalUsername: 'اسم المشرف المعتمد للسعر', priceApprovalPassword: 'كلمة مرور المشرف', chiefComplaint: 'الشكوى الرئيسية', history: 'التاريخ المرضي', examination: 'الفحص الإكلينيكي', diagnosis: 'التشخيص', plan: 'الخطة العلاجية', orderType: 'نوع الطلب', priority: 'الأولوية', status: 'الحالة', note: 'ملاحظة', sampleType: 'نوع العينة', barcode: 'الباركود', name: 'اسم الفحص', value: 'النتيجة', unit: 'الوحدة', referenceRange: 'المعدل الطبيعي', flag: 'التنبيه', modality: 'نوع الأشعة', bodyPart: 'منطقة التصوير', findings: 'الوصف', impression: 'الانطباع التشخيصي', recommendation: 'التوصية', bedId: 'السرير', diagnosis: 'التشخيص', attendingDoctorId: 'الطبيب المعالج', doctorEmployeeId: 'الطبيب المعالج', vitals: 'العلامات الحيوية', complaint: 'الشكوى', triageLevel: 'درجة الفرز', disposition: 'مصير الحالة',
   scan: 'صورة الورقة الموقّعة', paperScan: 'صورة الورقة الموقّعة', signatureMethod: 'طريقة التوقيع', signatureMode: 'طريقة التوقيع',
   ward: 'القسم', building: 'المبنى', floor: 'الدور', room: 'الغرفة', unitType: 'نوع الوحدة', changes: 'التعديلات (أرسل حقلاً واحداً على الأقل)'
 };

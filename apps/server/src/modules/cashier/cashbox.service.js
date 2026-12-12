@@ -386,16 +386,41 @@ async function depositCash({ amount, destination, slipNumber, notes }, user) {
 }
 
 /** Doctors the treasury can pay out to: names only (balances are for the accountant; the server checks the balance on request). */
+/**
+ * Doctors the treasury can pay, each with his account balance (positive: the hospital owes him;
+ * negative: he was paid more than he earned) and the payouts still waiting for approval.
+ */
 async function listPayableDoctors(user) {
   requireDb();
   const { rows } = await getPool().query(
-    'SELECT id, full_name, employee_code FROM employees WHERE branch_id = $1 AND is_doctor AND is_active ORDER BY full_name',
+    `SELECT e.id, e.full_name, e.employee_code,
+            COALESCE((SELECT SUM(a.credit - a.debit) FROM doctor_account_entries a WHERE a.employee_id = e.id), 0) AS balance,
+            COALESCE((SELECT SUM(x.amount) FROM cash_expense_requests x WHERE x.doctor_employee_id = e.id AND x.status = 'pending'), 0) AS pending
+       FROM employees e WHERE e.branch_id = $1 AND e.is_doctor AND e.is_active ORDER BY e.full_name`,
     [branchOf(user)]);
-  return rows.map((r) => ({ id: r.id, name: r.full_name, code: r.employee_code }));
+  return rows.map((r) => ({ id: r.id, name: r.full_name, code: r.employee_code,
+    balance: Number(r.balance).toFixed(2), pending: Number(r.pending).toFixed(2) }));
+}
+
+/**
+ * Suppliers (service providers) the treasury can pay, each with what the hospital owes them: the cost
+ * released to them by collected invoices less what was paid, and the payouts waiting for approval.
+ */
+async function listPayableProviders(user) {
+  requireDb();
+  const { rows } = await getPool().query(
+    `SELECT p.id, p.name,
+            COALESCE((SELECT SUM(ii.cost_released) FROM invoice_items ii WHERE ii.provider_id = p.id), 0)
+          - COALESCE((SELECT SUM(x.amount) FROM cash_expense_requests x WHERE x.provider_id = p.id AND x.status = 'approved'), 0) AS balance,
+            COALESCE((SELECT SUM(x.amount) FROM cash_expense_requests x WHERE x.provider_id = p.id AND x.status = 'pending'), 0) AS pending
+       FROM service_providers p WHERE p.branch_id = $1 ORDER BY p.name`,
+    [branchOf(user)]);
+  return rows.map((r) => ({ id: r.id, name: r.name,
+    balance: Number(r.balance).toFixed(2), pending: Number(r.pending).toFixed(2) }));
 }
 
 module.exports = {
-  listPayableDoctors,
+  listPayableDoctors, listPayableProviders,
   listIncomeItems, saveIncomeItem, listExpenseAccounts,
   collectOtherIncome, listReceipts,
   listOperations,

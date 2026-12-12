@@ -107,7 +107,8 @@ async function syncInvoiceLines(client, invoiceId, user = null) {
       CROSS JOIN LATERAL (${SHARE_RULE('d.employee_id', 'ii.service_id',
         `SELECT 0 AS pri, ii.share_override_type::text AS t, ii.share_override_value AS v WHERE ii.share_override_type IS NOT NULL
     UNION ALL`)}) p
-      WHERE ii.invoice_id = $1 AND ii.service_id IS NOT NULL AND NOT ii.needs_provider AND NOT ii.doctor_waived`,
+      WHERE ii.invoice_id = $1 AND ii.service_id IS NOT NULL AND NOT ii.needs_provider AND NOT ii.doctor_waived
+        AND ii.revenue_to <> 'hospital'`,
     [invoiceId, fallback]);
   const keep = wanted.map((w) => w.item_id);
   await client.query(

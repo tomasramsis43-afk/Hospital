@@ -269,7 +269,96 @@ async function getTicket(ticketId, user) {
       WHERE t.id = $1 AND t.branch_id = $2`, [ticketId, branchOf(user)]);
   if (!rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'التذكرة غير موجودة', 404);
   await audit.recordAccess(user, [rows[0].patient_id], 'er.ticket.view');
-  return rowToTicket(rows[0]);
+  return { ...rowToTicket(rows[0]), team: await ticketTeam(getPool(), ticketId) };
 }
 
-module.exports = { openTicket, updateTicket, triage, startTreatment, closeTicket, listTickets, getTicket, CLOSED };
+// ---------- the ER team: several doctors following one ticket ----------
+
+const LEVELS = { resident: 'مقيم', specialist: 'أخصائي', consultant: 'استشاري' };
+
+/** Doctors the ER screen can add to a ticket: login doctors and HR doctors without a login. */
+async function listErDoctors(user) {
+  requireDb();
+  const { rows } = await getPool().query(
+    `SELECT 'user:' || u.id AS key, u.full_name AS name, COALESCE(u.specialties, '{}') AS specialties
+       FROM users u WHERE u.branch_id = $1 AND u.is_active AND 'doctor' = ANY(u.roles)
+     UNION ALL
+     SELECT 'employee:' || e.id, e.full_name, COALESCE(e.specialties, '{}')
+       FROM employees e
+      WHERE e.branch_id = $1 AND e.is_active AND e.is_doctor
+        AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = e.user_id AND u.is_active AND 'doctor' = ANY(u.roles))
+     ORDER BY 2`, [branchOf(user)]);
+  return rows.map((r) => ({ key: r.key, name: r.name, specialties: r.specialties || [] }));
+}
+
+/** The ticket's doctors: the responsible one first, then the team members still on the case. */
+async function ticketTeam(client, ticketId) {
+  const { rows } = await client.query(
+    `SELECT 0 AS id, 'responsible' AS level, t.doctor_id AS doctor_user_id, t.doctor_employee_id,
+            COALESCE(u.full_name, de.full_name) AS name, NULL::timestamptz AS added_at
+       FROM er_tickets t ${DOCTOR_JOINS}
+      WHERE t.id = $1 AND (t.doctor_id IS NOT NULL OR t.doctor_employee_id IS NOT NULL)
+     UNION ALL
+     SELECT d.id, d.level, d.doctor_user_id, d.doctor_employee_id, COALESCE(u.full_name, e.full_name), d.added_at
+       FROM er_ticket_doctors d
+       LEFT JOIN users u ON u.id = d.doctor_user_id
+       LEFT JOIN employees e ON e.id = d.doctor_employee_id
+      WHERE d.ticket_id = $1 AND d.removed_at IS NULL
+     ORDER BY 1`, [ticketId]);
+  return rows.map((r) => ({
+    id: r.id, level: r.level, levelLabel: r.level === 'responsible' ? 'المسؤول' : LEVELS[r.level],
+    key: r.doctor_user_id ? `user:${r.doctor_user_id}` : `employee:${r.doctor_employee_id}`,
+    doctorId: r.doctor_user_id || null, doctorEmployeeId: r.doctor_employee_id || null, name: r.name, addedAt: r.added_at
+  }));
+}
+
+/** Throws unless the doctor is the ticket's responsible doctor or a member of its team. */
+async function assertTicketDoctor(client, ticketId, { doctorId = null, doctorEmployeeId = null }) {
+  const team = await ticketTeam(client, ticketId);
+  const hit = team.find((m) => (doctorId && m.doctorId === Number(doctorId))
+    || (doctorEmployeeId && m.doctorEmployeeId === Number(doctorEmployeeId)));
+  if (!hit) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'الطبيب ليس من أطباء هذه الحالة. أضفه لفريق الحالة أولاً', 400, { fields: ['doctor'] });
+  }
+  return hit;
+}
+
+async function addTeamDoctor(ticketId, { doctorId = null, doctorEmployeeId = null, level }, user) {
+  requireDb();
+  if (!LEVELS[level]) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'اختر درجة الطبيب', 400, { fields: ['level'] });
+  return withTransaction(async (client) => {
+    const ticket = await loadTicket(client, ticketId, user, true);
+    if (CLOSED.includes(ticket.status)) throw new AppError(ErrorCodes.CONFLICT, 'التذكرة مغلقة', 409);
+    if (!doctorId && !doctorEmployeeId) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'اختر الطبيب', 400, { fields: ['doctor'] });
+    await checkDoctor(client, { doctorId, doctorEmployeeId }, user);
+    const team = await ticketTeam(client, ticketId);
+    if (team.some((m) => (doctorId && m.doctorId === Number(doctorId)) || (doctorEmployeeId && m.doctorEmployeeId === Number(doctorEmployeeId)))) {
+      throw new AppError(ErrorCodes.CONFLICT, 'الطبيب موجود بالفعل في فريق الحالة', 409);
+    }
+    const { rows: [row] } = await client.query(
+      `INSERT INTO er_ticket_doctors (ticket_id, doctor_user_id, doctor_employee_id, level, branch_id, added_by)
+       VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+      [ticketId, doctorId || null, doctorEmployeeId || null, level, ticket.branch_id, userId(user)]);
+    await audit.record(client, { user, action: 'er.team.add', entity: 'er_ticket', entityId: ticketId,
+      after: { memberId: row.id, doctorId, doctorEmployeeId, level } });
+    return ticketTeam(client, ticketId);
+  }, user);
+}
+
+async function removeTeamDoctor(ticketId, memberId, user) {
+  requireDb();
+  return withTransaction(async (client) => {
+    await loadTicket(client, ticketId, user, true);
+    const { rows: [row] } = await client.query(
+      `UPDATE er_ticket_doctors SET removed_at = NOW() WHERE id = $1 AND ticket_id = $2 AND removed_at IS NULL RETURNING *`,
+      [memberId, ticketId]);
+    if (!row) throw new AppError(ErrorCodes.NOT_FOUND, 'الطبيب غير موجود في فريق الحالة', 404);
+    await audit.record(client, { user, action: 'er.team.remove', entity: 'er_ticket', entityId: ticketId, after: { memberId } });
+    return ticketTeam(client, ticketId);
+  }, user);
+}
+
+module.exports = {
+  openTicket, updateTicket, triage, startTreatment, closeTicket, listTickets, getTicket, CLOSED,
+  listErDoctors, ticketTeam, assertTicketDoctor, addTeamDoctor, removeTeamDoctor
+};
