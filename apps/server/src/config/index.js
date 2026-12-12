@@ -32,9 +32,9 @@ const config = {
     jwtSecret: process.env.JWT_SECRET || '',
     jwtExpiresIn: process.env.JWT_EXPIRES_IN || '8h',
     mfaChallengeExpiresIn: process.env.MFA_CHALLENGE_EXPIRES_IN || '5m',
-    // Mandatory 2FA for privileged roles. Off by default so a fresh install
-    // can enrol before the policy starts blocking access.
-    require2fa: process.env.REQUIRE_2FA === 'true',
+    // Mandatory 2FA is switched off by the hospital's decision: REQUIRE_2FA is ignored, and no
+    // account is blocked until it enrols. Two-factor stays available for anyone who turns it on.
+    require2fa: false,
     bcryptRounds: 12,
     idempotencyHeader: 'Idempotency-Key',
     fieldEncryptionConfigured: Boolean(process.env.FIELD_ENCRYPTION_KEY)
