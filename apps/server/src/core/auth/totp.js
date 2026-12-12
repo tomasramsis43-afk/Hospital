@@ -56,18 +56,21 @@ function hotp(secret, counter) {
 
 const totp = (secret, at = Date.now()) => hotp(secret, Math.floor(at / 1000 / PERIOD));
 
-function verify(secret, token, window = 1) {
+/** The time step the code belongs to (within +/- window steps of now), or null when it matches none. */
+function matchStep(secret, token, window = 1) {
   const candidate = String(token || '').replace(/\s/g, '');
-  if (!/^\d{6}$/.test(candidate)) return false;
+  if (!/^\d{6}$/.test(candidate)) return null;
   const counter = Math.floor(Date.now() / 1000 / PERIOD);
-  let ok = false;
+  let step = null;
   for (let i = -window; i <= window; i++) {
     const expected = hotp(secret, counter + i);
-    // timingSafeEqual on equal-length strings
-    if (crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(candidate))) ok = true;
+    // Every step is compared, so the time taken does not reveal which one matched.
+    if (crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(candidate))) step = counter + i;
   }
-  return ok;
+  return step;
 }
+
+const verify = (secret, token, window = 1) => matchStep(secret, token, window) !== null;
 
 function otpauthUrl({ secret, account, issuer = 'Specialized Hospital' }) {
   const label = encodeURIComponent(`${issuer}:${account}`);
@@ -97,6 +100,6 @@ function consumeBackupCode(stored, code) {
 }
 
 module.exports = {
-  generateSecret, totp, verify, otpauthUrl,
+  generateSecret, totp, verify, matchStep, otpauthUrl,
   generateBackupCodes, hashCode, consumeBackupCode, base32Encode, base32Decode
 };

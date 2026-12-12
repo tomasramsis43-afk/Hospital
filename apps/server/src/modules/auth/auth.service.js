@@ -81,6 +81,28 @@ const MFA_ROLES = new Set(['super_admin', 'general_manager', 'financial_director
   'cashier', 'cashier_supervisor', 'data_protection_officer', 'it_admin', 'admin_director']);
 const requiresMfa = (roles = []) => roles.some((r) => MFA_ROLES.has(r));
 
+/**
+ * An authenticator code is accepted once. Its time step is claimed with a conditional update, so a replayed
+ * code, or the same code sent twice at once, finds the step already taken.
+ */
+async function claimTotpStep(db, userId, secret, code) {
+  const step = totp.matchStep(secret, code);
+  if (step === null) return false;
+  const { rowCount } = await db.query(
+    'UPDATE users SET totp_last_step = $2 WHERE id = $1 AND (totp_last_step IS NULL OR totp_last_step < $2)', [userId, step]);
+  return rowCount === 1;
+}
+
+/** Spends one backup code. Only the request whose update still sees the old list wins; returns the codes left, or null. */
+async function claimBackupCode(db, row, code) {
+  const left = totp.consumeBackupCode(row.totp_backup_codes, code);
+  if (!left) return null;
+  const { rowCount } = await db.query(
+    'UPDATE users SET totp_backup_codes = $2::jsonb WHERE id = $1 AND totp_backup_codes = $3::jsonb',
+    [row.id, JSON.stringify(left), JSON.stringify(row.totp_backup_codes || [])]);
+  return rowCount === 1 ? left : null;
+}
+
 const MAX_FAILED = 5;
 const LOCK_MINUTES = 15;
 let dummyHash;
@@ -442,10 +464,10 @@ async function verify2fa(challengeToken, code, requestId, ctx = {}) {
   if (payload.tv !== row.token_version) throw invalid;
 
   const secret = decrypt(row.totp_secret_enc);
-  let ok = totp.verify(secret, code);
+  let ok = await claimTotpStep(pool, row.id, secret, code);
   let remainingCodes = null;
   if (!ok) {
-    const left = totp.consumeBackupCode(row.totp_backup_codes, code);
+    const left = await claimBackupCode(pool, row, code);
     if (left) { ok = true; remainingCodes = left; }
   }
   if (!ok) {
@@ -459,10 +481,7 @@ async function verify2fa(challengeToken, code, requestId, ctx = {}) {
     throw invalid;
   }
 
-  await pool.query(
-    `UPDATE users SET failed_attempts = 0, locked_until = NULL
-       ${remainingCodes ? ', totp_backup_codes = $2::jsonb' : ''} WHERE id = $1`,
-    remainingCodes ? [row.id, JSON.stringify(remainingCodes)] : [row.id]);
+  await pool.query('UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE id = $1', [row.id]);
   const user = mapUser(row);
   await audit.record(pool, { user: { id: row.id, branchId: row.branch_id }, entity: 'user', entityId: row.id,
     action: 'auth.login_2fa', requestId });
@@ -497,7 +516,7 @@ async function enable2fa(user, code) {
   if (row.totp_enabled) throw new AppError(ErrorCodes.CONFLICT, 'التحقق بخطوتين مفعّل بالفعل', 409);
   if (!row.totp_secret_enc) throw new AppError(ErrorCodes.CONFLICT, 'ابدأ إعداد التحقق بخطوتين أولاً', 409);
   const secret = decrypt(row.totp_secret_enc);
-  if (!totp.verify(secret, code)) {
+  if (!await claimTotpStep(pool, user.id, secret, code)) {
     throw new AppError(ErrorCodes.UNAUTHORIZED, 'رمز التحقق غير صحيح', 401);
   }
   const backupCodes = totp.generateBackupCodes();
@@ -521,7 +540,7 @@ async function disable2fa(user, { password, code }) {
   if (!row.totp_enabled) throw new AppError(ErrorCodes.CONFLICT, 'التحقق بخطوتين غير مفعّل', 409);
   const okPassword = await verifyPassword(String(password || ''), row.password_hash);
   const secret = decrypt(row.totp_secret_enc);
-  const okCode = totp.verify(secret, code) || Boolean(totp.consumeBackupCode(row.totp_backup_codes, code));
+  const okCode = okPassword && (await claimTotpStep(pool, row.id, secret, code) || Boolean(await claimBackupCode(pool, row, code)));
   if (!okPassword || !okCode) throw new AppError(ErrorCodes.UNAUTHORIZED, 'كلمة المرور أو الرمز غير صحيح', 401);
   if (config.security.require2fa && requiresMfa(row.roles)) {
     throw new AppError(ErrorCodes.FORBIDDEN, 'هذا الدور يتطلب التحقق بخطوتين ولا يمكن تعطيله', 403);
@@ -540,7 +559,7 @@ async function regenerateBackupCodes(user, code) {
   const { rows } = await pool.query('SELECT * FROM users WHERE id = $1', [user.id]);
   const row = rows[0];
   if (!row || !row.totp_enabled) throw new AppError(ErrorCodes.CONFLICT, 'التحقق بخطوتين غير مفعّل', 409);
-  if (!totp.verify(decrypt(row.totp_secret_enc), code)) {
+  if (!await claimTotpStep(pool, row.id, decrypt(row.totp_secret_enc), code)) {
     throw new AppError(ErrorCodes.UNAUTHORIZED, 'رمز التحقق غير صحيح', 401);
   }
   const codes = totp.generateBackupCodes();
