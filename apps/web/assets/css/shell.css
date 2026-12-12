@@ -107,7 +107,10 @@ body.sidebar-open .sidebar-backdrop { opacity: 1; pointer-events: auto; }
 
 /* Creator credit lives at the foot of the full menu on signed-in screens */
 .sidebar-credit { font: 500 11px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif; letter-spacing: 0.02em; color: var(--color-text-muted); text-align: center; padding-block: 6px 2px; }
-.app-layout ~ .app-credit, body:has(.app-layout) .app-credit { display: none; }
+/* The corner credit shows on signed-in screens too; on narrow screens the dock covers that corner, so it hides there */
+@media (max-width: 760px) {
+  .app-layout ~ .app-credit, body:has(.app-layout) .app-credit { display: none; }
+}
 
 /* Command palette */
 .cmdk-overlay {
