@@ -218,7 +218,12 @@ global.i18n = (() => {
     credit.className = 'app-credit';
     credit.setAttribute('translate', 'no');
     credit.setAttribute('dir', 'ltr');
-    credit.textContent = 'Created by TR';
+    // White Trova mark — the only place the Trova logo appears in the app
+    credit.innerHTML = '<svg viewBox="0 0 96 96" xmlns="http://www.w3.org/2000/svg" focusable="false">'
+      + '<rect x="20" y="30" width="56" height="13" rx="6" fill="#ffffff"/>'
+      + '<rect x="41" y="30" width="14" height="50" rx="6" fill="#ffffff"/>'
+      + '<path d="M38 31 C39 10 60 1 80 9 C65 13 57 20 56 31 C51 19 42 20 38 31 Z" fill="#ffffff"/>'
+      + '</svg><span>Trova <small>· Created by TR</small></span>';
     document.body.append(credit);
   };
   if (document.body) addCredit(); else document.addEventListener('DOMContentLoaded', addCredit, { once: true });
