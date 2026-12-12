@@ -19,7 +19,7 @@ const { normalizeArabic } = require('../../core/arabic/normalize');
 const { encrypt, decrypt, blindIndex } = require('../../core/crypto/fieldCrypto');
 const { parseNationalId } = require('../../core/egypt/nationalId');
 
-// Temporary store for foundation stage
+// Patients kept in memory when the server runs without a database (ALLOW_MOCK_DB=true, never in production).
 const patients = new Map();
 let mrnCounter = 1000;
 

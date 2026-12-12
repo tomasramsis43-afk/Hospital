@@ -1,6 +1,5 @@
 /**
  * Hospital System - API Server Entry Point
- * Connected to Neon PostgreSQL
  */
 
 require('dotenv').config();
@@ -17,11 +16,7 @@ const { initRealtime, closeRealtime } = require('./realtime/gateway');
 const reportScheduler = require('./jobs/report-scheduler');
 
 async function bootstrap() {
-  logger.info('Hospital System starting', {
-    env: config.env,
-    port: config.port,
-    design: 'Luxury Minimal — Quiet Elegance'
-  });
+  logger.info('Hospital System starting', { env: config.env, port: config.port });
 
   assertSecret();
   if (config.env === 'production' && !process.env.FIELD_ENCRYPTION_KEY) {
@@ -42,7 +37,7 @@ async function bootstrap() {
   } else {
     const pool = getPool();
     const res = await pool.query('SELECT COUNT(*) as tables FROM information_schema.tables WHERE table_schema = \'public\'');
-    logger.info('Connected to Neon PostgreSQL', {
+    logger.info('Database schema found', {
       tables: res.rows[0].tables
     });
   }
@@ -72,7 +67,6 @@ async function bootstrap() {
   }
 
   logger.info('System ready');
-  logger.info('Phases 0-10 foundation loaded + Neon connected');
 
   const app = createApp();
   const server = app.listen(config.port, '0.0.0.0', () => {

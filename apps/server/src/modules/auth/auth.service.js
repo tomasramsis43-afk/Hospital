@@ -15,7 +15,7 @@ const totp = require('../../core/auth/totp');
 const { encrypt, decrypt } = require('../../core/crypto/fieldCrypto');
 const sessions = require('./sessions.service');
 
-// Temporary in-memory users for foundation stage
+// Accounts kept in memory when the server runs without a database (ALLOW_MOCK_DB=true, never in production).
 const users = new Map();
 
 async function createUserMem({ username, password, fullName, roles = [], branchId = 1 }) {
@@ -33,8 +33,7 @@ async function createUserMem({ username, password, fullName, roles = [], branchI
     createdAt: new Date().toISOString()
   };
 
-  // In real version: hash with Argon2id
-  user.passwordHash = `hashed:${password}`;
+  user.passwordHash = await hashPassword(password);
 
   users.set(username, user);
   logger.info('User created', { userId: user.id, roles });
@@ -47,8 +46,7 @@ async function authenticateMem(username, password) {
     throw new AppError(ErrorCodes.UNAUTHORIZED, 'بيانات الدخول غير صحيحة', 401);
   }
 
-  // Simple check for foundation (replace with Argon2id verify)
-  if (user.passwordHash !== `hashed:${password}`) {
+  if (!await verifyPassword(String(password || ''), user.passwordHash)) {
     throw new AppError(ErrorCodes.UNAUTHORIZED, 'بيانات الدخول غير صحيحة', 401);
   }
 
@@ -621,8 +619,12 @@ async function ensureBootstrapAdmin() {
   if (!password) {
     throw new Error('ADMIN_PASSWORD is required to initialize the first administrator. No default or demo credentials are allowed.');
   }
-  const { rows } = await getPool().query('SELECT COUNT(*)::int AS n FROM users');
-  if (rows[0].n > 0) return;
+  if (isDatabaseMock()) {
+    if (users.has(normalize(username))) return;
+  } else {
+    const { rows } = await getPool().query('SELECT COUNT(*)::int AS n FROM users');
+    if (rows[0].n > 0) return;
+  }
   await createUser({
     username,
     password,
