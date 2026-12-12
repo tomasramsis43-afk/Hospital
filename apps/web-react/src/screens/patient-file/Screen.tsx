@@ -8,10 +8,10 @@ type Patient = { id: number; fullName: string; mrn: string; phone?: string; date
   chronicConditions?: string[]; currentMedications?: string[]; emergencyContact?: { name?: string; phone?: string; relation?: string } | null };
 type Event = { id: number; type: string; at: string; title: string; detail?: string; by?: string; amount?: number | null; critical?: boolean };
 type Timeline = {
-  patient: Patient; clinical?: boolean; events?: Event[]; upcoming?: Array<{ at: string; specialty?: string; doctor?: string }>;
-  summary?: { visits?: number; invoices?: number; labs?: number; radiology?: number };
+  patient: Patient; clinical?: boolean; financial?: boolean; events?: Event[]; upcoming?: Array<{ at: string; specialty?: string; doctor?: string }>;
+  summary?: { visits?: number; invoices?: number | null; labs?: number; radiology?: number };
   header?: {
-    criticalResults?: number; outstanding?: number; lastVisitAt?: string; diagnoses?: string[];
+    criticalResults?: number; outstanding?: number | null; lastVisitAt?: string; diagnoses?: string[];
     admission?: { ward?: string; bed?: string }; nextAppointment?: { at: string; specialty?: string };
     vitals?: { at: string; values: Record<string, string | number> };
   };
@@ -156,12 +156,13 @@ function Header({ rec, onBack, onEdited, onError }: { rec: Record_; onBack(): vo
   const p = data.patient;
   const h = data.header || {};
   const s = data.summary || {};
-  const outstanding = Number(h.outstanding || 0);
+  const money = data.financial !== false;
+  const outstanding = money ? Number(h.outstanding || 0) : 0;
   const facts: Array<[string, string, string, string?]> = [
     ['آخر زيارة', h.lastVisitAt ? f.relative(h.lastVisitAt) : 'لا زيارات', h.lastVisitAt ? f.date(h.lastVisitAt) : ''],
     ['الموعد القادم', h.nextAppointment ? f.date(h.nextAppointment.at, { weekday: 'short' }) : 'لا يوجد', h.nextAppointment ? `${f.time(h.nextAppointment.at)} · ${h.nextAppointment.specialty || ''}` : ''],
-    ['المستحق على المريض', f.money(outstanding), outstanding > 0 ? 'فواتير غير مسددة' : 'لا مديونية', outstanding > 0 ? 'danger' : ''],
-    ['الزيارات', f.num(s.visits || 0), `${s.invoices || 0} فاتورة`]
+    ...(money ? [['المستحق على المريض', f.money(outstanding), outstanding > 0 ? 'فواتير غير مسددة' : 'لا مديونية', outstanding > 0 ? 'danger' : ''] as [string, string, string, string?]] : []),
+    ['الزيارات', f.num(s.visits || 0), money ? `${s.invoices || 0} فاتورة` : '']
   ];
   if (data.clinical) facts.push(['التحاليل والأشعة', f.num((s.labs || 0) + (s.radiology || 0)), `${s.labs || 0} تحليل · ${s.radiology || 0} أشعة`]);
   const run = (fn: () => unknown) => { try { const r = fn(); if (r instanceof Promise) r.catch((e: Error) => onError(e.message)); } catch (e) { onError((e as Error).message); } };
@@ -412,7 +413,7 @@ export function Screen() {
   };
 
   const events = (rec?.data.events || []).filter((e) => filter === 'all' || GROUPS[filter].includes(e.type));
-  const filters: Array<[Filter, string]> = [['all', 'الكل'], ['clinical', 'الكشوف والزيارات'], ...(rec?.data.clinical ? [['results', 'التحاليل والأشعة'] as [Filter, string]] : []), ['money', 'المالية والصيدلية']];
+  const filters: Array<[Filter, string]> = [['all', 'الكل'], ['clinical', 'الكشوف والزيارات'], ...(rec?.data.clinical ? [['results', 'التحاليل والأشعة'] as [Filter, string]] : []), ['money', rec?.data.financial === false ? 'الصيدلية' : 'المالية والصيدلية']];
 
   return (
     <div className="pf">
@@ -423,10 +424,10 @@ export function Screen() {
           <div className="record-body">
             <section className="panel">
               <div className="section-head">
-                <h2>السجل الطبي والمالي</h2>
-                <ExportButtons title="السجل الطبي والمالي" subtitle={`${rec.data.patient.fullName} · ${rec.data.patient.mrn}`} meta={[['التصنيف', filters.find(([k]) => k === filter)?.[1]]]} rows={events} columns={[
+                <h2>{rec.data.financial === false ? 'السجل الطبي' : 'السجل الطبي والمالي'}</h2>
+                <ExportButtons title={rec.data.financial === false ? 'السجل الطبي' : 'السجل الطبي والمالي'} subtitle={`${rec.data.patient.fullName} · ${rec.data.patient.mrn}`} meta={[['التصنيف', filters.find(([k]) => k === filter)?.[1]]]} rows={events} columns={[
                   { label: 'التاريخ', value: (e) => fmt().dateTime(e.at) }, { label: 'الحدث', value: (e) => e.title }, { label: 'التفاصيل', value: (e) => e.detail },
-                  { label: 'بواسطة', value: (e) => e.by }, { label: 'المبلغ', type: 'money', total: true, value: (e) => e.amount ?? '' }
+                  { label: 'بواسطة', value: (e) => e.by }, ...(rec?.data.financial === false ? [] : [{ label: 'المبلغ', type: 'money' as const, total: true, value: (e: Event) => e.amount ?? '' }])
                 ]} />
                 <div className="seg" role="group" aria-label="تصفية السجل">
                   {filters.map(([k, l]) => <button key={k} type="button" aria-pressed={filter === k} onClick={() => setFilter(k)}>{l}</button>)}

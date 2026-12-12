@@ -163,3 +163,16 @@ test("a doctor's lab order on an ER patient reaches the lab at once and is bille
   const loose = await ok('/api/emr/orders', 'doc', { visitId: ticket.visitId, orderType: 'lab', items: [{ name: 'تحليل غير مسجل' }] });
   assert.strictEqual(loose.status, 'pending');
 });
+
+test("the patient file shows a nurse no invoices, amounts or debt; reception still sees them", async () => {
+  const nurse = await ok(`/api/patients/${ids.patient}/timeline`, 'nurse');
+  assert.strictEqual(nurse.financial, false);
+  assert.strictEqual(nurse.header.outstanding, null);
+  assert.strictEqual(nurse.summary.invoices, null);
+  assert.deepStrictEqual(nurse.invoices || [], []);
+  assert.ok(!(nurse.events || []).some((e) => e.type === 'invoice' || e.amount != null), 'no invoice events or amounts');
+  const rec = await ok(`/api/patients/${ids.patient}/timeline`, 'rec');
+  assert.strictEqual(rec.financial, true);
+  assert.ok(rec.summary.invoices > 0, 'reception sees the invoices');
+  assert.strictEqual(typeof rec.header.outstanding, 'number');
+});

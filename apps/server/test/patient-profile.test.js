@@ -66,7 +66,7 @@ test('a doctor sees notes, diagnoses and the next appointment', async () => {
   assert.deepStrictEqual(r.body.header.diagnoses, ['ارتفاع ضغط الدم']);
   assert.ok(r.body.header.nextAppointment, 'next appointment');
   assert.ok(r.body.patient.age && r.body.patient.age.years >= 30);
-  assert.strictEqual(r.body.header.outstanding, 0);
+  assert.strictEqual(r.body.header.outstanding, null, "amounts are for reception and accounts only");
   assert.ok(r.body.events.some((e) => e.type === 'visit'));
 });
 
