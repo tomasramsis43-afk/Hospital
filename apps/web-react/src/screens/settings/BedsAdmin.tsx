@@ -71,6 +71,8 @@ export function BedsAdmin() {
 
   // Settings opens for general managers and super admins (nav.tsx); both hold bed:configure.
   if (!hasRole('general_manager')) return null;
+  // Inpatient is not in the hospital's contract: the panel has nothing to manage.
+  if (beds.error?.code === 'MODULE_DISABLED') return null;
   return (
     <section className="panel" id="beds" aria-labelledby="beds-title">
       <div className="panel-title">

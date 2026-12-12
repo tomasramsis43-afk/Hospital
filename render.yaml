@@ -34,6 +34,12 @@ services:
         sync: false
       - key: ADMIN_USERNAME
         value: admin
+      # The system owner (vendor) account: turns contracted departments on and off at /screens/owner/.
+      # Not a hospital user; set it from the Render dashboard only (12+ characters).
+      - key: OWNER_USERNAME
+        sync: false
+      - key: OWNER_PASSWORD
+        sync: false
       - key: FIELD_ENCRYPTION_KEY
         generateValue: true
       - key: ALLOW_MOCK_DB
