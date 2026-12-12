@@ -10,6 +10,7 @@ const serviceCatalog = require('../modules/services/services.service');
 const clinicsCatalog = require('../modules/clinics/clinics.service');
 const { intParam, wrap, ok } = require('./helpers');
 const audit = require('../core/audit/audit');
+const { consentSettings } = require('../modules/emr/referrals.service');
 
 const EMPTY_PROFILE = Object.freeze({
   nameAr: '', nameEn: '', address: '', phone: '', email: '', commercialRegister: '', taxNumber: '', logo: ''
@@ -163,6 +164,25 @@ function registerServicesRoutes(r) {
     await audit.record(getPool(), { user: req.user, action: 'settings.doctor_share', entity: 'settings', entityId: 'doctor_share', after: value });
     res.json({ ...rows[0].value, excluded: SHARE_EXCLUDED, version: rows[0].version });
   }));
+  // How informed consent is signed: on screen (electronic, the default) or by hand on the printed paper.
+  // Every signed-in user reads it, since the doctor's consent form follows it; settings managers change it.
+  r.get('/settings/consent', authenticate, wrap(async (req, res) => {
+    if (isDatabaseMock()) return res.json({ signatureMode: 'electronic' });
+    res.json(await consentSettings(getPool()));
+  }));
+  r.put('/settings/consent', authenticate, requirePermission('settings:prices'), validate('consentSettings'), wrap(async (req, res) => {
+    if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'الإعدادات تحتاج قاعدة بيانات', 503);
+    const value = { signatureMode: req.body.signatureMode };
+    const before = await consentSettings(getPool());
+    const { rows } = await getPool().query(
+      `INSERT INTO settings (key, value, description, version, updated_by, updated_at)
+       VALUES ('consent', $1::jsonb, 'طريقة توقيع إقرار الموافقة', 1, $2, NOW())
+       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, version = settings.version + 1,
+         updated_by = EXCLUDED.updated_by, updated_at = NOW()
+       RETURNING value, version`, [JSON.stringify(value), req.user.id]);
+    await audit.record(getPool(), { user: req.user, action: 'settings.consent', entity: 'settings', entityId: 'consent', before, after: value });
+    res.json({ ...rows[0].value, version: rows[0].version });
+  }));
   r.get('/settings', authenticate, requireAnyPermission('settings:prices', 'user:manage'), wrap(async (req, res) => {
     if (isDatabaseMock()) return res.json([]);
     const { rows } = await getPool().query('SELECT key, value, description, version, updated_at FROM settings ORDER BY key');
@@ -171,7 +191,7 @@ function registerServicesRoutes(r) {
   r.put('/settings/:key', authenticate, requirePermission('settings:prices'), wrap(async (req, res) => {
     if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'الإعدادات تحتاج قاعدة بيانات', 503);
     // Settings with their own checked route are never written raw
-    if (['doctor_share', 'hospital_profile'].includes(req.params.key)) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'هذا الإعداد يُحفظ من شاشته الخاصة', 400);
+    if (['doctor_share', 'hospital_profile', 'consent'].includes(req.params.key)) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'هذا الإعداد يُحفظ من شاشته الخاصة', 400);
     const { rows } = await getPool().query(
       `UPDATE settings SET value = $2::jsonb, version = version + 1, updated_by = $3, updated_at = NOW()
        WHERE key = $1 RETURNING key, value, version`, [req.params.key, JSON.stringify(req.body), req.user.id]);

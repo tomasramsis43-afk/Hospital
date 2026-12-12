@@ -113,32 +113,54 @@ async function setReferralStatus(id, { status, note }, user) {
 // ------------------------------------------------------------------ consents
 
 const MAX_SIGNATURE = 200000; // a PNG data URL of a hand signature is far smaller
-const CONSENT_SELECT = `SELECT c.*, u.full_name AS doctor_name FROM consents c LEFT JOIN users u ON u.id = c.doctor_id`;
+// A photo or scan of the signed paper, shrunk by the browser; the API takes JSON bodies up to 1 MB.
+const MAX_PAPER_SCAN = 900000;
+const PAPER_SCAN_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+const validScan = (scan) => typeof scan === 'string' && scan.length <= MAX_PAPER_SCAN && PAPER_SCAN_RE.test(scan);
+const CONSENT_SELECT = `SELECT c.*, u.full_name AS doctor_name, s.full_name AS scanned_by_name FROM consents c
+                          LEFT JOIN users u ON u.id = c.doctor_id LEFT JOIN users s ON s.id = c.paper_scanned_by`;
+/** signed: drawn on screen or the signed paper is attached; awaiting_paper: printed for a hand signature, not attached yet. */
+const signatureStatus = (r) => (r.signature || r.paper_scan ? 'signed' : r.signature_method === 'paper' ? 'awaiting_paper' : 'unsigned');
 const rowToConsent = (r, { withSignature = false } = {}) => ({
   id: Number(r.id), patientId: r.patient_id, visitId: r.visit_id, procedureName: r.procedure_name, risksExplained: r.risks_explained,
   alternatives: r.alternatives, decision: r.decision, signerName: r.signer_name, signerRelation: r.signer_relation, witnessName: r.witness_name,
   hasSignature: !!r.signature, ...(withSignature && { signature: r.signature }),
+  signatureMethod: r.signature_method || 'electronic', signatureStatus: signatureStatus(r),
+  hasPaperScan: !!r.paper_scan, ...(withSignature && r.paper_scan && { paperScan: r.paper_scan }),
+  paperScannedAt: r.paper_scanned_at, paperScannedByName: r.scanned_by_name,
   doctorName: r.doctor_name, signedAt: r.signed_at, withdrawnAt: r.withdrawn_at, withdrawnReason: r.withdrawn_reason
 });
 
+/** The hospital's consent signature mode: electronic (drawn on screen, the default) or paper. */
+async function consentSettings(db) {
+  const { rows } = await db.query("SELECT value FROM settings WHERE key = 'consent'");
+  return { signatureMode: rows[0]?.value?.signatureMode === 'paper' ? 'paper' : 'electronic' };
+}
+
 async function createConsent(data, user, { ensureClinicalAccess }) {
   requireDb();
-  const { visitId, procedureName, risksExplained, alternatives, decision, signerName, signerRelation, witnessName, signature } = data;
+  const { visitId, procedureName, risksExplained, alternatives, decision, signerName, signerRelation, witnessName, signature, paperScan } = data;
+  // Paper: printed for a hand signature (and fingerprint); the signed paper may be attached now or later.
+  const method = data.signatureMethod === 'paper' || (!signature && paperScan) ? 'paper' : 'electronic';
   if (signature && (!/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(signature) || signature.length > MAX_SIGNATURE)) {
     throw bad('صورة التوقيع غير صالحة', ['signature']);
   }
+  if (method === 'paper' && signature) throw bad('الإقرار الورقي يُوقَّع على الورقة نفسها، لا على الشاشة', ['signature']);
+  if (paperScan && !validScan(paperScan)) throw bad('صورة الورقة الموقّعة غير صالحة أو أكبر من المسموح', ['paperScan']);
   return withTransaction(async (client) => {
     const v = await client.query('SELECT id, patient_id, branch_id FROM visits WHERE id = $1', [visitId]);
     const visit = v.rows[0];
     if (!visit || visit.branch_id !== branchOf(user)) throw new AppError(ErrorCodes.NOT_FOUND, 'الزيارة غير موجودة', 404);
     await ensureClinicalAccess(client, visit.patient_id, user);
     const ins = await client.query(
-      `INSERT INTO consents (patient_id, visit_id, procedure_name, risks_explained, alternatives, decision, signer_name, signer_relation, witness_name, signature, doctor_id, branch_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id`,
+      `INSERT INTO consents (patient_id, visit_id, procedure_name, risks_explained, alternatives, decision, signer_name, signer_relation, witness_name, signature, doctor_id, branch_id,
+                             signature_method, paper_scan, paper_scanned_at, paper_scanned_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, CASE WHEN $14::text IS NULL THEN NULL ELSE NOW() END, CASE WHEN $14::text IS NULL THEN NULL ELSE $11::int END)
+       RETURNING id`,
       [visit.patient_id, visit.id, procedureName, risksExplained, alternatives || null, decision, signerName, signerRelation || 'المريض',
-        witnessName || null, signature || null, userId(user), visit.branch_id]);
+        witnessName || null, signature || null, userId(user), visit.branch_id, method, paperScan || null]);
     await audit.record(client, { user, action: `emr.consent.${decision}`, entity: 'consent', entityId: ins.rows[0].id,
-      after: { patientId: visit.patient_id, procedureName, signed: !!signature } });
+      after: { patientId: visit.patient_id, procedureName, signed: !!(signature || paperScan), signatureMethod: method } });
     const { rows } = await client.query(`${CONSENT_SELECT} WHERE c.id = $1`, [ins.rows[0].id]);
     return rowToConsent(rows[0]);
   }, user);
@@ -181,4 +203,26 @@ async function withdrawConsent(id, reason, user, { ensureClinicalAccess }) {
   }, user);
 }
 
-module.exports = { createReferral, listReferrals, setReferralStatus, createConsent, listConsents, getConsent, withdrawConsent };
+/**
+ * Attach the photo or scan of the consent signed on paper; the record then shows as signed.
+ * Only once: a consent that is already signed (on screen or on paper) keeps what it has.
+ */
+async function attachPaperScan(id, scan, user, { ensureClinicalAccess }) {
+  requireDb();
+  if (!validScan(scan)) throw bad('صورة الورقة الموقّعة غير صالحة أو أكبر من المسموح', ['scan']);
+  return withTransaction(async (client) => {
+    const { rows } = await client.query('SELECT * FROM consents WHERE id = $1 AND branch_id = $2 FOR UPDATE', [id, branchOf(user)]);
+    const c = rows[0];
+    if (!c) throw new AppError(ErrorCodes.NOT_FOUND, 'الإقرار غير موجود', 404);
+    await ensureClinicalAccess(client, c.patient_id, user);
+    if (c.paper_scan || c.signature) throw new AppError(ErrorCodes.CONFLICT, 'الإقرار موقّع بالفعل', 409);
+    await client.query(
+      `UPDATE consents SET paper_scan = $1, paper_scanned_at = NOW(), paper_scanned_by = $2, signature_method = 'paper' WHERE id = $3`,
+      [scan, userId(user), id]);
+    await audit.record(client, { user, action: 'emr.consent.paper_scan', entity: 'consent', entityId: id, after: { patientId: c.patient_id } });
+    const out = await client.query(`${CONSENT_SELECT} WHERE c.id = $1`, [id]);
+    return rowToConsent(out.rows[0]);
+  }, user);
+}
+
+module.exports = { createReferral, listReferrals, setReferralStatus, createConsent, listConsents, getConsent, withdrawConsent, attachPaperScan, consentSettings };

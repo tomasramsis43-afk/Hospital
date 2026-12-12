@@ -146,3 +146,7 @@
 .sig-foot { display: flex; align-items: center; justify-content: space-between; }
 .papers { margin-block-start: var(--space-4); }
 .refer-form .field > .label, .consent-form .field > .label { display: block; font-size: 0.78rem; font-weight: 700; color: var(--color-text-muted); margin-block-end: 6px; }
+/* Consent signed on paper: the note that replaces the pad, and the optional photo of the signed paper */
+.paper-sign { display: grid; gap: var(--space-2); padding: var(--space-3); border: 1px dashed var(--color-border-strong); border-radius: 12px; }
+.paper-sign p { margin: 0; line-height: 1.7; }
+.scan-pick { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
