@@ -10,6 +10,7 @@ const { logger } = require('../../core/logger/logger');
 const { DomainEvents } = require('../../core/events/EventBus');
 const { isDatabaseMock, getPool, withTransaction, withUserContext } = require('../../core/db/pool');
 const audit = require('../../core/audit/audit');
+const { encrypt, decrypt } = require('../../core/crypto/fieldCrypto');
 const outbox = require('../../jobs/outbox-relay');
 const { nextQueueNumber } = require('../visits/visits.service');
 const schedules = require('../clinics/schedules.service');
@@ -308,9 +309,9 @@ async function requestOnline(data) {
   }
   const { rows } = await getPool().query(
     `INSERT INTO online_appointment_requests
-       (full_name, phone, national_id, specialty, preferred_at, notes, branch_id)
+       (full_name, phone, national_id_enc, specialty, preferred_at, notes, branch_id)
      VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
-    [fullName, phone, nationalId, specialty, preferredAt, notes, branchId]);
+    [fullName, phone, encrypt(nationalId), specialty, preferredAt, notes, branchId]);
   const r = rows[0];
   logger.info('Online appointment request', { id: r.id, specialty });
   return {
@@ -328,7 +329,7 @@ async function listOnlineRequests(status, user) {
     `SELECT * FROM online_appointment_requests WHERE branch_id = $1 ${clause} ORDER BY created_at DESC LIMIT 100`,
     params);
   return rows.map((r) => ({
-    id: r.id, fullName: r.full_name, phone: r.phone, nationalId: r.national_id,
+    id: r.id, fullName: r.full_name, phone: r.phone, nationalId: decrypt(r.national_id_enc) || r.national_id,
     specialty: r.specialty, preferredAt: r.preferred_at, notes: r.notes,
     status: r.status, patientId: r.patient_id, appointmentId: r.appointment_id,
     createdAt: r.created_at
