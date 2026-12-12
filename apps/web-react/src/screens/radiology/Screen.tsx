@@ -32,8 +32,8 @@ export function Screen() {
   const save = (finalize: boolean) => run(async () => {
     if (!selected) throw new Error('اختر طلباً أولاً');
     if (finalize && !form.impression.trim()) throw new Error('أدخل الانطباع التشخيصي لاعتماد التقرير');
-    await api('/radiology/reports', { orderId: selected.id, modality: form.modality, bodyPart: form.bodyPart.trim(), findings: form.findings.trim(), impression: form.impression.trim(), recommendation: form.recommendation.trim(), finalize });
-    toast.success(finalize ? 'تم اعتماد التقرير وإكمال الطلب' : 'تم حفظ المسودة');
+    const saved = await api<{ sentToCashier?: string | null }>('/radiology/reports', { orderId: selected.id, modality: form.modality, bodyPart: form.bodyPart.trim(), findings: form.findings.trim(), impression: form.impression.trim(), recommendation: form.recommendation.trim(), finalize });
+    toast.success(finalize ? `تم اعتماد التقرير وإكمال الطلب${saved?.sentToCashier ? ` — أُرسلت الفاتورة ${saved.sentToCashier} للخزنة` : ''}` : 'تم حفظ المسودة');
     await Promise.all([reload(), reports.reload()]);
   });
   const verify = (r: Report) => run(async () => {
@@ -88,7 +88,7 @@ export function Screen() {
               <div className="empty-state">
                 <svg className="empty-icon" viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="12" cy="12" r="4" /></svg>
                 <p className="empty-title">{orders?.length ? 'اختر طلب أشعة من القائمة' : 'لا توجد طلبات أشعة الآن'}</p>
-                <p className="empty-hint">{orders?.length ? 'افتح الطلب لكتابة التقرير ورفع الصور واعتماد النتيجة.' : 'تظهر الطلبات هنا بعد أن يطلبها الطبيب ويسدد المريض في الخزنة.'}</p>
+                <p className="empty-hint">{orders?.length ? 'افتح الطلب لكتابة التقرير ورفع الصور واعتماد النتيجة.' : 'تظهر الطلبات هنا عند طلبها من الاستقبال أو الطبيب، وتذهب الفاتورة للخزنة بعد اعتماد التقرير.'}</p>
               </div>
             </section>
           ) : (

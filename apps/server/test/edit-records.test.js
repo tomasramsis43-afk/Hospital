@@ -35,7 +35,7 @@ test.before(async () => {
   assert.ok(!isDatabaseMock(), 'tests need a real database');
   pool = getPool();
   await pool.query(`INSERT INTO services (code, name_ar, category, price, branch_id, is_active) VALUES
-    ('ED-A', 'خدمة تعديل أ', 'lab', 100, 1, true), ('ED-B', 'خدمة تعديل ب', 'lab', 250, 1, true)
+    ('ED-A', 'خدمة تعديل أ', 'clinic', 100, 1, true), ('ED-B', 'خدمة تعديل ب', 'clinic', 250, 1, true)
     ON CONFLICT DO NOTHING`);
   await auth.createUser({ username: 'ed_reception', password, fullName: 'ED Reception', roles: ['reception'] });
   await auth.createUser({ username: 'ed_cashier', password, fullName: 'ED Cashier', roles: ['cashier'] });

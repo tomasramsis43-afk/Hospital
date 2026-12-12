@@ -29,7 +29,8 @@ function registerBillingRoutes(r) {
     res.status(201).json(await deposits.refundDeposit(req.params.id, req.body, req.user));
   }));
   r.post('/invoices', authenticate, requirePermission('invoice:create'), idempotent, validate('invoice'), wrap(async (req, res) => {
-    res.status(201).json(await billing.createInvoice(req.body, req.user));
+    // Reception's outpatient lab/radiology requests go to the department before the treasury
+    res.status(201).json(await billing.createInvoice({ ...req.body, serviceFirst: true }, req.user));
   }));
   r.get('/invoices/today-summary', authenticate, requirePermission('invoice:read'), wrap(async (req, res) => {
     res.json(await billing.todaySummary(req.user));

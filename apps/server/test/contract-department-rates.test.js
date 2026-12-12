@@ -169,6 +169,14 @@ test.describe('API', () => {
     const i1 = await bill(a.body.id, [lab, rad]);
     const i2 = await bill(b.body.id, [lab]);
     const i3 = await bill(b.body.id, [rad]); // left with the treasury: not in the statement
+    // Lab and radiology requests reach the treasury once the department finishes the service
+    for (const inv of [i1, i2]) {
+      const { rows: orders } = await getPool().query("SELECT id FROM clinical_orders WHERE notes = $1", [`auto from invoice:${inv.body.id}`]);
+      await getPool().query("UPDATE clinical_orders SET status = 'completed' WHERE id = ANY($1)", [orders.map((o) => o.id)]);
+      const billing = require('../src/modules/billing/billing.service');
+      const client = await getPool().connect();
+      try { await billing.releaseAfterService(client, orders[0].id, null); } finally { client.release(); }
+    }
     for (const inv of [i1, i2]) assert.equal((await call(`/api/invoices/${inv.body.id}/approve`, admin, {})).status, 200);
     // An older invoice (before shares were kept per line) still splits its lines
     await getPool().query('UPDATE invoice_items SET company_share = NULL, hospital_share = NULL, patient_share = NULL, coverage_percent = NULL WHERE invoice_id = $1', [i2.body.id]);
