@@ -2,7 +2,9 @@
  * Hospital System - API Server Entry Point
  */
 
+require('./instrument');
 require('dotenv').config();
+const Sentry = require('@sentry/node');
 const { config } = require('./config');
 const { logger } = require('./core/logger/logger');
 const { eventBus, DomainEvents } = require('./core/events/EventBus');
@@ -90,7 +92,9 @@ async function bootstrap() {
   process.once('SIGINT', shutdown);
 }
 
-bootstrap().catch((err) => {
+bootstrap().catch(async (err) => {
   logger.error('Failed to start', { message: err.message });
+  Sentry.captureException(err);
+  await Sentry.flush(2000).catch(() => {});
   process.exit(1);
 });

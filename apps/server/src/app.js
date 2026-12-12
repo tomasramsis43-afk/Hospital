@@ -65,6 +65,11 @@ function createApp() {
     }
   });
 
+  // Temporary Sentry smoke test: only exists while SENTRY_DEBUG=true is set on the server. Remove the env var afterwards.
+  if (process.env.SENTRY_DEBUG === 'true') {
+    app.get('/debug-sentry', () => { throw new Error('Sentry test error from Hospital API'); });
+  }
+
   const api = buildApiRouter();
   app.use('/api', api);
   app.use('/api/v1', api);

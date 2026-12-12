@@ -42,5 +42,8 @@ services:
         sync: false
       - key: FIELD_ENCRYPTION_KEY
         generateValue: true
+      # Error monitoring (Sentry project "hospital"). Set the DSN from the Render dashboard.
+      - key: SENTRY_DSN
+        sync: false
       - key: ALLOW_MOCK_DB
         value: "false"

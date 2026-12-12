@@ -5,6 +5,7 @@
 
 const { AppError, ErrorCodes } = require('../core/errors/AppError');
 const { logger } = require('../core/logger/logger');
+const Sentry = require('@sentry/node');
 
 // PostgreSQL rejections caused by what the client sent, not by a server fault
 const dbInputErrors = {
@@ -49,7 +50,8 @@ function errorHandler(err, req, res, next) {
     });
   }
 
-  // Unexpected errors
+  // Unexpected errors (only these reach Sentry: expected 4xx/AppError/DB-input rejections are returned above)
+  Sentry.captureException(err, { tags: { requestId: requestId || undefined } });
   logger.error('Unhandled error', {
     message: err.message,
     stack: err.stack,

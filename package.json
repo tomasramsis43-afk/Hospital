@@ -46,6 +46,7 @@
   },
   "homepage": "https://github.com/tomasramsis43-afk/Hospital#readme",
   "dependencies": {
+    "@sentry/node": "^11.27.0",
     "@socket.io/redis-adapter": "^8.3.0",
     "argon2": "^0.45.2",
     "bwip-js": "^4.11.4",
