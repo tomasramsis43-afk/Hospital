@@ -21,11 +21,11 @@ function money(v: any) {
 function openPrintWindow(title: any, bodyHtml: any, { slip = false, landscape = false, lang = 'ar' }: Doc = {}) {
   const html = `<!doctype html><html lang="${lang === 'en' ? 'en' : 'ar'}" dir="${lang === 'en' ? 'ltr' : 'rtl'}"><head><meta charset="utf-8">
 <title>${esc(title)}</title>
-${slip ? '' : '<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">'}
+${slip ? '' : '<link href="https://fonts.googleapis.com/css2?family=Almarai:wght@300;400;700;800&display=swap" rel="stylesheet">'}
 <style>
   @page { size: ${slip ? '80mm auto' : landscape ? 'A4 landscape' : 'A4'}; margin: ${slip ? '0' : '12mm'}; }
   * { box-sizing: border-box; }
-  body { font-family: 'IBM Plex Sans Arabic', -apple-system, Tahoma, sans-serif; color: #1a1a1a; background: #fff; margin: 0; padding: 16px; }
+  body { font-family: 'Almarai', -apple-system, Tahoma, sans-serif; color: #1a1a1a; background: #fff; margin: 0; padding: 16px; }
   .sheet { max-width: ${slip ? '72mm' : '180mm'}; margin: 0 auto; }
   .big { font-size: 2.6rem; font-weight: 700; text-align: center; margin: 8px 0; }
   .center { text-align: center; }
