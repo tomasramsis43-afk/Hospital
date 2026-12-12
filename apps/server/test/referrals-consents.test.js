@@ -36,6 +36,7 @@ test.before(async () => {
   await auth.createUser({ username: 'rc_doctor', password, fullName: 'RC Doctor', roles: ['doctor'] });
   await auth.createUser({ username: 'rc_cardio', password, fullName: 'RC Cardiologist', roles: ['doctor'] });
   await auth.createUser({ username: 'rc_other', password, fullName: 'RC Other', roles: ['doctor'] });
+  await auth.createUser({ username: 'rc_admin', password, fullName: 'RC Admin', roles: ['super_admin'] });
   server = createApp().listen(0);
   base = `http://127.0.0.1:${server.address().port}`;
   const reception = await login('rc_reception');
@@ -106,4 +107,50 @@ test('consent is recorded with a signature and can be withdrawn with a reason', 
   const withdrawn = await call(`/api/consents/${made.body.id}/withdraw`, { token: doctor, body: { reason: 'المريض غيّر رأيه' } });
   assert.ok(withdrawn.body.withdrawnAt);
   assert.strictEqual((await call(`/api/consents/${made.body.id}/withdraw`, { token: doctor, body: { reason: 'مرة أخرى' } })).status, 409);
+});
+
+test('a hospital that signs on paper saves the consent unsigned, then attaches the signed paper', async () => {
+  const doctor = await login('rc_doctor');
+  const admin = await login('rc_admin');
+  const other = await login('rc_other');
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  const scan = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q==';
+
+  assert.strictEqual((await call('/api/settings/consent', { token: doctor })).body.signatureMode, 'electronic', 'electronic is the default');
+  assert.strictEqual((await call('/api/settings/consent', { token: doctor, method: 'PUT', body: { signatureMode: 'paper' } })).status, 403, 'only settings managers change it');
+  assert.strictEqual((await call('/api/settings/consent', { token: admin, method: 'PUT', body: { signatureMode: 'ink' } })).status, 400);
+  assert.strictEqual((await call('/api/settings/consent', { token: admin, method: 'PUT', body: { signatureMode: 'paper' } })).body.signatureMode, 'paper');
+  assert.strictEqual((await call('/api/settings/consent', { token: doctor })).body.signatureMode, 'paper');
+  assert.strictEqual((await call('/api/settings/consent', { token: admin, method: 'PUT', body: { signatureMode: 'paper', extra: 1 } })).status, 200);
+  assert.strictEqual((await call('/api/settings/consent', { token: admin, method: 'PUT', body: {} })).status, 400);
+
+  const base = { visitId, procedureName: 'عملية كسر', risksExplained: 'نزيف أو التهاب الجرح أو تأخر الالتئام', decision: 'consented', signerName: 'ولي أمر المريض', signerRelation: 'ولي الأمر' };
+  const both = await call('/api/consents', { token: doctor, body: { ...base, signatureMethod: 'paper', signature: png } });
+  assert.strictEqual(both.status, 400, 'a paper consent carries no screen signature');
+  const made = await call('/api/consents', { token: doctor, body: { ...base, signatureMethod: 'paper' } });
+  assert.strictEqual(made.status, 201, JSON.stringify(made.body));
+  assert.strictEqual(made.body.signatureMethod, 'paper');
+  assert.strictEqual(made.body.signatureStatus, 'awaiting_paper');
+  assert.strictEqual(made.body.hasPaperScan, false);
+
+  const notImage = await call(`/api/consents/${made.body.id}/paper-scan`, { token: doctor, body: { scan: 'data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==' } });
+  assert.strictEqual(notImage.status, 400);
+  assert.strictEqual((await call(`/api/consents/${made.body.id}/paper-scan`, { token: other, body: { scan } })).status, 403);
+  const signed = await call(`/api/consents/${made.body.id}/paper-scan`, { token: doctor, body: { scan } });
+  assert.strictEqual(signed.status, 200, JSON.stringify(signed.body));
+  assert.strictEqual(signed.body.signatureStatus, 'signed');
+  assert.ok(signed.body.paperScannedAt);
+  assert.strictEqual(signed.body.paperScan, undefined, 'lists do not carry the image');
+  assert.strictEqual((await call(`/api/consents/${made.body.id}`, { token: doctor })).body.paperScan, scan);
+  assert.strictEqual((await call(`/api/consents/${made.body.id}/paper-scan`, { token: doctor, body: { scan } })).status, 409, 'attached once');
+
+  const withScan = await call('/api/consents', { token: doctor, body: { ...base, paperScan: scan } });
+  assert.strictEqual(withScan.status, 201, JSON.stringify(withScan.body));
+  assert.strictEqual(withScan.body.signatureStatus, 'signed', 'a photo of the paper or fingerprint can stand in for the drawn signature');
+  const screen = await call('/api/consents', { token: doctor, body: { ...base, signature: png } });
+  assert.strictEqual(screen.body.signatureMethod, 'electronic');
+  assert.strictEqual(screen.body.signatureStatus, 'signed');
+  assert.strictEqual((await call(`/api/consents/${screen.body.id}/paper-scan`, { token: doctor, body: { scan } })).status, 409, 'signed on screen already');
+
+  await call('/api/settings/consent', { token: admin, method: 'PUT', body: { signatureMode: 'electronic' } });
 });

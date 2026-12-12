@@ -450,8 +450,12 @@ const schemas = {
     signerName: text(160),
     signerRelation: optional(text(60)),
     witnessName: optional(text(160)),
-    signature: z.string().max(200000).optional()
+    signature: z.string().max(200000).optional(),
+    signatureMethod: z.enum(['electronic', 'paper']).default('electronic'),
+    paperScan: z.string().max(900000).optional()
   }),
+  consentPaperScan: z.object({ scan: z.string().min(30).max(900000) }),
+  consentSettings: z.object({ signatureMode: z.enum(['electronic', 'paper']) }),
   patientMessage: z.object({ patientId: id, body: z.string().trim().min(2).max(600) }),
   handover: z.object({
     shift: z.enum(['day', 'evening', 'night']),
@@ -616,7 +620,8 @@ const labels = {
   roomId: 'غرفة العمليات', surgeonId: 'الجراح', procedureName: 'اسم العملية', team: 'الفريق', validDays: 'مدة صلاحية التعقيم', code: 'الكود',
   username: 'اسم المستخدم', password: 'كلمة المرور (12 حرفاً على الأقل)', fullName: 'الاسم الكامل',
   phone: 'رقم الهاتف', nationalId: 'الرقم القومي', dateOfBirth: 'تاريخ الميلاد', gender: 'النوع',
-  bloodType: 'فصيلة الدم', amount: 'المبلغ', method: 'طريقة الدفع', items: 'بنود الفاتورة', visitId: 'الزيارة', openingBalance: 'رصيد الافتتاح', closingBalance: 'رصيد الإقفال', scheduledAt: 'موعد الحجز', durationMin: 'مدة الموعد', doctorId: 'الطبيب', reason: 'السبب', sourceId: 'الملف المراد دمجه', targetId: 'الملف المراد الإبقاء عليه', allergies: 'الحساسية', patientId: 'المريض', specialty: 'التخصص', discountPercent: 'نسبة الخصم', discountReason: 'سبب الخصم', approvalUsername: 'اسم المشرف المعتمد', approvalPassword: 'كلمة مرور المشرف', unitPrice: 'سعر الخدمة', priceDoctor: 'الطبيب الذي قرر السعر', priceNote: 'ملاحظة السعر', priceApprovalUsername: 'اسم المشرف المعتمد للسعر', priceApprovalPassword: 'كلمة مرور المشرف', chiefComplaint: 'الشكوى الرئيسية', history: 'التاريخ المرضي', examination: 'الفحص الإكلينيكي', diagnosis: 'التشخيص', plan: 'الخطة العلاجية', orderType: 'نوع الطلب', priority: 'الأولوية', status: 'الحالة', note: 'ملاحظة', sampleType: 'نوع العينة', barcode: 'الباركود', name: 'اسم الفحص', value: 'النتيجة', unit: 'الوحدة', referenceRange: 'المعدل الطبيعي', flag: 'التنبيه', modality: 'نوع الأشعة', bodyPart: 'منطقة التصوير', findings: 'الوصف', impression: 'الانطباع التشخيصي', recommendation: 'التوصية', bedId: 'السرير', diagnosis: 'التشخيص', attendingDoctorId: 'الطبيب المعالج', vitals: 'العلامات الحيوية', complaint: 'الشكوى', triageLevel: 'درجة الفرز', disposition: 'مصير الحالة'
+  bloodType: 'فصيلة الدم', amount: 'المبلغ', method: 'طريقة الدفع', items: 'بنود الفاتورة', visitId: 'الزيارة', openingBalance: 'رصيد الافتتاح', closingBalance: 'رصيد الإقفال', scheduledAt: 'موعد الحجز', durationMin: 'مدة الموعد', doctorId: 'الطبيب', reason: 'السبب', sourceId: 'الملف المراد دمجه', targetId: 'الملف المراد الإبقاء عليه', allergies: 'الحساسية', patientId: 'المريض', specialty: 'التخصص', discountPercent: 'نسبة الخصم', discountReason: 'سبب الخصم', approvalUsername: 'اسم المشرف المعتمد', approvalPassword: 'كلمة مرور المشرف', unitPrice: 'سعر الخدمة', priceDoctor: 'الطبيب الذي قرر السعر', priceNote: 'ملاحظة السعر', priceApprovalUsername: 'اسم المشرف المعتمد للسعر', priceApprovalPassword: 'كلمة مرور المشرف', chiefComplaint: 'الشكوى الرئيسية', history: 'التاريخ المرضي', examination: 'الفحص الإكلينيكي', diagnosis: 'التشخيص', plan: 'الخطة العلاجية', orderType: 'نوع الطلب', priority: 'الأولوية', status: 'الحالة', note: 'ملاحظة', sampleType: 'نوع العينة', barcode: 'الباركود', name: 'اسم الفحص', value: 'النتيجة', unit: 'الوحدة', referenceRange: 'المعدل الطبيعي', flag: 'التنبيه', modality: 'نوع الأشعة', bodyPart: 'منطقة التصوير', findings: 'الوصف', impression: 'الانطباع التشخيصي', recommendation: 'التوصية', bedId: 'السرير', diagnosis: 'التشخيص', attendingDoctorId: 'الطبيب المعالج', vitals: 'العلامات الحيوية', complaint: 'الشكوى', triageLevel: 'درجة الفرز', disposition: 'مصير الحالة',
+  scan: 'صورة الورقة الموقّعة', paperScan: 'صورة الورقة الموقّعة', signatureMethod: 'طريقة التوقيع', signatureMode: 'طريقة التوقيع'
 };
 
 function validate(name) {

@@ -49,6 +49,10 @@ function registerEmrRoutes(r) {
   r.post('/consents/:id/withdraw', authenticate, requirePermission('emr:write'), intParam, wrap(async (req, res) => {
     res.json(await referrals.withdrawConsent(Number(req.params.id), req.body?.reason, req.user, access));
   }));
+  // The photo or scan of a consent signed on paper (hospitals that sign by hand, with a fingerprint)
+  r.post('/consents/:id/paper-scan', authenticate, requirePermission('emr:write'), intParam, validate('consentPaperScan'), wrap(async (req, res) => {
+    res.json(await referrals.attachPaperScan(Number(req.params.id), req.body.scan, req.user, access));
+  }));
   r.post('/emr/orders', authenticate, requirePermission('order:create'), validate('clinicalOrder'), wrap(async (req, res) => {
     res.status(201).json(await emr.createOrder(req.body, req.user));
   }));
