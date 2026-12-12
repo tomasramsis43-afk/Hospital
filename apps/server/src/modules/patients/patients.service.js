@@ -459,6 +459,7 @@ async function getPatientCard(id, user) {
  */
 const { hasPermission } = require('../../../../../packages/shared/roles');
 const can = (user, perm) => hasPermission(user?.roles || [], perm) || (user?.tempPermissions || []).includes(perm);
+const { canSeePrices } = require('../../../../../packages/shared/roles');
 
 function ageOf(dob, now = new Date()) {
   if (!dob) return null;
@@ -484,6 +485,8 @@ async function getTimeline(id, user) {
   const pid = patient.id;
   const branch = user?.branchId || 1;
   const clinical = can(user, 'emr:read');
+  // Invoices, amounts and what the patient owes are for reception and the accounts side only.
+  const financial = canSeePrices(user?.roles);
   const none = { rows: [] };
   const q = (client, sql, params) => client.query(sql, params);
 
@@ -499,8 +502,8 @@ async function getTimeline(id, user) {
                               FROM lab_results WHERE patient_id = $1 ORDER BY entered_at DESC LIMIT 60`, [pid]) : none,
       clinical ? q(client, `SELECT id, visit_id, modality, body_part, impression, status, reported_at
                               FROM radiology_reports WHERE patient_id = $1 ORDER BY reported_at DESC LIMIT 40`, [pid]) : none,
-      q(client, `SELECT id, invoice_number, total, paid_amount, status, created_at, company_share, patient_share, contract_id
-                   FROM invoices WHERE patient_id = $1 AND branch_id = $2 ORDER BY created_at DESC LIMIT 60`, [pid, branch]),
+      financial ? q(client, `SELECT id, invoice_number, total, paid_amount, status, created_at, company_share, patient_share, contract_id
+                   FROM invoices WHERE patient_id = $1 AND branch_id = $2 ORDER BY created_at DESC LIMIT 60`, [pid, branch]) : none,
       q(client, `SELECT a.id, a.ward, a.diagnosis, a.status, a.admitted_at, a.discharged_at, b.code AS bed_code, b.room_name
                    FROM admissions a LEFT JOIN beds b ON b.id = a.bed_id
                   WHERE a.patient_id = $1 ORDER BY a.admitted_at DESC LIMIT 20`, [pid]),
@@ -514,8 +517,8 @@ async function getTimeline(id, user) {
                    FROM pharmacy_sales s WHERE s.patient_id = $1 ORDER BY s.created_at DESC LIMIT 40`, [pid]),
       clinical ? q(client, `SELECT id, note, vitals, created_at FROM nursing_notes
                              WHERE patient_id = $1 ORDER BY created_at DESC LIMIT 30`, [pid]) : none,
-      q(client, `SELECT COALESCE(SUM(GREATEST(COALESCE(patient_share, total) - credited_amount - COALESCE(paid_amount, 0), 0)), 0)::numeric AS due
-                   FROM invoices WHERE patient_id = $1 AND branch_id = $2 AND status IN ('sent', 'approved', 'partial', 'returned')`, [pid, branch]),
+      financial ? q(client, `SELECT COALESCE(SUM(GREATEST(COALESCE(patient_share, total) - credited_amount - COALESCE(paid_amount, 0), 0)), 0)::numeric AS due
+                   FROM invoices WHERE patient_id = $1 AND branch_id = $2 AND status IN ('sent', 'approved', 'partial', 'returned')`, [pid, branch]) : none,
       clinical ? q(client, `SELECT vitals, recorded_at FROM patient_vitals
                              WHERE patient_id = $1 ORDER BY recorded_at DESC LIMIT 1`, [pid]) : none
     ]));
@@ -565,7 +568,7 @@ async function getTimeline(id, user) {
   }
   for (const s of sales.rows) {
     const items = Array.isArray(s.items) ? s.items : [];
-    push({ type: 'pharmacy', at: s.created_at, id: s.id, amount: Number(s.total),
+    push({ type: 'pharmacy', at: s.created_at, id: s.id, amount: financial ? Number(s.total) : null,
       title: `صيدلية ${s.invoice_number || ''}`.trim(),
       detail: items.slice(0, 4).join('، ') + (items.length > 4 ? ` +${items.length - 4}` : '') + (s.status === 'voided' ? ' · ملغاة' : '') });
   }
@@ -593,8 +596,9 @@ async function getTimeline(id, user) {
   return {
     patient: { ...patient, age: ageOf(patient.dateOfBirth) },
     clinical,
+    financial,
     header: {
-      outstanding: Number(owed.rows[0]?.due || 0),
+      outstanding: financial ? Number(owed.rows[0]?.due || 0) : null,
       lastVisitAt: lastVisit ? lastVisit.opened_at : null,
       nextAppointment: upcoming[0] || null,
       admission: current ? { id: current.id, ward: current.ward, bed: current.bed_code, room: current.room_name, since: current.admitted_at } : null,
@@ -604,7 +608,7 @@ async function getTimeline(id, user) {
     },
     summary: {
       visits: visits.rows.length, notes: notes.rows.length, labs: labs.rows.length, radiology: rads.rows.length,
-      invoices: invoices.rows.length, admissions: admissions.rows.length, attachments: attachments.rows.length,
+      invoices: financial ? invoices.rows.length : null, admissions: admissions.rows.length, attachments: attachments.rows.length,
       appointments: appts.rows.length, pharmacy: sales.rows.length
     },
     upcoming,
