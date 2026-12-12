@@ -13,3 +13,10 @@ export const SERVICE_CATEGORIES: Array<[string, string]> = [
   ['inpatient', 'الإقامة الداخلية'], ['intermediate', 'العناية المتوسطة'], ['icu', 'العناية المركزة'], ['nursery', 'الحضانة'],
   ['dialysis', 'غسيل الكلى'], ['pharmacy', 'الصيدلية'], ['room', 'غرفة وسرير'], ['nursing', 'تمريض'], ['other', 'أخرى']
 ];
+
+/**
+ * A service name with its price, when the server sent one. Prices reach only reception and the
+ * accounts side; for everyone else the field is absent and just the name shows.
+ */
+export const withPrice = (name: string, price?: string | number | null): string =>
+  (price == null || price === '' ? name : `${name} — ${price}`);

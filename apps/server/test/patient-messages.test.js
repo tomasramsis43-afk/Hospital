@@ -57,7 +57,7 @@ test.before(async () => {
   reception = await login('pm_reception');
   admin = await login('pm_admin');
   patientId = (await call('/api/patients', { token: reception, body: { fullName: 'مريضة الرسائل', phone: '0100 777 0001', confirmNotDuplicate: true } })).body.id;
-  noPhoneId = (await call('/api/patients', { token: reception, body: { fullName: 'مريض بلا موبايل', phone: '0223456789', confirmNotDuplicate: true } })).body.id;
+  noPhoneId = (await call('/api/patients', { token: reception, body: { fullName: 'مريض بلا موبايل', phone: '02234567890', confirmNotDuplicate: true } })).body.id;
   setProvider(fake);
 });
 

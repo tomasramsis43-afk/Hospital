@@ -153,7 +153,7 @@ export function Screen() {
         return { key: lineKey(), serviceId: it.serviceId, nameAr: it.description, quantity: Number(it.quantity), specialty: it.doctorSpecialty || svc?.specialty || null, open: true, doctor: itemDoctorKey(it),
           minPrice: svc?.minPrice, maxPrice: svc?.maxPrice, price: Number(it.amount), priceDoctor: it.priceDoctorKey, priceDoctorName: it.priceDoctorName, priceNote: it.priceNote };
       }
-      return { key: lineKey(), serviceId: it.serviceId, doctorWaived: Boolean(it.doctorWaived), variable: svc?.priceMode === 'variable', nameAr: it.description, price: Number(it.amount), quantity: Number(it.quantity), specialty: it.doctorSpecialty || svc?.specialty || null, doctor: itemDoctorKey(it) };
+      return { key: lineKey(), serviceId: it.serviceId, doctorWaived: Boolean(it.doctorWaived), revenueTo: it.revenueTo === 'hospital' ? 'hospital' : 'doctor', variable: svc?.priceMode === 'variable', nameAr: it.description, price: Number(it.amount), quantity: Number(it.quantity), specialty: it.doctorSpecialty || svc?.specialty || null, doctor: itemDoctorKey(it) };
     });
     if (lines.some((d) => !d.serviceId)) throw new Error('هذه الفاتورة قديمة ولا تحتوي على رموز الخدمات، اطلب إلغاءها وأنشئ فاتورة جديدة');
     setEditing(full);
@@ -182,14 +182,15 @@ export function Screen() {
       throw new Error(`اختر الطبيب المنفذ لإجراءات: ${noDoctor.join('، ')}`);
     }
     const proc = (d: DraftLine) => (isProcedure(d, svcList) ? doctorBody(d.doctor, lineSpecialty(d)) : {});
+    const revenue = (d: DraftLine) => (d.revenueTo === 'hospital' ? { revenueTo: 'hospital' } : {});
     const percent = Number(bill.discount || 0);
     const payload: Record<string, unknown> = {
       patientId: p.id,
       specialty: draft.find((d) => d.specialty)?.specialty || 'عام',
       contractId: ps?.contract?.id ?? null,
       items: draft.map((d) => (d.open
-        ? { serviceId: d.serviceId, quantity: d.quantity, unitPrice: String(d.price), priceDoctor: d.priceDoctor, priceNote: d.priceNote, ...proc(d) }
-        : { serviceId: d.serviceId, quantity: d.quantity, doctorWaived: Boolean(d.doctorWaived), ...(d.variable ? { unitPrice: String(d.price) } : {}), ...proc(d) }))
+        ? { serviceId: d.serviceId, quantity: d.quantity, unitPrice: String(d.price), priceDoctor: d.priceDoctor, priceNote: d.priceNote, ...proc(d), ...revenue(d) }
+        : { serviceId: d.serviceId, quantity: d.quantity, doctorWaived: Boolean(d.doctorWaived), ...(d.variable ? { unitPrice: String(d.price) } : {}), ...proc(d), ...revenue(d) }))
     };
     // A supervisor can approve a discount above the limit and/or a doctor price outside the allowed range
     const approver = bill.approver.trim();

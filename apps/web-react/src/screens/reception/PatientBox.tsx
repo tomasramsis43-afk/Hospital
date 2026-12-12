@@ -47,6 +47,21 @@ export function PatientBox({ patient, contract, tags, lastText, newOpen, setNewO
     setDup(null);
     const data: Record<string, unknown> = { ...Object.fromEntries(new FormData(form)), confirmNotDuplicate };
     data.nationalId = latinDigits(data.nationalId).trim();
+    data.phone = latinDigits(data.phone).trim();
+    // Registration rules: a mobile is 11 digits, a national ID 14 digits.
+    if (!/^[0-9]{11}$/.test(String(data.phone))) { window.ui?.applyApiErrors(form, { details: { fields: ['phone'] } } as ApiError); throw new Error('رقم الموبايل لازم يكون 11 رقم'); }
+    if (data.nationalId && !/^[0-9]{14}$/.test(String(data.nationalId))) { window.ui?.applyApiErrors(form, { details: { fields: ['nationalId'] } } as ApiError); throw new Error('الرقم القومي لازم يكون 14 رقم'); }
+    // The age stands in for a birth date when neither the date nor a national ID gives one.
+    const age = latinDigits(data.ageYears).trim();
+    delete data.ageYears;
+    if (age) {
+      const years = Number(age);
+      if (!Number.isInteger(years) || years < 0 || years > 130) throw new Error('اكتب السن رقماً صحيحاً بالسنوات');
+      if (!data.dateOfBirth && !data.nationalId) {
+        const d = new Date(); d.setFullYear(d.getFullYear() - years);
+        data.dateOfBirth = d.toISOString().slice(0, 10);
+      }
+    }
     for (const k of ['allergies', 'chronicConditions', 'currentMedications']) data[k] = String(data[k] || '').split(/[,،\n]/).map((x) => x.trim()).filter(Boolean);
     for (const [k, v] of Object.entries(data)) if (v === '') delete data[k];
     let p: Patient;
@@ -205,18 +220,19 @@ export function PatientBox({ patient, contract, tags, lastText, newOpen, setNewO
         onSubmit={(e) => { e.preventDefault(); act.run(() => register(false)); }}>
         <div className="field-row">
           <div className="field"><label htmlFor="npName">الاسم الكامل *</label><input id="npName" name="fullName" required maxLength={200} /></div>
-          <div className="field"><label htmlFor="npPhone">الهاتف *</label><input id="npPhone" name="phone" required maxLength={20} /></div>
+          <div className="field"><label htmlFor="npPhone">رقم الموبايل * (11 رقم)</label><input id="npPhone" name="phone" required maxLength={11} minLength={11} inputMode="numeric" dir="ltr" placeholder="01XXXXXXXXX" autoComplete="off" /></div>
         </div>
         <div className="field-row">
-          <div className="field"><label htmlFor="npNid">الرقم القومي</label><input id="npNid" name="nationalId" maxLength={20} inputMode="numeric" /><div className="muted" aria-live="polite">{nid}</div></div>
-          <div className="field"><label htmlFor="npAddress">العنوان</label><input id="npAddress" name="address" maxLength={500} /></div>
+          <div className="field"><label htmlFor="npNid">الرقم القومي (14 رقم)</label><input id="npNid" name="nationalId" maxLength={14} inputMode="numeric" dir="ltr" autoComplete="off" /><div className="muted" aria-live="polite">{nid}</div></div>
+          <div className="field"><label htmlFor="npAge">السن (بالسنوات)</label><input id="npAge" name="ageYears" inputMode="numeric" maxLength={3} dir="ltr" autoComplete="off" /></div>
         </div>
+        <div className="field-row">
+          <div className="field"><label htmlFor="npGender">النوع</label><select id="npGender" name="gender" defaultValue=""><option value="">—</option><option value="male">ذكر</option><option value="female">أنثى</option></select></div>
+          <div className="field"><label htmlFor="npDob">تاريخ الميلاد</label><input id="npDob" name="dateOfBirth" type="date" /></div>
+        </div>
+        <div className="field"><label htmlFor="npAddress">العنوان</label><input id="npAddress" name="address" maxLength={500} /></div>
         <details className="np-more">
           <summary>بيانات صحية وجهة اتصال (اختياري)</summary>
-          <div className="field-row">
-            <div className="field"><label htmlFor="npDob">تاريخ الميلاد</label><input id="npDob" name="dateOfBirth" type="date" /></div>
-            <div className="field"><label htmlFor="npGender">النوع</label><select id="npGender" name="gender" defaultValue=""><option value="">—</option><option value="male">ذكر</option><option value="female">أنثى</option></select></div>
-          </div>
           <div className="field"><label htmlFor="npAllergies">الحساسية</label><input id="npAllergies" name="allergies" placeholder="افصل بفاصلة، مثل: البنسلين، السلفا" /></div>
           <div className="field"><label htmlFor="npChronic">أمراض مزمنة</label><input id="npChronic" name="chronicConditions" placeholder="مثل: سكر، ضغط" /></div>
           <div className="field"><label htmlFor="npMeds">أدوية يتناولها حالياً</label><input id="npMeds" name="currentMedications" /></div>

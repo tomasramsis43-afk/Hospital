@@ -154,8 +154,8 @@ export async function editPatient(id: number, onSaved: (patient: unknown) => unk
     title: `تعديل بيانات ${full.fullName} · ${full.mrn}`,
     fields: [
       { name: 'fullName', label: 'الاسم الكامل', required: true, maxLength: 200, value: original.fullName },
-      { name: 'phone', label: 'الهاتف', type: 'tel', required: true, maxLength: 20, value: original.phone },
-      { name: 'nationalId', label: 'الرقم القومي', maxLength: 20, value: original.nationalId },
+      { name: 'phone', label: 'رقم الموبايل (11 رقم)', type: 'tel', required: true, maxLength: 11, value: original.phone },
+      { name: 'nationalId', label: 'الرقم القومي (14 رقم)', maxLength: 14, value: original.nationalId },
       { name: 'dateOfBirth', label: 'تاريخ الميلاد', type: 'date', value: original.dateOfBirth },
       { name: 'gender', label: 'النوع', type: 'select', options: GENDERS, value: original.gender },
       { name: 'bloodType', label: 'فصيلة الدم', type: 'select', options: BLOOD, value: original.bloodType },

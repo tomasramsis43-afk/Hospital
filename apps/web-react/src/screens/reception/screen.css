@@ -185,3 +185,6 @@ kbd { border: 1px solid currentColor; border-radius: 5px; padding: 0 6px; font-s
 .np-more summary { cursor: pointer; font-weight: var(--weight-semibold); color: var(--color-accent); padding-block: 4px; }
 .np-more[open] summary { margin-block-end: var(--space-3); }
 .np-more .field { margin-block-end: var(--space-3); }
+/* Per-line revenue owner: doctor (default) or the administration */
+.draft-item .rev-toggle { white-space: nowrap; font-size: .8rem; }
+.draft-item .rev-toggle.hospital { background: var(--color-warning-soft); color: var(--color-warning); border-color: var(--color-warning); }

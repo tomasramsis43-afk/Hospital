@@ -217,6 +217,11 @@ export function Bill({ title, category, er, patientName, book, services, contrac
               .catch((e: Error) => toast.error(e.message || 'تعذر تعديل السعر'));
           }}>تعديل السعر</button>
         )}
+        <button className={`btn rev-toggle${d.revenueTo === 'hospital' ? ' hospital' : ''}`} type="button" aria-pressed={d.revenueTo === 'hospital'}
+          title="الإيراد على الطبيب (نصيبه حسب النسبة) أو على الإدارة بالكامل"
+          onClick={() => update(d.key, { revenueTo: d.revenueTo === 'hospital' ? 'doctor' : 'hospital' })}>
+          {d.revenueTo === 'hospital' ? 'الإيراد: الإدارة' : 'الإيراد: الطبيب'}
+        </button>
         <button className="btn" type="button" onClick={() => remove(d.key)}>حذف</button>
       </div>
     );

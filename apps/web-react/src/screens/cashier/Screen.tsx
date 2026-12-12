@@ -490,17 +490,35 @@ function PatientAdvances({ hasShift, onChanged }: { hasShift: boolean; onChanged
   );
 }
 
+/**
+ * The balance of the doctor or supplier being paid. Positive: the hospital owes them that much.
+ * Negative: they were paid more than they earned. Pending payouts come off what can still be paid.
+ */
+function PartyBalance({ party, owedLabel }: { party?: { balance?: string; pending?: string }; owedLabel: string }) {
+  if (!party || party.balance == null) return null;
+  const bal = Number(party.balance);
+  const pending = Number(party.pending || 0);
+  const available = bal - pending;
+  return (
+    <div className={`cb-balance ${bal < 0 ? 'neg' : bal > 0 ? 'pos' : ''}`} role="status">
+      <div><span className="muted">{owedLabel}</span> <strong dir="ltr"><bdi>{money(Math.abs(bal))}</bdi></strong> <span>{bal > 0 ? 'دائن (مستحق له)' : bal < 0 ? 'مدين (صُرف له أكثر من مستحقاته)' : 'لا يوجد رصيد'}</span></div>
+      {pending > 0 && <div className="muted">{`طلبات صرف معلقة ${money(pending)} · المتاح للصرف الآن ${money(Math.max(0, available))}`}</div>}
+    </div>
+  );
+}
+
 function Cashbox({ hasShift, onChanged, onClose }: { hasShift: boolean; onChanged(): void; onClose(): void }) {
   const [tab, setTab] = useState<'income' | 'expense' | 'deposit' | 'advance'>('income');
   const { busy, run } = useAction();
   const items = useLoad(() => api<Array<{ id: number; nameAr: string }>>('/cashbox/income-items'));
   const accounts = useLoad(() => api<Array<{ code: string; nameAr: string }>>('/cashbox/expense-accounts'));
-  const doctors = useLoad(() => api<Array<{ id: number; name: string }>>('/cashbox/doctors').catch(() => []));
+  const doctors = useLoad(() => api<Array<{ id: number; name: string; balance?: string; pending?: string }>>('/cashbox/doctors').catch(() => []));
+  const providers = useLoad(() => api<Array<{ id: number; name: string; balance: string; pending: string }>>('/cashbox/providers').catch(() => []));
   const receipts = useLoad(() => (hasShift ? api<Array<{ id: number; itemName: string; payerName: string; receiptNumber: string; createdAt: string; method: string; amount: number }>>('/cashbox/receipts') : Promise.resolve(null)), String(hasShift));
   const mine = useLoad(() => api<Array<{ id: number; amount: number; beneficiary: string; doctorEmployeeId?: number; requestNumber: string; reason: string; decisionNote?: string; status: string }>>('/cashbox/expenses?mine=1'));
   useInterval(() => void mine.reload(), 15000);
   const [inc, setInc] = useState({ item: '', payer: '', amount: '', method: 'cash', notes: '' });
-  const [exp, setExp] = useState({ doctor: '', account: '', beneficiary: '', amount: '', reason: '' });
+  const [exp, setExp] = useState({ kind: 'expense' as 'expense' | 'doctor' | 'provider', doctor: '', provider: '', account: '', beneficiary: '', amount: '', reason: '' });
   const [dep, setDep] = useState({ dest: 'main_safe', amount: '', slip: '', notes: '' });
   const fileRef = useRef<HTMLInputElement>(null);
   const need = (m: string) => { if (!hasShift) throw new Error(m); };
@@ -516,18 +534,21 @@ function Cashbox({ hasShift, onChanged, onClose }: { hasShift: boolean; onChange
   });
   const request = () => void run(async () => {
     need('افتح وردية أولاً قبل طلب الصرف');
-    const doc = doctors.data?.find((x) => String(x.id) === exp.doctor);
-    if (!doc && !exp.beneficiary.trim()) throw new Error('اكتب اسم المستفيد');
+    const doc = exp.kind === 'doctor' ? doctors.data?.find((x) => String(x.id) === exp.doctor) : undefined;
+    const prov = exp.kind === 'provider' ? providers.data?.find((x) => String(x.id) === exp.provider) : undefined;
+    if (exp.kind === 'doctor' && !doc) throw new Error('اختر الطبيب');
+    if (exp.kind === 'provider' && !prov) throw new Error('اختر المورد');
+    if (exp.kind === 'expense' && !exp.beneficiary.trim()) throw new Error('اكتب اسم المستفيد');
     if (!exp.reason.trim()) throw new Error('اكتب سبب الصرف');
     if (!(Number(exp.amount) > 0)) throw new Error('اكتب مبلغاً صحيحاً');
     const r = await api<{ requestNumber: string }>('/cashbox/expenses', {
-      amount: String(exp.amount), beneficiary: doc ? doc.name : exp.beneficiary.trim(), reason: exp.reason.trim(),
+      amount: String(exp.amount), beneficiary: doc ? doc.name : prov ? prov.name : exp.beneficiary.trim(), reason: exp.reason.trim(),
       attachment: await treasury().readAttachment(fileRef.current?.files?.[0]),
-      ...(doc ? { doctorEmployeeId: doc.id } : { expenseAccount: exp.account || accounts.data?.[0]?.code || undefined })
+      ...(doc ? { doctorEmployeeId: doc.id } : prov ? { providerId: prov.id } : { expenseAccount: exp.account || accounts.data?.[0]?.code || undefined })
     }, { idempotencyKey: newKey() });
     toast.success(`أُرسل الطلب ${r.requestNumber} للمحاسب`, { duration: 7000 });
-    setExp({ doctor: '', account: exp.account, beneficiary: '', amount: '', reason: '' }); if (fileRef.current) fileRef.current.value = '';
-    await mine.reload(); onChanged();
+    setExp({ ...exp, doctor: '', provider: '', beneficiary: '', amount: '', reason: '' }); if (fileRef.current) fileRef.current.value = '';
+    await Promise.all([mine.reload(), doctors.reload(), providers.reload()]); onChanged();
   });
   const deposit = () => void run(async () => {
     need('افتح وردية أولاً قبل التوريد');
@@ -563,8 +584,16 @@ function Cashbox({ hasShift, onChanged, onClose }: { hasShift: boolean; onChange
         {tab === 'expense' && (
           <div className="cb-form">
             <p className="muted">الصرف لا يتم إلا بعد اعتماد المحاسب. الطلب يبقى معلقاً حتى يُبَتّ فيه.</p>
-            <div className="field"><label htmlFor="cb-doc">صرف لطبيب (يُخصم من كشف حسابه بعد الاعتماد)</label><select id="cb-doc" value={exp.doctor} onChange={(e) => setExp({ ...exp, doctor: e.target.value })}><option value="">— مصروف عادي (ليس لطبيب) —</option>{doctors.data?.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
-            {!exp.doctor && <>
+            <Segmented label="نوع الصرف" value={exp.kind} options={[['expense', 'مصروف عادي'], ['doctor', 'صرف لطبيب'], ['provider', 'صرف لمورد']]} onChange={(k) => setExp({ ...exp, kind: k, doctor: '', provider: '' })} />
+            {exp.kind === 'doctor' && <>
+              <div className="field"><label htmlFor="cb-doc">الطبيب (يُخصم من كشف حسابه بعد الاعتماد)</label><select id="cb-doc" value={exp.doctor} onChange={(e) => setExp({ ...exp, doctor: e.target.value })}><option value="">اختر الطبيب</option>{doctors.data?.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
+              <PartyBalance party={doctors.data?.find((x) => String(x.id) === exp.doctor)} owedLabel="رصيد الطبيب" />
+            </>}
+            {exp.kind === 'provider' && <>
+              <div className="field"><label htmlFor="cb-prov">المورد (يُخصم من مستحقاته بعد الاعتماد)</label><select id="cb-prov" value={exp.provider} onChange={(e) => setExp({ ...exp, provider: e.target.value })}><option value="">{providers.data?.length ? 'اختر المورد' : 'لا يوجد موردون مسجلون'}</option>{providers.data?.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
+              <PartyBalance party={providers.data?.find((x) => String(x.id) === exp.provider)} owedLabel="رصيد المورد" />
+            </>}
+            {exp.kind === 'expense' && <>
               <div className="field"><label htmlFor="cb-acc">بند المصروف</label><select id="cb-acc" value={exp.account} onChange={(e) => setExp({ ...exp, account: e.target.value })}>{accounts.data?.map((a) => <option key={a.code} value={a.code}>{`${a.code} — ${a.nameAr}`}</option>)}</select></div>
               <div className="field"><label htmlFor="cb-ben">المستفيد</label><input id="cb-ben" maxLength={200} autoComplete="off" value={exp.beneficiary} onChange={(e) => setExp({ ...exp, beneficiary: e.target.value })} /></div>
             </>}

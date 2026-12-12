@@ -68,3 +68,9 @@
   .cashier .shift-stats .stat.main, .cashier .shift-actions { grid-column: 1 / -1; }
   .cashier .cashier-head h1 { font-size: 22px; }
 }
+/* Balance of the doctor or supplier being paid from the voucher */
+.cashier .cb-balance { padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); border: 1px solid var(--color-border); background: var(--color-surface); display: grid; gap: 4px; }
+.cashier .cb-balance strong { font-variant-numeric: tabular-nums; font-size: 1.05em; }
+.cashier .cb-balance.pos strong { color: var(--color-success); }
+.cashier .cb-balance.neg { border-color: var(--color-danger); }
+.cashier .cb-balance.neg strong { color: var(--color-danger); }

@@ -1531,17 +1531,25 @@ test('ER and inpatient: cumulative charges become a payment request for the cash
   assert.strictEqual(adm.status, 201);
   await pool.query("UPDATE admissions SET admitted_at = NOW() - interval '2 days' WHERE id = $1", [adm.body.id]);
   assert.strictEqual((await call(`/api/admissions/${adm.body.id}/charges`, { serviceId: nursing, quantity: 3, chargeType: 'nursing' }, nurse)).status, 201);
-  const list1 = (await call(`/api/admissions/${adm.body.id}/charges`, null, nurse)).body;
+  // Nurses record services without seeing what they cost; reception sees the amounts.
+  const nurseView = (await call(`/api/admissions/${adm.body.id}/charges`, null, nurse)).body;
+  assert.strictEqual(nurseView.runningTotal, null, 'a nurse sees no total');
+  assert.ok(nurseView.charges.every((c) => c.lineTotal === undefined && c.unitPrice === undefined), 'a nurse sees no line amounts');
+  await auth.createUser({ username: 'gm_charges', password, fullName: 'GM Charges', roles: ['general_manager'] });
+  const manager = (await login('gm_charges')).body.token;
+  const list1 = (await call(`/api/admissions/${adm.body.id}/charges`, null, manager)).body;
   assert.strictEqual(list1.runningTotal, '1650.00'); // 3 room days x 500 + 3 x 50
-  const list2 = (await call(`/api/admissions/${adm.body.id}/charges`, null, nurse)).body;
+  const list2 = (await call(`/api/admissions/${adm.body.id}/charges`, null, manager)).body;
   assert.strictEqual(list2.runningTotal, '1650.00', 'room accrual is idempotent');
 
   const out = await call(`/api/admissions/${adm.body.id}/discharge`, { reason: 'تحسن' }, doctor);
   assert.strictEqual(out.status, 200);
   assert.strictEqual(out.body.status, 'discharged');
   assert.ok(out.body.finalInvoice, JSON.stringify(out.body));
-  assert.strictEqual(Number(out.body.finalInvoice.total), 1650);
+  assert.strictEqual(out.body.finalInvoice.total, undefined, 'the doctor is not shown the invoice amount');
   assert.strictEqual(out.body.finalInvoice.status, 'sent');
+  const finalInv = await call(`/api/invoices/${out.body.finalInvoice.id}`, null, reception);
+  assert.strictEqual(Number(finalInv.body.total), 1650);
 });
 
 test('each clinic and department has its own waiting number', async () => {
