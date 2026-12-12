@@ -1491,5 +1491,10 @@
   "غيّر كلمة مرورك من صفحة حسابي": "Change your own password from My account",
   "غيّر كلمة المرور المؤقتة أولاً": "Change the temporary password first",
   "تغيير كلمة المرور يحتاج قاعدة بيانات": "Changing the password needs a database",
-  "إعادة التعيين تحتاج قاعدة بيانات": "Resetting needs a database"
+  "إعادة التعيين تحتاج قاعدة بيانات": "Resetting needs a database",
+  "كود السرير مستخدم من قبل": "This bed code is already in use",
+  "لا يمكن تعديل سرير مشغول قبل خروج المريض": "An occupied bed cannot be edited until the patient is discharged",
+  "السرير عليه إقامات مسجلة فلا يُحذف. حوّل حالته إلى صيانة لإيقافه.": "This bed has recorded admissions and cannot be deleted. Set it to maintenance to take it out of use.",
+  "لا توجد تعديلات": "No changes to save",
+  "إضافة وتعديل وحذف الأسرّة": "Add, edit and delete beds"
 }

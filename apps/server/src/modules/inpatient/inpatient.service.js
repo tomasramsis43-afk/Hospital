@@ -93,6 +93,90 @@ async function setBedStatus(bedId, status, user) {
   return rowToBed(updated.rows[0]);
 }
 
+const BED_FIELDS = { code: 'code', ward: 'ward', building: 'building_name', floor: 'floor_name', room: 'room_name', unitType: 'unit_type' };
+
+const bedConflict = (err) => (err.code === '23505'
+  ? new AppError(ErrorCodes.CONFLICT, 'كود السرير مستخدم من قبل', 409, { fields: ['code'] })
+  : err);
+
+/** Add a bed to the hospital's layout. It starts available. */
+async function createBed(data, user) {
+  requireDb();
+  try {
+    const bed = await withTransaction(async (client) => {
+      const { rows } = await client.query(
+        `INSERT INTO beds (code, ward, status, branch_id, building_name, floor_name, room_name, unit_type)
+         VALUES ($1, $2, 'available', $3, COALESCE($4, 'المبنى الرئيسي'), COALESCE($5, 'غير محدد'), COALESCE($6, 'غير محددة'), $7)
+         RETURNING *`,
+        [data.code, data.ward, branchOf(user), data.building ?? null, data.floor ?? null, data.room ?? null, data.unitType || 'inpatient']);
+      await audit.record(client, { user, action: 'bed.create', entity: 'bed', entityId: rows[0].id, after: rowToBed(rows[0]) });
+      await outbox.enqueue(client, DomainEvents.BED_STATUS_CHANGED, { bedId: rows[0].id, status: rows[0].status });
+      return rows[0];
+    }, user);
+    outbox.notify();
+    return rowToBed(bed);
+  } catch (err) {
+    throw bedConflict(err);
+  }
+}
+
+/** Change a bed's code, ward or location. An occupied bed keeps its details until the patient leaves. */
+async function updateBed(bedId, data, user) {
+  requireDb();
+  try {
+    const bed = await withTransaction(async (client) => {
+      const { rows } = await client.query(
+        'SELECT * FROM beds WHERE id = $1 AND branch_id = $2 FOR UPDATE', [bedId, branchOf(user)]);
+      const before = rows[0];
+      if (!before) throw new AppError(ErrorCodes.NOT_FOUND, 'السرير غير موجود', 404);
+      if (before.status === 'occupied') {
+        throw new AppError(ErrorCodes.CONFLICT, 'لا يمكن تعديل سرير مشغول قبل خروج المريض', 409);
+      }
+      const sets = [];
+      const values = [bedId, branchOf(user)];
+      for (const [key, column] of Object.entries(BED_FIELDS)) {
+        if (data[key] === undefined) continue;
+        values.push(data[key]);
+        sets.push(`${column} = $${values.length}`);
+      }
+      const { rows: updated } = await client.query(
+        `UPDATE beds SET ${sets.join(', ')}, updated_at = NOW() WHERE id = $1 AND branch_id = $2 RETURNING *`, values);
+      await audit.record(client, {
+        user, action: 'bed.update', entity: 'bed', entityId: bedId, before: rowToBed(before), after: rowToBed(updated[0])
+      });
+      await outbox.enqueue(client, DomainEvents.BED_STATUS_CHANGED, { bedId: updated[0].id, status: updated[0].status });
+      return updated[0];
+    }, user);
+    outbox.notify();
+    return rowToBed(bed);
+  } catch (err) {
+    throw bedConflict(err);
+  }
+}
+
+/**
+ * Remove a bed added by mistake. A bed that ever held a patient stays, because admissions point
+ * to it; it is taken out of use by putting it under maintenance instead.
+ */
+async function deleteBed(bedId, user) {
+  requireDb();
+  await withTransaction(async (client) => {
+    const { rows } = await client.query(
+      'SELECT * FROM beds WHERE id = $1 AND branch_id = $2 FOR UPDATE', [bedId, branchOf(user)]);
+    const bed = rows[0];
+    if (!bed) throw new AppError(ErrorCodes.NOT_FOUND, 'السرير غير موجود', 404);
+    const used = await client.query('SELECT 1 FROM admissions WHERE bed_id = $1 LIMIT 1', [bedId]);
+    if (bed.status === 'occupied' || used.rows[0]) {
+      throw new AppError(ErrorCodes.CONFLICT, 'السرير عليه إقامات مسجلة فلا يُحذف. حوّل حالته إلى صيانة لإيقافه.', 409);
+    }
+    await client.query('DELETE FROM beds WHERE id = $1 AND branch_id = $2', [bedId, branchOf(user)]);
+    await audit.record(client, { user, action: 'bed.delete', entity: 'bed', entityId: bedId, before: rowToBed(bed) });
+    await outbox.enqueue(client, DomainEvents.BED_STATUS_CHANGED, { bedId: bed.id, status: 'removed' });
+  }, user);
+  outbox.notify();
+  return { id: Number(bedId), deleted: true };
+}
+
 async function admitPatient(data, user) {
   requireDb();
   const { patientId, bedId, diagnosis = '', attendingDoctorId = null, roomServiceId = null,
@@ -297,6 +381,9 @@ async function getNursingNotes(admissionId, user) {
 module.exports = {
   getBeds,
   setBedStatus,
+  createBed,
+  updateBed,
+  deleteBed,
   admitPatient,
   listAdmissions,
   getAdmission,
