@@ -26,7 +26,7 @@ async function test() {
     const { Pool } = require('pg');
     const pool = new Pool({
       connectionString: process.env.DATABASE_URL,
-      ssl: { rejectUnauthorized: false }
+      ssl: { rejectUnauthorized: true }
     });
 
     const res = await pool.query('SELECT NOW() as now, current_database() as db, version() as version');

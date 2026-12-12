@@ -32,7 +32,7 @@ async function main() {
   const sslDisabled = /[?&]sslmode=disable/.test(url) || process.env.DATABASE_SSL === 'false';
   const client = new Client({
     connectionString: url,
-    ssl: sslDisabled ? false : { rejectUnauthorized: false }
+    ssl: sslDisabled ? false : { rejectUnauthorized: true }
   });
   await client.connect();
   try {

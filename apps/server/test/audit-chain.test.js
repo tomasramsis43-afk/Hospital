@@ -13,11 +13,14 @@ const seal = require('../src/core/audit/seal');
 const audit = require('../src/core/audit/audit');
 
 let pool;
+// The tamper steps play a database admin (the table owner). When the app connects as a role that does
+// not own the tables (MIGRATION_DATABASE_URL set, see migration 0108), they run on the owner connection.
+let adminPool;
 const tag = `chain_${Date.now().toString(36)}`;
 const add = (action) => audit.record(pool, { user: { id: null }, action, entity: tag, entityId: action, after: { action } });
 // Switches the append-only trigger off the way a database admin could, runs the tamper, switches it back.
 async function tamper(table, trigger, sql, params = []) {
-  const c = await pool.connect();
+  const c = await adminPool.connect();
   try {
     await c.query(`ALTER TABLE ${table} DISABLE TRIGGER ${trigger}`);
     await c.query(sql, params);
@@ -29,6 +32,9 @@ test.before(async () => {
   await initDb({});
   if (isDatabaseMock()) return;
   pool = getPool();
+  adminPool = process.env.MIGRATION_DATABASE_URL
+    ? new (require('pg').Pool)({ connectionString: process.env.MIGRATION_DATABASE_URL, max: 2 })
+    : pool;
 });
 
 test('new rows are sealed once and the chain verifies', async (t) => {
@@ -81,7 +87,7 @@ test('deleting a sealed row is detected', async (t) => {
   await add('e1');
   assert.strictEqual((await seal.verifyChain()).ok, true);
   // Keep a copy inside the database: a JS round trip would cut the microseconds off created_at
-  const c = await pool.connect();
+  const c = await adminPool.connect();
   try {
     await c.query(`CREATE TEMP TABLE audit_bak AS SELECT * FROM audit_log WHERE entity = $1 AND entity_id = 'e1'`, [tag]);
     await c.query('ALTER TABLE audit_log DISABLE TRIGGER audit_log_append_only');
@@ -126,4 +132,12 @@ test('late-committing rows are sealed on a later pass', async (t) => {
   assert.ok(rows[0].n >= 7);
 });
 
-test.after(async () => { if (pool) await pool.end().catch(() => {}); });
+test('the application role cannot switch the append-only trigger off', async (t) => {
+  if (isDatabaseMock() || adminPool === pool) return t.skip('needs a separate application role');
+  await assert.rejects(pool.query('ALTER TABLE audit_log DISABLE TRIGGER audit_log_append_only'), /must be owner/);
+});
+
+test.after(async () => {
+  if (adminPool && adminPool !== pool) await adminPool.end().catch(() => {});
+  if (pool) await pool.end().catch(() => {});
+});

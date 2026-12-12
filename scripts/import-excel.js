@@ -85,7 +85,7 @@ async function main() {
   console.log(`Loaded: services=${services.length} doctors=${doctors.length} patients=${patients.length}`);
 
   const sslDisabled = /[?&]sslmode=disable/.test(url) || process.env.DATABASE_SSL === 'false';
-  const client = new Client({ connectionString: url, ssl: sslDisabled ? false : { rejectUnauthorized: false } });
+  const client = new Client({ connectionString: url, ssl: sslDisabled ? false : { rejectUnauthorized: true } });
   await client.connect();
   const credentials = [];
   try {

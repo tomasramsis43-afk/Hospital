@@ -178,7 +178,16 @@ test('an invoice booked on sending, taken out by migration 0083, is booked once 
     await client.query('COMMIT');
   } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
   assert.equal(await accountNet(inv.id, '4100'), 300);
-  await pool.query(fs.readFileSync(path.join(__dirname, '../src/db/migrations/0083_invoice_books_on_approval.sql'), 'utf8'));
+  // Migrations run as the table owner (MIGRATION_DATABASE_URL when the app has its own role, see 0108).
+  const sql = fs.readFileSync(path.join(__dirname, '../src/db/migrations/0083_invoice_books_on_approval.sql'), 'utf8');
+  if (process.env.MIGRATION_DATABASE_URL) {
+    const { Client } = require('pg');
+    const owner = new Client({ connectionString: process.env.MIGRATION_DATABASE_URL });
+    await owner.connect();
+    try { await owner.query(sql); } finally { await owner.end(); }
+  } else {
+    await pool.query(sql);
+  }
   assert.equal(await accountNet(inv.id, '4100'), 0, 'the migration takes the unapproved invoice out of the books');
   await approveInvoice(inv.id);
   assert.equal(await accountNet(inv.id, '4100'), 300, 'approval books it once, not on top of the old entry');

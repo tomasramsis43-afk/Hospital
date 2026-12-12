@@ -1,6 +1,10 @@
 /**
  * Applies pending SQL migrations in order, each in its own transaction.
  * Safe for Render startCommand: clear errors if DATABASE_URL is missing.
+ *
+ * Migrations change the schema, so they run as the table owner. When the application connects as its own
+ * restricted role (hospital_app, see migration 0108), set MIGRATION_DATABASE_URL to the owner's connection
+ * string; without it the migrations use DATABASE_URL, as before.
  */
 require('dotenv').config();
 const fs = require('fs');
@@ -15,7 +19,7 @@ setTimeout(() => {
 }, 90000).unref();
 
 async function run() {
-  const url = process.env.DATABASE_URL;
+  const url = process.env.MIGRATION_DATABASE_URL || process.env.DATABASE_URL;
   if (!url || !String(url).trim()) {
     console.error('DATABASE_URL is not set. On Render: Dashboard → Environment → add DATABASE_URL (Neon connection string).');
     process.exit(1);
@@ -24,7 +28,7 @@ async function run() {
   const sslDisabled = /[?&]sslmode=disable/.test(url) || process.env.DATABASE_SSL === 'false';
   const client = new Client({
     connectionString: url,
-    ssl: sslDisabled ? false : { rejectUnauthorized: false },
+    ssl: sslDisabled ? false : { rejectUnauthorized: true },
     connectionTimeoutMillis: 25000
   });
 

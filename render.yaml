@@ -2,6 +2,8 @@
 # Database: Neon PostgreSQL (project "hospital").
 # REQUIRED: In Render Dashboard → Environment → add DATABASE_URL (Neon connection string with ?sslmode=require)
 # Also set: JWT_SECRET (32+ chars), ADMIN_PASSWORD, FIELD_ENCRYPTION_KEY
+# Recommended: DATABASE_URL as the hospital_app role (no RLS bypass) and MIGRATION_DATABASE_URL as the
+# table owner; init-schema.js migrates with the owner, the API runs as hospital_app (see .env.example).
 
 services:
   - type: web
@@ -21,6 +23,8 @@ services:
       - key: NODE_VERSION
         value: "22"
       - key: DATABASE_URL
+        sync: false
+      - key: MIGRATION_DATABASE_URL
         sync: false
       - key: DATABASE_SSL
         value: "true"

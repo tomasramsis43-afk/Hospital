@@ -53,10 +53,11 @@ async function main() {
     console.error('Refusing to run. Set RESET_CONFIRM=DELETE_ALL_DATA to confirm.');
     process.exit(1);
   }
-  const url = process.env.DATABASE_URL;
+  // Disables triggers and restarts sequences, so it needs the owner (see init-schema.js).
+  const url = process.env.MIGRATION_DATABASE_URL || process.env.DATABASE_URL;
   if (!url) { console.error('DATABASE_URL required'); process.exit(1); }
   const sslDisabled = /[?&]sslmode=disable/.test(url) || process.env.DATABASE_SSL === 'false';
-  const client = new Client({ connectionString: url, ssl: sslDisabled ? false : { rejectUnauthorized: false } });
+  const client = new Client({ connectionString: url, ssl: sslDisabled ? false : { rejectUnauthorized: true } });
   await client.connect();
   try {
     await client.query('BEGIN');
