@@ -1,0 +1,58 @@
+name: Database backup
+# Encrypted backup of the production database to Google Drive about every 5 hours (00:23, 05:23,
+# 10:23, 15:23 and 20:23 UTC), with a full restore test each time and an e-mail report.
+# Steps and restore instructions: scripts/backup-to-drive.sh. Setup: docs/BACKUP.md.
+#
+# This repository is public: the run log shows only which step ran, never data or connection details.
+# GitHub turns scheduled workflows off after 60 days without any commit to a public repository;
+# if the e-mails stop, re-enable it under Actions → Database backup.
+on:
+  schedule:
+    - cron: '23 */5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: db-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    services:
+      # Empty database for the restore test; same major version as production (Neon PostgreSQL 18).
+      restore:
+        image: postgres:18
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install PostgreSQL 18 client and rclone
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-common rclone >/dev/null
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
+          sudo apt-get install -y -qq postgresql-client-18 >/dev/null
+          echo "/usr/lib/postgresql/18/bin" >> "$GITHUB_PATH"
+
+      - name: Back up, test the restore, encrypt, upload
+        env:
+          BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+          RESTORE_CHECK_URL: postgresql://postgres@localhost:5432/postgres?sslmode=disable
+          RCLONE_CONFIG: /dev/null
+          RCLONE_CONFIG_GDRIVE_TYPE: drive
+          RCLONE_CONFIG_GDRIVE_SCOPE: drive.file
+          RCLONE_CONFIG_GDRIVE_TOKEN: ${{ secrets.GDRIVE_TOKEN }}
+          DRIVE_FOLDER: Hospital-Backups
+          RETENTION_DAYS: '14'
+          MAIL_USERNAME: ${{ secrets.MAIL_USERNAME }}
+          MAIL_APP_PASSWORD: ${{ secrets.MAIL_APP_PASSWORD }}
+          MAIL_TO: ${{ secrets.MAIL_TO }}
+        run: bash scripts/backup-to-drive.sh
