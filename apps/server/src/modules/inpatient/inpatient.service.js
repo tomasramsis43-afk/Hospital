@@ -33,7 +33,7 @@ const rowToBed = (r) => ({
 const rowToAdmission = (r) => ({
   id: r.id, patientId: r.patient_id, visitId: r.visit_id, bedId: r.bed_id,
   ward: r.ward, diagnosis: r.diagnosis, status: r.status,
-  attendingDoctorId: r.attending_doctor_id, admittedAt: r.admitted_at,
+  attendingDoctorId: r.attending_doctor_id, doctorEmployeeId: r.doctor_employee_id, admittedAt: r.admitted_at,
   admittedBy: r.admitted_by, dischargedAt: r.discharged_at,
   roomServiceId: r.room_service_id, nursingServiceId: r.nursing_service_id,
   admissionSource: r.admission_source, dischargeType: r.discharge_type, finalInvoiceId: r.final_invoice_id,
@@ -179,8 +179,9 @@ async function deleteBed(bedId, user) {
 
 async function admitPatient(data, user) {
   requireDb();
-  const { patientId, bedId, diagnosis = '', attendingDoctorId = null, roomServiceId = null,
+  const { patientId, bedId, diagnosis = '', roomServiceId = null,
     nursingServiceId = null, admissionSource = null } = data;
+  let { attendingDoctorId = null, doctorEmployeeId = null } = data;
   let { visitId = null } = data;
   if (!patientId || !bedId) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'المريض والسرير مطلوبان', 400, {
@@ -201,10 +202,21 @@ async function admitPatient(data, user) {
         [visitId, patientId, branchOf(user)]);
       if (!visit.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'الزيارة غير موجودة', 404);
     }
-    if (attendingDoctorId) {
+    // The attending doctor is an HR physician; a login account is optional. Older clients send the
+    // doctor's user id instead, which is mapped to the physician linked to that account.
+    if (doctorEmployeeId) {
+      const doctor = await client.query(
+        'SELECT id, user_id FROM employees WHERE id = $1 AND branch_id = $2 AND is_active = true AND is_doctor = true',
+        [doctorEmployeeId, branchOf(user)]);
+      if (!doctor.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'الطبيب غير موجود', 404, { fields: ['doctorEmployeeId'] });
+      attendingDoctorId = doctor.rows[0].user_id || null;
+    } else if (attendingDoctorId) {
       const doctor = await client.query(
         'SELECT id FROM users WHERE id = $1 AND branch_id = $2', [attendingDoctorId, branchOf(user)]);
       if (!doctor.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'الطبيب غير موجود', 404);
+      const linked = await client.query(
+        'SELECT id FROM employees WHERE user_id = $1 AND is_doctor = true AND is_active = true ORDER BY id LIMIT 1', [attendingDoctorId]);
+      doctorEmployeeId = linked.rows[0]?.id || null;
     }
     const active = await client.query(
       "SELECT id FROM admissions WHERE patient_id = $1 AND branch_id = $2 AND status = 'active'", [patientId, branchOf(user)]);
@@ -243,16 +255,16 @@ async function admitPatient(data, user) {
     }
     const { rows } = await client.query(
       `INSERT INTO admissions (patient_id, visit_id, bed_id, ward, diagnosis, attending_doctor_id,
-         admitted_by, branch_id, room_service_id, nursing_service_id, admission_source)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+         admitted_by, branch_id, room_service_id, nursing_service_id, admission_source, doctor_employee_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
       [patientId, visitId, bedId, bed.ward, diagnosis, attendingDoctorId, userId(user), branchOf(user),
-        roomServiceId, nursingServiceId, admissionSource]);
+        roomServiceId, nursingServiceId, admissionSource, doctorEmployeeId]);
     await client.query(
       "UPDATE beds SET status = 'occupied', current_admission_id = $2, updated_at = NOW() WHERE id = $1 AND branch_id = $3",
       [bedId, rows[0].id, branchOf(user)]);
     await audit.record(client, {
       user, action: 'admission.create', entity: 'admission', entityId: rows[0].id,
-      after: { patientId, bedId, ward: bed.ward, diagnosis }
+      after: { patientId, bedId, ward: bed.ward, diagnosis, doctorEmployeeId }
     });
     await outbox.enqueue(client, DomainEvents.ADMISSION_CREATED, {
       admissionId: rows[0].id, patientId, bedCode: bed.code, ward: bed.ward
@@ -271,11 +283,12 @@ async function listAdmissions(user, status = 'active') {
   requireDb();
   return withUserContext(user, async (client) => {
     const { rows } = await client.query(
-      `SELECT a.*, p.full_name AS patient_name, p.mrn, b.code AS bed_code, u.full_name AS doctor_name
+      `SELECT a.*, p.full_name AS patient_name, p.mrn, b.code AS bed_code, COALESCE(de.full_name, u.full_name) AS doctor_name
          FROM admissions a
          JOIN patients p ON p.id = a.patient_id
          LEFT JOIN beds b ON b.id = a.bed_id
          LEFT JOIN users u ON u.id = a.attending_doctor_id
+         LEFT JOIN employees de ON de.id = a.doctor_employee_id
         WHERE a.branch_id = $1 AND ($2::text IS NULL OR a.status = $2)
         ORDER BY a.admitted_at DESC`, [branchOf(user), status || null]);
     return rows.map(rowToAdmission);
@@ -286,11 +299,12 @@ async function getAdmission(admissionId, user) {
   requireDb();
   const { rows } = await getPool().query(
     `SELECT a.*, p.full_name AS patient_name, p.mrn, p.allergies, b.code AS bed_code,
-            u.full_name AS doctor_name
+            COALESCE(de.full_name, u.full_name) AS doctor_name
        FROM admissions a
        JOIN patients p ON p.id = a.patient_id
        LEFT JOIN beds b ON b.id = a.bed_id
        LEFT JOIN users u ON u.id = a.attending_doctor_id
+       LEFT JOIN employees de ON de.id = a.doctor_employee_id
       WHERE a.id = $1 AND a.branch_id = $2`, [admissionId, branchOf(user)]);
   if (!rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'الإقامة غير موجودة', 404);
   await audit.recordAccess(user, [rows[0].patient_id], 'admission.view');

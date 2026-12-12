@@ -66,8 +66,10 @@ const visitDoctor = async (client, visitId) => {
                         (SELECT e.id FROM employees e WHERE e.user_id = t.doctor_id AND e.is_doctor LIMIT 1))
                  FROM er_tickets t WHERE t.visit_id = v.id AND (t.doctor_employee_id IS NOT NULL OR t.doctor_id IS NOT NULL)
                 ORDER BY t.id DESC LIMIT 1),
-              (SELECT e.id FROM admissions a JOIN employees e ON e.user_id = a.attending_doctor_id AND e.is_doctor
-                WHERE a.visit_id = v.id ORDER BY a.id DESC LIMIT 1)) AS employee_id
+              (SELECT COALESCE(a.doctor_employee_id,
+                        (SELECT e.id FROM employees e WHERE e.user_id = a.attending_doctor_id AND e.is_doctor LIMIT 1))
+                 FROM admissions a WHERE a.visit_id = v.id AND (a.doctor_employee_id IS NOT NULL OR a.attending_doctor_id IS NOT NULL)
+                ORDER BY a.id DESC LIMIT 1)) AS employee_id
        FROM visits v WHERE v.id = $1`, [visitId]);
   return r?.employee_id || null;
 };
