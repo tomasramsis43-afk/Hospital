@@ -41,6 +41,7 @@ test.before(async () => {
   assert.ok(!isDatabaseMock(), 'tests need a real database');
   pool = getPool();
   await auth.createUser({ username: `ad_md_${sfx}`, password, fullName: 'AD Director', roles: ['medical_director'] });
+  await auth.createUser({ username: `ad_gm_${sfx}`, password, fullName: 'AD Manager', roles: ['general_manager'] });
   const doc = await auth.createUser({ username: `ad_doc_${sfx}`, password, fullName: 'د. صاحب حساب', roles: ['doctor'] });
   ids.docUser = doc.id;
   // createUser may already have made the HR record for a doctor account; make sure one is linked.
@@ -98,4 +99,12 @@ test('a doctor with an account keeps both links, and the old user id request sti
   });
   assert.strictEqual(byUser.status, 201, JSON.stringify(byUser.body));
   assert.strictEqual(byUser.body.doctorEmployeeId, ids.linkedEmployee);
+});
+
+test('the general manager can admit a patient', async () => {
+  const gm = await login(`ad_gm_${sfx}`);
+  const adm = await call('/api/admissions', {
+    method: 'POST', token: gm, body: { patientId: await patient(5), bedId: await bed(5), doctorEmployeeId: ids.hrDoctor }
+  });
+  assert.strictEqual(adm.status, 201, JSON.stringify(adm.body));
 });
