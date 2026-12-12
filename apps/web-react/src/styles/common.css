@@ -60,7 +60,7 @@ form .field-row { margin-block-end: var(--space-3); }
   .main-content { padding-block-end: calc(96px + env(safe-area-inset-bottom, 0px)); }
   .dock { bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
   /* The credit sits under the page instead of behind the dock. */
-  .app-credit { position: static; display: block; inline-size: fit-content; margin: -84px auto calc(92px + env(safe-area-inset-bottom, 0px)); }
+  .app-credit { position: static; display: flex; inline-size: fit-content; margin: -84px auto calc(92px + env(safe-area-inset-bottom, 0px)); }
   /* Segmented controls scroll sideways rather than wrapping or clipping. */
   .seg { display: flex; max-inline-size: 100%; overflow-x: auto; scrollbar-width: none; }
   .seg::-webkit-scrollbar { display: none; }
