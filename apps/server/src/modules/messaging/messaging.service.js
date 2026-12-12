@@ -223,8 +223,9 @@ async function status() {
 async function list({ status: st, patientId, limit = 100 }, user) {
   requireDb();
   return withUserContext(user, async (client) => {
-    const where = [];
-    const params = [];
+    // Each branch sees only its own patients' messages; super_admin sees every branch.
+    const params = [(user?.roles || []).includes('super_admin'), Number(user?.branchId) || 1];
+    const where = ['($1::boolean OR m.branch_id = $2)'];
     if (st) { params.push(st); where.push(`m.status = $${params.length}`); }
     if (patientId) { params.push(patientId); where.push(`m.patient_id = $${params.length}`); }
     params.push(Math.min(Number(limit) || 100, 500));
@@ -255,7 +256,9 @@ async function sendManual({ patientId, body }, user) {
 async function setState(id, action, user) {
   requireDb();
   const row = await withTransaction(async (client) => {
-    const { rows } = await client.query('SELECT * FROM patient_messages WHERE id = $1 FOR UPDATE', [id]);
+    const { rows } = await client.query(
+      'SELECT * FROM patient_messages WHERE id = $1 AND ($2::boolean OR branch_id = $3) FOR UPDATE',
+      [id, (user?.roles || []).includes('super_admin'), Number(user?.branchId) || 1]);
     const m = rows[0];
     if (!m) throw new AppError(ErrorCodes.NOT_FOUND, 'الرسالة غير موجودة', 404);
     if (action === 'retry' && m.status !== 'failed') throw new AppError(ErrorCodes.CONFLICT, 'إعادة الإرسال للرسائل التي فشلت فقط', 409);

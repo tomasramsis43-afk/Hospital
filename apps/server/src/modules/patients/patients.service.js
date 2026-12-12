@@ -313,7 +313,9 @@ async function updatePatientMem(id, data) {
 
 async function updatePatientDb(id, data, user) {
   const updated = await withTransaction(async (client) => {
-    const cur = await client.query('SELECT * FROM patients WHERE id = $1 FOR UPDATE', [id]);
+    const cur = await client.query(
+      'SELECT * FROM patients WHERE id = $1 AND ($2::boolean OR branch_id = $3) FOR UPDATE',
+      [id, (user?.roles || []).includes('super_admin'), Number(user?.branchId) || 1]);
     const row = cur.rows[0];
     if (!row || !row.is_active || row.merged_into) throw new AppError(ErrorCodes.NOT_FOUND, 'المريض غير موجود', 404);
     const before = rowToPatient(row);

@@ -16,6 +16,27 @@ const audit = require('../../core/audit/audit');
 const outbox = require('../../jobs/outbox-relay');
 
 const branchOf = (user) => user?.branchId || 1;
+const isSuperAdmin = (user) => (user?.roles || []).includes('super_admin');
+const notFound = (msg) => new AppError(ErrorCodes.NOT_FOUND, msg, 404);
+
+/**
+ * The patient must belong to the user's branch (super_admin sees every branch). A visit or admission sent with
+ * the prescription must be the same patient's, so a prescription can never be filed under someone else's encounter.
+ */
+async function assertPatientInBranch(client, patientId, user, { visitId, admissionId } = {}) {
+  const { rows: [p] } = await client.query(
+    'SELECT id FROM patients WHERE id = $1 AND is_active AND ($2::boolean OR branch_id = $3)',
+    [patientId, isSuperAdmin(user), branchOf(user)]);
+  if (!p) throw notFound('المريض غير موجود');
+  if (visitId) {
+    const { rows: [v] } = await client.query('SELECT id FROM visits WHERE id = $1 AND patient_id = $2', [Number(visitId), patientId]);
+    if (!v) throw bad('الزيارة لا تخص هذا المريض', ['visitId']);
+  }
+  if (admissionId) {
+    const { rows: [a] } = await client.query('SELECT id FROM admissions WHERE id = $1 AND patient_id = $2', [Number(admissionId), patientId]);
+    if (!a) throw bad('الإقامة لا تخص هذا المريض', ['admissionId']);
+  }
+}
 const bad = (msg, fields) => new AppError(ErrorCodes.VALIDATION_ERROR, msg, 400, fields ? { fields } : undefined);
 const conflict = (msg, details) => new AppError(ErrorCodes.CONFLICT, msg, 409, details);
 const requireDb = () => { if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'الوصفات تحتاج قاعدة بيانات', 503); };
@@ -228,7 +249,10 @@ async function enrich(client, items) {
 async function check({ patientId, items }, user) {
   requireDb();
   const clean = cleanItems(items);
-  return withUserContext(user, async (client) => evaluate(client, Number(patientId), await enrich(client, clean)));
+  return withUserContext(user, async (client) => {
+    await assertPatientInBranch(client, Number(patientId), user);
+    return evaluate(client, Number(patientId), await enrich(client, clean));
+  });
 }
 
 const SELECT = `
@@ -253,9 +277,15 @@ function mapRx(r) {
   };
 }
 
-async function getRx(client, id) {
-  const { rows } = await client.query(`${SELECT} WHERE p.id = $1`, [id]);
-  if (!rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'الوصفة غير موجودة', 404);
+/** One prescription, only if it belongs to the user's branch (super_admin sees every branch). */
+async function getRx(client, id, user, { lock = false } = {}) {
+  if (lock) {
+    const { rows: [own] } = await client.query(
+      'SELECT id FROM prescriptions WHERE id = $1 AND ($2::boolean OR branch_id = $3) FOR UPDATE', [id, isSuperAdmin(user), branchOf(user)]);
+    if (!own) throw notFound('الوصفة غير موجودة');
+  }
+  const { rows } = await client.query(`${SELECT} WHERE p.id = $1 AND ($2::boolean OR p.branch_id = $3)`, [id, isSuperAdmin(user), branchOf(user)]);
+  if (!rows[0]) throw notFound('الوصفة غير موجودة');
   return mapRx(rows[0]);
 }
 
@@ -266,6 +296,7 @@ async function createPrescription(data, user) {
   const clean = cleanItems(data.items);
   const override = data.overrideReason ? String(data.overrideReason).trim().slice(0, 500) : '';
   const rx = await withTransaction(async (client) => {
+    await assertPatientInBranch(client, patientId, user, { visitId: data.visitId, admissionId: data.admissionId });
     const items = await enrich(client, clean);
     const alerts = await evaluate(client, patientId, items);
     const blocking = alerts.filter((a) => BLOCKING.has(a.severity));
@@ -289,7 +320,7 @@ async function createPrescription(data, user) {
     await audit.record(client, { user, action: blocking.length ? 'rx.create_override' : 'rx.create', entity: 'prescription', entityId: id,
       after: { patientId, items: items.map((i) => i.drugName), alerts: alerts.map((a) => `${a.severity}:${a.kind}`), override: blocking.length ? override : undefined } });
     await outbox.enqueue(client, 'prescription.created', { prescriptionId: id, patientId, branchId: branchOf(user) });
-    return getRx(client, id);
+    return getRx(client, id, user);
   }, user);
   outbox.notify();
   return rx;
@@ -312,7 +343,7 @@ async function listPrescriptions({ patientId, status, admissionId, limit } = {},
 
 async function getPrescription(id, user) {
   requireDb();
-  return withUserContext(user, (client) => getRx(client, Number(id)));
+  return withUserContext(user, (client) => getRx(client, Number(id), user));
 }
 
 async function cancelPrescription(id, reason, user) {
@@ -320,12 +351,12 @@ async function cancelPrescription(id, reason, user) {
   const text = String(reason || '').trim();
   if (text.length < 3) throw bad('اكتب سبب الإلغاء', ['reason']);
   const rx = await withTransaction(async (client) => {
-    const cur = await getRx(client, Number(id));
+    const cur = await getRx(client, Number(id), user, { lock: true });
     if (!['active'].includes(cur.status)) throw conflict('لا يمكن إلغاء وصفة صُرف منها دواء أو أُغلقت');
     await client.query(`UPDATE prescriptions SET status = 'cancelled', cancelled_at = NOW(), cancelled_by = $2, cancel_reason = $3 WHERE id = $1`, [cur.id, user.id, text.slice(0, 300)]);
     await audit.record(client, { user, action: 'rx.cancel', entity: 'prescription', entityId: cur.id, after: { reason: text } });
     await outbox.enqueue(client, 'prescription.cancelled', { prescriptionId: cur.id, branchId: branchOf(user) });
-    return getRx(client, cur.id);
+    return getRx(client, cur.id, user);
   }, user);
   outbox.notify();
   return rx;
@@ -337,7 +368,7 @@ async function dispense(id, data, user) {
   const lines = Array.isArray(data?.items) ? data.items : [];
   if (!lines.length) throw bad('حدد الأدوية المصروفة', ['items']);
   const rx = await withTransaction(async (client) => {
-    const cur = await getRx(client, Number(id));
+    const cur = await getRx(client, Number(id), user, { lock: true });
     if (!['active', 'partially_dispensed'].includes(cur.status)) throw conflict('الوصفة ليست مفتوحة للصرف');
     const done = [];
     for (const line of lines) {
@@ -357,7 +388,7 @@ async function dispense(id, data, user) {
       [cur.id, data.saleId || null, JSON.stringify(done), user.id, branchOf(user)]);
     await audit.record(client, { user, action: 'rx.dispense', entity: 'prescription', entityId: cur.id, after: { items: done, saleId: data.saleId || null, status } });
     await outbox.enqueue(client, 'prescription.dispensed', { prescriptionId: cur.id, branchId: branchOf(user) });
-    return getRx(client, cur.id);
+    return getRx(client, cur.id, user);
   }, user);
   outbox.notify();
   return rx;
@@ -381,7 +412,8 @@ async function administer(data, user) {
          FROM prescription_items i JOIN prescriptions p ON p.id = i.prescription_id
          JOIN patients pt ON pt.id = p.patient_id
          LEFT JOIN inventory_items inv ON inv.id = i.item_id
-        WHERE i.id = $1`, [Number(data.prescriptionItemId)]);
+        WHERE i.id = $1 AND ($2::boolean OR p.branch_id = $3)
+        FOR UPDATE OF p`, [Number(data.prescriptionItemId), isSuperAdmin(user), branchOf(user)]);
     const it = rows[0];
     if (!it) throw new AppError(ErrorCodes.NOT_FOUND, 'الدواء غير موجود', 404);
     if (it.status === 'cancelled' || it.status === 'completed') throw conflict('الوصفة ملغاة أو منتهية');
@@ -421,10 +453,10 @@ async function marChart({ admissionId, patientId }, user) {
   requireDb();
   if (!admissionId && !patientId) throw bad('حدد الإقامة أو المريض', ['admissionId']);
   return withUserContext(user, async (client) => {
-    const params = [];
-    let where;
-    if (admissionId) { params.push(Number(admissionId)); where = `p.admission_id = $1`; }
-    else { params.push(Number(patientId)); where = `p.patient_id = $1`; }
+    const params = [isSuperAdmin(user), branchOf(user)];
+    let where = '($1::boolean OR p.branch_id = $2)';
+    if (admissionId) { params.push(Number(admissionId)); where += ` AND p.admission_id = $3`; }
+    else { params.push(Number(patientId)); where += ` AND p.patient_id = $3`; }
     const { rows } = await client.query(`${SELECT} WHERE ${where} AND p.status NOT IN ('cancelled', 'completed') ORDER BY p.created_at DESC LIMIT 50`, params);
     const list = rows.map(mapRx);
     const ids = list.flatMap((rx) => rx.items.map((i) => i.id));
