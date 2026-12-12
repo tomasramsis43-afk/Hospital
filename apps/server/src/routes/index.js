@@ -25,10 +25,15 @@ const { registerPrescriptionRoutes } = require('./prescriptions.routes');
 const { registerAdminOpsRoutes } = require('./admin-ops.routes');
 const { registerMessagingRoutes } = require('./messaging.routes');
 const { registerDataImportRoutes } = require('./data-import.routes');
+const { registerModulesRoutes } = require('./modules.routes');
+const { moduleGate } = require('../modules/licensing/modules.service');
 
 function buildApiRouter() {
   const r = express.Router();
 
+  // Departments the hospital has not contracted for answer 403 before any route runs.
+  r.use(moduleGate);
+  registerModulesRoutes(r);
   registerAuthRoutes(r);
   registerPatientsRoutes(r);
   registerEmrRoutes(r);

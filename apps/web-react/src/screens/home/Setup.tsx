@@ -8,17 +8,21 @@ const count = (x: unknown): number => (Array.isArray(x) ? x.length : Array.isArr
 const safe = <T,>(p: Promise<T>): Promise<T | null> => p.catch(() => null);
 
 async function loadSteps(): Promise<Step[]> {
-  const [profile, specialties, doctors, schedules, services, users, beds] = await Promise.all([
+  const [profile, specialties, doctors, schedules, services, users, beds, modules] = await Promise.all([
     safe(api<Any>('/settings/hospital-profile')),
     safe(api<unknown>('/specialties')),
     safe(api<unknown>('/hr/doctors')),
     safe(api<unknown>('/clinic-schedules')),
     safe(api<unknown>('/services?category=clinic')),
     safe(api<unknown>('/users')),
-    safe(api<unknown>('/beds'))
+    safe(api<unknown>('/beds')),
+    safe(api<{ disabledScreens: string[] }>('/modules'))
   ]);
+  // Steps for departments the hospital has not contracted for are left out.
+  const off = new Set(modules?.disabledScreens || []);
+  const open = (href: string) => !off.has(href.replace(/^\.\.\/|\/$/g, ''));
   const name = profile?.nameAr || profile?.name_ar || profile?.name || '';
-  return [
+  const steps: Step[] = [
     { key: 'profile', title: 'بيانات المستشفى والشعار', hint: 'تظهر في رأس الفواتير والإيصالات والتقارير', href: '../settings/', action: 'الإعدادات', done: Boolean(String(name).trim()) },
     { key: 'specialties', title: 'التخصصات الطبية', hint: 'تقرأها الاستقبال والجداول والموارد البشرية', href: '../settings/', action: 'إضافة تخصص', done: count(specialties) > 0 },
     { key: 'prices', title: 'أسعار الكشف والخدمات', hint: 'سعر الكشف والاستشارة لكل تخصص', href: '../services/', action: 'الخدمات والأسعار', done: count(services) > 0 },
@@ -27,6 +31,7 @@ async function loadSteps(): Promise<Step[]> {
     { key: 'users', title: 'حسابات الموظفين', hint: 'استقبال وخزنة وتمريض؛ كل شخص بحسابه', href: '../hr/', action: 'الموظفون', done: count(users) > 1 },
     { key: 'beds', title: 'الأسرّة والأقسام الداخلية', hint: 'غرف وأسرّة للتنويم والعناية', href: '../ward/', action: 'خريطة الأسرّة', done: count(beds) > 0 }
   ];
+  return steps.filter((s) => open(s.href));
 }
 
 /** First-run checklist for administrators: what is still missing before the hospital can work. Hidden once complete. */

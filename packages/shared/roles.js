@@ -204,7 +204,7 @@ const RolePermissions = {
     'patient:read', 'visit:read', 'invoice:read', 'invoice:pay', 'discount:approve', 'price:approve',
     'user:manage', 'role:assign', 'settings:prices',
     'audit:read', 'report:financial', 'patient:export',
-    'bed:read', 'bed:configure', 'admission:read', 'admission:discharge',
+    'bed:read', 'bed:configure', 'admission:create', 'admission:read', 'admission:discharge',
     'er:read', 'er:create', 'er:triage', 'er:manage',
     'inventory:read', 'contracts:read', 'contracts:manage',
     'quality:read', 'quality:record', 'blood:read', 'report:operational',

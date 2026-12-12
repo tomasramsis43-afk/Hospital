@@ -359,7 +359,7 @@ export function Screen() {
     const [beds, admissions, done] = await Promise.all([api<Bed[]>('/beds'), api<Admission[]>('/admissions?status=active'), canAdmit ? api<Admission[]>('/admissions?status=discharged') : Promise.resolve([])]);
     return { beds, admissions, unbilled: done.filter((a) => !a.finalInvoiceId) };
   });
-  const catalog = useLoad(async () => ({ services: await api<Service[]>('/services').catch(() => [] as Service[]), doctors: await api<Array<{ id: number; fullName: string }>>('/users/doctors').catch(() => []) }));
+  const catalog = useLoad(async () => ({ services: await api<Service[]>('/services').catch(() => [] as Service[]), doctors: await api<Array<{ id: number; fullName: string; specialties?: string[] }>>('/hr/doctors').catch(() => []) }));
   useLive(['beds', 'billing'], () => void data.reload());
   const { busy, run } = useAction();
   const [current, setCurrent] = useState<number | null>(null);
@@ -403,7 +403,7 @@ export function Screen() {
       await api('/admissions', {
         patientId: patient.id, bedId: Number(val(f, 'bed')), diagnosis: val(f, 'diagnosis'),
         roomServiceId: val(f, 'room') ? Number(val(f, 'room')) : undefined, nursingServiceId: val(f, 'nursing') ? Number(val(f, 'nursing')) : undefined,
-        admissionSource: val(f, 'source'), attendingDoctorId: Number(val(f, 'doctor'))
+        admissionSource: val(f, 'source'), doctorEmployeeId: Number(val(f, 'doctor'))
       });
       toast.success('تم تسجيل الإدخال');
       setPatient(null); setFormKey((k) => k + 1);
@@ -465,7 +465,8 @@ export function Screen() {
                 <div className="field"><label htmlFor="w-src">مصدر الدخول</label><select id="w-src" name="source" data-no-search><option value="clinic">العيادات الخارجية</option><option value="emergency">الطوارئ</option><option value="transfer">تحويل</option><option value="direct">دخول مباشر</option></select></div>
                 <div className="field"><label htmlFor="w-unit">القسم</label><select id="w-unit" value={unit} onChange={(e) => setUnit(e.target.value)} data-no-search><option value="inpatient">جناح داخلي</option><option value="icu">عناية مركزة</option><option value="intermediate">عناية متوسطة</option><option value="nursery">حضانة</option><option value="dialysis">غسيل كلى</option></select></div>
               </div>
-              <div className="field"><label htmlFor="w-doc">الطبيب المعالج</label><select id="w-doc" name="doctor"><option value="">— اختر الطبيب —</option>{catalog.data?.doctors.map((d) => <option key={d.id} value={d.id}>{d.fullName}</option>)}</select></div>
+              <div className="field"><label htmlFor="w-doc">الطبيب المعالج</label><select id="w-doc" name="doctor"><option value="">— اختر الطبيب —</option>{catalog.data?.doctors.map((d) => <option key={d.id} value={d.id}>{d.specialties?.length ? `${d.fullName} · ${d.specialties.join('، ')}` : d.fullName}</option>)}</select>
+                {catalog.data && !catalog.data.doctors.length && <p className="list-meta">لا أطباء مسجلين. أضف الأطباء من شاشة الموارد البشرية.</p>}</div>
               <div className="row2">
                 <div className="field"><label htmlFor="w-bed">السرير</label><select id="w-bed" name="bed"><option value="">— اختر سريراً —</option>{freeBeds.map((b) => <option key={b.id} value={b.id}>{[b.code, b.ward, named(b.floor) ? b.floor : '', named(b.room) ? b.room : ''].filter(Boolean).join(' · ')}</option>)}</select></div>
                 <div className="field"><label htmlFor="w-dx">التشخيص</label><input id="w-dx" name="diagnosis" /></div>

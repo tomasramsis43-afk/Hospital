@@ -392,7 +392,22 @@ function wrapLegacyTables() {
   new MutationObserver((muts) => muts.forEach((m) => m.addedNodes.forEach(scan))).observe(document.body, { childList: true, subtree: true });
 }
 
-function start() {
+/**
+ * Screens of departments the hospital has not contracted for (set by the system owner). Read once per
+ * page; if the request fails the last known list is used, and the server refuses those APIs anyway.
+ */
+async function disabledScreens(): Promise<Set<string>> {
+  const key = 'disabledScreens';
+  try {
+    const r = await api<{ disabledScreens: string[] }>('/modules');
+    sessionStorage.setItem(key, JSON.stringify(r.disabledScreens || []));
+    return new Set(r.disabledScreens || []);
+  } catch {
+    try { return new Set(JSON.parse(sessionStorage.getItem(key) || '[]') as string[]); } catch { return new Set(); }
+  }
+}
+
+async function start() {
   document.documentElement.dataset.theme = localStorage.getItem('theme') || 'light';
   const s = session();
   if (!s.token) { s.logout(); return; }
@@ -401,9 +416,10 @@ function start() {
 
   const roles = s.user?.roles || [];
   const isAdmin = roles.includes('super_admin');
-  const screens = SCREENS.filter(([, , , allowed]) => allowed === '*' || isAdmin || allowed.some((r) => roles.includes(r)));
+  const off = await disabledScreens();
+  const screens = SCREENS.filter(([path, , , allowed]) => !off.has(path) && (allowed === '*' || isAdmin || allowed.some((r) => roles.includes(r))));
   const current = location.pathname.split('/').filter((p) => p && p !== 'index.html').pop() || '';
-  if (current && !isAdmin && !screens.some((row) => row[0] === current)) {
+  if (current && (off.has(current) || (!isAdmin && !screens.some((row) => row[0] === current)))) {
     const fallback = screens[0]?.[0];
     if (fallback && fallback !== current) { location.replace(`../${fallback}/`); return; }
   }
@@ -427,4 +443,4 @@ function start() {
   createRoot(host).render(<Shell screens={screens} current={current} aside={aside} />);
 }
 
-try { start(); } catch (err) { toast.error(err instanceof Error ? err.message : String(err)); }
+start().catch((err) => toast.error(err instanceof Error ? err.message : String(err)));

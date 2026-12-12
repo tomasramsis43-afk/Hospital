@@ -521,8 +521,10 @@ async function getInvoice(id, user) {
                      LEFT JOIN employees te ON te.id = t.doctor_employee_id LEFT JOIN users tu ON tu.id = t.doctor_id
                     WHERE t.visit_id = v.id AND (t.doctor_employee_id IS NOT NULL OR t.doctor_id IS NOT NULL)
                     ORDER BY t.id DESC LIMIT 1),
-                  (SELECT au.full_name FROM admissions a JOIN users au ON au.id = a.attending_doctor_id
-                    WHERE a.visit_id = v.id ORDER BY a.id DESC LIMIT 1)) AS doctor_name
+                  (SELECT COALESCE(ae.full_name, au.full_name) FROM admissions a
+                     LEFT JOIN employees ae ON ae.id = a.doctor_employee_id LEFT JOIN users au ON au.id = a.attending_doctor_id
+                    WHERE a.visit_id = v.id AND (a.doctor_employee_id IS NOT NULL OR a.attending_doctor_id IS NOT NULL)
+                    ORDER BY a.id DESC LIMIT 1)) AS doctor_name
            FROM visits v
            LEFT JOIN users du ON du.id = v.doctor_id
            LEFT JOIN employees de ON de.id = v.doctor_employee_id
