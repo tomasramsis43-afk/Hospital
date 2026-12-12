@@ -1403,9 +1403,10 @@ test('2FA: enrolment, challenge-only login, TOTP and single-use backup codes', a
   assert.ok(first.body.challengeToken);
   assert.strictEqual(first.body.token, undefined);
 
+  // Codes are single use: the one that switched 2FA on is spent, so sign in with the next 30-second step's code.
   const verified = await call('/api/auth/2fa/verify', {
     challengeToken: first.body.challengeToken,
-    code: totp.totp(setup.body.secret)
+    code: totp.totp(setup.body.secret, Date.now() + 30000)
   });
   assert.strictEqual(verified.status, 200);
   assert.ok(verified.body.token);
