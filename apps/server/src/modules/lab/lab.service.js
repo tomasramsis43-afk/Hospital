@@ -187,6 +187,8 @@ async function enterResult(data, user) {
         JSON.stringify(clean), critical, userId(user), order.branch_id]);
     await client.query("UPDATE clinical_orders SET status = 'completed' WHERE id = $1", [order.id]);
     await client.query("UPDATE lab_samples SET status = 'completed' WHERE id = $1", [sample.rows[0].id]);
+    // A request sent before payment: the service is done, so its invoice goes to the treasury now
+    const sent = await require('../billing/billing.service').releaseAfterService(client, order.id, user);
     await audit.record(client, {
       user, action: 'lab.result.enter', entity: 'lab_result', entityId: rows[0].id,
       after: { orderId, version: version.rows[0].next, critical, tests: clean }
@@ -197,7 +199,7 @@ async function enterResult(data, user) {
     const used = await ops.consumeForResult(client, {
       resultId: rows[0].id, version: version.rows[0].next, tests: clean, branchId: order.branch_id, user
     });
-    return { ...rowToResult({ ...rows[0], entered_by_name: user?.fullName || user?.username }), consumableShortages: used.shortages, _low: used.low };
+    return { ...rowToResult({ ...rows[0], entered_by_name: user?.fullName || user?.username }), consumableShortages: used.shortages, _low: used.low, sentToCashier: sent?.invoiceNumber || null };
   }, user);
   ops.publishLow(result._low);
   delete result._low;
