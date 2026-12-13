@@ -3,7 +3,7 @@
  * Phase 0.4 - Authentication & Authorization foundation
  */
 
-const { hasPermission, canGrantRole, permissionsFor, Roles } = require('../../../../../packages/shared/roles');
+const { hasPermission, canGrantRole, permissionsFor, Roles, RolePermissions } = require('../../../../../packages/shared/roles');
 const { AppError, ErrorCodes } = require('../../core/errors/AppError');
 const { logger } = require('../../core/logger/logger');
 const { isDatabaseMock, getPool, withTransaction } = require('../../core/db/pool');
@@ -245,6 +245,33 @@ function assertCanManageTarget(actor, targetRow) {
   }
 }
 
+/**
+ * Setting or resetting someone else's password hands the caller that account, so it follows the
+ * same hierarchy as granting roles: only an account whose permissions the caller already holds
+ * in full, and never another account administrator (user:manage) - a peer general manager is
+ * not reset by another. The account's own password and super_admin are exempt.
+ */
+function assertCanSetPassword(actor, targetRow) {
+  if (!actor || isSuperAdmin(actor)) return;
+  if (Number(targetRow.id) === Number(actor.id)) return;
+  const targetRoles = targetRow.roles || [];
+  const mine = actor.roles || [];
+  // A role is "below" the caller when the caller holds all its permissions, or hands it out as a team role
+  // (canGrantRole's staff lists, e.g. IT admin -> reception). The general manager's blanket right to grant
+  // any role is not counted: granting is visible and audited, taking over someone's sign-in is not.
+  const below = (role) => (RolePermissions[role] || []).every((perm) => hasPermission(mine, perm))
+    || canGrantRole(mine.filter((r) => r !== Roles.GENERAL_MANAGER), role);
+  if (!targetRoles.every(below) || hasPermission(targetRoles, 'user:manage')) {
+    throw new AppError(ErrorCodes.FORBIDDEN, 'لا يمكنك تغيير كلمة مرور حساب صلاحياته مساوية لصلاحياتك أو أعلى منها', 403);
+  }
+}
+
+/** Everything an administrator's password reset of another account must pass. */
+function assertCanResetPassword(actor, targetRow) {
+  assertCanManageTarget(actor, targetRow);
+  assertCanSetPassword(actor, targetRow);
+}
+
 async function createUser(data, actor, { skipDoctorEmployee = false } = {}) {
   if (isDatabaseMock()) return createUserMem(data);
   const { username, password, fullName, roles = [], branchId = 1, specialties = [] } = data;
@@ -341,6 +368,7 @@ async function updateUser(id, data, actor) {
     }
     if (branchId != null) { params.push(branchId); sets.push(`branch_id = $${params.length}`); }
     if (password) {
+      assertCanSetPassword(actor, existing[0]);
       if (String(password).length < 12) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'كلمة المرور 12 حرفاً على الأقل', 400);
       params.push(await hashPassword(password));
       sets.push(`password_hash = $${params.length}`);
@@ -651,6 +679,8 @@ function checkPermission(user, permission) {
 
 module.exports = {
   assertCanManageTarget,
+  assertCanSetPassword,
+  assertCanResetPassword,
   createUser,
   listUsers,
   updateUser,
