@@ -4,7 +4,7 @@ import { useAction, useListNav, useLive, useLoad } from '../../lib/hooks';
 import { dateTime } from '../../lib/format';
 import { ExportButtons } from '../../components/ExportButtons';
 
-type Order = { id: number; patientId: number; patientName?: string; mrn?: string; visitNumber?: string; status: string; items?: Array<{ name?: string; modality?: string }> };
+type Order = { id: number; patientId: number; patientName?: string; mrn?: string; visitNumber?: string; status: string; heldInvoiceNumber?: string | null; items?: Array<{ name?: string; modality?: string }> };
 type Report = { id: number; modality: string; bodyPart?: string; status: string; findings?: string; impression?: string; recommendation?: string; reportedByName?: string; reportedAt: string };
 
 const MODALITIES: [string, string][] = [['XRAY', 'أشعة سينية'], ['CT', 'مقطعية'], ['MRI', 'رنين مغناطيسي'], ['US', 'سونار'], ['MAMMO', 'ماموجرام']];
@@ -32,9 +32,17 @@ export function Screen() {
   const save = (finalize: boolean) => run(async () => {
     if (!selected) throw new Error('اختر طلباً أولاً');
     if (finalize && !form.impression.trim()) throw new Error('أدخل الانطباع التشخيصي لاعتماد التقرير');
-    const saved = await api<{ sentToCashier?: string | null }>('/radiology/reports', { orderId: selected.id, modality: form.modality, bodyPart: form.bodyPart.trim(), findings: form.findings.trim(), impression: form.impression.trim(), recommendation: form.recommendation.trim(), finalize });
-    toast.success(finalize ? `تم اعتماد التقرير وإكمال الطلب${saved?.sentToCashier ? ` — أُرسلت الفاتورة ${saved.sentToCashier} للخزنة` : ''}` : 'تم حفظ المسودة');
+    await api('/radiology/reports', { orderId: selected.id, modality: form.modality, bodyPart: form.bodyPart.trim(), findings: form.findings.trim(), impression: form.impression.trim(), recommendation: form.recommendation.trim(), finalize });
+    toast.success(finalize ? `تم اعتماد التقرير وإكمال الطلب${selected?.heldInvoiceNumber ? ` — لا تنسَ «إنهاء الإجراء وإرسال للخزنة»` : ''}` : 'تم حفظ المسودة');
     await Promise.all([reload(), reports.reload()]);
+  });
+  // Reception sent this request before payment: radiology sends its invoice to the treasury when the service is done
+  const sendToCashier = () => run(async () => {
+    if (!selected) return;
+    const res = await api<{ invoiceNumber: string }>(`/orders/${selected.id}/send-to-cashier`, {});
+    toast.success(`أُرسلت الفاتورة ${res.invoiceNumber} للخزنة`);
+    setSelected((o) => (o ? { ...o, heldInvoiceNumber: null } : o));
+    await reload();
   });
   const verify = (r: Report) => run(async () => {
     await api(`/radiology/reports/${r.id}/verify`, {});
@@ -76,7 +84,7 @@ export function Screen() {
               <div key={o.id} className={`order-row ld-row${selected?.id === o.id ? ' active' : ''}`} onClick={() => choose(o)} onKeyDown={(e) => { if (e.key === 'Enter') choose(o); }}>
                 <div className="name">{`${o.patientName || ''} · ${o.mrn || ''}`}</div>
                 <div className="meta">{`${(o.items || []).map((i) => i.name).filter(Boolean).join('، ') || 'أشعة'} · ${o.visitNumber || ''}`}</div>
-                <span className={`badge badge-${o.status}`}>{o.status === 'paid' ? 'مدفوع' : 'جارٍ'}</span>
+                <span className={`badge badge-${o.status}`}>{o.heldInvoiceNumber ? 'قبل السداد' : o.status === 'paid' ? 'مدفوع' : 'جارٍ'}</span>
               </div>
             )) : <div className="muted">لا توجد طلبات أشعة</div>}
           </div>
@@ -88,7 +96,7 @@ export function Screen() {
               <div className="empty-state">
                 <svg className="empty-icon" viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="12" cy="12" r="4" /></svg>
                 <p className="empty-title">{orders?.length ? 'اختر طلب أشعة من القائمة' : 'لا توجد طلبات أشعة الآن'}</p>
-                <p className="empty-hint">{orders?.length ? 'افتح الطلب لكتابة التقرير ورفع الصور واعتماد النتيجة.' : 'تظهر الطلبات هنا عند طلبها من الاستقبال أو الطبيب، وتذهب الفاتورة للخزنة بعد اعتماد التقرير.'}</p>
+                <p className="empty-hint">{orders?.length ? 'افتح الطلب لكتابة التقرير ورفع الصور واعتماد النتيجة.' : 'تظهر الطلبات هنا عند طلبها من الاستقبال أو الطبيب. بعد عمل الأشعة اضغط «إنهاء الإجراء وإرسال للخزنة».'}</p>
               </div>
             </section>
           ) : (
@@ -106,7 +114,11 @@ export function Screen() {
                 <div className="actions">
                   <button className="btn" type="button" disabled={busy || !canReport} onClick={() => void save(false)}>حفظ كمسودة</button>
                   <button className="btn btn-primary" type="button" disabled={busy || !canReport} onClick={() => void save(true)}>اعتماد التقرير</button>
+                  {selected.heldInvoiceNumber && canReport && (
+                    <button className="btn btn-primary" type="button" disabled={busy} onClick={() => void sendToCashier()}>إنهاء الإجراء وإرسال للخزنة</button>
+                  )}
                 </div>
+                {selected.heldInvoiceNumber && <p className="muted">{`الفاتورة ${selected.heldInvoiceNumber} لم تُرسل للخزنة بعد. بعد عمل الأشعة اضغط «إنهاء الإجراء وإرسال للخزنة»، ويبقى كتابة التقرير متاحاً بعدها.`}</p>}
               </section>
               <section className="panel">
                 <div className="panel-title"><span>تقارير المريض</span>

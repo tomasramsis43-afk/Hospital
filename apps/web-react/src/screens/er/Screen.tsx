@@ -261,7 +261,6 @@ export function Screen() {
     <>
       <div className="page-header page-header-row">
         <h1 className="page-title">الطوارئ</h1>
-        <button className="btn" type="button" onClick={() => window.print()}>طباعة</button>
       </div>
       {tickets.error && <p className="message error" role="alert">{tickets.error.message}</p>}
       <div className="er-grid">

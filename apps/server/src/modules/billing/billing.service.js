@@ -797,10 +797,10 @@ async function openDepartmentOrders(client, ctx) {
 }
 
 /**
- * The department finished an order (lab result entered, radiology report final). When it was the last
- * open order of an invoice held for the service, the invoice goes to the treasury now.
+ * Sends an invoice held for the service to the treasury. With force (the department pressed "finish the
+ * procedure") it goes at once; without, only once every order of the invoice is completed or cancelled.
  */
-async function releaseAfterService(client, orderId, user) {
+async function releaseAfterService(client, orderId, user, { force = false } = {}) {
   const { rows: [order] } = await client.query('SELECT notes, visit_id FROM clinical_orders WHERE id = $1', [orderId]);
   const invoiceId = Number(/^auto from invoice:(\d+)$/.exec(order?.notes || '')?.[1]);
   if (!invoiceId) return null;
@@ -810,7 +810,7 @@ async function releaseAfterService(client, orderId, user) {
   const { rows: [left] } = await client.query(
     `SELECT COUNT(*)::int AS n FROM clinical_orders
       WHERE visit_id = $1 AND notes = $2 AND status NOT IN ('completed', 'cancelled')`, [inv.visit_id, order.notes]);
-  if (left.n > 0) return null;
+  if (left.n > 0 && !force) return null;
   await client.query("UPDATE invoices SET status = 'sent', sent_at = NOW() WHERE id = $1", [invoiceId]);
   await audit.record(client, { user, action: 'invoice.send', entity: 'invoice', entityId: invoiceId,
     before: { status: 'draft' }, after: { status: 'sent', reason: 'service_done', orderId } });
@@ -853,6 +853,31 @@ async function openOrderGroups(client, { invoiceId, visitId, patientId, branchId
     opened.push({ orderType, orderId: rows[0].id, reused: false });
   }
   return opened;
+}
+
+/**
+ * The department presses "finish the procedure" (sample drawn, X-ray done) on a request reception sent
+ * before payment: its invoice goes to the treasury. Result entry stays open after it.
+ */
+async function sendHeldToCashier(orderId, user) {
+  requireDb();
+  const sent = await withTransaction(async (client) => {
+    const { rows: [order] } = await client.query(
+      'SELECT id, branch_id, order_type, status FROM clinical_orders WHERE id = $1 FOR UPDATE', [orderId]);
+    if (!order || order.branch_id !== branchOf(user)) throw new AppError(ErrorCodes.NOT_FOUND, 'الطلب غير موجود', 404);
+    if (order.status === 'cancelled') throw new AppError(ErrorCodes.CONFLICT, 'الطلب ملغي', 409);
+    // The lab's procedure is drawing the sample; results may follow the next day and stay open for entry
+    if (order.order_type === 'lab') {
+      const { rows: [sample] } = await client.query(
+        "SELECT 1 FROM lab_samples WHERE order_id = $1 AND status <> 'rejected' LIMIT 1", [order.id]);
+      if (!sample) throw new AppError(ErrorCodes.CONFLICT, 'اسحب العينة أولاً ثم أنهِ الإجراء', 409);
+    }
+    const done = await releaseAfterService(client, order.id, user, { force: true });
+    if (!done) throw new AppError(ErrorCodes.CONFLICT, 'لا توجد فاتورة منتظرة لهذا الطلب، ربما أُرسلت للخزنة بالفعل', 409);
+    return done;
+  }, user);
+  outbox.notify();
+  return sent;
 }
 
 /**
@@ -1317,4 +1342,4 @@ async function todaySummary(user) {
 }
 
 module.exports = { todaySummary, resolveDiscount, createInvoice, getInvoice, listInvoices, approve, returnInvoice, editReturned, resendReturned, pay, settleNothingDue, listCollections,
-  requestCancellation, listCancelRequests, decideCancellation, releaseAfterService };
+  requestCancellation, listCancelRequests, decideCancellation, releaseAfterService, sendHeldToCashier };

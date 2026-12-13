@@ -177,7 +177,7 @@ test("the patient file shows a nurse no invoices, amounts or debt; reception sti
   assert.strictEqual(typeof rec.header.outstanding, 'number');
 });
 
-test('outpatient lab and X-ray: the departments first, the treasury once both are finished', async () => {
+test('outpatient lab and X-ray: the departments first, the treasury when a department finishes the procedure', async () => {
   const xray = (await ok('/api/services', 'admin', { code: `XR-${sfx}`, nameAr: `أشعة صدر ${sfx}`, category: 'radiology', price: '200' })).id;
   const p = await ok('/api/patients', 'rec', { fullName: `مريض معمل وأشعة ${sfx}`, phone: `012${sfx}3`, confirmNotDuplicate: true });
   const inv = await ok('/api/invoices', 'rec', { patientId: p.id, items: [{ serviceId: ids.labSvc, quantity: 1 }, { serviceId: xray, quantity: 1 }] });
@@ -190,16 +190,35 @@ test('outpatient lab and X-ray: the departments first, the treasury once both ar
   const labOrder = (await ok('/api/orders/worklist/lab?status=paid', 'lab')).find((o) => o.patientId === p.id);
   assert.ok(radOrder && labOrder, 'both departments see the request before payment');
 
-  const report = await ok('/api/radiology/reports', 'rad', { orderId: radOrder.id, modality: 'XRAY', bodyPart: 'صدر', findings: 'سليم', impression: 'سليم', finalize: true });
-  assert.strictEqual(report.sentToCashier, null, 'the lab test is still open');
-  assert.ok(!(await sent()).includes(inv.id));
-
+  // Saving a report or a result never sends the invoice by itself
+  await ok('/api/radiology/reports', 'rad', { orderId: radOrder.id, modality: 'XRAY', bodyPart: 'صدر', findings: 'سليم', impression: 'سليم', finalize: true });
   await ok('/api/lab/samples', 'lab', { orderId: labOrder.id, sampleType: 'blood' });
-  const result = await ok('/api/lab/results', 'lab', { orderId: labOrder.id, tests: [{ name: 'CBC', value: '1' }] });
-  assert.strictEqual(result.sentToCashier, inv.invoiceNumber);
-  assert.ok((await sent()).includes(inv.id), 'at the treasury once both are finished');
+  await ok('/api/lab/results', 'lab', { orderId: labOrder.id, tests: [{ name: 'CBC', value: '1' }] });
+  assert.ok(!(await sent()).includes(inv.id), 'waits for the finish button');
+  const done = await ok(`/api/orders/${radOrder.id}/send-to-cashier`, 'rad', {});
+  assert.strictEqual(done.invoiceNumber, inv.invoiceNumber);
+  assert.ok((await sent()).includes(inv.id), 'at the treasury once the procedure is finished');
 
   // A clinic visit is not held: it still goes straight to the treasury
   const clinic = await ok('/api/invoices', 'rec', { patientId: p.id, items: [{ serviceId: ids.erSvc, quantity: 1 }] });
   assert.strictEqual(clinic.status, 'sent');
+});
+
+test('the lab sends a request made before payment to the treasury with its own button', async () => {
+  const p = await ok('/api/patients', 'rec', { fullName: `مريض زر الخزنة ${sfx}`, phone: `015${sfx}4`, confirmNotDuplicate: true });
+  const inv = await ok('/api/invoices', 'rec', { patientId: p.id, items: [{ serviceId: ids.labSvc, quantity: 1 }] });
+  assert.strictEqual(inv.status, 'draft');
+  const order = (await ok('/api/orders/worklist/lab?status=paid', 'lab')).find((o) => o.patientId === p.id);
+  assert.strictEqual(order.heldInvoiceNumber, inv.invoiceNumber);
+  assert.strictEqual((await call(`/api/orders/${order.id}/send-to-cashier`, 'nurse', {})).status, 403);
+  assert.strictEqual((await call(`/api/orders/${order.id}/send-to-cashier`, 'lab', {})).status, 409, 'sample first');
+  await ok('/api/lab/samples', 'lab', { orderId: order.id, sampleType: 'blood' });
+  const sent = await ok(`/api/orders/${order.id}/send-to-cashier`, 'lab', {});
+  assert.strictEqual(sent.invoiceNumber, inv.invoiceNumber);
+  assert.ok((await ok('/api/invoices?status=sent&limit=200', 'cash')).some((i) => i.id === inv.id));
+  assert.strictEqual((await call(`/api/orders/${order.id}/send-to-cashier`, 'lab', {})).status, 409);
+  // Results can still be entered after the invoice went to the treasury (e.g. the next day)
+  const again = (await ok('/api/orders/worklist/lab?status=paid,in_progress', 'lab')).find((o) => o.id === order.id);
+  assert.strictEqual(again.heldInvoiceNumber, null);
+  await ok('/api/lab/results', 'lab', { orderId: order.id, tests: [{ name: 'CBC', value: '2' }] });
 });

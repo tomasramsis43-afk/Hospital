@@ -64,6 +64,9 @@ function registerEmrRoutes(r) {
     const statuses = String(req.query.status || '').split(',').map((s) => s.trim()).filter(Boolean);
     res.json(await emr.getWorklist(type, statuses, req.user));
   }));
+  r.post('/orders/:id/send-to-cashier', authenticate, requireAnyPermission('lab:result', 'radiology:report'), intParam, wrap(async (req, res) => {
+    res.json(await require('../modules/billing/billing.service').sendHeldToCashier(req.params.id, req.user));
+  }));
   r.get('/orders/:id', authenticate, requireAnyPermission('emr:read', 'lab:result', 'radiology:report'), intParam, wrap(async (req, res) => {
     res.json(await orders.getOrder(req.params.id, req.user));
   }));

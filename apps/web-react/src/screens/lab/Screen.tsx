@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, formDialog, hasRole, print, reasonField, toast } from '../../lib/legacy';
 import { useAction, useListNav, useLive, useLoad } from '../../lib/hooks';
-import { withPrice } from '../../lib/format';
 import { ExportButtons, type ExportCol } from '../../components/ExportButtons';
+import { Sheet } from '../../components/Sheet';
 import { escapeHtml as esc } from '../../lib/html';
 
-type Order = { id: number; patientId: number; patientName?: string; mrn?: string; visitNumber?: string; status: string; notes?: string; items?: Array<{ name?: string; serviceId?: number }> };
+type Order = { id: number; patientId: number; patientName?: string; mrn?: string; visitNumber?: string; status: string; notes?: string; heldInvoiceNumber?: string | null; items?: Array<{ name?: string; serviceId?: number }> };
 type Sample = { id: number; orderId: number; patientId: number; patientName?: string; barcode: string; sampleType: string; receivedAt: string };
 type Test = { name: string; code?: string | null; value: string; unit?: string | null; referenceRange?: string | null; flag: string };
 type Result = { id: number; orderId: number; patientId: number; visitId?: number; sampleId?: number; patientName?: string; mrn?: string; status: string; critical?: boolean; enteredAt: string; version: number; barcode?: string; correctionReason?: string; receivedBy?: string; enteredBy?: string; verifiedBy?: string; tests: Test[] };
@@ -22,7 +22,64 @@ const INV_STATUS: Record<string, string> = { sent: 'أُرسلت للخزنة', 
 const FLAGS: Array<[string, string]> = [['normal', 'طبيعي'], ['low', 'منخفض'], ['high', 'مرتفع'], ['critical', 'حرج']];
 const dt = (d: string) => new Date(d).toLocaleString('ar-EG-u-nu-latn');
 const fmtMins = (m: number) => (m >= 60 ? `${Math.floor(m / 60)}س ${m % 60}د` : `${m}د`);
-const orderBadge = (o: Order) => (o.status === 'paid' ? (o.notes?.startsWith('inpatient') ? 'تنويم' : 'مدفوع') : 'جارٍ');
+const orderBadge = (o: Order) => (o.heldInvoiceNumber ? 'قبل السداد' : o.status === 'paid' ? (o.notes?.startsWith('inpatient') ? 'تنويم' : 'مدفوع') : 'جارٍ');
+type LabService = { id: number; code?: string; nameAr?: string; name_ar?: string; price?: string };
+
+/** Pick one or more tests or panels to add to an order: a wide searchable list instead of a long dropdown. */
+type PickProps = { panels: LabPanel[]; onClose(): void; onSend(serviceIds: number[]): Promise<void> };
+function AddTestsSheet({ open, ...props }: PickProps & { open: boolean }) {
+  return <Sheet title="إضافة تحليل للطلب" open={open} onClose={props.onClose} wide><AddTestsBody {...props} /></Sheet>;
+}
+
+function AddTestsBody({ panels, onClose, onSend }: PickProps) {
+  const [services, setServices] = useState<LabService[] | null>(null);
+  const [q, setQ] = useState('');
+  const [picked, setPicked] = useState<string[]>([]);
+  const [error, setError] = useState('');
+  const { busy, run } = useAction();
+  useEffect(() => {
+    api<LabService[]>('/services?category=lab').then(setServices).catch((e: Error) => setError(e.message));
+  }, []);
+  const norm = (s: string) => s.toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي');
+  const rows: Array<{ key: string; name: string; sub: string; price?: string }> = [
+    ...panels.map((p) => ({ key: `p${p.id}`, name: p.name, sub: `باقة · ${p.tests.length} تحليل` })),
+    ...(services || []).map((x) => ({ key: `s${x.id}`, name: String(x.nameAr || x.name_ar || ''), sub: x.code || '', price: x.price }))
+  ].filter((r) => !q.trim() || norm(`${r.name} ${r.sub}`).includes(norm(q.trim())));
+  const toggle = (k: string) => setPicked((p) => (p.includes(k) ? p.filter((x) => x !== k) : [...p, k]));
+  const send = () => void run(async () => {
+    setError('');
+    const ids: number[] = [];
+    for (const k of picked) {
+      if (k[0] === 's') { ids.push(Number(k.slice(1))); continue; }
+      const panel = panels.find((p) => `p${p.id}` === k)!;
+      const unlinked = panel.tests.filter((t) => !t.serviceId).map((t) => t.name);
+      if (unlinked.length) { setError(`اربط هذه التحاليل بقائمة الأسعار أولاً: ${unlinked.join('، ')}`); return; }
+      ids.push(...panel.tests.map((t) => t.serviceId!));
+    }
+    if (!ids.length) { setError('اختر تحليلاً واحداً على الأقل'); return; }
+    try { await onSend([...new Set(ids)]); } catch (e) { setError((e as Error).message); }
+  });
+  return (
+      <div className="lab-pick">
+        <input type="search" className="lab-pick-q" placeholder="ابحث باسم التحليل أو الكود أو الباقة…" aria-label="بحث التحاليل" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
+        <div className="lab-pick-list" role="listbox" aria-multiselectable="true" aria-label="التحاليل والباقات">
+          {!services && !error ? <div className="muted">جارٍ التحميل…</div> : rows.length ? rows.map((r) => (
+            <label key={r.key} className={`lab-pick-row${picked.includes(r.key) ? ' on' : ''}`} role="option" aria-selected={picked.includes(r.key)}>
+              <input type="checkbox" checked={picked.includes(r.key)} onChange={() => toggle(r.key)} />
+              <span className="lab-pick-name"><bdi>{r.name}</bdi>{r.sub && <small className="muted"><bdi>{r.sub}</bdi></small>}</span>
+              {r.price != null && <span className="lab-pick-price">{r.price}</span>}
+            </label>
+          )) : <div className="muted">لا توجد نتائج</div>}
+        </div>
+        {error && <p className="message error" role="alert">{error}</p>}
+        <div className="actions lab-pick-foot">
+          <span className="muted">{picked.length ? `تم اختيار ${picked.length}` : 'اختر تحليلاً أو أكثر'}</span>
+          <button className="btn" type="button" onClick={onClose}>إلغاء</button>
+          <button className="btn btn-primary" type="button" disabled={busy || !picked.length} onClick={send}>إرسال للخزنة</button>
+        </div>
+      </div>
+  );
+}
 /** Results export one line per test. */
 type ResultLine = { r: Result; t: Test };
 const resultLines = (list: readonly Result[] | null | undefined): ResultLine[] => (list || []).flatMap((r) => (r.tests?.length ? r.tests : [{ name: '', value: '', flag: '' }]).map((t) => ({ r, t })));
@@ -132,25 +189,20 @@ function Entry({ active, sample, catalog, panels, canWork, onSaved, onReload }: 
     title: 'رفض العينة', saveLabel: 'رفض العينة', fields: [{ name: 'reason', label: 'سبب الرفض (متجلطة، كمية غير كافية…)', required: true, maxLength: 300 }],
     onSave: async (v) => { await api(`/lab/samples/${s.id}/reject`, { reason: v.reason }); toast.success('تم رفض العينة، اسحب عينة جديدة على نفس الطلب بدون رسوم'); await onReload(); }
   }));
-  const addOn = () => void run(async () => {
-    const services = await api<Array<{ id: number; nameAr?: string; name_ar?: string; price?: string }>>('/services?category=lab');
-    if (!services.length) throw new Error('لا توجد خدمات معمل في قائمة الأسعار');
-    await formDialog({
-      title: 'إضافة تحليل للطلب', saveLabel: 'إرسال للخزنة',
-      fields: [{ name: 'choice', label: 'التحليل أو الباقة', type: 'select', required: true, options: [...panels.map((p): [string, string] => [`p${p.id}`, `باقة: ${p.name}`]), ...services.map((x): [string, string] => [`s${x.id}`, withPrice(String(x.nameAr || x.name_ar), x.price)])] }],
-      onSave: async ({ choice }) => {
-        let serviceIds = [Number(choice.slice(1))];
-        if (choice[0] === 'p') {
-          const panel = panels.find((p) => `p${p.id}` === choice)!;
-          const unlinked = panel.tests.filter((t) => !t.serviceId).map((t) => t.name);
-          if (unlinked.length) throw new Error(`اربط هذه التحاليل بقائمة الأسعار أولاً: ${unlinked.join('، ')}`);
-          serviceIds = panel.tests.map((t) => t.serviceId!);
-        }
-        const res = await api<{ invoice: { invoiceNumber: string } }>(`/lab/orders/${order.id}/add-tests`, { items: serviceIds.map((serviceId) => ({ serviceId, quantity: 1 })) });
-        toast.success(`أُرسلت الفاتورة ${res.invoice.invoiceNumber} للخزنة`);
-        await onReload();
-      }
-    });
+  const [picking, setPicking] = useState(false);
+  const addTests = async (serviceIds: number[]) => {
+    const res = await api<{ invoice: { invoiceNumber: string } }>(`/lab/orders/${order.id}/add-tests`, { items: serviceIds.map((serviceId) => ({ serviceId, quantity: 1 })) });
+    setPicking(false);
+    toast.success(`أُرسلت الفاتورة ${res.invoice.invoiceNumber} للخزنة`);
+    await onReload();
+  };
+  // Reception sent this request before payment: the lab sends its invoice to the treasury when the service is done
+  const [held, setHeld] = useState(order.heldInvoiceNumber || null);
+  const sendToCashier = () => void run(async () => {
+    const res = await api<{ invoiceNumber: string }>(`/orders/${order.id}/send-to-cashier`, {});
+    setHeld(null);
+    toast.success(`أُرسلت الفاتورة ${res.invoiceNumber} للخزنة`);
+    await onReload();
   });
   const requestCancel = () => void run(() => formDialog({
     title: 'طلب إلغاء واسترداد', saveLabel: 'إرسال للخزنة', fields: [reasonField()],
@@ -166,8 +218,8 @@ function Entry({ active, sample, catalog, panels, canWork, onSaved, onReload }: 
       message = 'تم حفظ نسخة معدّلة، وهي بانتظار الاعتماد';
     } else {
       if (!sample) throw new Error('استلم العينة أولاً');
-      const saved = await api<{ consumableShortages?: Array<{ name: string }>; sentToCashier?: string | null }>('/lab/results', { orderId: order.id, tests });
-      if (saved.sentToCashier) message += ` — انتهت الخدمة وأُرسلت الفاتورة ${saved.sentToCashier} للخزنة`;
+      const saved = await api<{ consumableShortages?: Array<{ name: string }> }>('/lab/results', { orderId: order.id, tests });
+      if (held) message += ` — لا تنسَ «إنهاء الإجراء وإرسال للخزنة» للفاتورة ${held}`;
       const short = (saved.consumableShortages || []).map((s) => s.name).join('، ');
       if (short) message += ` — رصيد غير كافٍ: ${short}`;
     }
@@ -193,7 +245,7 @@ function Entry({ active, sample, catalog, panels, canWork, onSaved, onReload }: 
       ) : <button className="btn" type="button" disabled={busy || !canWork} onClick={receive}>سحب العينة وطباعة الملصق</button>)}
       {!correcting && (
         <div className="actions">
-          <button className="btn btn-sm" type="button" disabled={busy} onClick={addOn}>إضافة تحليل (مطالبة جديدة للخزنة)</button>
+          <button className="btn btn-sm" type="button" disabled={busy} onClick={() => setPicking(true)}>إضافة تحليل (مطالبة جديدة للخزنة)</button>
           {order.status === 'paid' && canWork && <button className="btn btn-sm" type="button" onClick={requestCancel}>طلب إلغاء واسترداد</button>}
         </div>
       )}
@@ -225,7 +277,12 @@ function Entry({ active, sample, catalog, panels, canWork, onSaved, onReload }: 
       <div className="actions">
         <button className="btn" type="button" disabled={!canWork} onClick={() => setRows((rs) => [...rs, row()])}>إضافة فحص</button>
         <button className="btn btn-primary" type="button" disabled={busy || !canWork || (!correcting && !sample)} onClick={save}>حفظ النتيجة</button>
+        {!correcting && held && canWork && (
+          <button className="btn btn-primary" type="button" disabled={busy || !sample} onClick={sendToCashier} title={sample ? `الفاتورة ${held} تنتظر إنهاء الإجراء` : 'اسحب العينة أولاً'}>إنهاء الإجراء وإرسال للخزنة</button>
+        )}
       </div>
+      {!correcting && held && <p className="muted held-note">{`الفاتورة ${held} لم تُرسل للخزنة بعد. بعد سحب العينة اضغط «إنهاء الإجراء وإرسال للخزنة»، ويبقى إدخال النتيجة متاحاً بعدها ولو في يوم آخر.`}</p>}
+      <AddTestsSheet open={picking} panels={panels} onClose={() => setPicking(false)} onSend={addTests} />
     </section>
   );
 }
