@@ -8,6 +8,7 @@ const crypto = require('node:crypto');
 
 const { initDb, getPool, isDatabaseMock } = require('../src/core/db/pool');
 const ledger = require('../src/modules/ledger/ledger.service');
+const { businessToday } = require('../src/core/time/businessDay');
 
 const suffix = crypto.randomUUID();
 let pool;
@@ -76,7 +77,7 @@ test('trial balance, income statement, and dashboard exclude other branches and 
   await createJournal({ branch: mainBranchId, date: reportDate, status: 'voided', amount: '401.04', key: 'voided' });
   await createJournal({ branch: mainBranchId, date: '2020-05-16', amount: '503.05', key: 'outside-range' });
 
-  const today = new Date().toLocaleDateString('en-CA');
+  const today = businessToday();
   await createJournal({ branch: mainBranchId, date: today, amount: '17.19', key: 'dashboard-posted' });
   await createJournal({ branch: branchId, date: today, amount: '23.08', key: 'dashboard-other-branch' });
   await createJournal({ branch: mainBranchId, date: today, status: 'draft', amount: '29.07', key: 'dashboard-draft' });

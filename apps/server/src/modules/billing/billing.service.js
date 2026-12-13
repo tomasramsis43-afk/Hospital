@@ -9,6 +9,7 @@
  */
 const { AppError, ErrorCodes } = require('../../core/errors/AppError');
 const { logger } = require('../../core/logger/logger');
+const { Money } = require('../../core/money/Money');
 const { DomainEvents } = require('../../core/events/EventBus');
 const { isDatabaseMock, getPool, withTransaction, withUserContext } = require('../../core/db/pool');
 const audit = require('../../core/audit/audit');
@@ -27,16 +28,13 @@ function requireDb() {
 
 const userId = (user) => (Number.isInteger(user?.id) ? user.id : null);
 
-/** Amount the patient must pay at the desk (excludes company share when insurance applies). */
 /** What the patient owes on the invoice: their share less what was credited back (refunds). */
 function patientDueAmount(inv) {
-  const total = Number(inv.total) || 0;
-  const credited = Number(inv.credited_amount) || 0;
-  const share = inv.patient_share != null && inv.patient_share !== '' ? Number(inv.patient_share) : total;
-  return Math.max(0, Math.round((share - credited) * 100) / 100);
+  const share = inv.patient_share != null && inv.patient_share !== '' ? inv.patient_share : inv.total;
+  return Math.max(0, Number(Money.subtract(share, inv.credited_amount)));
 }
 function patientRemaining(inv) {
-  return Math.max(0, patientDueAmount(inv) - Number(inv.paid_amount || 0));
+  return Math.max(0, Number(Money.subtract(patientDueAmount(inv), inv.paid_amount)));
 }
 
 const branchOf = (user) => {
@@ -202,7 +200,7 @@ async function applyCostAndWaiver(client, { invoiceId, items, resolved }, user) 
     const providers = costs.filter((c) => c.service_id === line.serviceId);
     line.needsProvider = providers.length > 1;
     line.providerId = providers.length === 1 ? providers[0].provider_id : null;
-    line.externalCost = providers.length === 1 ? (Number(providers[0].cost) * line.quantity).toFixed(2) : null;
+    line.externalCost = providers.length === 1 ? Money.multiply(providers[0].cost, line.quantity) : null;
     line.doctorEmployeeId = items[i].doctorEmployeeId || null;
     line.doctorUserId = items[i].doctorId || null;
     line.doctorSpecialty = items[i].doctorSpecialty ? String(items[i].doctorSpecialty).trim() || null : null;
@@ -231,9 +229,9 @@ async function applyCostAndWaiver(client, { invoiceId, items, resolved }, user) 
       employeeId, serviceId: line.serviceId, amount: line.amount, quantity: line.quantity, cost: line.externalCost || 0 });
     if (!(share > 0)) refuse('لا يوجد نصيب للطبيب على هذه الخدمة');
     // Per unit, to the piaster, so amount x quantity stays the invoiced line
-    const unit = Math.round((Number(line.amount) - share / line.quantity) * 100) / 100;
-    line.waivedAmount = ((Number(line.amount) - unit) * line.quantity).toFixed(2);
-    line.amount = unit.toFixed(2);
+    const unit = Money.normalize(Number(line.amount) - share / line.quantity);
+    line.waivedAmount = Money.multiply(Money.subtract(line.amount, unit), line.quantity);
+    line.amount = unit;
     line.doctorWaived = true;
   }
   const waived = resolved.filter((r) => r.doctorWaived);
@@ -650,7 +648,7 @@ async function pay(invoiceId, { amount, method, bookReceiptNumber = null }, user
       throw new AppError(ErrorCodes.FINANCIAL_LOCK, 'الفاتورة لم تُعتمد من الخزنة بعد', 409, { status: inv.status });
     }
     const dueRemain = patientRemaining(inv);
-    if (Number(amount) > dueRemain + 0.001) {
+    if (Money.compare(amount, dueRemain) > 0) {
       throw new AppError(ErrorCodes.CONFLICT, 'المبلغ أكبر من المتبقي على المريض', 409, {
         remaining: dueRemain, patientDue: patientDueAmount(inv), companyShare: inv.company_share
       });
@@ -704,7 +702,7 @@ async function settleNothingDue(invoiceId, user) {
     if (inv.status !== 'approved') {
       throw new AppError(ErrorCodes.CONFLICT, 'الفاتورة ليست معتمدة', 409, { status: inv.status });
     }
-    if (patientRemaining(inv) > 0.001) {
+    if (patientRemaining(inv) > 0) {
       throw new AppError(ErrorCodes.CONFLICT, 'على المريض مبلغ متبقٍ، حصّله أولاً', 409, { remaining: patientRemaining(inv) });
     }
     const upd = await client.query(
