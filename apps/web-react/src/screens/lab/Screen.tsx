@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api, formDialog, hasRole, print, reasonField, toast } from '../../lib/legacy';
 import { useAction, useListNav, useLive, useLoad } from '../../lib/hooks';
 import { ExportButtons, type ExportCol } from '../../components/ExportButtons';
-import { Sheet } from '../../components/Sheet';
+import { ServicePicker, plainText } from '../../components/ServicePicker';
 import { escapeHtml as esc } from '../../lib/html';
 
 type Order = { id: number; patientId: number; patientName?: string; mrn?: string; visitNumber?: string; status: string; notes?: string; heldInvoiceNumber?: string | null; items?: Array<{ name?: string; serviceId?: number }> };
@@ -23,63 +23,6 @@ const FLAGS: Array<[string, string]> = [['normal', 'طبيعي'], ['low', 'من�
 const dt = (d: string) => new Date(d).toLocaleString('ar-EG-u-nu-latn');
 const fmtMins = (m: number) => (m >= 60 ? `${Math.floor(m / 60)}س ${m % 60}د` : `${m}د`);
 const orderBadge = (o: Order) => (o.heldInvoiceNumber ? 'قبل السداد' : o.status === 'paid' ? (o.notes?.startsWith('inpatient') ? 'تنويم' : 'مدفوع') : 'جارٍ');
-type LabService = { id: number; code?: string; nameAr?: string; name_ar?: string; price?: string };
-
-/** Pick one or more tests or panels to add to an order: a wide searchable list instead of a long dropdown. */
-type PickProps = { panels: LabPanel[]; onClose(): void; onSend(serviceIds: number[]): Promise<void> };
-function AddTestsSheet({ open, ...props }: PickProps & { open: boolean }) {
-  return <Sheet title="إضافة تحليل للطلب" open={open} onClose={props.onClose} wide><AddTestsBody {...props} /></Sheet>;
-}
-
-function AddTestsBody({ panels, onClose, onSend }: PickProps) {
-  const [services, setServices] = useState<LabService[] | null>(null);
-  const [q, setQ] = useState('');
-  const [picked, setPicked] = useState<string[]>([]);
-  const [error, setError] = useState('');
-  const { busy, run } = useAction();
-  useEffect(() => {
-    api<LabService[]>('/services?category=lab').then(setServices).catch((e: Error) => setError(e.message));
-  }, []);
-  const norm = (s: string) => s.toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي');
-  const rows: Array<{ key: string; name: string; sub: string; price?: string }> = [
-    ...panels.map((p) => ({ key: `p${p.id}`, name: p.name, sub: `باقة · ${p.tests.length} تحليل` })),
-    ...(services || []).map((x) => ({ key: `s${x.id}`, name: String(x.nameAr || x.name_ar || ''), sub: x.code || '', price: x.price }))
-  ].filter((r) => !q.trim() || norm(`${r.name} ${r.sub}`).includes(norm(q.trim())));
-  const toggle = (k: string) => setPicked((p) => (p.includes(k) ? p.filter((x) => x !== k) : [...p, k]));
-  const send = () => void run(async () => {
-    setError('');
-    const ids: number[] = [];
-    for (const k of picked) {
-      if (k[0] === 's') { ids.push(Number(k.slice(1))); continue; }
-      const panel = panels.find((p) => `p${p.id}` === k)!;
-      const unlinked = panel.tests.filter((t) => !t.serviceId).map((t) => t.name);
-      if (unlinked.length) { setError(`اربط هذه التحاليل بقائمة الأسعار أولاً: ${unlinked.join('، ')}`); return; }
-      ids.push(...panel.tests.map((t) => t.serviceId!));
-    }
-    if (!ids.length) { setError('اختر تحليلاً واحداً على الأقل'); return; }
-    try { await onSend([...new Set(ids)]); } catch (e) { setError((e as Error).message); }
-  });
-  return (
-      <div className="lab-pick">
-        <input type="search" className="lab-pick-q" placeholder="ابحث باسم التحليل أو الكود أو الباقة…" aria-label="بحث التحاليل" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
-        <div className="lab-pick-list" role="listbox" aria-multiselectable="true" aria-label="التحاليل والباقات">
-          {!services && !error ? <div className="muted">جارٍ التحميل…</div> : rows.length ? rows.map((r) => (
-            <label key={r.key} className={`lab-pick-row${picked.includes(r.key) ? ' on' : ''}`} role="option" aria-selected={picked.includes(r.key)}>
-              <input type="checkbox" checked={picked.includes(r.key)} onChange={() => toggle(r.key)} />
-              <span className="lab-pick-name"><bdi>{r.name}</bdi>{r.sub && <small className="muted"><bdi>{r.sub}</bdi></small>}</span>
-              {r.price != null && <span className="lab-pick-price">{r.price}</span>}
-            </label>
-          )) : <div className="muted">لا توجد نتائج</div>}
-        </div>
-        {error && <p className="message error" role="alert">{error}</p>}
-        <div className="actions lab-pick-foot">
-          <span className="muted">{picked.length ? `تم اختيار ${picked.length}` : 'اختر تحليلاً أو أكثر'}</span>
-          <button className="btn" type="button" onClick={onClose}>إلغاء</button>
-          <button className="btn btn-primary" type="button" disabled={busy || !picked.length} onClick={send}>إرسال للخزنة</button>
-        </div>
-      </div>
-  );
-}
 /** Results export one line per test. */
 type ResultLine = { r: Result; t: Test };
 const resultLines = (list: readonly Result[] | null | undefined): ResultLine[] => (list || []).flatMap((r) => (r.tests?.length ? r.tests : [{ name: '', value: '', flag: '' }]).map((t) => ({ r, t })));
@@ -90,7 +33,9 @@ const RESULT_COLS: Array<ExportCol<ResultLine>> = [
   { label: 'التنبيه', tr: true, value: (x) => FLAGS.find(([k]) => k === x.t.flag)?.[1] || x.t.flag }, { label: 'الحالة', tr: true, value: (x) => STATUS[x.r.status] || x.r.status }
 ];
 let rowSeq = 0;
-const row = (name = '', code?: string, unit = ''): Row => ({ key: ++rowSeq, name, code, value: '', unit, range: '', flag: 'normal' });
+/** Names saved with HTML codes (e.g. "&amp;" from an import) show as plain text. */
+const plain = plainText;
+const row = (name = '', code?: string, unit = ''): Row => ({ key: ++rowSeq, name: plain(name), code, value: '', unit, range: '', flag: 'normal' });
 const itemsOf = (t: CatalogTest) => t.items.map((i) => row(i.name, `T${t.id}`, i.unit || ''));
 
 async function printLabel(sampleId: number) {
@@ -170,6 +115,17 @@ function Entry({ active, sample, catalog, panels, canWork, onSaved, onReload }: 
   const toTest = (r: Row): Test => ({ code: r.code || null, name: r.name.trim(), value: r.value.trim(), unit: r.unit.trim() || null, referenceRange: r.range.trim() || null, flag: r.code && !r.manual ? 'normal' : r.flag });
   const set = (key: number, patch: Partial<Row>) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
   const addItems = (items: Row[]) => setRows((rs) => [...rs.filter((r) => r.value), ...items]);
+  // The test is chosen from the lab catalogue (a dropdown), which also fills its code and unit
+  const testOptions = catalog.flatMap((t) => t.items.map((i) => ({
+    value: `${t.id}|${plain(i.name)}`, code: `T${t.id}`, name: plain(i.name), unit: i.unit || '',
+    label: plain(i.name) === plain(t.name) || t.items.length === 1 ? plain(i.name) : `${plain(i.name)} — ${plain(t.name)}`
+  })));
+  const testValue = (r: Row) => testOptions.find((o) => o.code === r.code && o.name === r.name)?.value
+    || testOptions.find((o) => !r.code && o.name === r.name)?.value || '';
+  const pickTest = (r: Row, value: string) => {
+    const o = testOptions.find((x) => x.value === value);
+    if (o) set(r.key, { name: o.name, code: o.code, unit: r.unit || o.unit, manual: false });
+  };
 
   const preview = () => void run(async () => {
     const f = filled(rows);
@@ -219,7 +175,7 @@ function Entry({ active, sample, catalog, panels, canWork, onSaved, onReload }: 
     } else {
       if (!sample) throw new Error('استلم العينة أولاً');
       const saved = await api<{ consumableShortages?: Array<{ name: string }> }>('/lab/results', { orderId: order.id, tests });
-      if (held) message += ` — لا تنسَ «إنهاء الإجراء وإرسال للخزنة» للفاتورة ${held}`;
+      if (held) message += ` — لا تنسَ «إرسال الفاتورة للخزنة» للفاتورة ${held}`;
       const short = (saved.consumableShortages || []).map((s) => s.name).join('، ');
       if (short) message += ` — رصيد غير كافٍ: ${short}`;
     }
@@ -233,7 +189,7 @@ function Entry({ active, sample, catalog, panels, canWork, onSaved, onReload }: 
         <span>{[order.patientName, correcting ? `طلب #${order.id}` : order.visitNumber].filter(Boolean).join(' · ')}</span>
         <span className={`badge badge-${status}`}>{status === 'completed' ? 'تعديل' : orderBadge(order)}</span>
       </div>
-      {!correcting && <div className="muted order-items">{(order.items || []).map((i) => i.name).filter(Boolean).join('، ')}</div>}
+      {!correcting && <div className="muted order-items">{(order.items || []).map((i) => plain(i.name)).filter(Boolean).join('، ')}</div>}
       {!correcting && (sample ? (
         <div className="sample">
           <div className="muted">{`العينة: ${sample.barcode} · ${sample.sampleType} · ${dt(sample.receivedAt)}`}</div>
@@ -256,7 +212,12 @@ function Entry({ active, sample, catalog, panels, canWork, onSaved, onReload }: 
           const id = (k: string) => `t${r.key}-${k}`;
           return (
             <div key={r.key} className={`test-row flag-${r.flag}`}>
-              <div><label htmlFor={id('n')}>الفحص</label><input id={id('n')} value={r.name} onChange={(e) => set(r.key, { name: e.target.value })} /></div>
+              <div><label htmlFor={id('n')}>الفحص</label>
+                <select id={id('n')} value={testValue(r) || (r.name ? '__cur' : '')} onChange={(e) => pickTest(r, e.target.value)}>
+                  <option value="">اختر الفحص…</option>
+                  {!testValue(r) && r.name && <option value="__cur">{r.name}</option>}
+                  {testOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                </select></div>
               <div className="value"><label htmlFor={id('v')}>النتيجة</label><input id={id('v')} value={r.value} onChange={(e) => set(r.key, { value: e.target.value })} onBlur={preview} /></div>
               <div><label htmlFor={id('u')}>الوحدة</label><input id={id('u')} value={r.unit} onChange={(e) => set(r.key, { unit: e.target.value })} /></div>
               <div><label htmlFor={id('r')}>المعدل</label><input id={id('r')} value={r.range} placeholder={r.placeholder} onChange={(e) => set(r.key, { range: e.target.value })} /></div>
@@ -278,11 +239,11 @@ function Entry({ active, sample, catalog, panels, canWork, onSaved, onReload }: 
         <button className="btn" type="button" disabled={!canWork} onClick={() => setRows((rs) => [...rs, row()])}>إضافة فحص</button>
         <button className="btn btn-primary" type="button" disabled={busy || !canWork || (!correcting && !sample)} onClick={save}>حفظ النتيجة</button>
         {!correcting && held && canWork && (
-          <button className="btn btn-primary" type="button" disabled={busy || !sample} onClick={sendToCashier} title={sample ? `الفاتورة ${held} تنتظر إنهاء الإجراء` : 'اسحب العينة أولاً'}>إنهاء الإجراء وإرسال للخزنة</button>
+          <button className="btn btn-primary" type="button" disabled={busy} onClick={sendToCashier}>إرسال الفاتورة للخزنة</button>
         )}
       </div>
-      {!correcting && held && <p className="muted held-note">{`الفاتورة ${held} لم تُرسل للخزنة بعد. بعد سحب العينة اضغط «إنهاء الإجراء وإرسال للخزنة»، ويبقى إدخال النتيجة متاحاً بعدها ولو في يوم آخر.`}</p>}
-      <AddTestsSheet open={picking} panels={panels} onClose={() => setPicking(false)} onSend={addTests} />
+      {!correcting && held && <p className="muted held-note">{`الفاتورة ${held} لم تُرسل للخزنة بعد: اضغط «إرسال الفاتورة للخزنة». تقدر تضيف تحاليل وتدخل النتيجة بعدها عادي ولو في يوم آخر.`}</p>}
+      <ServicePicker open={picking} title="إضافة تحليل للطلب" category="lab" noun="تحليل" panels={panels.map((p) => ({ id: p.id, name: p.name, serviceIds: p.tests.map((t) => t.serviceId), testNames: p.tests.map((t) => t.name) }))} onClose={() => setPicking(false)} onSend={addTests} />
     </section>
   );
 }

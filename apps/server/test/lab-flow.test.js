@@ -75,12 +75,10 @@ test('lab flow: linked test, correction, verified-only print, history, add-on an
   assert.equal(order.items[0].serviceId, service.id);
 
   assert.equal(order.heldInvoiceNumber, invoice.body.invoiceNumber);
-  // Finishing the procedure needs the sample first
-  assert.equal((await call(`/orders/${order.id}/send-to-cashier`, { token: tech, body: {} })).status, 409);
   const sample = await call('/lab/samples', { token: tech, body: { orderId: order.id, sampleType: 'blood' } });
   assert.equal(sample.status, 201, JSON.stringify(sample.body));
   assert.ok(!(await inbox()).includes(invoice.body.id), 'drawing the sample alone sends nothing');
-  // The lab presses "finish the procedure": the invoice goes to the treasury, results can still come later
+  // The lab presses "send the invoice to the treasury": results can still come later
   const finished = await call(`/orders/${order.id}/send-to-cashier`, { token: tech, body: {} });
   assert.equal(finished.status, 200, JSON.stringify(finished.body));
   assert.equal(finished.body.invoiceNumber, invoice.body.invoiceNumber);

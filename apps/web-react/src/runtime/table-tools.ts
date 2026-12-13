@@ -40,6 +40,8 @@ style.textContent = `
       background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 10px;
       box-shadow: 0 12px 32px rgba(10, 30, 60, .18); }
     .cbx-list[hidden] { display: none; }
+    /* Opened in the top layer (popover) so a dialog or a scrolling panel never clips it */
+    .cbx-list.cbx-top { position: fixed; inset: auto; margin: 0; inline-size: auto; min-inline-size: 0; color: inherit; }
     .cbx-option { padding: 7px 10px; border-radius: 6px; cursor: pointer; font-size: 14px; line-height: 1.45; color: var(--color-text-primary); }
     .cbx-option.is-current { font-weight: 600; }
     .cbx-option[aria-selected="true"] { background: var(--color-accent); color: var(--color-on-accent, #fff); }
@@ -225,6 +227,8 @@ const enhanceSelect = (select: any) => {
   list.id = `cbx-list-${n}`;
   list.setAttribute('role', 'listbox');
   list.hidden = true;
+  const topLayer = typeof (list as any).showPopover === 'function';
+  if (topLayer) { list.setAttribute('popover', 'manual'); list.classList.add('cbx-top'); }
   input.setAttribute('aria-controls', list.id);
   const icon = document.createElement('span');
   icon.className = 'cbx-icon';
@@ -287,13 +291,40 @@ const enhanceSelect = (select: any) => {
     const cur = items.findIndex((el: any) => el.classList.contains('is-current'));
     setActive(q ? items.findIndex((el: any) => !el._option.disabled) : cur);
   };
+  // Place the open list under the field (above it when there is no room), at least as wide as the field
+  const place = () => {
+    if (!topLayer || list.hidden) return;
+    const r = input.getBoundingClientRect();
+    const width = Math.min(Math.max(r.width, 260), window.innerWidth - 16);
+    const below = window.innerHeight - r.bottom - 12;
+    const above = r.top - 12;
+    const up = below < 200 && above > below;
+    const room = Math.max(120, Math.min(360, up ? above : below));
+    const rtl = getComputedStyle(input).direction === 'rtl';
+    const left = Math.min(Math.max(8, rtl ? r.right - width : r.left), window.innerWidth - width - 8);
+    Object.assign(list.style, { width: `${width}px`, maxHeight: `${room}px`, left: `${left}px`,
+      top: up ? 'auto' : `${r.bottom + 4}px`, bottom: up ? `${window.innerHeight - r.top + 4}px` : 'auto' });
+  };
+  const follow = () => place();
   const open = () => {
     if (input.disabled) return;
     render();
+    const wasHidden = list.hidden;
     list.hidden = false;
+    if (topLayer && wasHidden) {
+      try { (list as any).showPopover(); } catch { /* already open */ }
+      window.addEventListener('scroll', follow, true);
+      window.addEventListener('resize', follow);
+    }
+    place();
     input.setAttribute('aria-expanded', 'true');
   };
   const close = () => {
+    if (topLayer && !list.hidden) {
+      try { (list as any).hidePopover(); } catch { /* not open */ }
+      window.removeEventListener('scroll', follow, true);
+      window.removeEventListener('resize', follow);
+    }
     list.hidden = true;
     input.setAttribute('aria-expanded', 'false');
     input.removeAttribute('aria-activedescendant');

@@ -80,6 +80,9 @@ function registerLabWorkflowRoutes(r) {
   r.post('/lab/orders/:id/add-tests', authenticate, requireAnyPermission('invoice:create', 'lab:result'), intParam, parse('addTests', 'body'), wrap(async (req, res) => {
     res.status(201).json(await addons.addTests(req.params.id, req.body.items, req.user));
   }));
+  r.post('/radiology/orders/:id/add-services', authenticate, requireAnyPermission('invoice:create', 'radiology:report'), intParam, parse('addTests', 'body'), wrap(async (req, res) => {
+    res.status(201).json(await addons.addTests(req.params.id, req.body.items, req.user, 'radiology'));
+  }));
   r.post('/lab/orders/:id/cancel-request', authenticate, requirePermission('lab:result'), intParam, parse('reject', 'body'), wrap(async (req, res) => {
     res.status(201).json(await addons.requestOrderCancellation(req.params.id, req.body.reason, req.user));
   }));
