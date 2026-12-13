@@ -10,6 +10,7 @@ const { rateLimit } = require('express-rate-limit');
 const { AppError, ErrorCodes } = require('./core/errors/AppError');
 const { isDatabaseMock, getPool } = require('./core/db/pool');
 const { requestIdMiddleware } = require('./middleware/requestId');
+const { gatewayGuard } = require('./middleware/gatewayGuard');
 const { errorHandler } = require('./middleware/errorHandler');
 const { buildApiRouter } = require('./routes');
 
@@ -46,6 +47,9 @@ function createApp() {
     res.setHeader('Cache-Control', 'no-store');
     next();
   });
+  // When the machine is published through the Render gateway, only the gateway and the
+  // hospital LAN may reach the API (see middleware/gatewayGuard.js). Disabled without GATEWAY_TOKEN.
+  app.use(['/api', '/api/v1', '/health'], gatewayGuard());
   // Per-IP; a hospital LAN usually shares one public IP, so the default must cover a whole floor of staff (override with API_RATE_LIMIT)
   const apiLimited = (req, res, next) => next(new AppError(ErrorCodes.FORBIDDEN, 'محاولات كثيرة، حاول لاحقاً', 429));
   app.use('/api', rateLimit({ windowMs: 60000, limit: Number(process.env.API_RATE_LIMIT) || 1500, handler: apiLimited, standardHeaders: true, legacyHeaders: false }));

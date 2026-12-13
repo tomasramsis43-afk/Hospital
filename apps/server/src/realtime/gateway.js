@@ -10,6 +10,7 @@ const { eventBus } = require('../core/events/EventBus');
 const { verifyToken } = require('../core/auth/token');
 const { logger } = require('../core/logger/logger');
 const { getPool, isDatabaseMock } = require('../core/db/pool');
+const { allowGatewayRequest } = require('../middleware/gatewayGuard');
 
 let io = null;
 let stopListening = null;
@@ -70,7 +71,9 @@ function initRealtime(httpServer) {
     cors: { origin: false, credentials: false },
     serveClient: false,
     pingInterval: 25000,
-    pingTimeout: 60000
+    pingTimeout: 60000,
+    // The Render gateway adds GATEWAY_TOKEN; direct public requests without it are refused.
+    allowRequest: (req, callback) => callback(null, allowGatewayRequest(req))
   });
 
   // Redis adapter lets several API replicas share rooms (plan §3, §8)
