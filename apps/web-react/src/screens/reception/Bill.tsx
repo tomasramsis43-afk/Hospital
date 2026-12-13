@@ -127,7 +127,23 @@ export function linePrice(d: DraftLine, services: Service[], unitPrice: (s: Serv
   return !d.open && !d.variable && svc ? unitPrice(svc) : d.price;
 }
 
+/**
+ * Lab and radiology requests go to the department first; their invoice reaches the treasury when the
+ * department finishes the service. Only a bill of lab/radiology lines alone is held that way.
+ */
+function sendLabel(draft: DraftLine[], services: Service[], category: string) {
+  const cats = new Set(draft.map((d) => services.find((s) => s.id === d.serviceId)?.category || 'clinic'));
+  const only = (...c: string[]) => cats.size > 0 && [...cats].every((x) => c.includes(x));
+  if (only('lab')) return 'إرسال للمعمل';
+  if (only('radiology')) return 'إرسال للأشعة';
+  if (only('lab', 'radiology')) return 'إرسال للمعمل والأشعة';
+  if (!cats.size && category === 'lab') return 'إرسال للمعمل';
+  if (!cats.size && category === 'radiology') return 'إرسال للأشعة';
+  return 'إرسال الفاتورة للخزنة';
+}
+
 export function Bill({ title, category, er, patientName, book, services, contract, unitPrice, draft, setDraft, bill, setBill, editingNumber, busy, onSend, onClear, onCancelEdit }: Props) {
+  const send = sendLabel(draft, services, category);
   async function add(s: Service) {
     if (s.priceMode === 'open') {
       // Each open-price line has its own price, doctor and note, so lines are never merged
@@ -294,9 +310,10 @@ export function Bill({ title, category, er, patientName, book, services, contrac
                 {doctorsText.length > 0 && <div><span className="muted">الأطباء</span> <span translate="no">{doctorsText.join(' · ')}</span></div>}
                 {missingDoctor.length > 0 && <div className="warn-text">اختر الطبيب المنفذ لـ: {missingDoctor.join('، ')} <kbd>Alt+D</kbd></div>}
                 <div><span className="muted">المستحق على المريض</span> <b><bdi>{money(sh ? sh.patient : net)}</bdi></b></div>
+                {!editingNumber && send !== 'إرسال الفاتورة للخزنة' && <div className="muted">يصل الطلب للقسم الآن، وتذهب الفاتورة للخزنة بعد إنهاء الإجراء في القسم</div>}
               </div>
             )}
-            <button className="btn btn-primary" type="button" id="sendBill" disabled={busy} onClick={onSend}>{editingNumber ? 'حفظ وإعادة الإرسال للخزنة' : 'إرسال الفاتورة للخزنة'}</button>
+            <button className="btn btn-primary" type="button" id="sendBill" disabled={busy} onClick={onSend}>{editingNumber ? 'حفظ وإعادة الإرسال للخزنة' : send}</button>
             <button className="btn" type="button" onClick={onClear}>تفريغ البنود</button>
             {editingNumber && <button className="btn" type="button" onClick={onCancelEdit}>إلغاء تعديل الفاتورة</button>}
           </div>

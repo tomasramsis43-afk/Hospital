@@ -74,20 +74,27 @@ test('lab flow: linked test, correction, verified-only print, history, add-on an
   const order = orders.body.find((o) => o.patientId === patient.body.id);
   assert.equal(order.items[0].serviceId, service.id);
 
+  assert.equal(order.heldInvoiceNumber, invoice.body.invoiceNumber);
+  // Finishing the procedure needs the sample first
+  assert.equal((await call(`/orders/${order.id}/send-to-cashier`, { token: tech, body: {} })).status, 409);
   const sample = await call('/lab/samples', { token: tech, body: { orderId: order.id, sampleType: 'blood' } });
   assert.equal(sample.status, 201, JSON.stringify(sample.body));
+  assert.ok(!(await inbox()).includes(invoice.body.id), 'drawing the sample alone sends nothing');
+  // The lab presses "finish the procedure": the invoice goes to the treasury, results can still come later
+  const finished = await call(`/orders/${order.id}/send-to-cashier`, { token: tech, body: {} });
+  assert.equal(finished.status, 200, JSON.stringify(finished.body));
+  assert.equal(finished.body.invoiceNumber, invoice.body.invoiceNumber);
+  assert.ok((await inbox()).includes(invoice.body.id), 'at the treasury after finishing the procedure');
+  assert.equal((await approve(invoice.body.id)).status, 200);
+  const paid = await call(`/invoices/${invoice.body.id}/pay`, { token: cashier, key: crypto.randomUUID(), body: { amount: '100.00', method: 'cash', bookReceiptNumber: `R${tag}` } });
+  assert.equal(paid.status, 200, JSON.stringify(paid.body));
   const row = { code: `T${saved.body.id}`, name: `Hb ${tag}`, value: '6' };
   const preview = await call('/lab/results/preview', { token: tech, body: { orderId: order.id, tests: [row] } });
   assert.equal(preview.body[0].flag, 'critical');
 
   const first = await call('/lab/results', { token: tech, body: { orderId: order.id, tests: [row] } });
   assert.equal(first.status, 201, JSON.stringify(first.body));
-  // Finishing the service sends the invoice to the treasury
-  assert.equal(first.body.sentToCashier, invoice.body.invoiceNumber);
-  assert.ok((await inbox()).includes(invoice.body.id), 'at the treasury after the result');
-  assert.equal((await approve(invoice.body.id)).status, 200);
-  const paid = await call(`/invoices/${invoice.body.id}/pay`, { token: cashier, key: crypto.randomUUID(), body: { amount: '100.00', method: 'cash', bookReceiptNumber: `R${tag}` } });
-  assert.equal(paid.status, 200, JSON.stringify(paid.body));
+  // The result entered after payment (the next day) is accepted on the same order
   const { rows: [kept] } = await getPool().query(
     "SELECT COUNT(*)::int AS n, MIN(status) AS status FROM clinical_orders WHERE patient_id = $1 AND order_type = 'lab'", [patient.body.id]);
   assert.deepEqual([kept.n, kept.status], [1, 'completed'], 'payment opens no second order and keeps it completed');

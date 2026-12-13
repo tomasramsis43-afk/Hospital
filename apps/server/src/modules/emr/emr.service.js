@@ -84,6 +84,8 @@ const rowToOrder = (r) => ({
   priority: r.priority,
   status: r.status,
   notes: r.notes,
+  // Sent by reception before payment: its invoice waits for the department to send it to the treasury
+  heldInvoiceNumber: r.held_invoice_number || null,
   orderedBy: r.ordered_by,
   orderedByName: r.ordered_by_name || null,
   orderedAt: r.ordered_at,
@@ -314,7 +316,9 @@ async function getWorklist(orderType, statuses, user) {
     .filter((s) => ['pending', 'paid', 'in_progress', 'completed', 'cancelled'].includes(s));
   return withUserContext(user, async (client) => {
     const { rows } = await client.query(
-      `SELECT o.*, u.full_name AS ordered_by_name, p.full_name AS patient_name, p.mrn, v.visit_number
+      `SELECT o.*, u.full_name AS ordered_by_name, p.full_name AS patient_name, p.mrn, v.visit_number,
+              (SELECT i.invoice_number FROM invoices i
+                WHERE i.status = 'draft' AND o.notes = 'auto from invoice:' || i.id::text) AS held_invoice_number
          FROM clinical_orders o
          JOIN patients p ON p.id = o.patient_id
          JOIN visits v ON v.id = o.visit_id
