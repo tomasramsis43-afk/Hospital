@@ -1,8 +1,7 @@
-# تشغيل المشروع من Render مع بقاء قاعدة البيانات على جهاز المستشفى
+# تشغيل النظام من Render مع بقاء قاعدة البيانات على جهاز المستشفى
 
-هذا الدليل يشرح الوضع الذي طلبته: تفتح النظام من رابط Render، لكن **قاعدة البيانات والملفات والبيانات
-الطبية كلها لا تخرج من جهاز المستشفى**. Render يعرض الواجهات فقط ويمرر طلبات الـ API إلى الجهاز عبر
-Cloudflare Tunnel، ثم يرجع الرد إلى المتصفح.
+النتيجة: تفتح النظام من رابط Render، لكن **قاعدة البيانات والـ API والبيانات الطبية تظل على جهاز
+المستشفى**. Render يعرض الشاشات فقط ويمرر طلبات الـ API إلى الجهاز عبر نفق HTTPS خاص (Tailscale Funnel).
 
 ```
 المتصفح
@@ -12,7 +11,7 @@ Render Gateway  (apps/server/src/gateway.js)
    │  لا يوجد DATABASE_URL — لا يخزّن أي بيانات
    │  HTTPS + X-Gateway-Token
    ▼
-Cloudflare Tunnel  (hospital.example.com)
+Tailscale Funnel  (https://desktop-l2k3t0m.tail7d3952.ts.net)
    ▼
 جهاز المستشفى  http://127.0.0.1:3000  (apps/server/src/main.js)
    ▼
@@ -21,14 +20,14 @@ PostgreSQL المحلي  localhost:5433  ← البيانات هنا فقط
 
 ## لماذا لا نضع `DATABASE_URL` على Render؟
 
-Render لا يستطيع الوصول إلى PostgreSQL داخل شبكة المستشفى مباشرة. فتح منفذ 5433 للإنترنت أخطر بكثير
-من فتح الـ API: أي خطأ في إعداد Postgres أو كلمة مروره يعرّض قاعدة البيانات كلها. لذلك:
+Render لا يستطيع الوصول إلى PostgreSQL داخل شبكة المستشفى مباشرة. فتح منفذ 5433 للإنترنت أخطر
+بكثير من فتح الـ API. لذلك:
 
 - Render يشغّل **بوابة بلا قاعدة بيانات** (`gateway.js`).
 - جهاز المستشفى يشغّل الخادم الحقيقي وقاعدة البيانات كما هو الآن.
 - البوابة تمرر فقط `/api` و`/socket.io` و`/health`، وتخدم شاشات الواجهة من ملفات البناء.
 
-## 1. تجهيز الجهاز المحلي
+## 1. إعداد الجهاز المحلي
 
 1. تأكد أن الخادم يعمل:
 
@@ -37,94 +36,76 @@ Render لا يستطيع الوصول إلى PostgreSQL داخل شبكة الم
    # {"status":"ok","database":"connected"}
    ```
 
-2. أضف إلى `C:\Hospital\.env`:
+2. في `C:\Hospital\.env`:
 
    ```env
-   # نفس القيمة ستوضع على Render
+   # نفس القيمة موجودة على Render
    GATEWAY_TOKEN=<64 حرفاً عشوائياً>
-   # اختياري: أسماء إضافية يُسمح لها بنداء الـ API مباشرة من الشبكة المحلية
+   # يُفعّل الحاجز على هذا الجهاز فقط
+   LOCAL_API_GUARD=true
+   # اختياري: أسماء إضافية يُسمح لها بنداء الـ API مباشرة
    # GATEWAY_ALLOWED_HOSTS=hospital.local
    ```
 
-   توليد القيمة:
+   توليد التوكن:
 
    ```powershell
    node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
    ```
 
-3. أعد تشغيل الخادم المحلي ليقرأ المتغيرات. بمجرد وجود `GATEWAY_TOKEN`:
+3. أعد تشغيل الخادم المحلي. بعد التشغيل:
 
    - طلبات الشبكة المحلية (`192.168.x.x` أو `localhost`) تعمل كالمعتاد.
-   - طلبات `/api` القادمة من اسم نطاق عام **بدون** ترويسة `X-Gateway-Token` تُرفض بـ 403.
+   - طلبات `/api` و`/health` القادمة من اسم نطاق عام **بدون** `X-Gateway-Token` تُرفض 403.
    - البوابة على Render تضيف الترويسة لكل طلب تمرره.
 
-   > هذا الحاجز مهم: لو عرف أحد رابط Tunnel وعده مباشرة، لن يستطيع استخدام الـ API.
+   > `LOCAL_API_GUARD` منفصل عن `GATEWAY_TOKEN` عمداً: لو أعدت Render إلى الوضع القديم (الخادم
+   > الكامل مع Neon) بينما `GATEWAY_TOKEN` ما زال موجوداً، لن يتفعّل الحاجز هناك.
 
-## 2. إنشاء Cloudflare Tunnel ثابت
+## 2. Tailscale Funnel (النفق الحالي)
 
-يحتاج Tunnel إلى **دومين تملكه ومربوط على Cloudflare** (نطاق Nameservers على Cloudflare).
-لو لم يكن عندك دومين، استخدم Tailscale Funnel بدلاً منه — الرابط الثابت سيكون
-`https://<machine>.<tailnet>.ts.net` بدون شراء دومين، وباقي الخطوات كما هي.
+Tailscale مثبت على الجهاز، والحساب `tomasramsis43-afk.github`، والجهاز:
 
-> الوضع الحالي: حساب Cloudflare غير مسجل الدخول في المتصفح. سجّل الدخول وأنشئ/أضف الدومين أولاً.
+```
+desktop-l2k3t0m.tail7d3952.ts.net
+```
 
-### التثبيت
+تشغيل النفق (يحتاج أن يكون Funnel مفعلاً من لوحة Tailscale مرة واحدة):
 
 ```powershell
-winget install --id Cloudflare.cloudflared -e --accept-package-agreements --accept-source-agreements
+& 'C:\Program Files\Tailscale\tailscale.exe' funnel --bg 3000
 ```
 
-### تسجيل الدخول وإنشاء النفق
+للتأكد:
 
 ```powershell
-cloudflared tunnel login
-cloudflared tunnel create hospital
-cloudflared tunnel route dns hospital hospital.example.com
+& 'C:\Program Files\Tailscale\tailscale.exe' funnel status
 ```
 
-`tunnel create` يطبع UUID ويحفظ ملف الاعتماد في
-`C:\Users\<user>\.cloudflared\<UUID>.json`.
+يجب أن يظهر:
 
-### ملف الإعداد
-
-أنشئ `C:\Users\<user>\.cloudflared\config.yml`:
-
-```yaml
-tunnel: <UUID>
-credentials-file: C:\Users\<user>\.cloudflared\<UUID>.json
-ingress:
-  - hostname: hospital.example.com
-    service: http://127.0.0.1:3000
-  - service: http_status:404
+```
+https://desktop-l2k3t0m.tail7d3952.ts.net/
+|-- proxy http://127.0.0.1:3000
 ```
 
-مهم: لا تستخدم `httpHostHeader`؛ Cloudflare يمرر `Host` الأصلي، وهذا ما يميز بوابة Render عن
-الوصول المحلي في حاجز `gatewayGuard`.
-
-### التشغيل الدائم على Windows
-
-الطريقة الموصى بها: مهمة في Task Scheduler تعمل عند بدء التشغيل:
-
-```powershell
-$action  = New-ScheduledTaskAction -Execute 'C:\Program Files\cloudflared\cloudflared.exe' -Argument 'tunnel run hospital'
-$trigger = New-ScheduledTaskTrigger -AtStartup
-Register-ScheduledTask -TaskName 'Hospital Cloudflare Tunnel' -Action $action -Trigger $trigger -RunLevel Highest
-```
-
-أو كخدمة Windows (تتطلب صلاحيات مدير)، بعد نسخ `config.yml` إلى
-`C:\Windows\System32\config\systemprofile\.cloudflared\`:
-
-```powershell
-cloudflared service install
-```
+- `--bg` يجعل النفق يعمل في الخلفية بعد إغلاق الطرفية.
+- خدمة Tailscale تعمل تلقائياً مع Windows. إن كان الجهاز يعيد التشغيل كثيراً، تأكد من أن خدمة
+  `Tailscale` تبدأ تلقائياً ومن أن Funnel ما زال مفعلاً.
+- لا حاجة لفتح منفذ في الراوتر ولا لتغيير DNS الدومين.
 
 ### اختبار النفق قبل لمس Render
 
 ```powershell
-curl.exe https://hospital.example.com/health
-# 403 بدون ترويسة (المطلوب)
-curl.exe https://hospital.example.com/health -H "X-Gateway-Token: <القيمة>"
-# {"status":"ok","database":"connected"}
+$url = 'https://desktop-l2k3t0m.tail7d3952.ts.net'
+$token = (Select-String -Path C:\Hospital\.env -Pattern '^GATEWAY_TOKEN=(.+)$').Matches.Groups[1].Value
+
+# بدون توكن: 403 (الحماية تعمل)
+curl.exe "$url/api/auth/me"
+# بالتوكن: 401 (وصل للـ API فعلاً، لكنه غير مسجل دخول)
+curl.exe "$url/api/auth/me" -H "X-Gateway-Token: $token"
+# الشاشات عامة: 200
+curl.exe "$url/screens/login/"
 ```
 
 ## 3. إعداد Render
@@ -136,47 +117,47 @@ curl.exe https://hospital.example.com/health -H "X-Gateway-Token: <القيمة>
 | Build Command | `npm install --include=dev && npm run build:web` (كما هو) |
 | Start Command | `npm run start:gateway` |
 | Health Check Path | `/healthz` |
-| `LOCAL_ORIGIN` | `https://hospital.example.com` (بدون `/` في النهاية) |
+| `LOCAL_ORIGIN` | `https://desktop-l2k3t0m.tail7d3952.ts.net` (بدون `/` في النهاية) |
 | `GATEWAY_TOKEN` | نفس القيمة الموجودة في `.env` المحلي |
 | `NODE_ENV` | `production` |
 | `NODE_VERSION` | `22` |
 
-- لا تحتاج `DATABASE_URL` أو `MIGRATION_DATABASE_URL` بعد الآن. اتركهما مؤقتاً للرجوع السريع،
-  ثم احذفهما بعد التأكد.
-- `hospital-system-redis` لم يعد مستخدماً في هذا الوضع (البوابة لا تتصل به).
+- `DATABASE_URL` و`MIGRATION_DATABASE_URL` لم يعد لهما استخدام في هذا الوضع. اتركهما مؤقتاً
+  للرجوع السريع، ثم احذفهما بعد التأكد.
+- `hospital-system-redis` لم يعد مستخدماً (البوابة لا تتصل به).
 - Render Free ينام بعد فترة خمول ويستغرق ~50 ثانية للاستيقاظ. هذا مستقل عن الجهاز المحلي.
-- لا تفعّل `Auto-Deploy` على `main` إلا وأنت متأكد: أي دفع جديد سيُنشر مباشرة.
+- يمكن ترك `Auto-Deploy` مفعلاً؛ كل دفع إلى `main` سيعيد نشر البوابة.
 
 ### مزامنة `render.yaml`
 
-بعد نجاح التجربة، حدّث `render.yaml` ليطابق الإعدادات أعلاه. لا تدفع هذا التغيير قبل ضبط
-`LOCAL_ORIGIN` و`GATEWAY_TOKEN` في لوحة Render، وإلا سيعمل النشر الجديد بلا هدف.
+بعد نجاح التجربة، حدّث `render.yaml` ليطابق الإعدادات أعلاه (Start Command وHealth Check و
+`LOCAL_ORIGIN`/`GATEWAY_TOKEN`). لا تدفع هذا التغيير قبل ضبط المتغيرات في لوحة Render.
 
 ## 4. التحقق النهائي
 
-1. افتح `https://hospital-system-api-c3nt.onrender.com/screens/login/` — يجب أن تظهر شاشة الدخول
-   (تُخدم من Render حتى لو كان الجهاز نائماً).
+1. افتح `https://hospital-system-api-c3nt.onrender.com/screens/login/` — تظهر شاشة الدخول حتى لو
+   كان الجهاز نائماً (الملفات تُخدم من Render).
 2. سجّل الدخول بحساب محلي. إذا نجح الدخول فالـ API وصل إلى الجهاز.
-3. افتح شاشة الاستقبال وسجّل مريضاً تجريبياً.
+3. سجّل مريضاً تجريبياً من شاشة الاستقبال.
 4. على الجهاز:
 
    ```powershell
-   # يزيد العدد بعد الحفظ من Render
    psql "postgresql://postgres:<password>@localhost:5433/hospital" -c "select count(*) from patients;"
    ```
 
-5. اترك الشاشة مفتوحة وتأكد أن التحديثات الحية تعمل (SSE يمر عبر البوابة).
-6. أوقف خادم الجهاز مؤقتاً: يجب أن تظهر رسالة "جهاز المستشفى غير متصل" وليس خطأ غامض.
+   يجب أن يزيد العدد بعد الحفظ من Render.
+5. اترك شاشة مفتوحة وتأكد أن التحديثات الحية تعمل (SSE يمر عبر البوابة).
+6. أوقف خادم الجهاز مؤقتاً: تظهر رسالة "جهاز المستشفى غير متصل" وليس خطأ غامض.
 
 ## 5. الأمان
 
-- `GATEWAY_TOKEN` سرّ: لا تضعه في GitHub، ولا في رسالة، ولا في لقطة شاشة.
-- الحاجز يمنع استخدام الـ API عبر رابط Tunnel مباشرة. لكن **الشاشات نفسها عامة** (ملفات HTML/CSS)،
+- `GATEWAY_TOKEN` سرّ: لا تضعه في GitHub ولا في رسالة ولا في لقطة شاشة.
+- الحاجز يمنع استخدام الـ API عبر رابط النفق مباشرة. لكن **الشاشات نفسها عامة** (HTML/CSS)،
   ولا تحتوي بيانات. لا تضع بيانات في صفحات ثابتة.
-- فعّل 2FA على حساب Cloudflare وحساب Render، واستخدم كلمة مرور قوية.
-- بيانات المرضى تمر عبر Cloudflare وRender (TLS) لكنها لا تُخزَّن عندهما. راجع المتطلبات
+- فعّل 2FA على حساب Render وحساب Tailscale.
+- بيانات المرضى تمر عبر Tailscale وRender (TLS) لكنها لا تُخزَّن عندهما. راجع المتطلبات
   القانونية/التعاقدية قبل استخدام بيانات مرضى حقيقيين على هذا المسار.
-- إذا تسرّب الرابط أو شككت في `GATEWAY_TOKEN`، بدّله في `.env` وعلى Render وأعد تشغيل الجهاز.
+- إذا تسرّب التوكن أو شككت فيه، بدّله في `.env` وعلى Render وأعد تشغيل الجهاز.
 - خذ نسخاً احتياطية دورية لقاعدة البيانات المحلية (انظر `docs/BACKUP.md`).
 
 ## 6. الرجوع إلى وضع Render + Neon
@@ -184,17 +165,22 @@ curl.exe https://hospital.example.com/health -H "X-Gateway-Token: <القيمة>
 1. Render → Settings → Start Command: `node scripts/init-schema.js && npm start`.
 2. Health Check Path: `/health`.
 3. تأكد أن `DATABASE_URL` (Neon) موجود، ثم أعد النشر.
-4. أوقف النفق المحلي إن أردت.
+4. أوقف Funnel إن أردت:
+
+   ```powershell
+   & 'C:\Program Files\Tailscale\tailscale.exe' funnel --https=443 off
+   ```
 
 ## 7. أعطال شائعة
 
 | العرض | السبب المحتمل | الحل |
 |---|---|---|
-| `LOCAL_SERVER_OFFLINE` من Render | الجهاز نائم/الخادم متوقف/النفق متوقف | شغّل الخادم و`cloudflared tunnel run hospital` |
+| `LOCAL_SERVER_OFFLINE` من Render | الجهاز نائم/الخادم متوقف/النفق متوقف | شغّل الخادم و`tailscale funnel --bg 3000` |
 | 403 من رابط النفق مباشرة | الحماية تعمل | استخدم رابط Render، أو أرسل `X-Gateway-Token` |
 | 502/504 عند الدخول | النفق يصل لكن الخادم بطيء | راجع سجل الجهاز و`/health` محلياً |
-| الشاشة تعمل لكن كل الطلبات تفشل | `LOCAL_ORIGIN` خطأ أو دومين غير مربوط | صحح المتغير وأعد نشر Render |
-| تسجيل الدخول يعمل محلياً فقط | نوع الطلب يمر OK لكن cookies/جلسات؟ | النظام يستخدم Bearer token، لا cookies؛ راجع سجل الشبكة في المتصفح |
+| الشاشة تعمل لكن كل الطلبات تفشل | `LOCAL_ORIGIN` خطأ | صحح المتغير وأعد نشر Render |
+| فشل النشر `LOCAL_ORIGIN is required` | المتغير غير مضبوط على Render | أضفه ثم أعد النشر |
+| Funnel يعمل ثم يتوقف | Tailscale/Funnel غير مفعّل بعد إعادة التشغيل | `tailscale funnel status` وأعد التشغيل |
 
 ---
 
@@ -203,4 +189,5 @@ curl.exe https://hospital.example.com/health -H "X-Gateway-Token: <القيمة>
 - `apps/server/src/gateway.js` — بوابة Render (بلا قاعدة بيانات).
 - `apps/server/src/middleware/gatewayGuard.js` — حاجز الجهاز المحلي.
 - `apps/server/src/realtime/gateway.js` — نفس الحاجز لـ Socket.IO.
-- `apps/server/src/app.js` — تركيب الحاجز على `/api`.
+- `apps/server/src/app.js` — تركيب الحاجز على `/api` و`/health`.
+- `render.yaml` — إعداد البوابة لـ Render.

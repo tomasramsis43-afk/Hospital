@@ -1,9 +1,14 @@
 # Render Blueprint
-# Database: Neon PostgreSQL (project "hospital").
-# REQUIRED: In Render Dashboard → Environment → add DATABASE_URL (Neon connection string with ?sslmode=require)
-# Also set: JWT_SECRET (32+ chars), ADMIN_PASSWORD, FIELD_ENCRYPTION_KEY
-# Recommended: DATABASE_URL as the hospital_app role (no RLS bypass) and MIGRATION_DATABASE_URL as the
-# table owner; init-schema.js migrates with the owner, the API runs as hospital_app (see .env.example).
+# This service is a STATELESS GATEWAY: it serves the built screens and forwards the API to the
+# hospital machine over an HTTPS tunnel. PostgreSQL and all patient data stay on that machine.
+# See docs/RENDER-LOCAL-GATEWAY.md.
+#
+# Set these two from the Render Dashboard → Environment (never commit them):
+#   LOCAL_ORIGIN   the Tailscale Funnel URL, e.g. https://desktop-xxxx.tailxxxx.ts.net
+#   GATEWAY_TOKEN  the same random value as GATEWAY_TOKEN in the hospital machine's .env
+#
+# The database variables below are kept only so the old Render + Neon setup can be restored
+# quickly. The gateway process never reads them.
 
 services:
   - type: web
@@ -14,14 +19,18 @@ services:
     branch: main
     autoDeploy: true
     buildCommand: npm install --include=dev && npm run build:web
-    # Production startup: migrations must succeed before the API starts. Demo fixtures are never seeded here.
-    startCommand: node scripts/init-schema.js && npm start
-    healthCheckPath: /health
+    # The gateway has no database and needs no migrations.
+    startCommand: npm run start:gateway
+    healthCheckPath: /healthz
     envVars:
       - key: NODE_ENV
         value: production
       - key: NODE_VERSION
         value: "22"
+      - key: LOCAL_ORIGIN
+        sync: false
+      - key: GATEWAY_TOKEN
+        sync: false
       - key: DATABASE_URL
         sync: false
       - key: MIGRATION_DATABASE_URL

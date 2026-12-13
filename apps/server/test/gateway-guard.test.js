@@ -9,6 +9,7 @@ const { allowGatewayRequest, gatewayGuard } = require('../src/middleware/gateway
 
 const originalToken = process.env.GATEWAY_TOKEN;
 const originalHosts = process.env.GATEWAY_ALLOWED_HOSTS;
+const originalFlag = process.env.LOCAL_API_GUARD;
 
 function request(headers = {}) {
   return { headers, socket: { remoteAddress: '127.0.0.1' } };
@@ -24,18 +25,23 @@ function response() {
 }
 
 test.after(() => {
-  if (originalToken === undefined) delete process.env.GATEWAY_TOKEN;
-  else process.env.GATEWAY_TOKEN = originalToken;
-  if (originalHosts === undefined) delete process.env.GATEWAY_ALLOWED_HOSTS;
-  else process.env.GATEWAY_ALLOWED_HOSTS = originalHosts;
+  const restore = (name, value) => {
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  };
+  restore('GATEWAY_TOKEN', originalToken);
+  restore('GATEWAY_ALLOWED_HOSTS', originalHosts);
+  restore('LOCAL_API_GUARD', originalFlag);
 });
 
-test('without GATEWAY_TOKEN the guard is disabled', () => {
-  delete process.env.GATEWAY_TOKEN;
+test('without LOCAL_API_GUARD the guard is disabled, even with a token', () => {
+  delete process.env.LOCAL_API_GUARD;
+  process.env.GATEWAY_TOKEN = 'test-secret-token';
   assert.equal(allowGatewayRequest(request({ host: 'hospital.onrender.com' })), true);
 });
 
 test('the gateway token is accepted from a public host', () => {
+  process.env.LOCAL_API_GUARD = 'true';
   process.env.GATEWAY_TOKEN = 'test-secret-token';
   assert.equal(allowGatewayRequest(request({
     host: 'hospital.onrender.com',
@@ -44,6 +50,7 @@ test('the gateway token is accepted from a public host', () => {
 });
 
 test('a public host without the gateway token is refused', () => {
+  process.env.LOCAL_API_GUARD = 'true';
   process.env.GATEWAY_TOKEN = 'test-secret-token';
   assert.equal(allowGatewayRequest(request({ host: 'hospital.onrender.com' })), false);
   assert.equal(allowGatewayRequest(request({
@@ -52,7 +59,15 @@ test('a public host without the gateway token is refused', () => {
   })), false);
 });
 
+test('a guard without a configured token still blocks public hosts', () => {
+  process.env.LOCAL_API_GUARD = 'true';
+  delete process.env.GATEWAY_TOKEN;
+  assert.equal(allowGatewayRequest(request({ host: 'hospital.onrender.com' })), false);
+  assert.equal(allowGatewayRequest(request({ host: '192.168.100.156:3000' })), true);
+});
+
 test('direct access from the hospital LAN stays allowed', () => {
+  process.env.LOCAL_API_GUARD = 'true';
   process.env.GATEWAY_TOKEN = 'test-secret-token';
   assert.equal(allowGatewayRequest(request({ host: '192.168.100.156:3000' })), true);
   assert.equal(allowGatewayRequest(request({ host: 'localhost:3000' })), true);
@@ -61,6 +76,7 @@ test('direct access from the hospital LAN stays allowed', () => {
 });
 
 test('extra hostnames can be allowed explicitly', () => {
+  process.env.LOCAL_API_GUARD = 'true';
   process.env.GATEWAY_TOKEN = 'test-secret-token';
   process.env.GATEWAY_ALLOWED_HOSTS = 'hospital.example.com, clinic.example.com';
   assert.equal(allowGatewayRequest(request({ host: 'hospital.example.com' })), true);
@@ -68,6 +84,7 @@ test('extra hostnames can be allowed explicitly', () => {
 });
 
 test('the middleware answers 403 without calling next', () => {
+  process.env.LOCAL_API_GUARD = 'true';
   process.env.GATEWAY_TOKEN = 'test-secret-token';
   const res = response();
   let nextCalled = false;

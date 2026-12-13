@@ -1,22 +1,23 @@
 /**
  * Public-access guard for the hospital machine.
  *
- * The database and the API live on the hospital machine, and the machine is reachable from
- * the internet only through the Render gateway and its tunnel. When GATEWAY_TOKEN is set:
+ * When LOCAL_API_GUARD=true (set only on the hospital machine), the API accepts:
+ *   - requests that carry the gateway token (the Render gateway adds it);
+ *   - requests made directly from the hospital LAN (a private Host header), so the local
+ *     screens at http://192.168.100.156:3000 keep working;
+ * and refuses anything else. A request that reaches the machine through the tunnel without
+ * passing through the gateway therefore cannot use the API.
  *
- *   - requests that carry the gateway token (the Render gateway adds it) are accepted;
- *   - requests made directly from the hospital LAN (a private Host header) are accepted,
- *     so the local screens at http://192.168.100.156:3000 keep working;
- *   - anything else is refused. A request that reaches the machine through the tunnel
- *     without passing through the gateway therefore cannot use the API.
- *
- * Without GATEWAY_TOKEN the guard is disabled (local development and tests).
+ * GATEWAY_TOKEN is the shared secret. It is also set on Render, so the guard is deliberately
+ * switched by a separate flag: a normal server started with GATEWAY_TOKEN but without
+ * LOCAL_API_GUARD=true (for example during a rollback) stays open exactly as before.
  */
 const crypto = require('crypto');
 
 // localhost, loopback, and the RFC 1918 ranges used by a hospital LAN, with an optional port.
 const PRIVATE_HOST = /^(?:localhost|127(?:\.\d{1,3}){3}|10(?:\.\d{1,3}){3}|192\.168(?:\.\d{1,3}){2}|172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2}|\[::1\])(?::\d+)?$/i;
 
+const guardEnabled = () => String(process.env.LOCAL_API_GUARD || '').trim().toLowerCase() === 'true';
 const configuredToken = () => String(process.env.GATEWAY_TOKEN || '').trim();
 
 function tokenMatches(provided, expected) {
@@ -35,9 +36,9 @@ function allowedHosts() {
 
 /** True when this request may reach the API of the hospital machine. */
 function allowGatewayRequest(req) {
+  if (!guardEnabled()) return true;
   const expected = configuredToken();
-  if (!expected) return true;
-  if (tokenMatches(req.headers['x-gateway-token'], expected)) return true;
+  if (expected && tokenMatches(req.headers['x-gateway-token'], expected)) return true;
   const host = String(req.headers.host || '').trim().toLowerCase();
   if (PRIVATE_HOST.test(host)) return true;
   return allowedHosts().includes(host);
