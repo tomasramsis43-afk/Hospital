@@ -36,7 +36,7 @@ async function loadSteps(): Promise<Step[]> {
 
 /** First-run checklist for administrators: what is still missing before the hospital can work. Hidden once complete. */
 export function Setup() {
-  const allowed = hasRole('super_admin', 'it_admin', 'general_manager');
+  const allowed = hasRole('general_manager');
   const { data } = useLoad(() => (allowed ? loadSteps() : Promise.resolve([] as Step[])));
   if (!allowed || !data) return null;
   const left = data.filter((s) => !s.done);

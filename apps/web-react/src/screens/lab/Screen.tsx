@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, formDialog, hasRole, print, reasonField, toast } from '../../lib/legacy';
+import { can, api, formDialog, print, reasonField, toast } from '../../lib/legacy';
 import { useAction, useListNav, useLive, useLoad } from '../../lib/hooks';
 import { ExportButtons, type ExportCol } from '../../components/ExportButtons';
 import { ServicePicker, plainText } from '../../components/ServicePicker';
@@ -249,16 +249,16 @@ function Entry({ active, sample, catalog, panels, canWork, onSaved, onReload }: 
 }
 
 export function Screen() {
-  const canWork = hasRole('lab_tech', 'general_manager');
+  const canWork = can('lab:result');
   const work = useLoad(async () => {
-    const [orders, samples] = await Promise.all([api<Order[]>('/orders/worklist/lab?status=paid,in_progress'), api<Sample[]>('/lab/samples/pending')]);
+    const [orders, samples] = await Promise.all([api<Order[]>('/orders/worklist/lab?status=paid,in_progress'), canWork ? api<Sample[]>('/lab/samples/pending') : Promise.resolve([])]);
     return { orders, samples };
   });
   const side = useLoad(async () => {
     const [critical, awaiting, overdue, verify, reagents] = await Promise.all([
       api<Array<{ resultId: number; patientName: string; mrn?: string; items: Array<{ name: string; value: string }> }>>('/lab/critical/pending').catch(() => []),
       api<Array<{ patientName: string; mrn?: string; tests?: string; invoiceNumber: string; parentInvoiceId?: number; status: string }>>('/lab/awaiting-payment').catch(() => []),
-      api<Array<{ orderId: number; patientName: string; barcode: string; lateMinutes: number; tatMinutes: number }>>('/lab/overdue').catch(() => []),
+      canWork ? api<Array<{ orderId: number; patientName: string; barcode: string; lateMinutes: number; tatMinutes: number }>>('/lab/overdue').catch(() => []) : Promise.resolve([]),
       canWork ? api<Result[]>('/lab/results?status=final&limit=50') : Promise.resolve([]),
       canWork ? api<Array<{ name: string; low?: boolean; quantity?: number; unit?: string; expiry?: string }>>('/lab/consumable-alerts').catch(() => []) : Promise.resolve([])
     ]);

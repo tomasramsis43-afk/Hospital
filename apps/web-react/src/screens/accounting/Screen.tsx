@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { api, ask, confirmDialog, editRecord, exportFromContainer, hasRole, newKey, patch, reasonField, toast, tx } from '../../lib/legacy';
+import { can, api, ask, confirmDialog, editRecord, exportFromContainer, newKey, patch, reasonField, toast, tx } from '../../lib/legacy';
 import { useAction, useLoad } from '../../lib/hooks';
 import { Segmented } from '../../components/Segmented';
 import { ExportButtons } from '../../components/ExportButtons';
@@ -201,13 +201,15 @@ function FinReports() {
 }
 
 export function Screen() {
-  const canManage = hasRole('accountant', 'financial_director');
+  const canManage = can('accounting:manage');
   const [error, setError] = useState('');
+  const seesIncome = can('cashbox:collect', 'accounting:manage');
+  const seesExpenses = can('cashbox:expense_request', 'cashbox:expense_approve');
   const dash = useLoad(() => api<{ cashBalance: number; bankBalance: number; monthRevenue: number; monthExpense: number; monthNetIncome: number; journalsToday: number; trialBalanced: boolean }>('/accounting/dashboard'));
   const accounts = useLoad(() => api<Account[]>('/accounting/accounts'));
   const journals = useLoad(() => api<Array<{ id: number; entryNumber: string; entryDate: string; description?: string }>>('/accounting/journals?limit=30'));
-  const income = useLoad(() => api<Array<{ id: number; nameAr: string; accountCode: string; accountName: string; active: boolean }>>('/cashbox/income-items?all=1'));
-  const expenses = useLoad(() => api<Array<{ id: number; amount: number; beneficiary: string; requestNumber: string; expenseAccount: string; expenseAccountName: string; doctorEmployeeId?: number; reason: string; requestedByName: string; requestedAt: string; attachmentName?: string }>>('/cashbox/expenses?status=pending'));
+  const income = useLoad(() => (seesIncome ? api<Array<{ id: number; nameAr: string; accountCode: string; accountName: string; active: boolean }>>('/cashbox/income-items?all=1') : Promise.resolve([])));
+  const expenses = useLoad(() => (seesExpenses ? api<Array<{ id: number; amount: number; beneficiary: string; requestNumber: string; expenseAccount: string; expenseAccountName: string; doctorEmployeeId?: number; reason: string; requestedByName: string; requestedAt: string; attachmentName?: string }>>('/cashbox/expenses?status=pending') : Promise.resolve([])));
   const fees = useLoad(() => api<Array<{ userId: number; fullName: string; owed: number; paid: number; balance: number }>>('/accounting/team-fees').then((l) => l.filter((b) => b.balance > 0 || b.paid > 0)));
   const periods = useLoad(() => api<Array<{ year: number; month: number; status: string; closedBy?: string; reopenedBy?: string; reopenReason?: string }>>('/accounting/periods'));
   const { busy, run } = useAction();
@@ -343,6 +345,7 @@ export function Screen() {
                 <tbody>{postable.map((a) => <tr key={a.code}><td><bdi>{a.code}</bdi></td><td>{a.nameAr}</td><td>{ACC_TYPES.find(([k]) => k === a.type)?.[1] || a.type}</td><td><button className="btn btn-sm" type="button" onClick={() => editAccount(a)}>تعديل</button></td></tr>)}</tbody></table>
             </div>
           </section>
+          {seesIncome && (
           <section className="panel">
             <h2>بنود الإيرادات الأخرى</h2>
             <p className="list-meta">القائمة التي تختار منها الخزنة عند تحصيل إيراد غير فواتير المرضى (عمولة طبيب، إيجار، ...).</p>
@@ -362,6 +365,8 @@ export function Screen() {
                 </tbody></table>
             </div>
           </section>
+          )}
+          {seesExpenses && (
           <section className="panel">
             <div className="panel-title"><span>اعتماد مصروفات الخزنة {!!expenses.data?.length && <span className="list-meta">{`(${expenses.data.length} معلّق)`}</span>}</span>
               <ExportButtons title="طلبات صرف الخزنة بانتظار الاعتماد" rows={expenses.data} columns={[
@@ -384,6 +389,7 @@ export function Screen() {
               </div>
             ))}
           </section>
+          )}
         </div>
         <div className="stack">
           <section className="panel">

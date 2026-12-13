@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { api, ask, toast } from '../../lib/legacy';
+import { can, api, ask, toast } from '../../lib/legacy';
 import { useAction, useLoad } from '../../lib/hooks';
 import { Segmented } from '../../components/Segmented';
 import { Orders, Payables } from './Procurement';
@@ -32,8 +32,8 @@ export function Screen() {
   const { data, error, reload } = useLoad(() => Promise.all([
     api<Dashboard>('/suppliers/dashboard'),
     api<Supplier[]>('/suppliers?' + new URLSearchParams({ q: query, status })),
-    api<Order[]>('/procurement/orders'),
-    api<PurchaseRequest[]>('/procurement/requests')
+    can('procurement:order', 'procurement:receive', 'procurement:inspect', 'procurement:approve') ? api<Order[]>('/procurement/orders') : Promise.resolve([]),
+    can('procurement:request', 'procurement:approve', 'procurement:order') ? api<PurchaseRequest[]>('/procurement/requests') : Promise.resolve([])
   ]), `${query}|${status}`);
   const { busy, run } = useAction();
   const [dash, list, orders, requests] = data || [{} as Dashboard, [], [], []];
@@ -101,7 +101,7 @@ export function Screen() {
               <option value="">كل الحالات</option><option value="active">نشط</option><option value="draft">مسودة</option><option value="pending_review">مراجعة</option><option value="suspended">موقوف</option><option value="blocked">محظور</option>
             </select></div>
           <button className="btn" type="button" onClick={() => void reload()}>تحديث</button>
-          <button className="btn btn-primary" type="button" onClick={() => setAdding(true)}>إضافة مورد</button>
+          {can('supplier:create') && <button className="btn btn-primary" type="button" onClick={() => setAdding(true)}>إضافة مورد</button>}
         </div>
       </section>
       {adding && (
@@ -147,7 +147,7 @@ export function Screen() {
         </div>
       </section>
       <section className="panel">
-        <div className="panel-title"><span>طلبات وأوامر الشراء</span><button className="btn" type="button" disabled={busy} onClick={() => void quickRequest()}>طلب شراء سريع</button></div>
+        <div className="panel-title"><span>طلبات وأوامر الشراء</span>{can('procurement:request') && <button className="btn" type="button" disabled={busy} onClick={() => void quickRequest()}>طلب شراء سريع</button>}</div>
         <div className="table-wrap">
           <table className="plain-table">
             <thead><tr><th>النوع</th><th>الرقم</th><th>المورد</th><th>الحالة</th><th>الإجمالي</th><th>التاريخ</th></tr></thead>

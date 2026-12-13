@@ -27,7 +27,8 @@ const Roles = {
   ADMIN_DIRECTOR: 'admin_director',
   FACILITY_ENGINEER: 'facility_engineer',
   SERVICES_SUPERVISOR: 'services_supervisor',
-  SECURITY_OFFICER: 'security_officer'
+  SECURITY_OFFICER: 'security_officer',
+  HR_MANAGER: 'hr_manager'
 };
 
 /**
@@ -228,7 +229,7 @@ const RolePermissions = {
     'workorder:create', 'transaction:create', 'complaint:create'
   ],
   [Roles.FINANCIAL_DIRECTOR]: [
-    'accounting:manage', 'period:reopen', 'payroll:approve', 'cashbox:expense_approve', 'doctor_statement:read', 'doctor_statement:manage', 'doctor_statement:cancel_share',
+    'surgery:read', 'accounting:manage', 'period:reopen', 'payroll:approve', 'cashbox:expense_approve', 'doctor_statement:read', 'doctor_statement:manage', 'doctor_statement:cancel_share',
     'invoice:read', 'invoice:cancel_decide', 'invoice:pay', 'invoice:void', 'invoice:refund', 'discount:approve', 'price:approve',
     'shift:close', 'report:financial', 'audit:read', 'settings:prices',
     'contracts:read', 'contracts:manage', 'inventory:read',
@@ -283,13 +284,13 @@ const RolePermissions = {
   [Roles.NURSE]: [
     'rx:read', 'mar:administer',
     'surgery:read', 'surgery:checklist', 'cssd:read', 'cssd:sterilize',
-    'patient:create', 'patient:read', 'visit:read', 'emr:read',
+    'patient:create', 'patient:read', 'visit:read', 'emr:read', 'blood:read',
     'bed:read', 'bed:manage', 'admission:read', 'nursing:read', 'nursing:write',
     'er:read', 'er:create', 'er:triage',
     'workorder:create', 'transaction:create', 'complaint:create'
   ],
   [Roles.LAB_TECH]: [
-    'patient:read', 'lab:result',
+    'patient:read', 'lab:result', 'blood:read', 'blood:manage',
     'workorder:create', 'transaction:create'
   ],
   [Roles.RADIOLOGY_TECH]: [
@@ -341,6 +342,11 @@ const RolePermissions = {
   // Security officer: visitor log and security incidents.
   [Roles.SECURITY_OFFICER]: [
     'security:manage', 'workorder:create', 'complaint:create', 'transaction:create'
+  ],
+  // Human resources: employees, attendance, leaves and payroll preparation. Approval and payment stay with finance.
+  [Roles.HR_MANAGER]: [
+    'hr:read', 'hr:manage', 'employee:read', 'employee:manage',
+    'workorder:create', 'transaction:create', 'complaint:create'
   ]
 };
 
@@ -351,6 +357,30 @@ function hasPermission(userRoles = [], permission) {
     if (perms.includes(permission)) return true;
   }
   return false;
+}
+
+const SYSTEM_ROLES = [Roles.SUPER_ADMIN, Roles.IT_ADMIN];
+
+/** Staff roles a grantor may hand out without holding their permissions. */
+const GRANTABLE = {
+  [Roles.IT_ADMIN]: [
+    Roles.RECEPTION, Roles.RECEPTION_SUPERVISOR, Roles.DOCTOR, Roles.NURSE, Roles.LAB_TECH,
+    Roles.RADIOLOGY_TECH, Roles.PHARMACIST, Roles.STOREKEEPER, Roles.QUALITY,
+    Roles.FACILITY_ENGINEER, Roles.SERVICES_SUPERVISOR, Roles.SECURITY_OFFICER
+  ],
+  [Roles.MEDICAL_DIRECTOR]: [Roles.DOCTOR, Roles.NURSE, Roles.LAB_TECH, Roles.RADIOLOGY_TECH]
+};
+
+function canGrantRole(grantorRoles = [], role) {
+  if (grantorRoles.includes(Roles.SUPER_ADMIN)) return true;
+  if (SYSTEM_ROLES.includes(role)) return false;
+  if (grantorRoles.includes(Roles.GENERAL_MANAGER)) return true;
+  if (grantorRoles.some((r) => (GRANTABLE[r] || []).includes(role))) return true;
+  return (RolePermissions[role] || []).every((p) => hasPermission(grantorRoles, p));
+}
+
+function permissionsFor(roles = []) {
+  return Object.keys(Permissions).filter((p) => hasPermission(roles, p));
 }
 
 /**
@@ -373,5 +403,7 @@ module.exports = {
   canSeePrices,
   Permissions,
   RolePermissions,
-  hasPermission
+  hasPermission,
+  canGrantRole,
+  permissionsFor
 };

@@ -1,5 +1,5 @@
 import { Fragment, useRef, useState } from 'react';
-import { api, toast } from '../../lib/legacy';
+import { can, api, toast } from '../../lib/legacy';
 import { useLoad } from '../../lib/hooks';
 import { money } from '../../lib/format';
 
@@ -30,13 +30,14 @@ export function Screen() {
   const [flowKey, setFlowKey] = useState(`${from}|${to}`);
   const box = useRef<HTMLDivElement>(null);
 
-  const mv = useLoad(() => api<Movement>('/reports/daily-movement?date=' + dmDate), dmDate);
-  const rev = useLoad(() => api<Revenue>('/reports/daily-revenue?date=' + encodeURIComponent(revDate)), revDate);
+  const financial = can('report:financial');
+  const mv = useLoad(() => (financial ? api<Movement>('/reports/daily-movement?date=' + dmDate) : Promise.resolve(null)), dmDate);
+  const rev = useLoad(() => (financial ? api<Revenue>('/reports/daily-revenue?date=' + encodeURIComponent(revDate)) : Promise.resolve(null)), revDate);
   const flow = useLoad(() => {
     const [f, t] = flowKey.split('|');
     return api<Flow>(`/reports/patient-flow?from=${encodeURIComponent(f)}&to=${encodeURIComponent(t)}`);
   }, flowKey);
-  const occ = useLoad(() => api<Occupancy>('/reports/occupancy'));
+  const occ = useLoad(() => (financial ? api<Occupancy>('/reports/occupancy') : Promise.resolve(null)));
   const err = mv.error || rev.error || flow.error || occ.error;
 
   const groups = new Map<string, MoveRow[]>();
@@ -59,6 +60,7 @@ export function Screen() {
       <div className="page-header"><h1 className="page-title">التقارير</h1></div>
       {err && <p className="message error" role="alert">{err.message}</p>}
 
+      {financial && (
       <section className="panel">
         <div className="panel-title"><span id="dm-title">حركة النقدية والآجل خلال يوم</span><button className="btn" type="button" onClick={printMovement} disabled={!mv.data?.rows.length}>طباعة</button></div>
         <div className="toolbar-row"><div className="field"><label htmlFor="dm-date">التاريخ</label><input id="dm-date" type="date" value={dmDate} onChange={(e) => setDmDate(e.target.value)} /></div></div>
@@ -79,7 +81,9 @@ export function Screen() {
           ) : <div className="empty">لا توجد حركة في هذا اليوم</div>}
         </div>
       </section>
+      )}
 
+      {financial && (
       <section className="panel">
         <div className="panel-title"><span>الإيرادات اليومية</span></div>
         <div className="toolbar-row">
@@ -92,6 +96,7 @@ export function Screen() {
           <tbody>{r && Object.keys(r.byMethod || {}).length ? Object.entries(r.byMethod).map(([m, a]) => <tr key={m}><td>{METHODS[m] || m}</td><td className="num">{money(a)}</td></tr>) : <tr><td colSpan={2}>—</td></tr>}</tbody>
         </table></div>
       </section>
+      )}
 
       <section className="panel">
         <div className="panel-title"><span>تدفق المرضى</span></div>
@@ -103,10 +108,12 @@ export function Screen() {
         {f && <Stats items={[['مرضى جدد', f.newPatients], ['زيارات', f.visits], ['دخول المستشفى', f.admissions], ['خروج', f.discharges]]} />}
       </section>
 
+      {financial && (
       <section className="panel">
         <div className="panel-title"><span>إشغال الأسرّة</span></div>
         {o && <Stats items={[['إجمالي الأسرّة', o.total], ['مشغولة', o.occupied], ['متاحة', o.available], ['نسبة الإشغال', o.occupancyRate]]} />}
       </section>
+      )}
     </>
   );
 }

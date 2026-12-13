@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { api, confirmDialog, editRecord, patch, toast } from '../../lib/legacy';
+import { can, api, confirmDialog, editRecord, patch, toast } from '../../lib/legacy';
 import { useAction } from '../../lib/hooks';
 import { byText, deptOptions, jobTitleOptions, money, norm, ROLE_CHOICES, STAFF_LABELS, STAFF_ORDER, type Ctx, type Employee } from './shared';
 
@@ -105,10 +105,10 @@ function EmployeeRow({ e, ctx, onOpen }: { e: Employee; ctx: Ctx; onOpen(e: Empl
       <td>{(e.specialties || []).join('، ') || '—'}</td><td className="num">{money(e.baseSalary)}</td>
       <td className="emp-actions">
         <div className="btns">
-          <button className="btn btn-sm" type="button" disabled={busy} onClick={edit}>تعديل</button>
+          {can('hr:manage') && <button className="btn btn-sm" type="button" disabled={busy} onClick={edit}>تعديل</button>}
           <button className="btn btn-sm" type="button" onClick={() => onOpen(e)}>ملف الموظف</button>
-          {!e.account ? <><button className="btn btn-sm" type="button" disabled={busy} onClick={createAccount}>إنشاء حساب</button><button className="btn btn-sm" type="button" disabled={busy} onClick={link}>ربط بحساب</button></>
-            : <button className="btn btn-sm" type="button" disabled={busy} onClick={unlink}>فك الربط</button>}
+          {can('hr:manage') && can('user:manage') && (!e.account ? <><button className="btn btn-sm" type="button" disabled={busy} onClick={createAccount}>إنشاء حساب</button><button className="btn btn-sm" type="button" disabled={busy} onClick={link}>ربط بحساب</button></>
+            : <button className="btn btn-sm" type="button" disabled={busy} onClick={unlink}>فك الربط</button>)}
         </div>
         <div className="muted acct">{e.account ? <><bdi>{e.account.username}</bdi>{!e.account.isActive && ' (معطّل)'}</> : 'بدون حساب دخول'}</div>
       </td>
@@ -137,7 +137,7 @@ export function Employees({ ctx, loaded, onOpen }: { ctx: Ctx; loaded: boolean; 
     <section className="panel">
       <div className="section-bar">
         <h2>الموظفون</h2>
-        <button className="btn btn-primary" type="button" aria-expanded={showNew} onClick={() => setShowNew(!showNew)}>موظف جديد</button>
+        {can('hr:manage') && <button className="btn btn-primary" type="button" aria-expanded={showNew} onClick={() => setShowNew(!showNew)}>موظف جديد</button>}
       </div>
       {showNew && <NewEmployee ctx={ctx} onCreated={(e) => { setShowNew(false); onOpen(e); }} />}
       <div className="employee-filters" role="search" aria-label="بحث وتصفية الموظفين">

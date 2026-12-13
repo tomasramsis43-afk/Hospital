@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { api, ask, confirmDialog, newKey, print, toast } from '../../lib/legacy';
+import { can, api, ask, confirmDialog, newKey, print, toast } from '../../lib/legacy';
 import { useAction, useLoad } from '../../lib/hooks';
 import { money, type Ctx } from './shared';
 
@@ -46,14 +46,14 @@ function Overtime({ year, month, onApplied }: { year: number; month: number; onA
       <p className="muted">تُحسب من البصمة مقارنةً بجدول النوبات: الدقائق بعد نهاية النوبة، ويوم بلا نوبة في شهر له جدول يُحسب يوم راحة. راجعها ثم اعتمدها لتدخل المسير كبند ساعات إضافية.</p>
       <div className="row">
         <button className="btn" type="button" disabled={busy} onClick={() => void run(load)}>حساب للفترة</button>
-        <button className="btn btn-primary" type="button" disabled={busy || !data || data.locked || !picked.size} onClick={apply}>اعتماد المحدد</button>
+        {can('hr:manage') && <button className="btn btn-primary" type="button" disabled={busy || !data || data.locked || !picked.size} onClick={apply}>اعتماد المحدد</button>}
         <button className="btn btn-ghost" type="button" aria-expanded={showRules} onClick={toggleRules}>قواعد الحساب</button>
       </div>
       {showRules && rules && (
         <form className="row ot-rules" onSubmit={(e) => { e.preventDefault(); saveRules(); }}>
           {OT_FIELDS.map(([k, label, type, attrs]) => <div className="field" key={k}><label htmlFor={`ot-${k}`}>{label}</label><input id={`ot-${k}`} type={type} {...attrs} value={String(rules[k] ?? '')} onChange={(e) => setRules({ ...rules, [k]: e.target.value })} /></div>)}
           <label className="check"><input type="checkbox" checked={!!rules.countEarlyArrival} onChange={(e) => setRules({ ...rules, countEarlyArrival: e.target.checked })} /> احتساب الحضور قبل بداية النوبة</label>
-          <button className="btn" type="submit" disabled={busy}>حفظ القواعد</button>
+          {can('hr:manage') && <button className="btn" type="submit" disabled={busy}>حفظ القواعد</button>}
         </form>
       )}
       {!data ? <p className="muted">اختر السنة والشهر ثم اضغط حساب للفترة.</p> : !data.employees.length ? <p className="muted">لا ساعات إضافية مسجلة بالحضور في هذه الفترة</p> : (
@@ -100,18 +100,18 @@ function Adjustments({ year, month, ctx, rev }: { year: number; month: number; c
     <>
       <h3>بنود الأجر المتغير للفترة</h3>
       <p className="muted">بدل وحافز وساعات إضافية تُضاف للراتب، والجزاء يُخصم منه. التأمينات تُحسب على الأساسي فقط، والضريبة على الصافي المستحق. تُغلق البنود عند اعتماد المسير.</p>
-      <form className="row" onSubmit={(e) => { e.preventDefault(); add(); }}>
+      {can('hr:manage') && <form className="row" onSubmit={(e) => { e.preventDefault(); add(); }}>
         <div className="field"><label htmlFor="adj-emp">الموظف</label><select id="adj-emp" required value={f.emp} onChange={(e) => setF({ ...f, emp: e.target.value })}>{emps.map((e) => <option key={e.id} value={e.id}>{`${e.fullName} · ${e.employeeCode}`}</option>)}</select></div>
         <div className="field"><label htmlFor="adj-kind">النوع</label><select id="adj-kind" data-no-search value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}>{kinds.data?.map((k) => <option key={k.id} value={k.id}>{k.name + (k.isDeduction ? ' (خصم)' : '')}</option>)}</select></div>
         <div className="field"><label htmlFor="adj-amt">المبلغ (ج.م)</label><input id="adj-amt" type="number" min={0.01} step="0.01" required value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></div>
         <div className="field"><label htmlFor="adj-note">ملاحظة</label><input id="adj-note" maxLength={300} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></div>
         <button className="btn" type="submit" disabled={busy || !!d?.locked}>إضافة بند</button>
-      </form>
+      </form>}
       {!d ? <p className="muted">اختر السنة والشهر لعرض البنود</p> : !d.items.length ? <p className="muted">{d.locked ? 'مسير هذه الفترة معتمد، لا بنود.' : 'لا بنود لهذه الفترة'}</p> : (
         <table className="top"><thead><tr><th>الموظف</th><th>النوع</th><th>المبلغ</th><th>ملاحظة</th><th><span className="sr-only">حذف</span></th></tr></thead>
           <tbody>{d.items.map((a) => (
             <tr key={a.id}><td translate="no">{a.fullName}</td><td>{a.kindLabel}{a.source === 'attendance' && <span className="ot-flag ok">من الحضور</span>}</td><td className="num">{`${a.isDeduction ? '−' : '+'}${money(a.amount)}`}</td><td>{a.note || ''}</td>
-              <td>{!d.locked && <button className="btn btn-sm" type="button" disabled={busy} onClick={() => void run(async () => { await api(`/hr/payroll-adjustments/${a.id}`, undefined, { method: 'DELETE' }); toast.success('تم حذف البند'); await adj.reload(); })}>حذف</button>}</td></tr>
+              <td>{can('hr:manage') && !d.locked && <button className="btn btn-sm" type="button" disabled={busy} onClick={() => void run(async () => { await api(`/hr/payroll-adjustments/${a.id}`, undefined, { method: 'DELETE' }); toast.success('تم حذف البند'); await adj.reload(); })}>حذف</button>}</td></tr>
           ))}</tbody></table>
       )}
     </>
@@ -161,7 +161,7 @@ function Remittances({ year, month }: { year: number; month: number }) {
         <table><thead><tr><th>البند</th><th>الجهة</th><th>المستحق في الدفاتر</th><th><span className="sr-only">إجراءات</span></th></tr></thead>
           <tbody>{Object.keys(WITHHELD).map((code) => (
             <tr key={code}><td>{WITHHELD[code]} <bdi className="muted">{code}</bdi></td><td>{AUTHORITY[code]}</td><td className="num">{money(data.data!.outstanding[code])}</td>
-              <td className="nowrap"><button className="btn btn-sm btn-primary" type="button" disabled={busy || !(data.data!.outstanding[code] > 0)} onClick={() => remit(code)}>سداد</button></td></tr>
+              <td className="nowrap">{can('accounting:manage') && <button className="btn btn-sm btn-primary" type="button" disabled={busy || !(data.data!.outstanding[code] > 0)} onClick={() => remit(code)}>سداد</button>}</td></tr>
           ))}</tbody></table>
       )}
       {!!data.data?.items.length && (
@@ -205,7 +205,7 @@ export function Payroll({ ctx }: { ctx: Ctx }) {
         <div className="field"><label htmlFor="py">سنة</label><input id="py" type="number" min={2020} max={2100} value={year} onChange={(e) => setYear(Number(e.target.value))} /></div>
         <div className="field"><label htmlFor="pm">شهر</label><input id="pm" type="number" min={1} max={12} value={month} onChange={(e) => setMonth(Number(e.target.value))} /></div>
         <div className="field"><label htmlFor="pwd">أيام العمل</label><input id="pwd" type="number" min={1} max={31} value={days} onChange={(e) => setDays(Number(e.target.value))} /></div>
-        <button className="btn btn-primary" type="button" disabled={busy} onClick={generate}>توليد مسير</button>
+        {can('hr:manage') && <button className="btn btn-primary" type="button" disabled={busy} onClick={generate}>توليد مسير</button>}
       </div>
       <Overtime year={year} month={month} onApplied={() => setRev((x) => x + 1)} />
       <Adjustments year={year} month={month} ctx={ctx} rev={rev} />
@@ -217,8 +217,8 @@ export function Payroll({ ctx }: { ctx: Ctx }) {
             <tr key={r.id}><td><bdi>{`${r.year}-${String(r.month).padStart(2, '0')}`}</bdi></td><td className="num">{money(r.totalNet)}</td><td>{r.status === 'paid' ? 'مصروف' : r.status === 'approved' ? 'معتمد' : 'مسودة'}</td><td><bdi>{(r.status === 'paid' ? r.paymentEntry : r.accrualEntry) || '—'}</bdi></td>
               <td className="nowrap">
                 <button className="btn btn-sm" type="button" disabled={busy} onClick={() => void run(async () => setDetail(await api(`/hr/payroll/${r.id}`)))}>عرض</button>
-                {r.status === 'draft' && <button className="btn btn-sm btn-primary" type="button" disabled={busy} onClick={() => approve(r)}>اعتماد</button>}
-                {r.status === 'approved' && <><button className="btn btn-sm btn-primary" type="button" disabled={busy} onClick={() => pay(r, 'bank')}>صرف بنك</button><button className="btn btn-sm" type="button" disabled={busy} onClick={() => pay(r, 'cash')}>صرف من الخزينة الرئيسية</button></>}
+                {can('payroll:approve') && r.status === 'draft' && <button className="btn btn-sm btn-primary" type="button" disabled={busy} onClick={() => approve(r)}>اعتماد</button>}
+                {can('accounting:manage') && r.status === 'approved' && <><button className="btn btn-sm btn-primary" type="button" disabled={busy} onClick={() => pay(r, 'bank')}>صرف بنك</button><button className="btn btn-sm" type="button" disabled={busy} onClick={() => pay(r, 'cash')}>صرف من الخزينة الرئيسية</button></>}
               </td></tr>
           ))}</tbody></table>
       )}

@@ -1,0 +1,7 @@
+.audit.stack { display: flex; flex-direction: column; align-items: stretch; }
+.audit.stack > * { inline-size: 100%; }
+.audit .table-scroll { overflow: auto; }
+.audit td.nowrap { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.audit pre { margin: 6px 0 0; max-inline-size: 420px; max-block-size: 220px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .75rem; text-align: left; }
+.audit summary { cursor: pointer; color: var(--color-accent); }
+.audit .more { margin-block-start: 12px; }

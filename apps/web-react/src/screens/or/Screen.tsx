@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { api, hasRole, lang, toast } from '../../lib/legacy';
+import { api, can, lang, toast } from '../../lib/legacy';
 import { useAction, useLoad, useT } from '../../lib/hooks';
 import { PatientPicker, type PatientHit } from '../../components/PatientPicker';
 import { ExportButtons } from '../../components/ExportButtons';
@@ -43,12 +43,12 @@ function Stage({ s, stage, open, busy, onSign }: { s: Surgery; stage: string; op
 
 export function Screen() {
   const t = useT();
-  const can = {
-    schedule: hasRole('doctor', 'medical_director'),
-    checklist: hasRole('doctor', 'medical_director', 'nurse'),
-    manage: hasRole('doctor', 'medical_director'),
-    sterilize: hasRole('nurse'),
-    fees: hasRole('financial_director', 'general_manager')
+  const may = {
+    schedule: can('surgery:schedule'),
+    checklist: can('surgery:checklist'),
+    manage: can('surgery:manage'),
+    sterilize: can('cssd:sterilize'),
+    fees: can('settings:prices')
   };
   const [day, setDay] = useState(todayCairo());
   const [current, setCurrent] = useState<Surgery | null>(null);
@@ -59,11 +59,11 @@ export function Screen() {
   const { busy, run } = useAction();
 
   const cases = useLoad(() => api<Surgery[]>(`/surgeries${day ? `?date=${day}` : ''}`), day);
-  const trays = useLoad(() => api<Tray[]>('/cssd/trays'));
+  const trays = useLoad(() => (can('cssd:read') ? api<Tray[]>('/cssd/trays') : Promise.resolve([])));
   const setup = useLoad(async () => ({
-    rooms: can.schedule ? await api<Room[]>('/or/rooms') : [],
-    staff: can.schedule ? await api<Staff[]>('/or/staff') : [],
-    fees: can.fees ? await api<Record<string, string>>('/or/fees') : null
+    rooms: may.schedule ? await api<Room[]>('/or/rooms') : [],
+    staff: may.schedule ? await api<Staff[]>('/or/staff') : [],
+    fees: may.fees ? await api<Record<string, string>>('/or/fees') : null
   }));
   const trayList = trays.data || [];
   const sterile = trayList.filter((x) => x.status === 'sterile');
@@ -105,7 +105,7 @@ export function Screen() {
 
   const s = current;
   const scheduled = s?.status === 'scheduled';
-  const stageOpen = (stage: string) => !!s && can.checklist && !s.checklist[stage] && (stage === 'sign_out' ? s.status === 'in_progress' : s.status === 'scheduled' && (stage === 'sign_in' || !!s.checklist.sign_in));
+  const stageOpen = (stage: string) => !!s && may.checklist && !s.checklist[stage] && (stage === 'sign_out' ? s.status === 'in_progress' : s.status === 'scheduled' && (stage === 'sign_in' || !!s.checklist.sign_in));
 
   return (
     <div className="or">
@@ -139,7 +139,7 @@ export function Screen() {
               {s.team.map((m, i) => <div className="list-item" key={i}><span>{`${m.fullName} · ${t(`or.role.${m.role}`)}`}</span><span className="time">{m.fee}</span></div>)}
               <h3>{t('or.trays')}</h3>
               {s.trays.length ? s.trays.map((x, i) => <div className="list-item" key={i}><span>{`${x.code} · ${x.name}`}</span><span className="list-meta">{t('or.expires', { date: when(x.expiresAt) })}</span></div>) : <p className="list-meta">{t('or.noTrays')}</p>}
-              {scheduled && can.checklist && (
+              {scheduled && may.checklist && (
                 <div className="field-row">
                   <div className="field"><label htmlFor="or-attach">{t('or.sterileTray')}</label>
                     <select id="or-attach" value={attach || String(sterile[0]?.id ?? '')} onChange={(e) => setAttach(e.target.value)}>{sterile.map((x) => <option key={x.id} value={x.id}>{`${x.code} · ${x.name}`}</option>)}</select></div>
@@ -151,10 +151,10 @@ export function Screen() {
                 <Stage key={`${s.id}-${stage}-${!!s.checklist[stage]}`} s={s} stage={stage} open={stageOpen(stage)} busy={busy} onSign={() => void act('checklist', { stage, items: CHECKLIST[stage] }, 'or.signed')} />
               ))}
               <div className="actions">
-                {can.manage && scheduled && <button className="btn btn-primary" type="button" disabled={busy || !(s.checklist.sign_in && s.checklist.time_out)} onClick={() => void act('start', {}, 'or.started')}>{t('or.start')}</button>}
-                {can.manage && s.status === 'in_progress' && <button className="btn btn-primary" type="button" disabled={busy || !s.checklist.sign_out} onClick={() => void act('complete', {}, 'or.completed')}>{t('or.complete')}</button>}
+                {may.manage && scheduled && <button className="btn btn-primary" type="button" disabled={busy || !(s.checklist.sign_in && s.checklist.time_out)} onClick={() => void act('start', {}, 'or.started')}>{t('or.start')}</button>}
+                {may.manage && s.status === 'in_progress' && <button className="btn btn-primary" type="button" disabled={busy || !s.checklist.sign_out} onClick={() => void act('complete', {}, 'or.completed')}>{t('or.complete')}</button>}
               </div>
-              {can.schedule && scheduled && (
+              {may.schedule && scheduled && (
                 <div className="cancel-box">
                   <div className="field"><label htmlFor="or-cancel">{t('or.cancelReason')}</label><input id="or-cancel" maxLength={500} value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} /></div>
                   <button className="btn" type="button" disabled={busy} onClick={() => { if (!cancelReason.trim()) { toast.error(t('or.cancelReasonRequired')); return; } void act('cancel', { reason: cancelReason }, 'or.cancelled'); }}>{t('or.cancel')}</button>
@@ -163,7 +163,7 @@ export function Screen() {
             </section>
           )}
 
-          {can.schedule && setup.data && (
+          {may.schedule && setup.data && (
             <section className="panel">
               <h2>{t('or.new')}</h2>
               <form onSubmit={saveSurgery}>
@@ -206,7 +206,7 @@ export function Screen() {
                 <span className={`status ${x.status}`}>{t(`or.tray.${x.status}`)}</span>
               </div>
             )) : <p className="list-meta">{t('or.noTrays')}</p>}
-            {can.sterilize && trayList.length > 0 && (
+            {may.sterilize && trayList.length > 0 && (
               <form onSubmit={submit(async (f) => {
                 await api(`/cssd/trays/${f.get('tray')}/cycles`, { method: f.get('method'), result: f.get('result'), validDays: Number(f.get('validDays')) });
                 await trays.reload();
@@ -222,7 +222,7 @@ export function Screen() {
                 <button className="btn btn-primary" type="submit" disabled={busy}>{t('or.recordCycle')}</button>
               </form>
             )}
-            {can.sterilize && (
+            {may.sterilize && (
               <form onSubmit={(e) => { const form = e.currentTarget; submit(async (f) => { await api('/cssd/trays', { code: f.get('code'), name: f.get('name') }); form.reset(); await trays.reload(); return 'or.traySaved'; })(e); }}>
                 <h3>{t('or.newTray')}</h3>
                 <div className="field-row">
@@ -234,7 +234,7 @@ export function Screen() {
             )}
           </section>
 
-          {can.fees && setup.data?.fees && (
+          {may.fees && setup.data?.fees && (
             <section className="panel">
               <h2>{t('or.fees')}</h2>
               <form onSubmit={submit(async (f) => {

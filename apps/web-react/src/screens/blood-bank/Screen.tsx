@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { api, editRecord, patch, toast } from '../../lib/legacy';
+import { can, api, editRecord, patch, toast } from '../../lib/legacy';
 import { useAction, useLoad } from '../../lib/hooks';
 import { AddButton, Sheet } from '../../components/Sheet';
 import { PatientPicker, type PatientHit } from '../../components/PatientPicker';
@@ -75,7 +75,7 @@ export function Screen() {
         <div className="panel-title"><span>الوحدات</span>
           <div className="title-actions">
             <button className="btn btn-sm" type="button" onClick={() => void reload()}>تحديث</button>
-            <AddButton label="إضافة وحدة" onClick={() => setAdding(true)} />
+            {can('blood:manage') && <AddButton label="إضافة وحدة" onClick={() => setAdding(true)} />}
           </div>
         </div>
         <div className="scroll-y">
@@ -87,7 +87,7 @@ export function Screen() {
                   <tr key={u.id}>
                     <td className="num">{u.id}</td><td><bdi>{u.bloodType}</bdi></td><td className="num">{u.volumeMl}</td>
                     <td className="num">{u.expiryDate ? String(u.expiryDate).slice(0, 10) : '—'}</td><td><bdi>{u.donorId || '—'}</bdi></td><td>{UNIT_STATUS[u.status] || u.status}</td>
-                    <td className="row-actions">{u.status === 'available' && <>
+                    <td className="row-actions">{can('blood:manage') && u.status === 'available' && <>
                       <button className="btn btn-sm btn-primary" type="button" disabled={busy} onClick={() => { setPatient(null); setIssuing(u); }}>صرف</button>
                       <button className="btn btn-sm" type="button" disabled={busy} onClick={() => void edit(u)}>تعديل</button>
                     </>}</td>

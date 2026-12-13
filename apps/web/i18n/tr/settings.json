@@ -346,5 +346,7 @@
   "تمت إضافة السرير {0}": "Bed {0} added",
   "تم تعديل السرير {0}": "Bed {0} updated",
   "تم حذف السرير {0}": "Bed {0} deleted",
-  "سيُحذف السرير {0} من {1}. السرير الذي سبق إدخال مريض عليه لا يُحذف؛ حوّل حالته إلى صيانة من شاشة الأقسام الداخلية.": "Bed {0} in {1} will be deleted. A bed that has held a patient cannot be deleted; set it to maintenance from the Inpatient screen instead."
+  "سيُحذف السرير {0} من {1}. السرير الذي سبق إدخال مريض عليه لا يُحذف؛ حوّل حالته إلى صيانة من شاشة الأقسام الداخلية.": "Bed {0} in {1} will be deleted. A bed that has held a patient cannot be deleted; set it to maintenance from the Inpatient screen instead.",
+  "مدير الموارد البشرية": "HR Manager",
+  "الموظفون والحضور والإجازات ومسير الرواتب": "Staff, attendance, leave and payroll"
 }

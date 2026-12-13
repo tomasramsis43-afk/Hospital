@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { api, ask, confirmDialog, toast, type ApiError } from '../../lib/legacy';
+import { can, api, ask, confirmDialog, toast, type ApiError } from '../../lib/legacy';
 import { useAction, useLoad } from '../../lib/hooks';
 import { HospitalProfile } from './HospitalProfile';
 import { DataImport } from './DataImport';
@@ -28,7 +28,8 @@ const ROLES: Array<[string, string, string]> = [
   ['admin_director', 'مدير إداري', 'التقرير الإداري والمتابعة'],
   ['facility_engineer', 'مهندس صيانة ومرافق', 'أوامر الشغل والصيانة الوقائية والمرافق'],
   ['services_supervisor', 'مشرف الخدمات الفندقية والحركة', 'التغذية والمغسلة والنظافة والنفايات والسيارات'],
-  ['security_officer', 'مسؤول الأمن', 'سجل الزوار والبلاغات الأمنية']
+  ['security_officer', 'مسؤول الأمن', 'سجل الزوار والبلاغات الأمنية'],
+  ['hr_manager', 'مدير الموارد البشرية', 'الموظفون والحضور والإجازات ومسير الرواتب']
 ];
 const LABEL = Object.fromEntries(ROLES.map(([k, l]) => [k, l]));
 const DESC = Object.fromEntries(ROLES.map(([k, , d]) => [k, d]));
@@ -134,7 +135,7 @@ export function Screen() {
     return api<User[]>(`/users?${p}`);
   }, JSON.stringify(applied));
   const clinics = useLoad(() => api<Clinic[]>('/clinics'));
-  const specs = useLoad(() => api<Specialty[]>('/specialties/catalog/all'));
+  const specs = useLoad(() => (can('schedule:manage') ? api<Specialty[]>('/specialties/catalog/all') : Promise.resolve([])));
   const settings = useLoad(() => api<Setting[]>('/settings'));
   const { busy, run } = useAction();
   const [editing, setEditing] = useState<User | null>(null);
@@ -196,10 +197,10 @@ export function Screen() {
     <div className="settings">
       <HospitalProfile />
       <DataImport onSaved={() => { setImported((n) => n + 1); void specs.reload(); void users.reload(); }} />
-      <SpecialtyServices key={imported} specs={specs.data || []} />
+      {can('schedule:manage') && <SpecialtyServices key={imported} specs={specs.data || []} />}
       <DoctorShare />
       <ConsentSettings />
-      <BedsAdmin />
+      {can('bed:read') && <BedsAdmin />}
       <section className="panel">
         <div className="panel-title"><span>العيادات والأسعار</span><a className="btn btn-primary" href="../services/">إدارة الخدمات والأسعار</a></div>
         <p className="list-meta">العيادات المعرفة في النظام (قوالب الكشف). الأسعار تُدار من صفحة الخدمات.</p>
@@ -208,6 +209,7 @@ export function Screen() {
         )}
       </section>
 
+      {can('schedule:manage') && (
       <section className="panel">
         <div className="panel-title"><span>التخصصات الطبية</span><button className="btn" type="button" onClick={() => void specs.reload()}>تحديث</button></div>
         <p className="list-meta">القائمة الرسمية التي يقرأ منها الاستقبال والموارد البشرية وجداول العيادات. الاسم العربي لا يتغيّر بعد الإضافة؛ لإيقاف تخصص عطّله، ولاختلاف الكتابة أضف مرادفاً.</p>
@@ -221,6 +223,7 @@ export function Screen() {
             : specs.data.map((c) => <SpecialtyRow key={`${c.code}-${c.sortOrder}-${c.isActive}-${c.aliases.length}`} c={c} act={specAct} />)}
         </div>
       </section>
+      )}
 
       <MessagesAdmin />
 

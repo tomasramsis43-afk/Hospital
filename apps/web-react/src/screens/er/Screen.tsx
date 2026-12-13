@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { api, hasRole, newKey, toast } from '../../lib/legacy';
+import { can, api, newKey, toast } from '../../lib/legacy';
 import { useAction, useLive, useLoad } from '../../lib/hooks';
 import { withPrice } from '../../lib/format';
 import { ExportButtons } from '../../components/ExportButtons';
@@ -26,8 +26,8 @@ const diagnostic = (s: Service) => ['lab', 'radiology'].includes(s.category);
 const val = (f: FormData, k: string) => String(f.get(k) || '').trim();
 
 function TicketDetail({ id, services, doctors, onChanged, onClosed }: { id: number; services: Service[]; doctors: ErDoctor[]; onChanged(): Promise<unknown>; onClosed(): void }) {
-  const canTriage = hasRole('nurse', 'doctor', 'medical_director');
-  const canManage = hasRole('doctor', 'medical_director', 'general_manager');
+  const canTriage = can('er:triage');
+  const canManage = can('er:manage');
   const d = useLoad(() => api<Detail>(`/er/tickets/${id}`), String(id));
   const ch = useLoad(() => api<Charges>(`/er/tickets/${id}/charges`), String(id));
   const { busy, run } = useAction();
@@ -215,7 +215,7 @@ function TicketDetail({ id, services, doctors, onChanged, onClosed }: { id: numb
 }
 
 export function Screen() {
-  const canCreate = hasRole('reception', 'reception_supervisor', 'nurse', 'doctor', 'medical_director', 'general_manager');
+  const canCreate = can('er:create');
   const tickets = useLoad(() => api<Ticket[]>('/er/tickets'));
   const services = useLoad(() => api<Service[]>('/services').catch(() => [] as Service[]));
   const doctors = useLoad(() => api<ErDoctor[]>('/er/doctors').catch(() => [] as ErDoctor[]));

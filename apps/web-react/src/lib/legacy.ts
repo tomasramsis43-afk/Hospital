@@ -81,6 +81,11 @@ export const hasRole = (...roles: string[]): boolean => {
   const mine = user()?.roles || [];
   return mine.includes('super_admin') || roles.some((r) => mine.includes(r));
 };
+/** Sessions saved before permissions were sent show every control; the server still enforces each call. */
+export const can = (...perms: string[]): boolean => {
+  const mine = user()?.permissions;
+  return !mine || perms.some((p) => mine.includes(p));
+};
 const i18nObj = (): Window['i18n'] => { try { return legacy<Window['i18n']>('i18n'); } catch { return undefined; } };
 export const lang = (): 'ar' | 'en' => i18nObj()?.lang || (document.documentElement.lang === 'en' ? 'en' : 'ar');
 export const tx = (text: string): string => i18nObj()?.tx(text) ?? text;

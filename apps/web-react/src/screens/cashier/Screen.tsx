@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { amountField, api, ask, confirmDialog, formDialog, hasRole, newKey, print, reasonField, toast, user, type ApiError } from '../../lib/legacy';
+import { can, amountField, api, ask, confirmDialog, formDialog, newKey, print, reasonField, toast, user, type ApiError } from '../../lib/legacy';
 import { useAction, useListNav, useLive, useLoad } from '../../lib/hooks';
 import { Segmented } from '../../components/Segmented';
 import { PatientPicker, type PatientHit } from '../../components/PatientPicker';
@@ -95,7 +95,7 @@ function closeShift(id: number, balance: number, title: string, done: (variance:
   } });
 }
 
-function ShiftPanel({ data, canClose, reload }: { data: { shift: Shift | null; cashBalance: number; drawerBalance?: number; drawerHolder?: string | null; handovers: Handover[]; open: OpenShift[] }; canClose: boolean; reload(): Promise<void> }) {
+function ShiftPanel({ data, canShift, canClose, reload }: { canShift: boolean; data: { shift: Shift | null; cashBalance: number; drawerBalance?: number; drawerHolder?: string | null; handovers: Handover[]; open: OpenShift[] }; canClose: boolean; reload(): Promise<void> }) {
   const { shift, cashBalance, drawerBalance, drawerHolder, handovers, open } = data;
   const [more, setMore] = useState(false);
   const others = open.filter((s) => !shift || s.id !== shift.id);
@@ -110,6 +110,9 @@ function ShiftPanel({ data, canClose, reload }: { data: { shift: Shift | null; c
       ))}
     </div>
   );
+  if (!canShift) {
+    return <section className="panel">{otherShifts || <p className="muted">لا توجد ورديات مفتوحة</p>}</section>;
+  }
   if (!shift) {
     const openNew = () => confirmBalance({ title: 'استلام الخزنة وفتح وردية', balance: Number(drawerBalance ?? 0), saveLabel: 'استلام وفتح الوردية', onSave: async (amount, varianceReason) => {
       const o = await api<{ openingVariance?: number; handoverFromUserName?: string }>('/shifts/open', { countedBalance: amount, varianceReason }, { idempotencyKey: newKey() });
@@ -257,6 +260,7 @@ function Detail({ id, hasShift, onChanged, onClose }: { id: number; hasShift: bo
   const remaining = Number(d?.remaining ?? d?.total ?? 0);
   const amt = amount ?? money(remaining);
   const me = user()?.id;
+  const canPay = can('invoice:pay') && can('shift:open');
   const own = me != null && d?.createdBy === me;
   const awaiting = d?.status === 'sent';
   const collectable = d ? ['approved', 'partial'].includes(d.status) : false;
@@ -387,7 +391,7 @@ function Detail({ id, hasShift, onChanged, onClose }: { id: number; hasShift: bo
         </div>
         <div className="pay-box">
           {nothingDue && <p className="muted">لا يوجد مبلغ على المريض (تعاقد أو إعفاء)، تُعتمد الفاتورة بدون تحصيل ولا سند قبض.</p>}
-          {(awaiting || collectable) && !nothingDue && (
+          {canPay && (awaiting || collectable) && !nothingDue && (
             <div className="pay-fields">
               <div className="field"><label htmlFor="pay-method">طريقة الدفع</label><select id="pay-method" data-no-search value={method} onChange={(e) => setMethod(e.target.value)}>{Object.entries(METHOD).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>
               <div className="field"><label htmlFor="pay-amount">المبلغ المدفوع</label><input id="pay-amount" inputMode="decimal" value={amt} onChange={(e) => setAmount(e.target.value)} /></div>
@@ -405,23 +409,23 @@ function Detail({ id, hasShift, onChanged, onClose }: { id: number; hasShift: bo
               </details>
             </div>
           )}
-          {(awaiting || collectable) && advBalance > 0 && (
+          {canPay && (awaiting || collectable) && advBalance > 0 && (
             <div className="adv-box" role="status">
               <span>رصيد دفعات مقدمة للمريض</span><strong>{`${money(advBalance)} ج.م`}</strong>
               <button className="btn" type="button" disabled={busy || (awaiting && own)} onClick={payFromAdvance}>{awaiting ? 'اعتماد وسداد من الدفعة المقدمة' : 'سداد من الدفعة المقدمة'}</button>
             </div>
           )}
           {awaiting && own && <p className="muted">لا يمكنك اعتماد فاتورة أنشأتها بنفسك، يعتمدها موظف خزنة آخر.</p>}
-          {nothingDue && <button className="btn btn-primary big" type="button" disabled={busy || (awaiting && own)} onClick={awaiting ? approveFree : settleFree}>اعتماد بدون تحصيل</button>}
-          {awaiting && !nothingDue && <button className="btn btn-primary big" type="button" disabled={busy || own} onClick={approvePay}>اعتماد وتحصيل</button>}
-          {collectable && !nothingDue && <button className="btn btn-primary big" type="button" disabled={busy} onClick={pay}>تأكيد السداد</button>}
-          {d.status === 'paid' && <button className="btn btn-primary big" type="button" disabled={busy} onClick={() => void run(async () => print('printWaitingReceipt', await api(`/invoices/${id}/waiting-receipt`)))}>طباعة إيصال الانتظار</button>}
+          {nothingDue && canPay && <button className="btn btn-primary big" type="button" disabled={busy || (awaiting && own)} onClick={awaiting ? approveFree : settleFree}>اعتماد بدون تحصيل</button>}
+          {canPay && can('invoice:approve') && awaiting && !nothingDue && <button className="btn btn-primary big" type="button" disabled={busy || own} onClick={approvePay}>اعتماد وتحصيل</button>}
+          {canPay && collectable && !nothingDue && <button className="btn btn-primary big" type="button" disabled={busy} onClick={pay}>تأكيد السداد</button>}
+          {can('invoice:pay') && d.status === 'paid' && <button className="btn btn-primary big" type="button" disabled={busy} onClick={() => void run(async () => print('printWaitingReceipt', await api(`/invoices/${id}/waiting-receipt`)))}>طباعة إيصال الانتظار</button>}
         </div>
       </div>
       <div className="invoice-extra actions">
         <button className="btn" type="button" onClick={() => print('printInvoice', d)}>طباعة الفاتورة</button>
         {lastPayment && <button className="btn" type="button" onClick={() => print('printPaymentReceipt', d, lastPayment)}>طباعة آخر إيصال</button>}
-        {awaiting && <button className="btn" type="button" disabled={busy} onClick={() => withReason('إرجاع الفاتورة للاستقبال', 'سبب الإرجاع', 'return', 'تم إرجاع الفاتورة للاستقبال')}>إرجاع للاستقبال</button>}
+        {can('invoice:approve') && awaiting && <button className="btn" type="button" disabled={busy} onClick={() => withReason('إرجاع الفاتورة للاستقبال', 'سبب الإرجاع', 'return', 'تم إرجاع الفاتورة للاستقبال')}>إرجاع للاستقبال</button>}
       </div>
     </section>
   );
@@ -632,8 +636,9 @@ function Cashbox({ hasShift, onChanged, onClose }: { hasShift: boolean; onChange
 }
 
 export function Screen() {
-  const canClose = hasRole('super_admin', 'cashier_supervisor', 'financial_director', 'accountant');
-  const canCashbox = hasRole('super_admin', 'cashier', 'cashier_supervisor');
+  const canClose = can('shift:close');
+  const canShift = can('shift:open');
+  const canCashbox = can('cashbox:collect', 'cashbox:expense_request');
   const [status, setStatus] = useState('sent,approved,partial');
   const [q, setQ] = useState('');
   const [sel, setSel] = useState<number | null>(null);
@@ -642,7 +647,12 @@ export function Screen() {
   const listRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const shift = useLoad(async () => {
-    const [cur, handovers, open] = await Promise.all([api<{ shift: Shift | null; cashBalance: number; drawerBalance?: number; drawerHolder?: string | null }>('/shifts/current'), api<Handover[]>('/shifts/handovers').catch(() => []), canClose ? api<OpenShift[]>('/shifts').catch(() => []) : Promise.resolve([])]);
+    type Current = { shift: Shift | null; cashBalance: number; drawerBalance?: number; drawerHolder?: string | null };
+    const [cur, handovers, open] = await Promise.all([
+      canShift ? api<Current>('/shifts/current') : Promise.resolve<Current>({ shift: null, cashBalance: 0 }),
+      canShift ? api<Handover[]>('/shifts/handovers').catch(() => []) : Promise.resolve([] as Handover[]),
+      canClose ? api<OpenShift[]>('/shifts').catch(() => []) : Promise.resolve([] as OpenShift[])
+    ]);
     return { ...cur, handovers, open };
   });
   const day = useLoad(() => api<{ openingBalance: number; totalIn: number; totalOut: number; closingBalance: number }>('/cashbox/today'));
@@ -652,7 +662,7 @@ export function Screen() {
     const waiting = status === 'sent' ? list.length : (await api<InvRow[]>('/invoices?status=sent&limit=200').catch(() => [])).length;
     return { list, waiting };
   }, status);
-  const cancels = useLoad(() => api<CancelReq[]>('/invoices/cancel-requests').catch(() => []));
+  const cancels = useLoad(() => (can('invoice:cancel_decide') ? api<CancelReq[]>('/invoices/cancel-requests').catch(() => []) : Promise.resolve([] as CancelReq[])));
   const [now, setNow] = useState(() => Date.now());
   useInterval(() => { void shift.reload(); void day.reload(); }, 5000);
   useInterval(() => { void cancels.reload(); if (status.startsWith('sent')) void invoices.reload(); setNow(Date.now()); }, 10000);
@@ -678,12 +688,12 @@ export function Screen() {
       <header className="cashier-head">
         <h1>الخزنة</h1>
         <div className="actions">
-          <a className="btn" href="../cash-statement/">كشف الخزنة وسجل العمليات</a>
+          {can('report:financial', 'accounting:manage') && <a className="btn" href="../cash-statement/">كشف الخزنة وسجل العمليات</a>}
           {canCashbox && <button className="btn" type="button" onClick={() => setCb(true)}>إيرادات ومصروفات وتوريد</button>}
         </div>
       </header>
       {d && <section className="panel"><div className="shift-stats"><Stat label="رصيد أول اليوم (ج.م)" value={d.openingBalance} /><Stat label="إجمالي الوارد (ج.م)" value={d.totalIn} /><Stat label="إجمالي الصادر (ج.م)" value={d.totalOut} /><Stat label="كل النقدية بالدفاتر — الخزنة ودرج الصيدلية (ج.م)" value={d.closingBalance} /></div></section>}
-      {shift.data ? <ShiftPanel data={shift.data} canClose={canClose} reload={async () => { await Promise.all([shift.reload(), day.reload()]); setRev((r) => r + 1); }} /> : <section className="panel"><p className="muted">…</p></section>}
+      {!canShift && !canClose ? null : shift.data ? <ShiftPanel data={shift.data} canShift={canShift} canClose={canClose} reload={async () => { await Promise.all([shift.reload(), day.reload()]); setRev((r) => r + 1); }} /> : <section className="panel"><p className="muted">…</p></section>}
       <div className="ld">
         <div className="list-col">
           <CancelRequests list={cancels.data || []} onDone={async (id) => { await changed(); if (sel === id) setRev((r) => r + 1); }} />

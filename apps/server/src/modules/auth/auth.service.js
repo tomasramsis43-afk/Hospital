@@ -3,7 +3,7 @@
  * Phase 0.4 - Authentication & Authorization foundation
  */
 
-const { hasPermission, Roles, RolePermissions } = require('../../../../../packages/shared/roles');
+const { hasPermission, canGrantRole, permissionsFor, Roles } = require('../../../../../packages/shared/roles');
 const { AppError, ErrorCodes } = require('../../core/errors/AppError');
 const { logger } = require('../../core/logger/logger');
 const { isDatabaseMock, getPool, withTransaction } = require('../../core/db/pool');
@@ -71,12 +71,12 @@ function mapUser(r) {
   };
 }
 
-const publicUser = ({ tokenVersion, ...user }) => user;
+const publicUser = ({ tokenVersion, ...user }) => ({ ...user, permissions: permissionsFor(user.roles) });
 const normalize = (username) => String(username || '').trim().toLowerCase();
 
 // Roles that must protect the account with a second factor.
 const MFA_ROLES = new Set(['super_admin', 'general_manager', 'financial_director', 'accountant',
-  'cashier', 'cashier_supervisor', 'data_protection_officer', 'it_admin', 'admin_director']);
+  'cashier', 'cashier_supervisor', 'data_protection_officer', 'it_admin', 'admin_director', 'hr_manager']);
 const requiresMfa = (roles = []) => roles.some((r) => MFA_ROLES.has(r));
 
 /**
@@ -210,7 +210,7 @@ const PRIVILEGED_ROLES = [Roles.SUPER_ADMIN, 'it_admin'];
 /**
  * The same grant rules as organization.assignUserRole, for every path that
  * writes users.roles: no self-grant, no system-admin roles unless super_admin,
- * and never a role whose permissions exceed the grantor's own. Only roles
+ * and only roles canGrantRole allows the grantor. Only roles
  * being added are checked, so editing a user's name keeps their roles.
  * actor null = internal/bootstrap call.
  */
@@ -224,9 +224,8 @@ function assertCanGrantRoles(actor, newRoles = [], currentRoles = [], targetId =
   if (added.some((r) => PRIVILEGED_ROLES.includes(r))) {
     throw new AppError(ErrorCodes.INSUFFICIENT_PERMISSION, 'لا يمكنك منح دور مسؤول النظام', 403);
   }
-  for (const role of added) {
-    const missing = (RolePermissions[role] || []).filter((perm) => !hasPermission(actor.roles || [], perm));
-    if (missing.length) throw new AppError(ErrorCodes.FORBIDDEN, 'لا يمكن منح دور يتجاوز صلاحيات مانحه', 403);
+  if (added.some((r) => !canGrantRole(actor.roles || [], r))) {
+    throw new AppError(ErrorCodes.FORBIDDEN, 'لا يمكن منح دور يتجاوز صلاحيات مانحه', 403);
   }
 }
 

@@ -38,10 +38,12 @@ async function list(user, { pendingOnly = false, limit = 100 } = {}) {
   requireDb();
   return withUserContext(user, async (client) => {
     const params = [branchOf(user), Math.min(Math.max(Number(limit) || 100, 1), 300)];
-    const filter = pendingOnly ? 'AND reviewed_at IS NULL' : '';
+    const filter = pendingOnly ? 'AND b.reviewed_at IS NULL' : '';
     const { rows } = await client.query(
-      `SELECT * FROM break_glass_events WHERE branch_id = $1 ${filter} ORDER BY id DESC LIMIT $2`, params);
-    return rows.map(map);
+      `SELECT b.*, u.full_name AS user_name, p.mrn AS patient_mrn FROM break_glass_events b
+         LEFT JOIN users u ON u.id = b.user_id LEFT JOIN patients p ON p.id = b.patient_id
+        WHERE b.branch_id = $1 ${filter} ORDER BY b.id DESC LIMIT $2`, params);
+    return rows.map((r) => ({ ...map(r), userName: r.user_name, patientMrn: r.patient_mrn }));
   });
 }
 async function review(id, { note } = {}, user) {

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { amountField, api, ask, confirmDialog, editRecord, newKey, patch, print, reasonField, toast, type ApiError } from '../../lib/legacy';
+import { can, amountField, api, ask, confirmDialog, editRecord, newKey, patch, print, reasonField, toast, type ApiError } from '../../lib/legacy';
 import { useAction, useLive, useLoad } from '../../lib/hooks';
 import { Segmented } from '../../components/Segmented';
 import { ExportButtons } from '../../components/ExportButtons';
@@ -211,7 +211,7 @@ function Sales({ rx, reloadRx, refreshAll }: { rx: { data: Rx[] | undefined; err
           </div>
           <div className="actions">
             <strong className="total">{`${money(total)} ج.م`}</strong>
-            <button className="btn btn-primary" type="button" disabled={busy || !cart.length} onClick={checkout}>إتمام البيع وطباعة</button>
+            {can('pharmacy:sell') && <button className="btn btn-primary" type="button" disabled={busy || !cart.length} onClick={checkout}>إتمام البيع وطباعة</button>}
             <button className="btn" type="button" onClick={() => { setCart([]); setActiveRx(null); }}>تفريغ</button>
           </div>
         </section>
@@ -236,7 +236,7 @@ function Sales({ rx, reloadRx, refreshAll }: { rx: { data: Rx[] | undefined; err
                 {sales.data?.map((s) => (
                   <tr key={s.id}><td><bdi>{s.invoiceNumber}</bdi></td><td className="num">{money(s.total)}</td><td><span className={`badge ${s.status === 'voided' ? 'danger' : 'success'}`}>{SALE_ST[s.status] || s.status}</span></td>
                     <td className="row-actions"><button className="btn btn-sm" type="button" onClick={() => void run(async () => print('printPharmacyInvoice', await api(`/pharmacy/sales/${s.id}`)))}>طباعة</button>
-                      {s.status === 'completed' && <button className="btn btn-sm" type="button" disabled={busy} onClick={() => voidSale(s)}>إلغاء</button>}</td></tr>
+                      {can('pharmacy:sell') && s.status === 'completed' && <button className="btn btn-sm" type="button" disabled={busy} onClick={() => voidSale(s)}>إلغاء</button>}</td></tr>
                 ))}
               </tbody></table>
           </div>
@@ -297,7 +297,7 @@ function Store({ drugs, refreshAll }: { drugs: { data: Drug[] | undefined; reloa
         )}
         <section className="panel">
           <h2>تسجيل / تعديل دواء</h2>
-          <form onSubmit={saveDrug}>
+          {can('inventory:manage') && <form onSubmit={saveDrug}>
             <div className="field-row"><div className="field"><label htmlFor="d-sku">الكود *</label><input id="d-sku" name="sku" required /></div><div className="field"><label htmlFor="d-name">الاسم *</label><input id="d-name" name="name" required /></div></div>
             <div className="field-row"><div className="field"><label htmlFor="d-gen">الاسم العلمي</label><input id="d-gen" name="genericName" /></div><div className="field"><label htmlFor="d-man">الشركة</label><input id="d-man" name="manufacturer" /></div></div>
             <div className="field-row"><div className="field"><label htmlFor="d-bar">باركود</label><input id="d-bar" name="barcode" /></div><div className="field"><label htmlFor="d-unit">وحدة</label><input id="d-unit" name="unit" defaultValue="علبة" /></div></div>
@@ -305,18 +305,18 @@ function Store({ drugs, refreshAll }: { drugs: { data: Drug[] | undefined; reloa
             <div className="field-row"><div className="field"><label htmlFor="d-min">حد إعادة الطلب</label><input id="d-min" name="minStock" inputMode="numeric" defaultValue="10" /></div><div className="field"><label htmlFor="d-sch">جدول الصنف</label><select id="d-sch" name="scheduleClass" data-no-search>{SCHED.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div></div>
             <div className="field-row"><div className="field"><label htmlFor="d-vat">ضريبة %</label><input id="d-vat" name="vatRate" inputMode="decimal" defaultValue="14" /></div><div className="field end"><label className="check"><input type="checkbox" name="isControlled" /> دواء مراقب</label></div></div>
             <button className="btn btn-primary" type="submit" disabled={busy}>حفظ الدواء</button>
-          </form>
+          </form>}
         </section>
       </div>
       <div className="stack">
         <section className="panel">
           <h2>توريد تشغيلة (صلاحية)</h2>
-          <form onSubmit={receive}>
+          {can('inventory:manage') && <form onSubmit={receive}>
             <div className="field-row"><div className="field"><label htmlFor="r-sku">كود الصنف *</label><input id="r-sku" name="sku" required list="ph-skus" /></div><div className="field"><label htmlFor="r-qty">الكمية *</label><input id="r-qty" name="qty" required inputMode="decimal" /></div></div>
             <div className="field-row"><div className="field"><label htmlFor="r-lot">رقم التشغيلة *</label><input id="r-lot" name="lot" required /></div><div className="field"><label htmlFor="r-exp">تاريخ الصلاحية</label><input id="r-exp" name="exp" type="date" /></div></div>
             <div className="field-row"><div className="field"><label htmlFor="r-cost">تكلفة الوحدة</label><input id="r-cost" name="cost" inputMode="decimal" /></div><div className="field"><label htmlFor="r-sell">سعر البيع</label><input id="r-sell" name="sell" inputMode="decimal" /></div></div>
             <button className="btn btn-primary" type="submit" disabled={busy}>توريد للمخزون</button>
-          </form>
+          </form>}
         </section>
         <section className="panel">
           <div className="panel-title"><span>أصناف الجداول</span>
@@ -363,7 +363,7 @@ function Expired({ exp, refreshAll }: { exp: { data: { lots: Lot[]; totals: Reco
             </tbody></table>
         </div>
         <div className="actions top">
-          <button className="btn btn-primary" type="button" disabled={busy || !picked.size} onClick={writeOff}>{picked.size ? `إعدام المنتهي المحدد (${picked.size})` : 'إعدام المنتهي المحدد'}</button>
+          {can('inventory:manage') && <button className="btn btn-primary" type="button" disabled={busy || !picked.size} onClick={writeOff}>{picked.size ? `إعدام المنتهي المحدد (${picked.size})` : 'إعدام المنتهي المحدد'}</button>}
           <span className="list-meta">الإعدام يخصم الرصيد ويسجل قيد خسارة ومحضرًا بالرقم</span>
         </div>
       </section>
@@ -416,11 +416,11 @@ function Purchases({ drugs, refreshAll }: { drugs: Drug[]; refreshAll(): void })
       <div className="stack">
         <section className="panel">
           <h2>الموردين</h2>
-          <form onSubmit={saveSupplier}>
+          {can('inventory:manage') && <form onSubmit={saveSupplier}>
             <div className="field-row"><div className="field"><label htmlFor="s-code">الكود *</label><input id="s-code" name="code" required /></div><div className="field"><label htmlFor="s-name">الاسم *</label><input id="s-name" name="name" required /></div></div>
             <div className="field-row"><div className="field"><label htmlFor="s-tax">البطاقة الضريبية</label><input id="s-tax" name="tax" /></div><div className="field"><label htmlFor="s-phone">الهاتف</label><input id="s-phone" name="phone" type="tel" /></div></div>
             <button className="btn btn-primary" type="submit" disabled={busy}>حفظ المورد</button>
-          </form>
+          </form>}
           {suppliers.data && !suppliers.data.length && <p className="list-meta">لا موردين</p>}
           {suppliers.data?.map((s) => (
             <div className="sup-row" key={s.id}><span><bdi>{s.code}</bdi> — {s.name}{s.phone && <> · <bdi>{s.phone}</bdi></>}{s.active === false && <> · <span className="list-meta">موقوف</span></>}</span><button className="btn btn-sm" type="button" onClick={() => editSupplier(s)}>تعديل</button></div>
@@ -437,7 +437,7 @@ function Purchases({ drugs, refreshAll }: { drugs: Drug[]; refreshAll(): void })
           <div className="field-row"><div className="field"><label htmlFor="p-sku">كود الصنف</label><input id="p-sku" list="ph-skus" {...L('sku')} /></div><div className="field"><label htmlFor="p-qty">الكمية</label><input id="p-qty" inputMode="decimal" {...L('quantity')} /></div></div>
           <div className="field-row"><div className="field"><label htmlFor="p-lot">تشغيلة</label><input id="p-lot" {...L('lotNumber')} /></div><div className="field"><label htmlFor="p-exp">الصلاحية</label><input id="p-exp" type="date" {...L('expiryDate')} /></div></div>
           <div className="field-row"><div className="field"><label htmlFor="p-cost">تكلفة الوحدة</label><input id="p-cost" inputMode="decimal" {...L('unitCost')} /></div><div className="field"><label htmlFor="p-disc">خصم الفاتورة</label><input id="p-disc" inputMode="decimal" value={head.discount} onChange={(e) => setHead({ ...head, discount: e.target.value })} /></div></div>
-          <div className="actions"><button className="btn" type="button" onClick={addLine}>إضافة بند للفاتورة</button><button className="btn btn-primary" type="button" disabled={busy || !lines.length} onClick={post}>ترحيل فاتورة الشراء</button></div>
+          <div className="actions"><button className="btn" type="button" onClick={addLine}>إضافة بند للفاتورة</button>{can('inventory:manage') && <button className="btn btn-primary" type="button" disabled={busy || !lines.length} onClick={post}>ترحيل فاتورة الشراء</button>}</div>
           {!lines.length ? <p className="list-meta">لا بنود بعد</p> : (
             <table className="top"><thead><tr><th>الصنف</th><th>الكمية</th><th>تشغيلة</th><th>الصلاحية</th><th>التكلفة</th><th><span className="sr-only">حذف</span></th></tr></thead>
               <tbody>{lines.map((l, i) => <tr key={i}><td><bdi>{l.sku}</bdi> <span className="list-meta">{drugs.find((d) => d.sku === l.sku)?.name || ''}</span></td><td className="num">{l.quantity}</td><td><bdi>{l.lotNumber}</bdi></td><td>{l.expiryDate || '—'}</td><td className="num">{money(l.unitCost)}</td><td><button className="btn btn-sm" type="button" aria-label="حذف البند" onClick={() => setLines((x) => x.filter((_, j) => j !== i))}>×</button></td></tr>)}
@@ -481,7 +481,7 @@ function Counts({ drugs, refreshAll }: { drugs: Drug[]; refreshAll(): void }) {
         <div className="field"><label htmlFor="c-qty">الكمية الفعلية</label><input id="c-qty" inputMode="decimal" value={qty} onChange={(e) => setQty(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') add(); }} /></div>
       </div>
       <div className="field"><label htmlFor="c-notes">ملاحظات</label><input id="c-notes" value={notes} onChange={(e) => setNotes(e.target.value)} /></div>
-      <div className="actions"><button className="btn" type="button" onClick={add}>إضافة الصنف للجرد</button><button className="btn btn-primary" type="button" disabled={busy || !lines.length} onClick={post}>ترحيل الجرد</button></div>
+      <div className="actions"><button className="btn" type="button" onClick={add}>إضافة الصنف للجرد</button>{can('inventory:manage') && <button className="btn btn-primary" type="button" disabled={busy || !lines.length} onClick={post}>ترحيل الجرد</button>}</div>
       {!lines.length ? <p className="list-meta">لا أصناف جرد بعد</p> : (
         <table className="top"><thead><tr><th>الصنف</th><th>الرصيد بالنظام</th><th>المعدود</th><th>الفرق</th><th><span className="sr-only">حذف</span></th></tr></thead>
           <tbody>{lines.map((l) => { const d = drugs.find((x) => Number(x.id) === l.itemId); const diff = l.countedQty - Number(d?.quantity || 0); return (
@@ -537,7 +537,7 @@ function Credit({ refreshAll }: { refreshAll(): void }) {
                 <td>{s.customer || '—'}{s.mrn && <> · <bdi>{s.mrn}</bdi></>}</td>
                 <td className="num">{money(s.total)}</td><td className="num">{money(s.paid)}</td><td className="num neg">{money(s.remaining)}</td>
                 <td className="row-actions">
-                  <button className="btn btn-sm btn-primary" type="button" disabled={busy} onClick={() => collect(s)}>تحصيل</button>
+                  {can('pharmacy:sell') && <button className="btn btn-sm btn-primary" type="button" disabled={busy} onClick={() => collect(s)}>تحصيل</button>}
                   <button className="btn btn-sm" type="button" disabled={busy} onClick={() => void run(async () => print('printPharmacyInvoice', await api(`/pharmacy/sales/${s.id}`)))}>طباعة</button>
                 </td>
               </tr>
@@ -580,7 +580,7 @@ export function Screen() {
   const drugs = useLoad(() => api<Drug[]>('/pharmacy/drugs?includeZero=1'));
   const exp = useLoad(() => api<{ lots: Lot[]; totals: Record<string, { lots: number; cost: number }> }>('/pharmacy/expiry-overview'));
   const low = useLoad(() => api<Array<{ name: string; sku: string; quantity: number; threshold: number; shortage: number }>>('/pharmacy/low-stock'));
-  const rx = useLoad(() => api<Rx[]>('/prescriptions?status=open&limit=50'));
+  const rx = useLoad(() => (can('rx:read') ? api<Rx[]>('/prescriptions?status=open&limit=50') : Promise.resolve([] as Rx[])));
   const [shiftKey, setShiftKey] = useState(0);
   useLive('rx', () => void rx.reload());
   useEffect(() => { const on = () => setTab(tabFromHash()); window.addEventListener('hashchange', on); return () => window.removeEventListener('hashchange', on); }, []);
@@ -590,7 +590,7 @@ export function Screen() {
   const badges: Partial<Record<Tab, number>> = { expired: exp.data?.totals.expired.lots, low: low.data?.length };
   return (
     <div className="pharmacy">
-      <ShiftBar key={shiftKey} onChange={() => void dash.reload()} />
+      {can('shift:open') && <ShiftBar key={shiftKey} onChange={() => void dash.reload()} />}
       <div className="metrics">
         {d && ([['مبيعات اليوم', d.salesCount], ['قيمة المبيعات', money(d.salesAmount)], ['ربح تقديري', money(d.estimatedProfit)], ['نواقص', d.lowStockCount], ['قرب انتهاء', d.expiringLots90d], ['قيمة المخزون (تكلفة)', money(d.stockCostValue)], ['قيمة المخزون (بيع)', money(d.stockSellValue)]] as const)
           .map(([k, v]) => <div className="metric" key={k}><b>{v}</b>{k}</div>)}

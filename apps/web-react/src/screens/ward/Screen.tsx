@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { api, ask, confirmDialog, editRecord, fmt, hasRole, lang, patch, toast, user } from '../../lib/legacy';
+import { can, api, ask, confirmDialog, editRecord, fmt, hasRole, lang, patch, toast, user } from '../../lib/legacy';
 import { Segmented } from '../../components/Segmented';
 import { useAction, useLive, useLoad } from '../../lib/hooks';
 import { PatientPicker, type PatientHit } from '../../components/PatientPicker';
@@ -117,8 +117,8 @@ function MarItemCard({ item, canGive, patientScan, onDone }: { item: MarItem; ca
 
 /** Shown beside the bed board when no patient is open: the ward at a glance and the shift handover. */
 function ShiftPanel({ beds, admissions, onOpen }: { beds: Bed[]; admissions: Admission[]; onOpen(id: number): void }) {
-  const canNurse = hasRole('nurse', 'doctor', 'medical_director');
-  const list = useLoad(() => api<Handover[]>('/handovers?limit=5'));
+  const canNurse = can('nursing:write');
+  const list = useLoad(() => (can('nursing:read') ? api<Handover[]>('/handovers?limit=5') : Promise.resolve([] as Handover[])));
   const { busy, run } = useAction();
   const [writing, setWriting] = useState(false);
   const [shift, setShift] = useState(shiftNow);
@@ -208,12 +208,12 @@ function ShiftPanel({ beds, admissions, onOpen }: { beds: Bed[]; admissions: Adm
 }
 
 function AdmissionDetail({ id, services, onChanged, onClosed }: { id: number; services: Service[]; onChanged(): Promise<unknown>; onClosed(): void }) {
-  const canDischarge = hasRole('doctor', 'medical_director', 'general_manager');
-  const canNurse = hasRole('nurse', 'doctor', 'medical_director');
-  const canReadRx = hasRole('nurse', 'doctor', 'medical_director', 'pharmacist');
-  const canGive = hasRole('nurse');
+  const canDischarge = can('admission:discharge');
+  const canNurse = can('nursing:write');
+  const canReadRx = can('rx:read', 'mar:administer');
+  const canGive = can('mar:administer');
   const d = useLoad(() => api<Admission>(`/admissions/${id}`), String(id));
-  const notes = useLoad(() => api<Note[]>(`/admissions/${id}/notes`), String(id));
+  const notes = useLoad(() => (can('nursing:read') ? api<Note[]>(`/admissions/${id}/notes`) : Promise.resolve([] as Note[])), String(id));
   const charges = useLoad(() => api<{ charges: WCharge[]; runningTotal: string | null }>(`/admissions/${id}/charges`), String(id));
   const mar = useLoad(async () => {
     if (!canReadRx || !d.data) return [] as MarItem[];
@@ -359,12 +359,12 @@ function AdmissionDetail({ id, services, onChanged, onClosed }: { id: number; se
 }
 
 export function Screen() {
-  const canAdmit = hasRole('doctor', 'medical_director', 'general_manager');
+  const canAdmit = can('admission:create');
   const data = useLoad(async () => {
     const [beds, admissions, done] = await Promise.all([api<Bed[]>('/beds'), api<Admission[]>('/admissions?status=active'), canAdmit ? api<Admission[]>('/admissions?status=discharged') : Promise.resolve([])]);
     return { beds, admissions, unbilled: done.filter((a) => !a.finalInvoiceId) };
   });
-  const catalog = useLoad(async () => ({ services: await api<Service[]>('/services').catch(() => [] as Service[]), doctors: await api<Array<{ id: number; fullName: string; specialties?: string[] }>>('/hr/doctors').catch(() => []) }));
+  const catalog = useLoad(async () => ({ services: await api<Service[]>('/services').catch(() => [] as Service[]), doctors: can('appointment:read') ? await api<Array<{ id: number; fullName: string; specialties?: string[] }>>('/hr/doctors').catch(() => []) : [] }));
   useLive(['beds', 'billing'], () => void data.reload());
   const { busy, run } = useAction();
   const [current, setCurrent] = useState<number | null>(null);

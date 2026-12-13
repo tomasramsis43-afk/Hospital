@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { api, editRecord, hasRole, lang, print, session } from '../../lib/legacy';
+import { can, api, editRecord, lang, print, session } from '../../lib/legacy';
 import { runExport } from '../../components/ExportButtons';
 import { useT } from '../../lib/hooks';
 import { html, raw } from '../../lib/html';
@@ -158,7 +158,7 @@ export function Screen() {
   const [error, setError] = useState('');
   const [side, setSide] = useState<Side | null>(null);
   const sideRef = useRef<HTMLDialogElement>(null);
-  const canLimits = hasRole('accountant', 'financial_director');
+  const canLimits = can('accounting:manage');
 
   useEffect(() => { const id = setTimeout(() => setQuery(q.trim()), 250); return () => clearTimeout(id); }, [q]);
   useEffect(() => {

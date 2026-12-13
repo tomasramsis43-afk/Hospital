@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { api, ask, session, toast } from '../../lib/legacy';
+import { can, api, ask, session, toast } from '../../lib/legacy';
 import { useAction, useLoad } from '../../lib/hooks';
 
 type Row = Record<string, string | number | undefined>;
@@ -86,9 +86,9 @@ export function Screen() {
               {(suppliers.data || []).map((x) => <option key={x.id} value={x.id}>{x.tradeName}</option>)}
             </select></div>
           <button className="btn btn-primary" type="button" onClick={() => setApplied({ from, to, supplier })}>تحديث التقرير</button>
-          <button className="btn" type="button" disabled={busy} onClick={() => void exportAs('pdf')}>تصدير PDF</button>
-          <button className="btn" type="button" disabled={busy} onClick={() => void exportAs('xlsx')}>تصدير Excel</button>
-          <button className="btn" type="button" disabled={busy} onClick={() => void schedule()}>جدولة تلقائية</button>
+          {can('supplier_report:export') && <button className="btn" type="button" disabled={busy} onClick={() => void exportAs('pdf')}>تصدير PDF</button>}
+          {can('supplier_report:export') && <button className="btn" type="button" disabled={busy} onClick={() => void exportAs('xlsx')}>تصدير Excel</button>}
+          {can('report:schedule') && <button className="btn" type="button" disabled={busy} onClick={() => void schedule()}>جدولة تلقائية</button>}
         </div>
       </section>
       <section className="stat-grid">

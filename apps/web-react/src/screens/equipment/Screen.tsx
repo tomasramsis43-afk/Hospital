@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { api, confirmDialog, editRecord, patch, toast } from '../../lib/legacy';
+import { can, api, confirmDialog, editRecord, patch, toast } from '../../lib/legacy';
 import { useAction, useLoad } from '../../lib/hooks';
 import { date } from '../../lib/format';
 import { AddButton, Sheet } from '../../components/Sheet';
@@ -13,6 +13,7 @@ const typeLabel = (t: string) => TYPES.find(([k]) => k === t)?.[1] || t;
 const today = () => new Date().toISOString().slice(0, 10);
 
 export function Screen() {
+  const canManage = can('inventory:manage', 'workorder:manage');
   const { data, error, reload } = useLoad(() => Promise.all([api<Asset[]>('/equipment'), api<Maint[]>('/equipment/maintenance')]));
   const { busy, run } = useAction();
   const [assets, maint] = data || [[], []];
@@ -61,7 +62,7 @@ export function Screen() {
       </section>
       <div className="stack">
         <section className="panel">
-          <div className="panel-title"><span>الأجهزة</span><div className="title-actions"><button className="btn btn-sm" type="button" onClick={() => void reload()}>تحديث</button><AddButton label="تسجيل جهاز" onClick={() => setSheet('asset')} /></div></div>
+          <div className="panel-title"><span>الأجهزة</span><div className="title-actions"><button className="btn btn-sm" type="button" onClick={() => void reload()}>تحديث</button>{canManage && <AddButton label="تسجيل جهاز" onClick={() => setSheet('asset')} />}</div></div>
           <div className="table-wrap scroll-y"><table className="plain-table">
             <thead><tr><th>كود</th><th>اسم</th><th>موقع</th><th>صيانة قادمة</th><th>حالة</th><th>إجراءات</th></tr></thead>
             <tbody>{assets.length ? assets.map((a) => {
@@ -72,9 +73,9 @@ export function Screen() {
                   <td className={`num${overdue ? ' text-danger' : ''}`}>{date(a.nextMaintenanceDate)}</td>
                   <td><span className={`badge${a.status === 'active' ? ' active' : a.status === 'maintenance' ? ' warn' : ''}`}>{STATUS[a.status] || a.status}</span></td>
                   <td className="row-actions">
-                    {a.status !== 'retired' && <button className="btn btn-sm" type="button" onClick={() => setSheet({ assetId: a.id })}>صيانة</button>}
-                    <button className="btn btn-sm" type="button" onClick={() => void edit(a)}>تعديل</button>
-                    <button className="btn btn-sm" type="button" onClick={() => void remove(a)}>حذف</button>
+                    {canManage && a.status !== 'retired' && <button className="btn btn-sm" type="button" onClick={() => setSheet({ assetId: a.id })}>صيانة</button>}
+                    {canManage && <button className="btn btn-sm" type="button" onClick={() => void edit(a)}>تعديل</button>}
+                    {canManage && <button className="btn btn-sm" type="button" onClick={() => void remove(a)}>حذف</button>}
                   </td>
                 </tr>
               );

@@ -311,5 +311,6 @@
   "رفض": "Reject",
   " — طلبه {0}": " — requested by {0}",
   "استرداد خدمة: {0}": "Service refund: {0}",
-  "استرداد {0} ج.م (خدمة: {1}) من {2} مدفوع": "Refund EGP {0} (service: {1}) of {2} paid"
+  "استرداد {0} ج.م (خدمة: {1}) من {2} مدفوع": "Refund EGP {0} (service: {1}) of {2} paid",
+  "لا توجد ورديات مفتوحة": "No open shifts"
 }

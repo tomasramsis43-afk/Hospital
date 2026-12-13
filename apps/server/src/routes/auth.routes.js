@@ -5,6 +5,7 @@ const { rateLimit } = require('express-rate-limit');
 const { isDatabaseMock, getPool } = require('../core/db/pool');
 const { authenticate } = require('../middleware/authenticate');
 const { requirePermission } = require('../middleware/rbac');
+const { permissionsFor } = require('../../../../packages/shared/roles');
 const { validate } = require('../middleware/validate');
 const auth = require('../modules/auth/auth.service');
 const sessions = require('../modules/auth/sessions.service');
@@ -38,7 +39,9 @@ function registerAuthRoutes(r) {
   r.post('/auth/sessions/end-others', authenticate, wrap(async (req, res) => {
     res.json(await sessions.endMyOtherSessions(req.user));
   }));
-  r.get('/auth/me', authenticate, (req, res) => res.json({ user: req.user }));
+  r.get('/auth/me', authenticate, (req, res) => res.json({
+    user: { ...req.user, permissions: [...permissionsFor(req.user.roles), ...(req.user.tempPermissions || [])] }
+  }));
   r.post('/auth/2fa/setup', authenticate, wrap(async (req, res) => {
     res.json(await auth.setup2fa(req.user));
   }));

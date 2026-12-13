@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { api, confirmDialog, session, toast } from '../../lib/legacy';
+import { can, api, confirmDialog, session, toast } from '../../lib/legacy';
 import { useAction, useLoad } from '../../lib/hooks';
 import { money, parseNid, today, type Ctx, type Employee } from './shared';
 
@@ -121,11 +121,11 @@ export function EmployeeFile({ emp, ctx, onClose }: { emp: Employee; ctx: Ctx; o
   return (
     <section className="panel" ref={ref} aria-labelledby="ef-title">
       <div className="section-bar"><h2 id="ef-title">ملف الموظف: <span translate="no">{emp.fullName}</span> · <bdi>{emp.employeeCode}</bdi></h2><button className="btn" type="button" onClick={onClose}>إغلاق</button></div>
-      <ProfileForm key={emp.id} emp={emp} ctx={ctx} />
+      {can('hr:manage') && <ProfileForm key={emp.id} emp={emp} ctx={ctx} />}
       <div className="file-cols">
         <div>
           <h3>عقود العمل</h3>
-          <form className="stack" onSubmit={addContract}>
+          {can('hr:manage') && <form className="stack" onSubmit={addContract}>
             <div className="row"><div className="field"><label htmlFor="c-num">رقم العقد *</label><input id="c-num" name="num" required maxLength={80} /></div><div className="field"><label htmlFor="c-type">نوع العقد *</label><input id="c-type" name="type" required maxLength={60} placeholder="دائم، محدد المدة…" /></div></div>
             <div className="row">
               <div className="field"><label htmlFor="c-start">بداية العقد *</label><input id="c-start" name="start" type="date" required /></div>
@@ -135,21 +135,21 @@ export function EmployeeFile({ emp, ctx, onClose }: { emp: Employee; ctx: Ctx; o
             </div>
             <div className="field"><label htmlFor="c-notes">ملاحظات</label><input id="c-notes" name="notes" maxLength={2000} /></div>
             <div><button className="btn btn-primary" type="submit" disabled={busy}>إضافة عقد</button></div>
-          </form>
+          </form>}
           {contracts.data && !contracts.data.length && <p className="muted">لا توجد عقود مسجلة</p>}
           {!!contracts.data?.length && <table className="top"><thead><tr><th>رقم العقد</th><th>النوع</th><th>الفترة</th><th>الراتب</th><th>الحالة</th></tr></thead>
             <tbody>{contracts.data.map((c) => <tr key={c.id}><td><bdi>{c.contractNumber}</bdi></td><td>{c.contractType}</td><td><bdi>{c.startDate}</bdi>{c.endDate ? <> — <bdi>{c.endDate}</bdi></> : ' — مفتوح'}</td><td className="num">{money(c.baseSalary)}</td><td>{C_STATUS[c.status] || c.status}</td></tr>)}</tbody></table>}
         </div>
         <div>
           <h3>مستندات الموظف</h3>
-          <form className="stack" onSubmit={upload}>
+          {can('hr:manage') && <form className="stack" onSubmit={upload}>
             <div className="row">
               <div className="field"><label htmlFor="d-type">نوع المستند</label><select id="d-type" name="type" data-no-search>{DOC_TYPES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>
               <div className="field"><label htmlFor="d-file">الملف (PDF / PNG / JPEG، حتى 5MB)</label><input id="d-file" name="file" type="file" accept="application/pdf,image/png,image/jpeg" required /></div>
             </div>
             <div className="field"><label htmlFor="d-desc">وصف</label><input id="d-desc" name="desc" maxLength={500} /></div>
             <div><button className="btn btn-primary" type="submit" disabled={busy}>رفع مستند مشفّر</button></div>
-          </form>
+          </form>}
           {docs.data && !docs.data.length && <p className="muted">لا توجد مستندات محفوظة</p>}
           {!!docs.data?.length && <table className="top"><thead><tr><th>النوع</th><th>الملف</th><th>الحجم</th><th>تاريخ الرفع</th><th><span className="sr-only">تنزيل</span></th></tr></thead>
             <tbody>{docs.data.map((d) => <tr key={d.id}><td>{DOC_TYPES.find(([k]) => k === d.documentType)?.[1] || d.documentType}</td><td><bdi>{d.fileName}</bdi></td><td className="num">{`${(d.sizeBytes / 1024).toFixed(1)} KB`}</td><td>{new Date(d.uploadedAt).toLocaleDateString('ar-EG-u-nu-latn')}</td><td><button className="btn btn-sm" type="button" disabled={busy} onClick={() => download(d)}>تنزيل</button></td></tr>)}</tbody></table>}

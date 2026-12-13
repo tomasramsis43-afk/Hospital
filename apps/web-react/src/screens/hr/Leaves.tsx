@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { api, confirmDialog, toast } from '../../lib/legacy';
+import { can, api, confirmDialog, toast } from '../../lib/legacy';
 import { useAction, useLoad } from '../../lib/hooks';
 import { byText, today, type Ctx } from './shared';
 
@@ -42,7 +42,7 @@ export function Leaves({ ctx }: { ctx: Ctx }) {
       <h2>الإجازات</h2>
       <p className="muted">تُسجَّل هنا لأي موظف، وبعد الاعتماد تظهر في الحضور. السنوية والعارضة تُخصم من الرصيد، والمرضية والوضع بمرتب، وبدون مرتب تُحسب غياباً في الراتب.</p>
       {err && <p className="msg error" role="alert">{err}</p>}
-      <form onSubmit={submit} noValidate>
+      {can('hr:manage') && <form onSubmit={submit} noValidate>
         <div className="pf-grid">
           <div className="field"><label htmlFor="lv-emp">الموظف</label><select id="lv-emp" value={emp} onChange={(e) => setEmp(e.target.value)}><option value="">— اختر الموظف —</option>{active.map((e) => <option key={e.id} value={e.id}>{`${e.fullName} · ${e.employeeCode}`}</option>)}</select></div>
           <div className="field"><label htmlFor="lv-type">نوع الإجازة</label><select id="lv-type" data-no-search value={type || types.data?.[0]?.id || ''} onChange={(e) => setType(e.target.value)}>{types.data?.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></div>
@@ -52,7 +52,7 @@ export function Leaves({ ctx }: { ctx: Ctx }) {
         </div>
         {bal.data && <div className="pf-hint">{`رصيد الإجازة السنوية ${year}: المتبقي ${bal.data.remaining} من ${bal.data.entitlement} يوم (مستخدم ${bal.data.used}، في الانتظار ${bal.data.pending})`}</div>}
         <div className="row top"><button className="btn btn-primary" type="submit" disabled={busy}>تسجيل طلب الإجازة</button></div>
-      </form>
+      </form>}
       <div className="toolbar top"><div className="field"><label htmlFor="lv-st">عرض</label><select id="lv-st" data-no-search value={status} onChange={(e) => setStatus(e.target.value)}><option value="pending">في انتظار القرار</option><option value="approved">المعتمدة</option><option value="rejected">المرفوضة</option><option value="cancelled">الملغاة</option><option value="">الكل</option></select></div></div>
       {!list.data ? <p className="muted">جارٍ التحميل…</p> : !list.data.length ? <p className="muted">لا توجد طلبات</p> : (
         <div className="x-scroll"><table><thead><tr><th>الموظف</th><th>النوع</th><th>من</th><th>إلى</th><th>الأيام</th><th>الحالة</th><th><span className="sr-only">إجراءات</span></th></tr></thead>
@@ -60,8 +60,8 @@ export function Leaves({ ctx }: { ctx: Ctx }) {
             <tr key={l.id}><td><strong translate="no">{l.employeeName}</strong>{l.reason && <div className="muted">{l.reason}</div>}</td><td>{l.typeName}</td><td><bdi>{l.startDate}</bdi></td><td><bdi>{l.endDate}</bdi></td><td className="num">{l.days}</td>
               <td><span className={`pill ${l.status}`}>{LV[l.status] || l.status}</span></td>
               <td className="nowrap">
-                {l.status === 'pending' && <><button className="btn btn-sm" type="button" disabled={busy} onClick={() => act(l, 'اعتماد', 'approve')}>اعتماد</button><button className="btn btn-sm" type="button" disabled={busy} onClick={() => act(l, 'رفض', 'reject')}>رفض</button><button className="btn btn-sm" type="button" disabled={busy} onClick={() => act(l, 'إلغاء', 'cancel', 'إلغاء طلب الإجازة؟')}>إلغاء</button></>}
-                {l.status === 'approved' && <button className="btn btn-sm" type="button" disabled={busy} onClick={() => act(l, 'إلغاء', 'cancel', 'إلغاء الإجازة المعتمدة؟ ترجع الأيام لرصيد الموظف.')}>إلغاء</button>}
+                {can('hr:manage') && l.status === 'pending' && <><button className="btn btn-sm" type="button" disabled={busy} onClick={() => act(l, 'اعتماد', 'approve')}>اعتماد</button><button className="btn btn-sm" type="button" disabled={busy} onClick={() => act(l, 'رفض', 'reject')}>رفض</button><button className="btn btn-sm" type="button" disabled={busy} onClick={() => act(l, 'إلغاء', 'cancel', 'إلغاء طلب الإجازة؟')}>إلغاء</button></>}
+                {can('hr:manage') && l.status === 'approved' && <button className="btn btn-sm" type="button" disabled={busy} onClick={() => act(l, 'إلغاء', 'cancel', 'إلغاء الإجازة المعتمدة؟ ترجع الأيام لرصيد الموظف.')}>إلغاء</button>}
               </td></tr>
           ))}</tbody></table></div>
       )}

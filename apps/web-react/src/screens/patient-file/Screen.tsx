@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { api, editPatient, fmt, lang, print } from '../../lib/legacy';
+import { can, api, editPatient, fmt, lang, print } from '../../lib/legacy';
 import { SOURCE, Trend, abnormal, type VitalRow, type VitalValues } from '../../lib/vitals';
 import { ExportButtons } from '../../components/ExportButtons';
 import { PatientMessagesCard } from '../../components/PatientMessages';
@@ -188,7 +188,7 @@ function Header({ rec, onBack, onEdited, onError }: { rec: Record_; onBack(): vo
           <div className="record-actions">
             <a className="btn btn-primary" href={`../reception/?patientId=${rec.id}`}>زيارة جديدة</a>
             <a className="btn" href={`../reception/?patientId=${rec.id}#book`}>حجز موعد</a>
-            <button className="btn" type="button" onClick={() => run(() => editPatient(rec.id, onEdited))}>تعديل البيانات</button>
+            {can('patient:update') && <button className="btn" type="button" onClick={() => run(() => editPatient(rec.id, onEdited))}>تعديل البيانات</button>}
             <button className="btn" type="button" onClick={() => run(async () => print('printPatientCard', await api(`/patients/${rec.id}/card`)))}>طباعة البطاقة</button>
             <button className="btn" type="button" onClick={() => run(() => print('printPatientFile', data))}>طباعة الملف</button>
           </div>

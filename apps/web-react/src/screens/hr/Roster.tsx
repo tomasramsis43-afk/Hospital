@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { api, confirmDialog, toast } from '../../lib/legacy';
+import { can, api, confirmDialog, toast } from '../../lib/legacy';
 import { useAction, useLoad } from '../../lib/hooks';
 import { byText, today, type Ctx } from './shared';
 
@@ -54,8 +54,8 @@ export function Roster({ ctx }: { ctx: Ctx }) {
       {err && <p className="msg error" role="alert">{err}</p>}
       <div className="toolbar">
         <div className="field"><label htmlFor="sh-dept">القسم</label><select id="sh-dept" value={dept} onChange={(e) => setDept(e.target.value)}><option value="">كل الأقسام</option>{depts.map((d) => <option key={d} value={d}>{d}</option>)}</select></div>
-        <button className="btn" type="button" disabled={busy} onClick={copy}>نسخ هذا الأسبوع للأسبوع القادم</button>
-        <button className="btn" type="button" aria-expanded={manage} onClick={() => setManage(!manage)}>إدارة الورديات</button>
+        {can('hr:manage') && <button className="btn" type="button" disabled={busy} onClick={copy}>نسخ هذا الأسبوع للأسبوع القادم</button>}
+        {can('hr:manage') && <button className="btn" type="button" aria-expanded={manage} onClick={() => setManage(!manage)}>إدارة الورديات</button>}
       </div>
       {manage && (
         <div className="pf-group">
@@ -80,7 +80,7 @@ export function Roster({ ctx }: { ctx: Ctx }) {
                 <tr key={row.employeeId}>
                   <td className="who"><span translate="no">{row.fullName}</span><small>{[row.department, row.jobTitle].filter(Boolean).join(' · ')}</small></td>
                   {r.dates.map((d) => { const c = row.cells[d]; return c.leave ? <td key={d} className="leave">إجازة</td> : (
-                    <td key={d}><select aria-label={`${row.fullName} ${dayName(d)}`} data-no-search value={c.shiftId ? String(c.shiftId) : ''} disabled={busy} onChange={(e) => assign(row.employeeId, d, e.target.value)}><option value="">—</option>{r.shifts.map((s) => <option key={s.id} value={s.id}>{`${s.name} ${s.startTime}`}</option>)}</select></td>
+                    <td key={d}><select aria-label={`${row.fullName} ${dayName(d)}`} data-no-search value={c.shiftId ? String(c.shiftId) : ''} disabled={busy || !can('hr:manage')} onChange={(e) => assign(row.employeeId, d, e.target.value)}><option value="">—</option>{r.shifts.map((s) => <option key={s.id} value={s.id}>{`${s.name} ${s.startTime}`}</option>)}</select></td>
                   ); })}
                 </tr>
               ))}

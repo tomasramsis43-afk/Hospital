@@ -1,4 +1,4 @@
-import { api, ask, toast } from '../../lib/legacy';
+import { can, api, ask, toast } from '../../lib/legacy';
 import { useAction, useLoad } from '../../lib/hooks';
 import { ExportButtons } from '../../components/ExportButtons';
 
@@ -70,7 +70,7 @@ export function Approvals() {
                     {r.amount ? <><br />{`المبلغ: ${r.amount}`}</> : null}
                   </p>
                   <div className="approval-actions">
-                    {ACTIONS.map((a) => (
+                    {can('approval:act') && ACTIONS.map((a) => (
                       <button key={a.action} type="button" className={a.className} disabled={busy} onClick={() => void act(r, a.action)}>{a.label}</button>
                     ))}
                   </div>

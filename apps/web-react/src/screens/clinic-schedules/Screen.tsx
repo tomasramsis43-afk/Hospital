@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { api, ask, confirmDialog, hasRole, toast, type EditField } from '../../lib/legacy';
+import { can, api, ask, confirmDialog, toast, type EditField } from '../../lib/legacy';
 import { useAction, useLoad } from '../../lib/hooks';
 
 type Row = { id: number; absenceId?: number; status: 'normal' | 'absent' | 'covered'; clinicName?: string; specialty: string; room?: string; startTime: string; endTime: string; slotMinutes: number; doctorId: number; doctorName: string; doctorType?: string; coveringDoctorId?: number; coveringDoctorName?: string; absenceReason?: string; needsAction?: number; bookedCount: number };
@@ -20,8 +20,8 @@ const specKey = (s: string) => String(s).trim().replace(/[\u064B-\u0652\u0640]/g
 const hasSpec = (d: Doctor, spec: string) => norm(d.specialties).some((x) => specKey(x) === specKey(spec));
 
 export function Screen() {
-  const canOverride = hasRole('general_manager', 'medical_director', 'reception_supervisor');
-  const canManage = hasRole('general_manager', 'medical_director');
+  const canOverride = can('schedule:override');
+  const canManage = can('schedule:manage');
   const [day, setDay] = useState(todayCairo());
   const [spec, setSpec] = useState('');
   const { busy, run } = useAction();

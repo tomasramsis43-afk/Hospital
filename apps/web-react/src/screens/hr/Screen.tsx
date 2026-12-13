@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api } from '../../lib/legacy';
+import { can, api } from '../../lib/legacy';
 import { useLoad } from '../../lib/hooks';
 import { Segmented } from '../../components/Segmented';
 import { Employees } from './Employees';
@@ -19,7 +19,7 @@ export function Screen() {
   const [file, setFile] = useState<Employee | null>(null);
   const employees = useLoad(() => api<Employee[]>('/hr/employees?all=1'));
   const specialties = useLoad(() => api<string[]>('/specialties').then((l) => (Array.isArray(l) ? l : [])).catch(() => []));
-  const org = useLoad(() => api<Array<{ nameAr?: string }>>('/organization/departments').then((l) => [...new Set((Array.isArray(l) ? l : []).map((d) => d.nameAr).filter((n): n is string => !!n))]).catch(() => []));
+  const org = useLoad(() => (can('user:manage', 'hr:manage', 'department:manage') ? api<Array<{ nameAr?: string }>>('/organization/departments').then((l) => [...new Set((Array.isArray(l) ? l : []).map((d) => d.nameAr).filter((n): n is string => !!n))]).catch(() => []) : Promise.resolve([])));
   const counts = useLoad(() => Promise.all([api<unknown[]>('/hr/leaves?status=pending').catch(() => []), api<unknown[]>('/hr/loans?status=pending').catch(() => [])]).then(([lv, ln]) => ({ leaves: lv.length, loans: ln.length })));
   useEffect(() => { const on = () => setTab(fromHash()); window.addEventListener('hashchange', on); return () => window.removeEventListener('hashchange', on); }, []);
   const pick = (t: Tab) => { setTab(t); history.replaceState(null, '', `#${t}`); };

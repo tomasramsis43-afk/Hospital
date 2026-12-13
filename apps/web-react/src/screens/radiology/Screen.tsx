@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { api, editRecord, hasRole, patch, print, toast } from '../../lib/legacy';
+import { can, api, editRecord, patch, print, toast } from '../../lib/legacy';
 import { useAction, useListNav, useLive, useLoad } from '../../lib/hooks';
 import { dateTime } from '../../lib/format';
 import { ExportButtons } from '../../components/ExportButtons';
@@ -13,7 +13,7 @@ const REPORT_STATUS: Record<string, string> = { verified: 'معتمد', final: '
 const blank = { modality: 'XRAY', bodyPart: '', findings: '', impression: '', recommendation: '' };
 
 export function Screen() {
-  const canReport = hasRole('radiology_tech', 'general_manager');
+  const canReport = can('radiology:report');
   const { data: orders, error, reload } = useLoad(() => api<Order[]>('/orders/worklist/radiology?status=paid,in_progress'));
   const [selected, setSelected] = useState<Order | null>(null);
   const [form, setForm] = useState(blank);

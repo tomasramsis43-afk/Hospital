@@ -1,7 +1,7 @@
 const { AppError, ErrorCodes } = require('../../core/errors/AppError');
 const { isDatabaseMock, withTransaction, withUserContext } = require('../../core/db/pool');
 const audit = require('../../core/audit/audit');
-const { RolePermissions, hasPermission } = require('../../../../../packages/shared/roles');
+const { hasPermission, canGrantRole } = require('../../../../../packages/shared/roles');
 
 const branchOf = (user) => Number(user?.branchId || user?.branch_id || 1);
 const allScopeRoles = new Set(['super_admin', 'general_manager', 'it_admin']);
@@ -146,10 +146,8 @@ async function assignUserRole(data, actor) {
   return withTransaction(async (client) => {
     const role = await client.query('SELECT * FROM role_catalog WHERE code=$1 AND is_active=true', [roleCode]);
     if (!role.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'الدور غير موجود', 404);
-    if (!(actor.roles || []).includes('super_admin')) {
-      // A grantor cannot hand out more than they hold themselves.
-      const missing = (RolePermissions[roleCode] || []).filter((perm) => !hasPermission(actor.roles || [], perm));
-      if (missing.length) throw new AppError(ErrorCodes.FORBIDDEN, 'لا يمكن منح دور يتجاوز صلاحيات مانحه', 403);
+    if (!canGrantRole(actor.roles || [], roleCode)) {
+      throw new AppError(ErrorCodes.FORBIDDEN, 'لا يمكن منح دور يتجاوز صلاحيات مانحه', 403);
     }
     const target = await client.query('SELECT * FROM users WHERE id=$1 AND branch_id=$2 FOR UPDATE', [userId, branchOf(actor)]);
     if (!target.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'المستخدم غير موجود في المستشفى', 404);

@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { api, ask, confirmDialog, hasRole, newKey, reasonField, toast, type ExportSpec } from '../../lib/legacy';
+import { can, api, ask, confirmDialog, newKey, reasonField, toast, type ExportSpec } from '../../lib/legacy';
 import { runExport } from '../../components/ExportButtons';
 import { useAction, useLoad } from '../../lib/hooks';
 import { Segmented } from '../../components/Segmented';
@@ -56,7 +56,7 @@ function StatementTab({ docs, doctorId, setDoctorId }: { docs: Doc[]; doctorId: 
   const { busy, run } = useAction();
   const s = st.data;
   // Only the finance director cancels a doctor's share (the server checks it as well)
-  const canCancelShare = hasRole('financial_director', 'super_admin');
+  const canCancelShare = can('doctor_statement:cancel_share');
   const cancelShare = (r: Move) => run(async () => {
     const ok = await confirmDialog('خدمة لم تُقدَّم للمريض',
       `إلغاء نسبة الطبيب (${money(r.credit)}) عن «${r.description}». تُحذف من كشف الحساب وتنتقل إلى صندوق «خدمات لم تُقدَّم للمريض» ويعود المبلغ لإيرادات المستشفى.`,
