@@ -451,9 +451,10 @@ async function createInvoice({ visitId = null, patientId = null, specialty = nul
       } else {
         // Same locked per-day counter (Cairo time) the rest of the system uses, so two desks never share a number
         const queueNumber = await nextQueueNumber(client, branchOf(user), spec);
+        // The patient joins the queue once the invoice is paid (routeAfterPayment), not when it is drafted.
         const ins = await client.query(
-          `INSERT INTO visits (visit_number, patient_id, specialty, visit_type, branch_id, opened_by, doctor_id, doctor_employee_id, queue_number)
-           VALUES ('VIS' || lpad(nextval('visit_seq')::text, 8, '0'), $1, $2::text, 'clinic', $3::int, $4, $5, $6, $7)
+          `INSERT INTO visits (visit_number, patient_id, specialty, visit_type, branch_id, opened_by, doctor_id, doctor_employee_id, queue_number, queue_status)
+           VALUES ('VIS' || lpad(nextval('visit_seq')::text, 8, '0'), $1, $2::text, 'clinic', $3::int, $4, $5, $6, $7, 'awaiting_payment')
            RETURNING id, patient_id, branch_id`,
           [pid, spec, branchOf(user), userId(user), doctorId, doctorEmployeeId, queueNumber]);
         visit = ins.rows[0];
@@ -473,7 +474,11 @@ async function createInvoice({ visitId = null, patientId = null, specialty = nul
       priceApproval: { username: priceApprovalUsername, password: priceApprovalPassword } }, user);
     // An outpatient lab or radiology request goes to the department first; the invoice waits (draft)
     // and reaches the treasury when the department finishes the service (releaseAfterService).
-    if (serviceFirst && await departmentOnly(client, invoiceId)) {
+    const held = serviceFirst && await departmentOnly(client, invoiceId);
+    // No payment comes first when the service is done before billing, or when the patient owes nothing
+    // (a contract covers it all, a free follow-up): the patient joins the queue now.
+    if (held || !(patientDueAmount(inv) > 0)) await enterQueue(client, visit.id);
+    if (held) {
       await client.query("UPDATE invoices SET status = 'draft', sent_at = NULL WHERE id = $1", [invoiceId]);
       const opened = await openDepartmentOrders(client, { invoiceId, visitId: visit.id, patientId: visit.patient_id, branchId: visit.branch_id, user });
       await audit.record(client, { user, action: 'invoice.hold_for_service', entity: 'invoice', entityId: invoiceId,
@@ -723,6 +728,12 @@ async function settleNothingDue(invoiceId, user) {
   return result;
 }
 
+/** A visit waiting for its invoice to be paid joins today's queue. Visits already queued are left as they are. */
+async function enterQueue(client, visitId) {
+  await client.query(
+    "UPDATE visits SET queue_status = 'waiting', queued_at = NOW() WHERE id = $1 AND queue_status = 'awaiting_payment'", [visitId]);
+}
+
 /**
  * After full collection: clinic items keep/return the visit to the doctor queue;
  * lab/radiology items become paid clinical_orders the departments can pick up.
@@ -760,11 +771,14 @@ async function routeAfterPayment(client, { invoiceId, visitId, patientId, branch
 
   const summary = { visitId, clinicQueued: false, orders: [] };
 
+  // Paid: a visit that waited for this payment (a department queue too) joins today's queue.
+  await enterQueue(client, visitId);
   if (byType.clinic.length) {
     const specialty = byType.clinic.find((r) => r.specialty)?.specialty || null;
     await client.query(
       `UPDATE visits SET status = 'open',
          queue_status = 'waiting',
+         queued_at = NOW(),
          specialty = COALESCE($2, specialty)
        WHERE id = $1`, [visitId, specialty]);
     await outbox.enqueue(client, DomainEvents.VISIT_OPENED, {
@@ -998,7 +1012,7 @@ async function releaseVoidedInvoice(client, inv, user = null) {
   await client.query("UPDATE clinical_orders SET status = 'cancelled' WHERE visit_id = $1 AND notes = $2", [inv.visit_id, note]);
   await client.query(
     `UPDATE visits SET queue_status = 'cancelled', status = 'cancelled'
-      WHERE id = $1 AND visit_type = 'clinic' AND queue_status = 'waiting'
+      WHERE id = $1 AND visit_type = 'clinic' AND queue_status IN ('waiting', 'awaiting_payment')
         AND NOT EXISTS (SELECT 1 FROM invoices WHERE visit_id = $1 AND status <> 'voided')`, [inv.visit_id]);
   await client.query('UPDATE encounter_charges SET invoice_id = NULL WHERE invoice_id = $1', [inv.id]);
   await client.query('UPDATE er_tickets SET invoice_id = NULL, payment_requested_at = NULL WHERE invoice_id = $1', [inv.id]);
