@@ -419,7 +419,7 @@ export function Screen() {
 
   return (
     <>
-      <div className="page-header page-header-row"><h1 className="page-title">الأقسام الداخلية</h1><button className="btn" type="button" onClick={() => window.print()}>طباعة</button></div>
+      <div className="page-header page-header-row"><h1 className="page-title">الأقسام الداخلية</h1></div>
       {data.error && <p className="message error" role="alert">{data.error.message}</p>}
       <div className="ward-grid">
         <div>

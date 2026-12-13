@@ -89,7 +89,6 @@ export function Screen() {
           <button className="btn" type="button" disabled={busy} onClick={() => void exportAs('pdf')}>تصدير PDF</button>
           <button className="btn" type="button" disabled={busy} onClick={() => void exportAs('xlsx')}>تصدير Excel</button>
           <button className="btn" type="button" disabled={busy} onClick={() => void schedule()}>جدولة تلقائية</button>
-          <button className="btn" type="button" onClick={() => window.print()}>طباعة</button>
         </div>
       </section>
       <section className="stat-grid">
