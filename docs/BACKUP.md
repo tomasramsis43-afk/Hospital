@@ -73,3 +73,20 @@ GitHub ← **Actions** ← **Database backup** ← **Run workflow**. خلال د
   Actions ← Database backup ← **Enable workflow**.
 - المساحة: كل نسخة بضع ميجابايت، و14 يوماً × 5 نسخ يومياً = نحو 70 نسخة. غيّر `RETENTION_DAYS` في ملف الـ workflow إن أردت.
 - Neon نفسه يحتفظ بتاريخ قصير يسمح بالاسترجاع لنقطة زمنية؛ هذه النسخ هي الحماية خارج Neon.
+
+## القاعدة المحلية على جهاز المستشفى (DATA_MODE=local)
+
+الـ workflow أعلاه ينسخ قاعدة **Neon** فقط، وGitHub لا يصل إلى PostgreSQL على جهاز المستشفى. عندما تكون
+البيانات الحقيقية على الجهاز المحلي، يعمل النسخ من الجهاز نفسه:
+
+1. ثبّت rclone (https://rclone.org/downloads/) ثم نفّذ `rclone config` وأنشئ remote باسم `gdrive`
+   من نوع Google Drive، **scope = drive.file**، واسمح بحساب Google الذي تريد حفظ النسخ فيه.
+2. أضف في `C:\Hospital\.env`: `BACKUP_PASSPHRASE=<جملة طويلة 20 حرفاً أو أكثر>` (احفظ نسخة منها خارج الجهاز)،
+   واختيارياً `MAIL_USERNAME` و`MAIL_APP_PASSWORD` و`MAIL_TO` لرسالة النتيجة.
+3. جرّب يدوياً: `powershell -ExecutionPolicy Bypass -File scripts\backup-local-to-drive.ps1`
+4. فعّل الجدولة (PowerShell كمسؤول): `powershell -ExecutionPolicy Bypass -File scripts\install-backup-task.ps1`
+   (كل 5 ساعات؛ الجهاز يجب ألا ينام: `powercfg /change standby-timeout-ac 0`).
+
+السكربت يأخذ `pg_dump`، ويستردّه في قاعدة مؤقتة `hospital_restore_check` للتأكد، ثم يشفّره ويرفعه إلى
+`Hospital-Backups` ويحذف ما هو أقدم من 14 يوماً. الاسترجاع: `rclone copy hospitalcrypt:hospital-<الوقت>.dump .`
+(بعد ضبط نفس remote التشفير) ثم `pg_restore --no-owner --no-privileges -d <قاعدة فارغة> hospital-<الوقت>.dump`.
