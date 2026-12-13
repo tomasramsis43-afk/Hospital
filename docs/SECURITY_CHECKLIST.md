@@ -8,7 +8,7 @@
 | 4 | Authentication | OK | Only login, 2FA verify and public online booking are open (all rate-limited) |
 | 5 | Own data only | OK | Roles/branch re-read from the DB on each request; branch scoping in services |
 | 6 | Sanitize forms | OK | zod schemas in `middleware/validate.js`; parameterized SQL; 1 MB JSON limit |
-| 7 | Protect against XSS | OK | Safe `html` tagged template and `esc()` in the UI. Open item: CSP still allows `'unsafe-inline'` scripts until inline scripts move to files |
+| 7 | Protect against XSS | OK | Safe `html` tagged template and `esc()` in the UI. CSP `script-src 'self'` with no inline scripts; inline styles are still allowed |
 | 8 | Rate limiting | OK | Global API limiter, login (30/15 min), 2FA (20/15 min), account lockout |
 | 9 | Check CORS | OK | No CORS enabled; Socket.IO `origin: false` |
 | 10 | Security headers | Improved | Added explicit CSP (`object-src`, `base-uri`, `form-action`, `frame-ancestors`), HSTS 1 year, `Referrer-Policy: no-referrer`, `Permissions-Policy` |
@@ -23,7 +23,6 @@
 
 ## Recommended next steps
 - Set `REQUIRE_2FA=true` in Render once admins have enrolled TOTP.
-- Move inline scripts to files, then drop `'unsafe-inline'` from `script-src`.
 - Rotate `JWT_SECRET` / Neon password if they were ever shared outside Render.
 
 ## Audit hash chain (migration 0063)

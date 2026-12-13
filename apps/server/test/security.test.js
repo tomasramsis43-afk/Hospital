@@ -61,3 +61,14 @@ test('otpauth URL is scannable', () => {
   assert.ok(url.includes('secret=JBSWY3DPEHPK3PXP'));
   assert.ok(url.includes('period=30'));
 });
+
+test('screens carry no inline scripts, which the CSP would block', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const web = path.join(__dirname, '../../web-react');
+  const pages = fs.readdirSync(path.join(web, 'screens')).map((n) => path.join(web, 'screens', n, 'index.html'))
+    .concat(path.join(web, 'scripts/shell.html'), path.join(web, 'scripts/public-shell.html'));
+  const offenders = pages.filter((p) => fs.existsSync(p)
+    && /<script(?![^>]*\ssrc=)[^>]*>|\son[a-z]+=["']/i.test(fs.readFileSync(p, 'utf8')));
+  assert.deepStrictEqual(offenders, []);
+});
