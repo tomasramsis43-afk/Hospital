@@ -75,6 +75,30 @@ test('direct access from the hospital LAN stays allowed', () => {
   assert.equal(allowGatewayRequest(request({ host: '172.20.1.4:3000' })), true);
 });
 
+test('a spoofed private Host cannot bypass the guard through a proxy', () => {
+  process.env.LOCAL_API_GUARD = 'true';
+  process.env.GATEWAY_TOKEN = 'test-secret-token';
+  assert.equal(allowGatewayRequest(request({
+    host: '192.168.100.156:3000',
+    'x-forwarded-for': '203.0.113.9'
+  })), false);
+  assert.equal(allowGatewayRequest(request({
+    host: 'localhost:3000',
+    'x-forwarded-host': 'desktop.tailnet.ts.net'
+  })), false);
+});
+
+test('the gateway token still wins when the proxy adds its headers', () => {
+  process.env.LOCAL_API_GUARD = 'true';
+  process.env.GATEWAY_TOKEN = 'test-secret-token';
+  assert.equal(allowGatewayRequest(request({
+    host: 'desktop.tailnet.ts.net',
+    'x-gateway-token': 'test-secret-token',
+    'x-forwarded-for': '203.0.113.9',
+    'x-forwarded-proto': 'https'
+  })), true);
+});
+
 test('extra hostnames can be allowed explicitly', () => {
   process.env.LOCAL_API_GUARD = 'true';
   process.env.GATEWAY_TOKEN = 'test-secret-token';
