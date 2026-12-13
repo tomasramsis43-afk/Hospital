@@ -5,7 +5,7 @@
  * screens from the deployment and forwards every API call, event stream and socket upgrade
  * to LOCAL_ORIGIN, an HTTPS tunnel to apps/server/src/main.js on the hospital machine:
  *
- *   browser → https://<service>.onrender.com (this gateway) → Cloudflare Tunnel → hospital machine
+ *   browser → https://<service>.onrender.com (this gateway) → Tailscale Funnel → hospital machine
  *
  * Environment:
  *   LOCAL_ORIGIN   required, e.g. https://hospital.example.com (no trailing slash)
@@ -52,9 +52,9 @@ const isProxied = (pathname) => PROXY_PREFIXES.some((p) => pathname === p || pat
 
 const proxy = httpProxy.createProxyServer({
   target: LOCAL_ORIGIN,
-  // Cloudflare routes a tunnel request by its Host header, so it must be the tunnel hostname
-  // (e.g. hospital.example.com), not the onrender.com address the browser used. The gateway
-  // token — not the Host header — is what lets the hospital machine accept the request.
+  // Tailscale routes a Funnel request by its Host header, so it must be the tunnel hostname
+  // (e.g. desktop-xxxx.tailxxxx.ts.net), not the onrender.com address the browser used.
+  // The gateway token — not the Host header — is what lets the hospital machine accept it.
   changeOrigin: true,
   xfwd: false,
   secure: true,
