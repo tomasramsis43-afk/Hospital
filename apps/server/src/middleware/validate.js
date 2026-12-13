@@ -628,7 +628,16 @@ const schemas = {
     expiryDate: text(20),
     volumeMl: z.coerce.number().int().min(50).max(600).default(450)
   }),
-  bloodIssue: z.object({ unitId: id, patientId: id }),
+  bloodIssue: z.object({
+    unitId: id, patientId: id,
+    emergencyRelease: z.boolean().optional(),
+    reason: optional(text(500))
+  }),
+  bloodCrossmatch: z.object({
+    unitId: id, patientId: id,
+    result: z.enum(['compatible', 'incompatible']),
+    notes: optional(z.string().max(1000))
+  }),
   qualityIncident: z.object({
     title: text(200),
     category: z.enum(['clinical','medication','fall','infection','complaint','other']).default('other'),
