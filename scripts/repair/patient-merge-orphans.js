@@ -46,6 +46,8 @@ async function repairOne(client, source) {
     for (const [ref, rule] of Object.entries(PATIENT_REFERENCES)) {
       if (rule.action !== 'move' && rule.action !== 'one_per_patient') continue;
       const [table, column] = ref.split('.');
+      const { rows: [{ ok }] } = await client.query('SELECT to_regclass($1) IS NOT NULL AS ok', [table]);
+      if (!ok) continue;
       const { rows: [{ n }] } = await client.query(`SELECT COUNT(*)::int AS n FROM ${table} WHERE ${column} = $1`, [source.id]);
       if (!n) continue;
       if (rule.action === 'one_per_patient') {

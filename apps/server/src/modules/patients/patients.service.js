@@ -413,6 +413,9 @@ const PATIENT_REFERENCES = {
   'doctor_account_entries.patient_id': { action: 'move' },
   'patient_deposits.patient_id': { action: 'move' },
   'patient_messages.patient_id': { action: 'move' },
+  // optional: tables added by other changes, skipped while they do not exist yet (see mergePatients)
+  'blood_crossmatches.patient_id': { action: 'move', optional: true },
+  'pharmacy_controlled_register.patient_id': { action: 'move', optional: true },
   'patient_contracts.patient_id': { action: 'one_per_patient' },
   'access_log.patient_id': { action: 'keep', reason: 'append-only record of who opened which file' },
   'break_glass_events.patient_id': { action: 'keep', reason: 'emergency access was granted to that file only' },
@@ -452,9 +455,14 @@ async function mergePatients({ sourceId, targetId, reason }, user) {
     }
     const moved = {};
     const kept = {};
+    const tables = [...new Set(Object.keys(PATIENT_REFERENCES).map((ref) => ref.split('.')[0]))];
+    const { rows: present } = await client.query(
+      'SELECT t FROM unnest($1::text[]) AS t WHERE to_regclass(t) IS NOT NULL', [tables]);
+    const exists = new Set(present.map((r) => r.t));
     for (const [ref, rule] of Object.entries(PATIENT_REFERENCES)) {
       if (rule.action !== 'move' && rule.action !== 'one_per_patient') continue;
       const [table, column] = ref.split('.');
+      if (!exists.has(table)) continue;
       if (rule.action === 'one_per_patient') {
         // The kept file's own row wins; the duplicate's row moves only when the kept file has none.
         const r = await client.query(

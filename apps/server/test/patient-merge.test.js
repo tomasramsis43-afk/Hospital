@@ -71,7 +71,7 @@ test('the merge has a rule for every column in the schema that points at a patie
   const missing = columns.filter((col) => !rules[col]);
   assert.deepEqual(missing, [], `merge does not handle: ${missing.join(', ')} — add each to PATIENT_REFERENCES`);
   // A rule for a column that no longer exists is a typo or a dropped table.
-  const stale = Object.keys(rules).filter((col) => !columns.includes(col));
+  const stale = Object.keys(rules).filter((col) => !columns.includes(col) && !rules[col].optional);
   assert.deepEqual(stale, []);
   for (const [col, rule] of Object.entries(rules)) {
     assert.ok(['move', 'one_per_patient', 'keep', 'self'].includes(rule.action), `${col}: ${rule.action}`);
