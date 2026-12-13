@@ -11,6 +11,7 @@ const { isDatabaseMock, getPool, withTransaction } = require('../../core/db/pool
 const audit = require('../../core/audit/audit');
 const ledger = require('../ledger/ledger.service');
 const { treasurySettings } = require('./treasury-settings');
+const { FIRST_FLOAT_SQL, BRANCH_CASH_SQL } = require('./cash-sql');
 const outbox = require('../../jobs/outbox-relay');
 
 function requireDb() {
@@ -67,12 +68,7 @@ const DRAWER_SQL = (shiftRef) => `
   + COALESCE((SELECT SUM(CASE WHEN pd.kind = 'deposit' THEN pd.amount ELSE -pd.amount END) FROM patient_deposits pd
                WHERE pd.shift_id = ${shiftRef} AND pd.method = 'cash'), 0)`;
 const EXPECTED_SQL = `SELECT ${DRAWER_SQL('s.id')} AS expected FROM shifts s WHERE s.id = $1`;
-// Branch cash balance: first counted float plus every cash movement across all shifts.
-// Opening balances of later shifts are handovers, not new money, so they are not added again.
-// The first counted float of each drawer (treasury, pharmacy) is the only money brought in from outside.
-const FIRST_FLOAT_SQL = `COALESCE((SELECT SUM(f.opening_balance) FROM (
-    SELECT DISTINCT ON (s.drawer) s.opening_balance FROM shifts s
-     WHERE s.branch_id = $1 ORDER BY s.drawer, s.opened_at, s.id) f), 0)`;
+// FIRST_FLOAT_SQL and BRANCH_CASH_SQL live in ./cash-sql so core/audit can use them without a circular require.
 // The part of the first floats that the cash account does not hold. Since F-CASH-01 a drawer's first float
 // is posted (opening_float, cash against capital), so only drawers opened before that still need adding
 // to the ledger to match the money on hand. Adding every first float counted the posted ones twice.
@@ -81,24 +77,6 @@ const UNBOOKED_FLOAT_SQL = `COALESCE((SELECT SUM(f.opening_balance) FROM (
      WHERE s.branch_id = $1 ORDER BY s.drawer, s.opened_at, s.id) f
    WHERE NOT EXISTS (SELECT 1 FROM journal_entries j
                       WHERE j.reference_type = 'opening_float' AND j.reference_id = f.id::text AND j.status = 'posted')), 0)`;
-const BRANCH_CASH_SQL = `
-  ${FIRST_FLOAT_SQL}
-  + COALESCE((SELECT SUM(CASE WHEN p.kind = 'payment' THEN p.amount WHEN p.kind = 'refund' THEN -p.amount END)
-               FROM payments p WHERE p.branch_id = $1 AND p.method = 'cash'), 0)
-  + COALESCE((SELECT SUM(r.amount) FROM other_receipts r
-               WHERE r.branch_id = $1 AND r.method = 'cash'), 0)
-  - COALESCE((SELECT SUM(e.amount) FROM cash_expense_requests e
-               WHERE e.branch_id = $1 AND e.status = 'approved'), 0)
-  - COALESCE((SELECT SUM(d.amount) FROM cash_deposits d WHERE d.branch_id = $1), 0)
-  + COALESCE((SELECT SUM(COALESCE(s.variance, 0) + s.opening_variance) FROM shifts s WHERE s.branch_id = $1), 0)
-  + COALESCE((SELECT SUM(ps.total) FROM pharmacy_sales ps
-               WHERE ps.branch_id = $1 AND ps.payment_method = 'cash' AND ps.shift_id IS NOT NULL), 0)
-  - COALESCE((SELECT SUM(ps.total) FROM pharmacy_sales ps
-               WHERE ps.branch_id = $1 AND ps.payment_method = 'cash' AND ps.void_shift_id IS NOT NULL), 0)
-  + COALESCE((SELECT SUM(pp.amount) FROM pharmacy_sale_payments pp
-               WHERE pp.branch_id = $1 AND pp.method = 'cash' AND pp.shift_id IS NOT NULL), 0)
-  + COALESCE((SELECT SUM(CASE WHEN pd.kind = 'deposit' THEN pd.amount ELSE -pd.amount END) FROM patient_deposits pd
-               WHERE pd.branch_id = $1 AND pd.method = 'cash'), 0)`;
 
 // One drawer's cash across its whole history ($1 branch, $2 drawer): its first counted float plus every cash
 // movement and every counted difference of all its shifts. For the treasury, which runs one shift at a time,

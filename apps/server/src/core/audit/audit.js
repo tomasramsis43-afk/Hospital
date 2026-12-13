@@ -1,4 +1,5 @@
 const { getPool } = require('../db/pool');
+const { BRANCH_CASH_SQL } = require('../../modules/cashier/cash-sql');
 
 // Pass the transaction client so the entry commits with the change it describes.
 // cash_after is the branch cash balance as this transaction sees it; cash_before is the balance the
@@ -8,7 +9,6 @@ async function record(client, { user, action, entity, entityId, before = null, a
   let cashAfter = null;
   let cashBefore = null;
   if (branchId != null) {
-    const { BRANCH_CASH_SQL } = require('../../modules/cashier/cashier.service');
     const { rows: [now] } = await client.query(`SELECT (${BRANCH_CASH_SQL}) AS balance`, [branchId]);
     const { rows: [prev] } = await client.query(
       'SELECT cash_after FROM audit_log WHERE branch_id = $1 AND cash_after IS NOT NULL ORDER BY id DESC LIMIT 1', [branchId]);
