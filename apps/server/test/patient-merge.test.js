@@ -101,7 +101,7 @@ test('merge moves lab, prescriptions, vitals, ER, advances, coverage and every o
   await pool.query(`INSERT INTO patient_deposits (receipt_number, patient_id, kind, method, amount, branch_id) VALUES ($1,$2,'deposit','card',250,1)`, [uniq('DP'), source]);
   await pool.query(`INSERT INTO referrals (patient_id, reason, to_specialty, branch_id) VALUES ($1,'متابعة','قلب',1)`, [source]);
   await pool.query(`INSERT INTO consents (patient_id, procedure_name, risks_explained, signer_name, decision, branch_id) VALUES ($1,'منظار','نعم','المريض','consented',1)`, [source]);
-  await pool.query(`INSERT INTO patient_messages (patient_id, channel, to_phone, kind, body, branch_id) VALUES ($1,'sms','01000000000','manual','موعد',1)`, [source]);
+  await pool.query(`INSERT INTO patient_messages (patient_id, channel, to_phone, kind, body, branch_id, status) VALUES ($1,'sms','01000000000','manual','موعد',1,'cancelled')`, [source]);
   await pool.query(`INSERT INTO quality_incidents (patient_id, title, branch_id) VALUES ($1,'سقوط',1)`, [source]);
   await pool.query(`INSERT INTO blood_units (blood_type, expiry_date, issued_to, status, branch_id) VALUES ('A+', CURRENT_DATE + 30, $1, 'issued', 1)`, [source]);
   const { rows: [contract] } = await pool.query(
