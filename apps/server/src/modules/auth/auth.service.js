@@ -651,6 +651,7 @@ function checkPermission(user, permission) {
 
 module.exports = {
   assertCanManageTarget,
+  assertCanGrantRoles,
   createUser,
   listUsers,
   updateUser,
