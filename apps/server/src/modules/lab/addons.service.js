@@ -14,18 +14,23 @@ function requireDb() {
   if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'المعمل يحتاج قاعدة بيانات', 503);
 }
 
-async function addTests(orderId, items, user) {
+// The lab adds tests and radiology adds X-rays the same way: a new invoice that goes to the treasury.
+const DEPT = { lab: { order: 'طلب المعمل غير موجود', only: 'يمكن إضافة خدمات المعمل فقط' },
+  radiology: { order: 'طلب الأشعة غير موجود', only: 'يمكن إضافة خدمات الأشعة فقط' } };
+
+async function addTests(orderId, items, user, type = 'lab') {
   requireDb();
+  const dept = DEPT[type];
   const { rows: [order] } = await getPool().query(
-    "SELECT id, visit_id, patient_id, notes, status, branch_id FROM clinical_orders WHERE id = $1 AND order_type = 'lab'", [orderId]);
-  if (!order || order.branch_id !== branchOf(user)) throw new AppError(ErrorCodes.NOT_FOUND, 'طلب المعمل غير موجود', 404);
+    'SELECT id, visit_id, patient_id, notes, status, branch_id FROM clinical_orders WHERE id = $1 AND order_type = $2', [orderId, type]);
+  if (!order || order.branch_id !== branchOf(user)) throw new AppError(ErrorCodes.NOT_FOUND, dept.order, 404);
   if (order.status === 'cancelled') throw new AppError(ErrorCodes.CONFLICT, 'الطلب ملغي', 409);
 
   const ids = [...new Set(items.map((i) => i.serviceId))];
   const { rows: services } = await getPool().query(
     'SELECT id, category, price_mode FROM services WHERE id = ANY($1) AND branch_id = $2 AND is_active = true', [ids, branchOf(user)]);
-  if (services.length !== ids.length || services.some((s) => s.category !== 'lab')) {
-    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'يمكن إضافة خدمات المعمل فقط', 400, { fields: ['items'] });
+  if (services.length !== ids.length || services.some((s) => s.category !== type)) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, dept.only, 400, { fields: ['items'] });
   }
   if (services.some((s) => s.price_mode === 'open')) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'الخدمات مفتوحة السعر تُضاف من الاستقبال', 400, { fields: ['items'] });
@@ -41,7 +46,7 @@ async function addTests(orderId, items, user) {
     await getPool().query('UPDATE invoices SET parent_invoice_id = $2 WHERE id = $1', [invoice.id, Number(parent)]);
   }
   await audit.record(getPool(), {
-    user, action: 'lab.order.addon_invoice', entity: 'clinical_order', entityId: order.id,
+    user, action: `${type}.order.addon_invoice`, entity: 'clinical_order', entityId: order.id,
     after: { invoiceId: invoice.id, invoiceNumber: invoice.invoiceNumber, parentInvoiceId: parent ? Number(parent) : null, items }
   });
   return { orderId: order.id, invoice, parentInvoiceId: parent ? Number(parent) : null };

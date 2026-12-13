@@ -310,7 +310,7 @@ export function Bill({ title, category, er, patientName, book, services, contrac
                 {doctorsText.length > 0 && <div><span className="muted">الأطباء</span> <span translate="no">{doctorsText.join(' · ')}</span></div>}
                 {missingDoctor.length > 0 && <div className="warn-text">اختر الطبيب المنفذ لـ: {missingDoctor.join('، ')} <kbd>Alt+D</kbd></div>}
                 <div><span className="muted">المستحق على المريض</span> <b><bdi>{money(sh ? sh.patient : net)}</bdi></b></div>
-                {!editingNumber && send !== 'إرسال الفاتورة للخزنة' && <div className="muted">يصل الطلب للقسم الآن، وتذهب الفاتورة للخزنة بعد إنهاء الإجراء في القسم</div>}
+                {!editingNumber && send !== 'إرسال الفاتورة للخزنة' && <div className="muted">يصل الطلب للقسم الآن، وتذهب الفاتورة للخزنة عندما يرسلها القسم</div>}
               </div>
             )}
             <button className="btn btn-primary" type="button" id="sendBill" disabled={busy} onClick={onSend}>{editingNumber ? 'حفظ وإعادة الإرسال للخزنة' : send}</button>

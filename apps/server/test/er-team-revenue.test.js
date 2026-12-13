@@ -211,7 +211,6 @@ test('the lab sends a request made before payment to the treasury with its own b
   const order = (await ok('/api/orders/worklist/lab?status=paid', 'lab')).find((o) => o.patientId === p.id);
   assert.strictEqual(order.heldInvoiceNumber, inv.invoiceNumber);
   assert.strictEqual((await call(`/api/orders/${order.id}/send-to-cashier`, 'nurse', {})).status, 403);
-  assert.strictEqual((await call(`/api/orders/${order.id}/send-to-cashier`, 'lab', {})).status, 409, 'sample first');
   await ok('/api/lab/samples', 'lab', { orderId: order.id, sampleType: 'blood' });
   const sent = await ok(`/api/orders/${order.id}/send-to-cashier`, 'lab', {});
   assert.strictEqual(sent.invoiceNumber, inv.invoiceNumber);
@@ -221,4 +220,20 @@ test('the lab sends a request made before payment to the treasury with its own b
   const again = (await ok('/api/orders/worklist/lab?status=paid,in_progress', 'lab')).find((o) => o.id === order.id);
   assert.strictEqual(again.heldInvoiceNumber, null);
   await ok('/api/lab/results', 'lab', { orderId: order.id, tests: [{ name: 'CBC', value: '2' }] });
+});
+
+test('radiology adds X-rays to an order as a new invoice for the treasury', async () => {
+  const xray2 = (await ok('/api/services', 'admin', { code: `XR2-${sfx}`, nameAr: `أشعة ركبة ${sfx}`, category: 'radiology', price: '150' })).id;
+  const p = await ok('/api/patients', 'rec', { fullName: `مريض أشعة إضافية ${sfx}`, phone: `018${sfx}5`, confirmNotDuplicate: true });
+  const inv = await ok('/api/invoices', 'rec', { patientId: p.id, items: [{ serviceId: xray2, quantity: 1 }] });
+  const order = (await ok('/api/orders/worklist/radiology?status=paid', 'rad')).find((o) => o.patientId === p.id);
+  assert.strictEqual(order.heldInvoiceNumber, inv.invoiceNumber);
+  assert.strictEqual((await call(`/api/radiology/orders/${order.id}/add-services`, 'rad', { items: [{ serviceId: ids.labSvc }] })).status, 400, 'radiology services only');
+  const added = await ok(`/api/radiology/orders/${order.id}/add-services`, 'rad', { items: [{ serviceId: xray2 }] });
+  assert.strictEqual(added.invoice.status, 'sent');
+  const sent = (await ok('/api/invoices?status=sent&limit=200', 'cash')).map((i) => i.id);
+  assert.ok(sent.includes(added.invoice.id) && !sent.includes(inv.id), 'the added X-ray is at the treasury, the first invoice still waits');
+  await ok(`/api/orders/${order.id}/send-to-cashier`, 'rad', {});
+  // The report is still written after both invoices went to the treasury
+  await ok('/api/radiology/reports', 'rad', { orderId: order.id, modality: 'XRAY', bodyPart: 'ركبة', findings: 'سليم', impression: 'سليم', finalize: true });
 });

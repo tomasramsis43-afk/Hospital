@@ -866,12 +866,6 @@ async function sendHeldToCashier(orderId, user) {
       'SELECT id, branch_id, order_type, status FROM clinical_orders WHERE id = $1 FOR UPDATE', [orderId]);
     if (!order || order.branch_id !== branchOf(user)) throw new AppError(ErrorCodes.NOT_FOUND, 'الطلب غير موجود', 404);
     if (order.status === 'cancelled') throw new AppError(ErrorCodes.CONFLICT, 'الطلب ملغي', 409);
-    // The lab's procedure is drawing the sample; results may follow the next day and stay open for entry
-    if (order.order_type === 'lab') {
-      const { rows: [sample] } = await client.query(
-        "SELECT 1 FROM lab_samples WHERE order_id = $1 AND status <> 'rejected' LIMIT 1", [order.id]);
-      if (!sample) throw new AppError(ErrorCodes.CONFLICT, 'اسحب العينة أولاً ثم أنهِ الإجراء', 409);
-    }
     const done = await releaseAfterService(client, order.id, user, { force: true });
     if (!done) throw new AppError(ErrorCodes.CONFLICT, 'لا توجد فاتورة منتظرة لهذا الطلب، ربما أُرسلت للخزنة بالفعل', 409);
     return done;

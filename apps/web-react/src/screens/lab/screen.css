@@ -10,7 +10,7 @@
 .lab-grid .actions, .page-header-row .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-block-start: 8px; }
 .lab-grid .order-items { margin-block-end: 10px; }
 .lab-grid .sample { margin-block-end: 6px; }
-.test-row { display: grid; grid-template-columns: 1.4fr 1fr .7fr 1fr .9fr 30px; gap: 6px; align-items: end; margin-block-end: 6px; }
+.test-row { display: grid; grid-template-columns: 2.2fr 1fr .7fr 1fr .9fr 30px; gap: 6px; align-items: end; margin-block-end: 6px; }
 .test-row input, .test-row select { padding: 7px 8px; inline-size: 100%; }
 .test-row label { display: block; font-size: .7rem; color: var(--color-text-muted); margin-block-end: 2px; }
 .test-row .remove { padding-inline: 6px; }
@@ -48,18 +48,4 @@
 .trend-chart .dot.out { fill: var(--color-danger); }
 @media (max-width: 900px) { .hist-filters, .test-row { grid-template-columns: 1fr 1fr; } }
 
-/* Add tests to an order: a wide searchable list (the old dropdown was too small to read) */
-.lab-pick { display: flex; flex-direction: column; gap: 10px; min-block-size: min(60vh, 520px); }
-.lab-pick-q { inline-size: 100%; padding: 9px 12px; font-size: .95rem; }
-.lab-pick-list { flex: 1; overflow: auto; max-block-size: min(55vh, 460px); border: 1px solid var(--color-border); border-radius: var(--radius-md); }
-.lab-pick-row { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; padding: 10px 12px; border-block-end: 1px solid var(--color-border); cursor: pointer; }
-.lab-pick-row:last-child { border-block-end: 0; }
-.lab-pick-row:hover { background: var(--color-surface-soft); }
-.lab-pick-row.on { background: var(--color-accent-soft); }
-.lab-pick-row input { inline-size: 18px; block-size: 18px; accent-color: var(--color-accent-fill); }
-.lab-pick-name { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; font-weight: 600; text-align: start; }
-.lab-pick-name small { font-weight: 400; font-size: .78rem; }
-.lab-pick-price { font-variant-numeric: tabular-nums; color: var(--color-text-muted); }
-.lab-pick-foot { align-items: center; justify-content: flex-end; }
-.lab-pick-foot .muted { margin-inline-end: auto; }
 .held-note { margin-block-start: 6px; }
