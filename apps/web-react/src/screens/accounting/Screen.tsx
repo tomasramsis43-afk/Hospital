@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { can, api, ask, confirmDialog, editRecord, exportFromContainer, newKey, patch, reasonField, toast, tx } from '../../lib/legacy';
+import { can, api, apiOnce, ask, confirmDialog, editRecord, exportFromContainer, newKey, patch, reasonField, toast, tx } from '../../lib/legacy';
 import { useAction, useLoad } from '../../lib/hooks';
 import { Segmented } from '../../components/Segmented';
 import { ExportButtons } from '../../components/ExportButtons';
@@ -264,7 +264,7 @@ export function Screen() {
   const payFee = (b: { userId: number; fullName: string; balance: number }) => void run(async () => {
     const amount = pay[b.userId]?.amount ?? String(b.balance);
     if (!(await confirmDialog('صرف أتعاب', tx(`صرف ${money(amount)} ج.م إلى ${b.fullName}؟`), 'صرف'))) return;
-    const r = await api<{ journal: string; remaining: number }>('/accounting/team-fees/pay', { userId: b.userId, amount, method: pay[b.userId]?.method || 'cash' });
+    const r = await apiOnce<{ journal: string; remaining: number }>('/accounting/team-fees/pay', { userId: b.userId, amount, method: pay[b.userId]?.method || 'cash' });
     toast.success(`تم الصرف بالقيد ${r.journal}. المتبقي ${money(r.remaining)}`);
     await Promise.all([fees.reload(), journals.reload(), dash.reload()]);
   });

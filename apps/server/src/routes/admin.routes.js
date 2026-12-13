@@ -18,6 +18,7 @@ const shifts = require('../modules/hr/shifts.service');
 const organization = require('../modules/organization/organization.service');
 const approvals = require('../modules/approvals/approval.service');
 const masterEdit = require('../modules/master/master-edit');
+const { idempotent } = require('../middleware/idempotency');
 const { intParam, employeeParam, wrap } = require('./helpers');
 
 function registerAdminRoutes(r) {
@@ -326,7 +327,7 @@ function registerAdminRoutes(r) {
   r.get('/accounting/team-fees', authenticate, finRead, wrap(async (req, res) => {
     res.json(await finance.teamFeeBalances(req.user));
   }));
-  r.post('/accounting/team-fees/pay', authenticate, requirePermission('accounting:manage'), wrap(async (req, res) => {
+  r.post('/accounting/team-fees/pay', authenticate, requirePermission('accounting:manage'), idempotent, wrap(async (req, res) => {
     res.status(201).json(await finance.payTeamFee(req.body || {}, req.user));
   }));
 
