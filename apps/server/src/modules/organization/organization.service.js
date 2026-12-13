@@ -152,7 +152,7 @@ async function assignUserRole(data, actor) {
     const target = await client.query('SELECT * FROM users WHERE id=$1 AND branch_id=$2 FOR UPDATE', [userId, branchOf(actor)]);
     if (!target.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'المستخدم غير موجود في المستشفى', 404);
     const { rows } = await client.query(`INSERT INTO user_role_assignments (user_id,role_id,department_id,starts_at,ends_at,status,assigned_by,approved_by) VALUES ($1,$2,$3,COALESCE($4::date,CURRENT_DATE),$5::date,'active',$6,$6) RETURNING *`, [userId, role.rows[0].id, data.departmentId || null, data.startsAt || null, data.endsAt || null, actor.id]);
-    await client.query(`UPDATE users SET roles = CASE WHEN $2 = ANY(roles) THEN roles ELSE array_append(roles,$2) END, token_version=token_version+1 WHERE id=$1`, [userId, roleCode]);
+    await client.query('UPDATE users SET token_version=token_version+1 WHERE id=$1', [userId]);
     await audit.record(client, { user: actor, action: 'user.role.assign', entity: 'user_role_assignment', entityId: rows[0].id, after: { userId, roleCode, departmentId: data.departmentId || null } });
     return { id: rows[0].id, userId, roleCode, departmentId: rows[0].department_id, startsAt: rows[0].starts_at, endsAt: rows[0].ends_at, status: rows[0].status };
   }, actor);
@@ -163,9 +163,8 @@ async function endRoleAssignment(id, actor) {
     const current = await client.query(`SELECT ura.*, r.code role_code FROM user_role_assignments ura JOIN role_catalog r ON r.id=ura.role_id WHERE ura.id=$1 FOR UPDATE`, [id]);
     if (!current.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'تكليف الدور غير موجود', 404);
     const row = current.rows[0];
-    await client.query(`UPDATE user_role_assignments SET status='ended', ends_at=LEAST(COALESCE(ends_at,CURRENT_DATE),CURRENT_DATE) WHERE id=$1`, [id]);
-    const active = await client.query(`SELECT 1 FROM user_role_assignments ura JOIN role_catalog r ON r.id=ura.role_id WHERE ura.user_id=$1 AND r.code=$2 AND ${activeDateClause('ura')} AND ura.id<>$3 LIMIT 1`, [row.user_id, row.role_code, id]);
-    if (!active.rows[0]) await client.query(`UPDATE users SET roles=array_remove(roles,$2), token_version=token_version+1 WHERE id=$1`, [row.user_id, row.role_code]);
+    await client.query(`UPDATE user_role_assignments SET status='ended', ends_at=GREATEST(starts_at, LEAST(COALESCE(ends_at,CURRENT_DATE),CURRENT_DATE)) WHERE id=$1`, [id]);
+    await client.query('UPDATE users SET token_version=token_version+1 WHERE id=$1', [row.user_id]);
     await audit.record(client, { user: actor, action: 'user.role.end', entity: 'user_role_assignment', entityId: id, after: { userId: row.user_id, roleCode: row.role_code } });
     return { id, userId: row.user_id, roleCode: row.role_code, status: 'ended' };
   }, actor);
@@ -228,8 +227,8 @@ async function listTemporaryPermissions(user, { userId, activeOnly = true } = {}
 }
 
 // ---- Automatic expiry of assignments --------------------------------------
-// Ends role / department / employee assignments past their end date, takes the role off the
-// account when no other active assignment keeps it, and invalidates that user's sessions.
+// Ends role / department / employee assignments past their end date, refreshes users.roles from
+// the assignments, and invalidates the sessions of users who lost a role.
 async function expireDueAssignments() {
   requireDb();
   return withTransaction(async (client) => {
@@ -237,12 +236,13 @@ async function expireDueAssignments() {
       WHERE ura.status='active' AND ura.ends_at IS NOT NULL AND ura.ends_at < CURRENT_DATE FOR UPDATE OF ura`);
     for (const row of due.rows) {
       await client.query(`UPDATE user_role_assignments SET status='ended' WHERE id=$1`, [row.id]);
-      const still = await client.query(`SELECT 1 FROM user_role_assignments ura JOIN role_catalog r ON r.id=ura.role_id WHERE ura.user_id=$1 AND r.code=$2 AND ${activeDateClause('ura')} AND ura.id<>$3 LIMIT 1`, [row.user_id, row.role_code, row.id]);
-      if (!still.rows[0]) await client.query(`UPDATE users SET roles=array_remove(roles,$2), token_version=token_version+1 WHERE id=$1`, [row.user_id, row.role_code]);
+      await client.query('UPDATE users SET token_version=token_version+1 WHERE id=$1', [row.user_id]);
       await audit.record(client, { user: null, action: 'user.role.expire', entity: 'user_role_assignment', entityId: row.id, after: { userId: row.user_id, roleCode: row.role_code } });
     }
     const dept = await client.query(`UPDATE user_department_assignments SET status='ended' WHERE status='active' AND ends_at IS NOT NULL AND ends_at < CURRENT_DATE RETURNING id, user_id`);
     for (const d of dept.rows) await audit.record(client, { user: null, action: 'user.department.expire', entity: 'user_department_assignment', entityId: d.id, after: { userId: d.user_id } });
+    // Assignments that start today reach users.roles here; sign-in and requests read them directly.
+    await client.query('SELECT refresh_user_roles(id) FROM users');
     return { rolesEnded: due.rows.length, departmentsEnded: dept.rows.length };
   }, null);
 }

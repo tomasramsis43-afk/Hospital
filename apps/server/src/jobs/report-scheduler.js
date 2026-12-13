@@ -5,7 +5,7 @@ let timer;
 async function tick() {
   if (isDatabaseMock()) return;
   const pool = getPool();
-  const { rows } = await pool.query(`SELECT s.*,u.roles,u.branch_id FROM report_schedules s JOIN users u ON u.id=s.owner_id WHERE s.is_active=true AND (s.next_run_at IS NULL OR s.next_run_at<=NOW()) ORDER BY s.next_run_at NULLS FIRST LIMIT 10`);
+  const { rows } = await pool.query(`SELECT s.*,effective_user_roles(u.id) AS roles,u.branch_id FROM report_schedules s JOIN users u ON u.id=s.owner_id WHERE s.is_active=true AND (s.next_run_at IS NULL OR s.next_run_at<=NOW()) ORDER BY s.next_run_at NULLS FIRST LIMIT 10`);
   for (const row of rows) {
     const user = { id: row.owner_id, roles: row.roles || [], branchId: row.branch_id };
     try {

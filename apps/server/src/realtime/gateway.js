@@ -103,7 +103,7 @@ function initRealtime(httpServer) {
       // Same revocation rules as HTTP: roles and status come from the database, not the token.
       if (!isDatabaseMock()) {
         const { rows } = await getPool().query(
-          'SELECT roles, branch_id, is_active, token_version, totp_enabled FROM users WHERE id = $1', [user.sub]);
+          'SELECT effective_user_roles(id) AS roles, branch_id, is_active, token_version, totp_enabled FROM users WHERE id = $1', [user.sub]);
         const row = rows[0];
         if (!row || !row.is_active || row.token_version !== (user.tv || 0)) throw new Error('revoked');
         if (row.totp_enabled && user.mfa !== true) throw new Error('mfa required');

@@ -72,6 +72,11 @@ function mapUser(r) {
 }
 
 const publicUser = ({ tokenVersion, ...user }) => ({ ...user, permissions: permissionsFor(user.roles) });
+/** Replaces the cached users.roles on a loaded row with the assignments in force now. */
+async function withEffectiveRoles(db, row) {
+  const { rows } = await db.query('SELECT effective_user_roles($1) AS roles', [row.id]);
+  return { ...row, roles: rows[0].roles };
+}
 const normalize = (username) => String(username || '').trim().toLowerCase();
 
 // Roles that must protect the account with a second factor.
@@ -410,7 +415,7 @@ async function authenticate(username, password, requestId) {
   const upgraded = needsRehash(row.password_hash) ? await hashPassword(password) : row.password_hash;
   await pool.query('UPDATE users SET failed_attempts = 0, locked_until = NULL, password_hash = $2 WHERE id = $1', [row.id, upgraded]);
   await audit.record(pool, { ...entry, action: 'auth.login' });
-  return mapUser(row);
+  return mapUser(await withEffectiveRoles(pool, row));
 }
 
 /** When this user last signed in before now, then records this sign-in. */
@@ -479,7 +484,7 @@ async function verify2fa(challengeToken, code, requestId, ctx = {}) {
   }
 
   await pool.query('UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE id = $1', [row.id]);
-  const user = mapUser(row);
+  const user = mapUser(await withEffectiveRoles(pool, row));
   await audit.record(pool, { user: { id: row.id, branchId: row.branch_id }, entity: 'user', entityId: row.id,
     action: 'auth.login_2fa', requestId });
   const { token } = await sessions.issueToken(user, { mfa: true, ip: ctx.ip, userAgent: ctx.userAgent });
@@ -594,9 +599,10 @@ async function verifyCredentials(username, password, permission) {
       entity: 'user', entityId: row.id });
     throw denied;
   }
-  if (permission && !hasPermission(row.roles || [], permission)) throw denied;
+  const current = await withEffectiveRoles(pool, row);
+  if (permission && !hasPermission(current.roles, permission)) throw denied;
   if (row.failed_attempts) await pool.query('UPDATE users SET failed_attempts = 0 WHERE id = $1', [row.id]);
-  return mapUser(row);
+  return mapUser(current);
 }
 
 async function setMfaRequired(userId, required, actor) {

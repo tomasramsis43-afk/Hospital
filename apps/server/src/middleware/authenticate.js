@@ -23,7 +23,7 @@ async function authenticate(req, res, next) {
   if (isDatabaseMock()) return next();
   try {
     const { rows } = await getPool().query(
-      'SELECT roles, branch_id, is_active, token_version, totp_enabled, mfa_required, must_change_password FROM users WHERE id = $1', [p.sub]);
+      'SELECT effective_user_roles(id) AS roles, branch_id, is_active, token_version, totp_enabled, mfa_required, must_change_password FROM users WHERE id = $1', [p.sub]);
     const row = rows[0];
     if (!row || !row.is_active || row.token_version !== (p.tv || 0)) return invalid();
     // Enabling 2FA revokes every password-only session.
