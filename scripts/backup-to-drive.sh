@@ -113,7 +113,13 @@ done
 LC_ALL=C sort -o "$WORK/snapshot.txt" "$WORK/snapshot.txt"
 # --enable-row-security: the backup role is not exempt from RLS; with no branch set, the policies let it
 # read every row (system context, migrations 0005/0109). The restore test proves nothing was hidden.
+# --exclude-schema=neon_auth: everything the hospital owns lives in public. Neon keeps its own managed
+# auth schema (neon_auth) on the same database and the read-only backup role cannot read it, which made
+# pg_dump stop at "permission denied for schema neon_auth" before writing anything. Excluding it (rather
+# than selecting --schema=public) also keeps CREATE SCHEMA public out of the dump, so it restores into a
+# database whose public schema already exists — the restore test in this workflow and any scratch copy.
 pg_dump --format=custom --compress=9 --no-owner --no-privileges --enable-row-security \
+        --exclude-schema=neon_auth \
         --snapshot="$SNAPSHOT" --file="$WORK/$NAME" "$BACKUP_DATABASE_URL"
 printf 'COMMIT;\n\\q\n' >&"$SNAP_IN"
 exec {SNAP_IN}>&- {SNAP_OUT}<&-
