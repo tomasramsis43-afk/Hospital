@@ -184,6 +184,32 @@ async function lockPharmacyShift(client, user, action) {
   return rows[0].id;
 }
 
+/**
+ * VAT inside each sale line (F-PH-02). The shelf price includes VAT, so a line's VAT is
+ * amount x rate / (100 + rate), on the line amount less its share of the sale discount
+ * (shared in proportion to the line amounts, the last line taking the rounding). A rate of 0
+ * (exempt medicine) gives no VAT. Sets vatAmount on each line and returns the sale's VAT.
+ */
+function allocateSaleVat(lines, subtotal, discount) {
+  let vat = '0.00';
+  let discLeft = Money.normalize(discount || 0);
+  const sub = Number(subtotal);
+  lines.forEach((ln, i) => {
+    let share = '0.00';
+    if (Money.isPositive(discLeft) && sub > 0) {
+      share = i === lines.length - 1 ? discLeft : Money.normalize(Number(discount) * Number(ln.lineTotal) / sub);
+      if (Money.compare(share, discLeft) > 0) share = discLeft;
+      if (Money.compare(share, ln.lineTotal) > 0) share = Money.normalize(ln.lineTotal);
+      discLeft = Money.subtract(discLeft, share);
+    }
+    const rate = Number(ln.vatRate) || 0;
+    const net = Money.subtract(ln.lineTotal, share);
+    ln.vatAmount = rate > 0 && Money.isPositive(net) ? Money.normalize(Number(net) * rate / (100 + rate)) : '0.00';
+    vat = Money.add(vat, ln.vatAmount);
+  });
+  return vat;
+}
+
 async function createSale(data, user) {
   requireDb();
   const {
@@ -256,7 +282,8 @@ async function createSale(data, user) {
         lineRows.push({
           itemId: item.id, name: item.name, lotId: a.lot.id, lotNumber: a.lot.lot_number,
           expiryDate: a.lot.expiry_date, quantity: a.quantity,
-          unitCost: a.lot.unit_cost, unitPrice, lineTotal
+          unitCost: a.lot.unit_cost, unitPrice, lineTotal,
+          vatRate: item.vat_rate != null ? Number(item.vat_rate) : 0
         });
       }
     }
@@ -273,6 +300,7 @@ async function createSale(data, user) {
       await billing().resolveDiscount(user, percent, discountReason, approvalUsername, approvalPassword);
     }
     const total = Money.subtract(subtotal, disc);
+    const vatAmount = allocateSaleVat(lineRows, subtotal, disc);
     let paid;
     try { paid = paymentMethod === 'credit' ? '0.00' : (paidAmount != null ? Money.normalize(paidAmount) : total); } catch {
       throw new AppError(ErrorCodes.VALIDATION_ERROR, 'المبلغ المدفوع غير صالح', 400);
@@ -291,17 +319,18 @@ async function createSale(data, user) {
     const shiftId = paymentMethod === 'cash' ? await lockPharmacyShift(client, user, 'البيع') : null;
     const { rows: saleRows } = await client.query(
       `INSERT INTO pharmacy_sales
-         (invoice_number, patient_id, customer_name, subtotal, discount, total, paid_amount, payment_method, notes, branch_id, created_by, shift_id)
-       VALUES ('PH' || lpad(nextval('pharmacy_invoice_seq')::text, 8, '0'), $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+         (invoice_number, patient_id, customer_name, subtotal, discount, total, paid_amount, payment_method, notes, branch_id, created_by, shift_id, vat_amount)
+       VALUES ('PH' || lpad(nextval('pharmacy_invoice_seq')::text, 8, '0'), $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
        RETURNING *`,
-      [patientId, customerName, subtotal, disc, total, paid, paymentMethod, notes, branchOf(user), user?.id ?? null, shiftId]);
+      [patientId, customerName, subtotal, disc, total, paid, paymentMethod, notes, branchOf(user), user?.id ?? null, shiftId, vatAmount]);
     const sale = saleRows[0];
     for (const ln of lineRows) {
       await client.query(
         `INSERT INTO pharmacy_sale_items
-           (sale_id, item_id, lot_id, lot_number, expiry_date, quantity, unit_cost, unit_price, line_total)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-        [sale.id, ln.itemId, ln.lotId, ln.lotNumber, ln.expiryDate, ln.quantity, ln.unitCost, ln.unitPrice, ln.lineTotal]);
+           (sale_id, item_id, lot_id, lot_number, expiry_date, quantity, unit_cost, unit_price, line_total, vat_rate, vat_amount)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+        [sale.id, ln.itemId, ln.lotId, ln.lotNumber, ln.expiryDate, ln.quantity, ln.unitCost, ln.unitPrice, ln.lineTotal,
+         ln.vatRate, ln.vatAmount]);
     }
     // Link movements to sale
     await client.query(
@@ -316,8 +345,12 @@ async function createSale(data, user) {
     const cogsN = Number(Money.normalize(cogs));
     const journalLines = [];
     if (totalNum > 0) {
+      // The price paid includes VAT: revenue is the total less the VAT in it, and the VAT is owed (2200).
       journalLines.push({ accountCode: cashAccount, debit: totalNum, memo: paymentMethod === 'credit' ? 'بيع صيدلية آجل' : 'تحصيل بيع صيدلية' });
-      journalLines.push({ accountCode: ledger.Accounts.PHARM_REV, credit: totalNum, memo: 'إيراد صيدلية' });
+      journalLines.push({ accountCode: ledger.Accounts.PHARM_REV, credit: Number(Money.subtract(total, vatAmount)), memo: 'إيراد صيدلية' });
+      if (Money.isPositive(vatAmount)) {
+        journalLines.push({ accountCode: ledger.Accounts.VAT, credit: Number(vatAmount), memo: 'ضريبة قيمة مضافة على مبيعات الصيدلية' });
+      }
     }
     if (cogsN > 0) {
       journalLines.push({ accountCode: '5100', debit: cogsN, memo: 'تكلفة بضاعة مباعة' });
@@ -335,7 +368,7 @@ async function createSale(data, user) {
     }
 
     await audit.record(client, { user, action: 'pharmacy.sale', entity: 'pharmacy_sale', entityId: sale.id,
-      after: { invoiceNumber: sale.invoice_number, total } });
+      after: { invoiceNumber: sale.invoice_number, total, vatAmount } });
     logger.info('Pharmacy sale', { invoice: sale.invoice_number, total });
     return getSale(sale.id, user, client);
   }, user);
@@ -354,12 +387,14 @@ async function getSale(id, user, client) {
   return {
     id: s.id, invoiceNumber: s.invoice_number, patientId: s.patient_id, customerName: s.customer_name,
     subtotal: Number(s.subtotal), discount: Number(s.discount), total: Number(s.total),
+    vatAmount: Number(s.vat_amount || 0),
     paidAmount: Number(s.paid_amount), paymentMethod: s.payment_method, status: s.status,
     notes: s.notes, createdAt: s.created_at,
     items: items.map((x) => ({
       id: x.id, itemId: x.item_id, sku: x.sku, name: x.name, lotNumber: x.lot_number,
       expiryDate: x.expiry_date, quantity: Number(x.quantity), unitPrice: Number(x.unit_price),
-      unitCost: Number(x.unit_cost), lineTotal: Number(x.line_total)
+      unitCost: Number(x.unit_cost), lineTotal: Number(x.line_total),
+      vatRate: x.vat_rate != null ? Number(x.vat_rate) : null, vatAmount: Number(x.vat_amount || 0)
     }))
   };
 }
@@ -424,11 +459,15 @@ async function voidSale(id, reason, user) {
     const payMethod = sale.paymentMethod || 'cash';
     const cashAccount = saleAccount(payMethod);
     const totalNum = Number(sale.total || 0);
+    const saleVat = Money.normalize(sale.vatAmount || 0);
     const cogs = (sale.items || []).reduce((s, ln) => s + Number(ln.unitCost || 0) * Number(ln.quantity || 0), 0);
     const cogsN = Number(Money.normalize(cogs));
     const revLines = [];
     if (totalNum > 0) {
-      revLines.push({ accountCode: ledger.Accounts.PHARM_REV, debit: totalNum, memo: 'عكس إيراد' });
+      revLines.push({ accountCode: ledger.Accounts.PHARM_REV, debit: Number(Money.subtract(sale.total, saleVat)), memo: 'عكس إيراد' });
+      if (Money.isPositive(saleVat)) {
+        revLines.push({ accountCode: ledger.Accounts.VAT, debit: Number(saleVat), memo: 'عكس ضريبة مبيعات الصيدلية' });
+      }
       revLines.push({ accountCode: cashAccount, credit: totalNum, memo: 'عكس تحصيل' });
     }
     if (cogsN > 0) {
@@ -821,10 +860,11 @@ async function taxReport({ from, to } = {}, user) {
         WHERE branch_id = $1 AND status = 'posted'
           AND created_at::date BETWEEN $2::date AND $3::date`, [branchId, fromD, toD])
   ]);
-  // Approximate output VAT from sales: if vat_amount stored use it, else estimate 14% of (total) for non-zero
+  // Output VAT is what the sales posted to 2200 (their vat_amount): zero for exempt medicines and for
+  // sales made before VAT was calculated, never an estimate on the total.
   const s = sales.rows[0];
   const p = purchases.rows[0];
-  const salesVat = Number(s.vat) > 0 ? Number(s.vat) : Money.normalize(Number(s.total) * 14 / 114);
+  const salesVat = Money.normalize(s.vat);
   return {
     from: fromD, to: toD,
     sales: { count: s.n, subtotal: Number(s.subtotal), discount: Number(s.discount), total: Number(s.total), vat: Number(salesVat) },
