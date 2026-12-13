@@ -1,14 +1,25 @@
 # Render Blueprint
-# This service is a STATELESS GATEWAY: it serves the built screens and forwards the API to the
-# hospital machine over an HTTPS tunnel. PostgreSQL and all patient data stay on that machine.
-# See docs/RENDER-LOCAL-GATEWAY.md.
 #
-# Set these two from the Render Dashboard → Environment (never commit them):
-#   LOCAL_ORIGIN   the Tailscale Funnel URL, e.g. https://desktop-xxxx.tailxxxx.ts.net
-#   GATEWAY_TOKEN  the same random value as GATEWAY_TOKEN in the hospital machine's .env
+# One service, two data modes, chosen by DATA_MODE in Render → Environment:
 #
-# The database variables below are kept only so the old Render + Neon setup can be restored
-# quickly. The gateway process never reads them.
+#   cloud  (default)  Neon database: apply migrations, then run the API. This is the original
+#                     Render + Neon deployment. PostgreSQL lives in Neon.
+#   local             Stateless gateway: serve the screens and forward /api, /health and
+#                     Socket.IO to the hospital machine over LOCAL_ORIGIN (Tailscale Funnel).
+#                     PostgreSQL stays on that machine.
+#
+# Both modes use /healthz for the liveness check; that route never touches the database.
+# docs/RENDER-LOCAL-GATEWAY.md explains the switch and its one rule: one writer at a time.
+#
+# Set these from the Render Dashboard → Environment (never commit them):
+#   DATA_MODE             cloud or local
+#   LOCAL_ORIGIN          Tailscale Funnel URL, e.g. https://desktop-xxxx.tailxxxx.ts.net (local mode)
+#   GATEWAY_TOKEN         the same random value as GATEWAY_TOKEN on the hospital machine (local mode)
+#   DATABASE_URL          Neon connection string (cloud mode)
+#   MIGRATION_DATABASE_URL  Neon owner connection string, when the app role is restricted
+#
+# JWT_SECRET and FIELD_ENCRYPTION_KEY must keep the values the data was written with. Changing
+# either one invalidates every session or makes encrypted fields unreadable.
 
 services:
   - type: web
@@ -19,14 +30,15 @@ services:
     branch: main
     autoDeploy: true
     buildCommand: npm install --include=dev && npm run build:web
-    # The gateway has no database and needs no migrations.
-    startCommand: npm run start:gateway
+    startCommand: npm run start:mode
     healthCheckPath: /healthz
     envVars:
       - key: NODE_ENV
         value: production
       - key: NODE_VERSION
         value: "22"
+      - key: DATA_MODE
+        sync: false
       - key: LOCAL_ORIGIN
         sync: false
       - key: GATEWAY_TOKEN

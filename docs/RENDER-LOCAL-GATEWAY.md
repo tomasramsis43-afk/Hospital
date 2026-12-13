@@ -115,23 +115,27 @@ curl.exe "$url/screens/login/"
 | الإعداد | القيمة |
 |---|---|
 | Build Command | `npm install --include=dev && npm run build:web` (كما هو) |
-| Start Command | `npm run start:gateway` |
+| Start Command | `npm run start:mode` |
 | Health Check Path | `/healthz` |
+| `DATA_MODE` | `local` |
 | `LOCAL_ORIGIN` | `https://desktop-l2k3t0m.tail7d3952.ts.net` (بدون `/` في النهاية) |
 | `GATEWAY_TOKEN` | نفس القيمة الموجودة في `.env` المحلي |
 | `NODE_ENV` | `production` |
 | `NODE_VERSION` | `22` |
 
-- `DATABASE_URL` و`MIGRATION_DATABASE_URL` لم يعد لهما استخدام في هذا الوضع. اتركهما مؤقتاً
-  للرجوع السريع، ثم احذفهما بعد التأكد.
+- `DATA_MODE` هو المفتاح: `local` يشغّل البوابة بلا قاعدة بيانات، و`cloud` يشغّل الـ API على
+  نيون. نفس أمر التشغيل ونفس مسار الصحة في الوضعين، فلا حاجة لتعديل Start Command.
+- `DATABASE_URL` و`MIGRATION_DATABASE_URL` يبقيان مضبوطين على نيون للتبديل السريع إلى `cloud`؛
+  البوابة لا تقرأهما.
 - `hospital-system-redis` لم يعد مستخدماً (البوابة لا تتصل به).
 - Render Free ينام بعد فترة خمول ويستغرق ~50 ثانية للاستيقاظ. هذا مستقل عن الجهاز المحلي.
-- يمكن ترك `Auto-Deploy` مفعلاً؛ كل دفع إلى `main` سيعيد نشر البوابة.
+- يمكن ترك `Auto-Deploy` مفعلاً؛ كل دفع إلى `main` سيعيد نشر الخدمة.
 
 ### مزامنة `render.yaml`
 
-بعد نجاح التجربة، حدّث `render.yaml` ليطابق الإعدادات أعلاه (Start Command وHealth Check و
-`LOCAL_ORIGIN`/`GATEWAY_TOKEN`). لا تدفع هذا التغيير قبل ضبط المتغيرات في لوحة Render.
+`render.yaml` في المستودع يطابق هذا الإعداد. أي Blueprint sync يعيد `startCommand` و
+`healthCheckPath`، لكنه لا يكتب فوق القيم التي عليها `sync: false` (مثل `DATA_MODE` و
+`LOCAL_ORIGIN` و`GATEWAY_TOKEN`).
 
 ## 4. التحقق النهائي
 
@@ -149,7 +153,39 @@ curl.exe "$url/screens/login/"
 5. اترك شاشة مفتوحة وتأكد أن التحديثات الحية تعمل (SSE يمر عبر البوابة).
 6. أوقف خادم الجهاز مؤقتاً: تظهر رسالة "جهاز المستشفى غير متصل" وليس خطأ غامض.
 
-## 5. الأمان
+## 5. التبديل بين نيون والجهاز
+
+الوضعان يستخدمان قاعدتي بيانات مختلفتين ولا ينسخان البيانات بينهما. القاعدة الوحيدة:
+**كاتب واحد في أي لحظة**.
+
+### من الجهاز إلى نيون (`cloud`)
+
+1. خذ نسخة من قاعدة الجهاز (انظر `docs/BACKUP.md`) — لن تُنقل تلقائياً إلى نيون.
+2. Render → Environment → `DATA_MODE = cloud` → Save (يعيد النشر تلقائياً).
+3. تأكد أن `DATABASE_URL` و`MIGRATION_DATABASE_URL` يشيران إلى نيون.
+4. تحقق:
+
+   ```powershell
+   curl.exe https://hospital-system-api-c3nt.onrender.com/healthz
+   curl.exe https://hospital-system-api-c3nt.onrender.com/health
+   # {"status":"ok","database":"connected"}
+   ```
+
+5. عند الحاجة، أوقف نفق الجهاز حتى لا يبقى منفذًا احتياطيًا مفتوحًا:
+   `tailscale funnel --bg off`.
+
+### من نيون إلى الجهاز (`local`)
+
+1. خذ نسخة من نيون إن كانت هناك بيانات جديدة يجب نقلها.
+2. شغّل الخادم المحلي على الجهاز المستهدف وتأكد من `curl.exe http://localhost:3000/health`.
+3. فعّل النفق: `tailscale funnel --bg 3000`، وحدّث `LOCAL_ORIGIN` إن تغيّر اسم الجهاز.
+4. Render → Environment → `DATA_MODE = local` → Save.
+5. تحقق من تسجيل الدخول ومن أن الحفظ يصل إلى قاعدة الجهاز.
+
+> تبديل `DATA_MODE` وحده لا ينقل البيانات. إن كتبت في نيون ثم رجعت إلى الجهاز، ستحتاج إلى
+> استعادة نسخة نيون على قاعدة الجهاز (أو العكس) قبل التبديل، وإلا ستفقد ما كُتب في الوضع الآخر.
+
+## 6. الأمان
 
 - `GATEWAY_TOKEN` سرّ: لا تضعه في GitHub ولا في رسالة ولا في لقطة شاشة.
 - الحاجز يمنع استخدام الـ API عبر رابط النفق مباشرة. لكن **الشاشات نفسها عامة** (HTML/CSS)،
@@ -162,18 +198,18 @@ curl.exe "$url/screens/login/"
 - إذا تسرّب التوكن أو شككت فيه، بدّله في `.env` وعلى Render وأعد تشغيل الجهاز.
 - خذ نسخاً احتياطية دورية لقاعدة البيانات المحلية (انظر `docs/BACKUP.md`).
 
-## 6. الرجوع إلى وضع Render + Neon
+## 7. الرجوع السريع إلى نيون
 
-1. Render → Settings → Start Command: `node scripts/init-schema.js && npm start`.
-2. Health Check Path: `/health`.
-3. تأكد أن `DATABASE_URL` (Neon) موجود، ثم أعد النشر.
-4. أوقف Funnel إن أردت:
+1. Render → Environment → `DATA_MODE = cloud` → Save.
+2. تأكد أن `DATABASE_URL` (نيون) موجود.
+3. لا تحتاج لتعديل Start Command أو Health Check؛ `/healthz` يعمل في الوضعين.
+4. أوقف نفق الجهاز إن لم تعد تحتاجه:
 
    ```powershell
-   & 'C:\Program Files\Tailscale\tailscale.exe' funnel --https=443 off
+   & 'C:\Program Files\Tailscale\tailscale.exe' funnel --bg off
    ```
 
-## 7. أعطال شائعة
+## 8. أعطال شائعة
 
 | العرض | السبب المحتمل | الحل |
 |---|---|---|

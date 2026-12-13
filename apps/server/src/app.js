@@ -56,6 +56,12 @@ function createApp() {
   app.use(express.json({ limit: '1mb' }));
 
   // Health
+  // Liveness probe used by Render in both data modes. It never touches the database, so a
+  // sleeping Neon compute (or a stopped hospital machine) cannot make Render restart a
+  // healthy process. Readiness, including the database, is /health/ready.
+  app.get('/healthz', (req, res) => {
+    res.json({ status: 'ok', mode: String(process.env.DATA_MODE || 'standalone').toLowerCase() });
+  });
   app.get('/health', (req, res) => {
     res.json({ status: 'ok', database: isDatabaseMock() ? 'mock' : 'connected' });
   });

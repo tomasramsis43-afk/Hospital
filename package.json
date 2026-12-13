@@ -17,6 +17,7 @@
     "db:init": "node scripts/init-schema.js",
     "start:prod": "node scripts/init-schema.js && node apps/server/src/main.js",
     "start:gateway": "node apps/server/src/gateway.js",
+    "start:mode": "node scripts/start-mode.js",
     "db:seed": "node scripts/seed-demo.js",
     "db:seed:activity": "node scripts/seed-demo-activity.js",
     "db:reset": "node scripts/reset-data.js",
