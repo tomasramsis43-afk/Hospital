@@ -25,7 +25,7 @@ export default defineConfig(({ command }) => ({
     // /assets/ belongs to the legacy shell (apps/web/assets); React bundles go elsewhere
     assetsDir: 'react-assets',
     emptyOutDir: true,
-    sourcemap: true,
+    sourcemap: false, // the build is served publicly; source maps would publish the whole source
     rollupOptions: {
       input: Object.fromEntries(
         listScreens(root, { includeSandbox: command === 'serve' }).map((name) => [name, join(root, 'screens', name, 'index.html')])
