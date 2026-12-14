@@ -146,15 +146,14 @@ async function receiveStock(data, user) {
  */
 async function allocateFefo(client, itemId, qtyNeeded) {
   const { rows: lots } = await client.query(
+    // Expired lots are left out by date in Cairo (the session time zone), not by the server's clock.
     `SELECT * FROM inventory_lots WHERE item_id = $1 AND quantity > 0
+        AND (expiry_date IS NULL OR expiry_date >= CURRENT_DATE)
       ORDER BY (expiry_date IS NULL) ASC, expiry_date ASC, id ASC FOR UPDATE`, [itemId]);
   let remain = Number(qtyNeeded);
   const allocations = [];
   for (const lot of lots) {
     if (remain <= 0) break;
-    if (lot.expiry_date && new Date(lot.expiry_date) < new Date(new Date().toDateString())) {
-      continue; // skip expired
-    }
     const take = Math.min(Number(lot.quantity), remain);
     if (take <= 0) continue;
     allocations.push({ lot, quantity: take });
@@ -164,6 +163,20 @@ async function allocateFefo(client, itemId, qtyNeeded) {
     throw new AppError(ErrorCodes.CONFLICT, 'الكمية غير كافية في التشغيلات الصالحة', 409, { missing: remain });
   }
   return allocations;
+}
+
+/** Lock inventory items named by itemId or sku, in id order. Rows that don't exist are skipped here. */
+async function lockItemsInOrder(client, lines, branchId) {
+  const ids = [];
+  const skus = [];
+  for (const l of lines || []) {
+    if (l && l.itemId != null && Number.isInteger(Number(l.itemId))) ids.push(Number(l.itemId));
+    else if (l && l.sku) skus.push(String(l.sku));
+  }
+  if (!ids.length && !skus.length) return;
+  await client.query(
+    `SELECT id FROM inventory_items WHERE branch_id = $1 AND (id = ANY($2::bigint[]) OR sku = ANY($3::text[]))
+      ORDER BY id FOR UPDATE`, [branchId, ids, skus]);
 }
 
 /** Debit side of a sale: the drawer for cash, the bank for card/transfer, receivables for credit (آجل). */
@@ -205,6 +218,9 @@ async function createSale(data, user) {
         [patientId, branchOf(user)]);
       if (!patient.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'المريض غير موجود', 404);
     }
+    // Lock the sale's items in id order before anything else, the same order a write-off uses, so two
+    // sales, or a sale and a write-off, waiting on each other's items can't deadlock.
+    await lockItemsInOrder(client, items, branchOf(user));
     const lineRows = [];
     const movementIds = [];
     let subtotal = '0.00';
@@ -893,7 +909,12 @@ async function writeOffLots(data, user) {
   return withTransaction(async (client) => {
     const lines = [];
     let total = 0;
-    // lock in a stable order so two concurrent write-offs cannot deadlock
+    // Lock the lots' items first, in id order, as a sale does, then the lots in id order, so a
+    // write-off can't deadlock with another write-off or with a sale.
+    const { rows: owners } = await client.query(
+      `SELECT DISTINCT l.item_id FROM inventory_lots l JOIN inventory_items i ON i.id = l.item_id
+        WHERE l.id = ANY($1::bigint[]) AND i.branch_id = $2`, [[...seen], branchOf(user)]);
+    await lockItemsInOrder(client, owners.map((o) => ({ itemId: o.item_id })), branchOf(user));
     const ordered = [...items].sort((a, b) => Number(a.lotId) - Number(b.lotId));
     for (const ln of ordered) {
       const { rows } = await client.query(
