@@ -484,7 +484,9 @@ async function getTimeline(id, user) {
   await audit.recordAccess(user, [patient.id], 'patient.timeline');
   const pid = patient.id;
   const branch = user?.branchId || 1;
-  const clinical = can(user, 'emr:read');
+  // Notes, results, vitals and attachments follow the care relationship, as in the EMR itself.
+  const clinical = can(user, 'emr:read')
+    && await withUserContext(user, (client) => require('../emr/emr.service').hasClinicalAccess(client, pid, user));
   // Invoices, amounts and what the patient owes are for reception and the accounts side only.
   const financial = canSeePrices(user?.roles);
   const none = { rows: [] };

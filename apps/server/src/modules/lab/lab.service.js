@@ -225,6 +225,7 @@ async function verifyResult(resultId, user) {
 
 async function getPatientResults(patientId, limit = 20, user) {
   requireDb();
+  if (user) await require('../emr/emr.service').ensureResultAccess(getPool(), Number(patientId), user, 'lab:result');
   const { rows } = await getPool().query(
     `SELECT r.*, u.full_name AS entered_by_name, uv.full_name AS verified_by_name, s.barcode
        FROM lab_results r
@@ -261,6 +262,7 @@ async function getResult(resultId, user) {
        LEFT JOIN users u ON u.id = r.entered_by
       WHERE r.id = $1 AND r.branch_id = $2`, [resultId, branchOf(user)]);
   if (!rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'النتيجة غير موجودة', 404);
+  await require('../emr/emr.service').ensureResultAccess(getPool(), rows[0].patient_id, user, 'lab:result');
   await audit.recordAccess(user, [rows[0].patient_id], 'lab.result.view');
   return rowToResult(rows[0]);
 }

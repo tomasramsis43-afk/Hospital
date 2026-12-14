@@ -11,6 +11,7 @@ const { logger } = require('../../core/logger/logger');
 const { DomainEvents } = require('../../core/events/EventBus');
 const { isDatabaseMock, getPool, withTransaction, withUserContext } = require('../../core/db/pool');
 const audit = require('../../core/audit/audit');
+const { hasPermission } = require('../../../../../packages/shared/roles');
 const outbox = require('../../jobs/outbox-relay');
 
 function requireDb() {
@@ -52,11 +53,28 @@ function clinicalScope(alias, user, params, patientExpr = `${alias}.patient_id`)
   ))`;
 }
 
-async function ensureClinicalAccess(client, patientId, user) {
+async function hasClinicalAccess(client, patientId, user) {
   const params = [];
   const scope = clinicalScope('scope_patient', user, params, 'scope_patient.id');
   const result = await client.query(`SELECT 1 FROM patients scope_patient WHERE scope_patient.id = $${params.push(patientId)} AND ${scope}`, params);
-  if (!result.rows[0]) throw new AppError(ErrorCodes.FORBIDDEN, 'لا يوجد تكليف علاجي يسمح بالوصول إلى هذا الملف', 403);
+  return Boolean(result.rows[0]);
+}
+
+async function ensureClinicalAccess(client, patientId, user) {
+  if (!(await hasClinicalAccess(client, patientId, user))) {
+    throw new AppError(ErrorCodes.FORBIDDEN, 'لا يوجد تكليف علاجي يسمح بالوصول إلى هذا الملف', 403);
+  }
+}
+
+/**
+ * Results and reports are clinical data, read under the same care relationship as notes: the department
+ * that produces them (deptPermission, e.g. lab:result) reads them for its work; anyone else needs a care
+ * relationship with the patient (or break-glass), as clinicalScope defines it.
+ */
+async function ensureResultAccess(client, patientId, user, deptPermission) {
+  const mine = user?.roles || [];
+  if (deptPermission && (hasPermission(mine, deptPermission) || (user?.tempPermissions || []).includes(deptPermission))) return;
+  await ensureClinicalAccess(client, patientId, user);
 }
 
 const rowToNote = (r) => ({
@@ -409,6 +427,8 @@ async function checkDrugInteractions(drugs = []) {
 
 module.exports = {
   ensureClinicalAccess,
+  hasClinicalAccess,
+  ensureResultAccess,
   addAttachment,
   listAttachments,
   checkDrugInteractions,
