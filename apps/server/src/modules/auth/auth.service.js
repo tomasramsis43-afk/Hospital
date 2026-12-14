@@ -253,21 +253,19 @@ function assertCanManageTarget(actor, targetRow) {
 }
 
 /**
- * Setting or resetting someone else's password hands the caller that account, so it follows the
- * same hierarchy as granting roles: only an account whose permissions the caller already holds
- * in full, and never another account administrator (user:manage) - a peer general manager is
- * not reset by another. The account's own password and super_admin are exempt.
+ * Setting or resetting someone else's password hands the caller that account. assertCanManageTarget
+ * already limits it to accounts whose roles the caller could grant; on top of that, no account
+ * administrator (user:manage) takes over another one, so a peer general manager or IT admin is not
+ * reset by another. The account's own password and super_admin are exempt.
  */
 function assertCanSetPassword(actor, targetRow) {
   if (!actor || isSuperAdmin(actor)) return;
   if (Number(targetRow.id) === Number(actor.id)) return;
   const targetRoles = targetRow.roles || [];
   const mine = actor.roles || [];
-  // A role is "below" the caller when the caller holds all its permissions, or hands it out as a team role
-  // (canGrantRole's staff lists, e.g. IT admin -> reception). The general manager's blanket right to grant
-  // any role is not counted: granting is visible and audited, taking over someone's sign-in is not.
+  // A role is "below" the caller when the caller holds all its permissions or may grant it.
   const below = (role) => (RolePermissions[role] || []).every((perm) => hasPermission(mine, perm))
-    || canGrantRole(mine.filter((r) => r !== Roles.GENERAL_MANAGER), role);
+    || canGrantRole(mine, role);
   if (!targetRoles.every(below) || hasPermission(targetRoles, 'user:manage')) {
     throw new AppError(ErrorCodes.FORBIDDEN, 'لا يمكنك تغيير كلمة مرور حساب صلاحياته مساوية لصلاحياتك أو أعلى منها', 403);
   }

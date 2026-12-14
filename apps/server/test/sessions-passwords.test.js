@@ -194,8 +194,8 @@ test('no reset or set of a password on an account whose rights match or exceed t
   const itTok = (await login(it.username)).body.token;
   assert.ok(gmTok && itTok);
 
-  // a general manager cannot take over the finance director or a peer general manager
-  for (const target of [fd, gm2]) {
+  // a general manager cannot take over a peer general manager (the finance director is his to manage)
+  for (const target of [gm2]) {
     const r = await call(`/api/users/${target.id}/reset-password`, { body: {}, token: gmTok });
     assert.equal(r.status, 403, JSON.stringify(r.body));
     const p = await call(`/api/users/${target.id}`, { method: 'PATCH', body: { password: 'Taken-over-2026' }, token: gmTok });
