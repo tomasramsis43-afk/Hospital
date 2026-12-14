@@ -1129,6 +1129,9 @@ test('EMR: notes persist, allergies travel with the encounter, orders follow the
 test('lab and radiology: payment first, sample, critical results, report verification', async () => {
   await auth.createUser({ username: 'lab1', password, fullName: 'Lab Tech', roles: ['lab_tech'] });
   await auth.createUser({ username: 'rad1', password, fullName: 'Radiology Tech', roles: ['radiology_tech'] });
+  // a second pair of eyes verifies what the first entered
+  await auth.createUser({ username: 'lab2', password, fullName: 'Lab Tech 2', roles: ['lab_tech'] });
+  await auth.createUser({ username: 'rad2', password, fullName: 'Radiology Tech 2', roles: ['radiology_tech'] });
   const admin = (await login('admin')).body.token;
   const doctor = (await login('doctor')).body.token;
   const labTech = (await login('lab1')).body.token;
@@ -1166,7 +1169,8 @@ test('lab and radiology: payment first, sample, critical results, report verific
   assert.strictEqual(result.body.version, 1);
   assert.strictEqual((await call(`/api/orders/${labOrder.body.id}`, null, doctor)).body.status, 'completed');
 
-  const verified = await call(`/api/lab/results/${result.body.id}/verify`, {}, labTech);
+  assert.strictEqual((await call(`/api/lab/results/${result.body.id}/verify`, {}, labTech)).status, 403, 'not by the one who entered it');
+  const verified = await call(`/api/lab/results/${result.body.id}/verify`, {}, (await login('lab2')).body.token);
   assert.strictEqual(verified.status, 200);
   assert.strictEqual(verified.body.status, 'verified');
 
@@ -1192,7 +1196,8 @@ test('lab and radiology: payment first, sample, critical results, report verific
   assert.strictEqual(report.body.status, 'final');
   assert.strictEqual((await call(`/api/orders/${radOrder.body.id}`, null, doctor)).body.status, 'completed');
 
-  const verifiedReport = await call(`/api/radiology/reports/${report.body.id}/verify`, {}, radTech);
+  assert.strictEqual((await call(`/api/radiology/reports/${report.body.id}/verify`, {}, radTech)).status, 403, 'not by its writer');
+  const verifiedReport = await call(`/api/radiology/reports/${report.body.id}/verify`, {}, (await login('rad2')).body.token);
   assert.strictEqual(verifiedReport.status, 200);
   assert.strictEqual(verifiedReport.body.status, 'verified');
 
