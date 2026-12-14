@@ -243,6 +243,13 @@ function assertCanManageTarget(actor, targetRow) {
   if ((targetRow.roles || []).some((r) => PRIVILEGED_ROLES.includes(r)) && Number(targetRow.id) !== Number(actor.id)) {
     throw new AppError(ErrorCodes.INSUFFICIENT_PERMISSION, 'لا يمكنك تعديل حساب مسؤول النظام', 403);
   }
+  // Resetting a password, changing roles or the 2FA policy of an account is the same power as holding its
+  // roles, so an actor may only manage accounts whose every role he could grant himself (an IT admin
+  // cannot take over a general manager or an accountant).
+  if (Number(targetRow.id) !== Number(actor.id)
+      && (targetRow.roles || []).some((r) => !canGrantRole(actor.roles || [], r))) {
+    throw new AppError(ErrorCodes.INSUFFICIENT_PERMISSION, 'لا يمكنك إدارة حساب دوره يتجاوز صلاحياتك', 403);
+  }
 }
 
 async function createUser(data, actor, { skipDoctorEmployee = false } = {}) {
