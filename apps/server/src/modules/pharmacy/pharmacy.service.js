@@ -189,7 +189,7 @@ async function createSale(data, user) {
   const {
     items = [], patientId = null, customerName = null,
     discount = 0, paymentMethod = 'cash', paidAmount = null, notes = null,
-    discountReason = null, approvalUsername = null, approvalPassword = null
+    discountReason = null, approvalUsername = null, approvalPassword = null, approvalCode = null
   } = data;
   if (!items.length) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'أضف صنفاً واحداً على الأقل', 400);
   const canSetPrice = hasPermission(user?.roles || [], 'price:approve');
@@ -270,7 +270,7 @@ async function createSale(data, user) {
     if (Money.isPositive(disc)) {
       // Same discount policy as invoices: a percentage above the seller's limit needs a supervisor.
       const percent = Math.ceil((Number(disc) / Number(subtotal)) * 10000) / 100;
-      await billing().resolveDiscount(user, percent, discountReason, approvalUsername, approvalPassword);
+      await billing().resolveDiscount(user, percent, discountReason, approvalUsername, approvalPassword, approvalCode);
     }
     const total = Money.subtract(subtotal, disc);
     let paid;

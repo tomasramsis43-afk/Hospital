@@ -94,7 +94,7 @@ function discountLimit(roles = [], policy = {}) {
  * A discount above the requester's own limit needs another user with
  * `discount:approve`; the approver's own limit must cover the percentage.
  */
-async function resolveDiscount(user, percent, reason, approvalUsername, approvalPassword) {
+async function resolveDiscount(user, percent, reason, approvalUsername, approvalPassword, approvalCode = null) {
   const value = Number(percent || 0);
   if (!(value > 0)) return { percent: 0, reason: null, approvedBy: null };
   if (!reason || !String(reason).trim()) {
@@ -110,13 +110,13 @@ async function resolveDiscount(user, percent, reason, approvalUsername, approval
       `الخصم ${value}% يتجاوز حدك (${ownLimit}%) ويحتاج موافقة مشرف`,
       403, { requiresApproval: true, maxPercent: ownLimit });
   }
-  const approver = await auth.verifyCredentials(approvalUsername, approvalPassword, 'discount:approve');
+  const approver = await auth.verifyCredentials(approvalUsername, approvalPassword, 'discount:approve', approvalCode);
   const approverLimit = discountLimit(approver.roles, policy);
   if (value > approverLimit) {
     throw new AppError(ErrorCodes.FORBIDDEN, `حد اعتماد المشرف هو ${approverLimit}%`, 403,
       { maxPercent: approverLimit });
   }
-  return { percent: value, reason: String(reason).trim(), approvedBy: approver.id, approverName: approver.fullName };
+  return { percent: value, reason: String(reason).trim(), approvedBy: approver.id, approverName: approver.fullName, approver };
 }
 
 const PRICE_DOCTOR_RE = /^(user|employee):(\d+)$/;
@@ -153,7 +153,13 @@ async function approvePriceOutsideRange(service, unitPrice, { user, approval, st
         `سعر "${service.name_ar}" خارج الحدود المسموحة (${range}) ويحتاج موافقة مشرف`,
         403, { requiresApproval: true, requiresPriceApproval: true, serviceId: service.id, minPrice: service.min_price, maxPrice: service.max_price });
     }
-    const approver = await auth.verifyCredentials(approval.username, approval.password, 'price:approve');
+    // The same supervisor who just approved the discount on this invoice (a two-step code is used once).
+    const approver = approval.verified && approval.verified.username === String(approval.username || '').trim().toLowerCase()
+      ? (hasPermission(approval.verified.roles || [], 'price:approve') ? approval.verified : null)
+      : await auth.verifyCredentials(approval.username, approval.password, 'price:approve', approval.code);
+    if (!approver) {
+      throw new AppError(ErrorCodes.UNAUTHORIZED, 'بيانات اعتماد المشرف غير صحيحة أو لا يملك صلاحية الاعتماد', 401);
+    }
     if (approver.id === userId(user)) {
       throw new AppError(ErrorCodes.FORBIDDEN, 'لا يمكنك اعتماد سعر أدخلته بنفسك', 403);
     }
@@ -409,11 +415,11 @@ async function queueName(client, items, specialty, branchId) {
 
 async function createInvoice({ visitId = null, patientId = null, specialty = null, doctorId = null, doctorEmployeeId = null, items,
   contractId = undefined, discountPercent = 0, discountReason = null,
-  approvalUsername = null, approvalPassword = null, priceApprovalUsername = null, priceApprovalPassword = null,
+  approvalUsername = null, approvalPassword = null, approvalCode = null, priceApprovalUsername = null, priceApprovalPassword = null, priceApprovalCode = null,
   serviceFirst = false }, user) {
   requireDb();
   if (doctorId && doctorEmployeeId) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'اختر طبيبًا واحدًا فقط', 400);
-  const discount = await resolveDiscount(user, discountPercent, discountReason, approvalUsername, approvalPassword);
+  const discount = await resolveDiscount(user, discountPercent, discountReason, approvalUsername, approvalPassword, approvalCode);
   const created = await withTransaction(async (client) => {
     let visit = null;
     if (visitId) {
@@ -470,7 +476,7 @@ async function createInvoice({ visitId = null, patientId = null, specialty = nul
     const contract = await resolveInvoiceContract(client, { contractId, visitId: visit.id, patientId: visit.patient_id }, user);
     const inv = await writeItemsAndTotals(client, {
       invoiceId, branchId: visit.branch_id, items, discountPercent: discount.percent, contract,
-      priceApproval: { username: priceApprovalUsername, password: priceApprovalPassword } }, user);
+      priceApproval: { username: priceApprovalUsername, password: priceApprovalPassword, code: priceApprovalCode, verified: discount.approver || null } }, user);
     // An outpatient lab or radiology request goes to the department first; the invoice waits (draft)
     // and reaches the treasury when the department finishes the service (releaseAfterService).
     if (serviceFirst && await departmentOnly(client, invoiceId)) {
@@ -1082,14 +1088,14 @@ async function listCancelRequests({ status = 'pending', limit = 50 } = {}, user)
   });
 }
 
-async function decideCancellation(requestId, { approve, note = null, refundMethod = null, originalReceiptReturned = false, approvalUsername = null, approvalPassword = null }, user) {
+async function decideCancellation(requestId, { approve, note = null, refundMethod = null, originalReceiptReturned = false, approvalUsername = null, approvalPassword = null, approvalCode = null }, user) {
   requireDb();
   // Cancelling a paid invoice hands money back from the drawer. A cashier holds both the drawer and
   // the cancellation decision, so a refund needs a supervisor (invoice:refund) as well (F-SOD-04):
   // the decider's own permission, or a supervisor's credentials given with the decision.
   const canRefund = hasPermission(user?.roles || [], 'invoice:refund');
   const refundApprover = approve && !canRefund && approvalUsername && approvalPassword
-    ? await auth.verifyCredentials(approvalUsername, approvalPassword, 'invoice:refund') : null;
+    ? await auth.verifyCredentials(approvalUsername, approvalPassword, 'invoice:refund', approvalCode) : null;
   if (refundApprover && Number(refundApprover.id) === Number(userId(user))) {
     throw new AppError(ErrorCodes.FORBIDDEN, 'اعتماد الرد من مشرف غيرك', 403);
   }
@@ -1191,9 +1197,9 @@ async function decideCancellation(requestId, { approve, note = null, refundMetho
  * Only while nothing has been paid; the accrual is adjusted by the difference.
  */
 async function editReturned(invoiceId, { items, discountPercent = 0, discountReason = null,
-  approvalUsername = null, approvalPassword = null, priceApprovalUsername = null, priceApprovalPassword = null }, user, ifMatch) {
+  approvalUsername = null, approvalPassword = null, approvalCode = null, priceApprovalUsername = null, priceApprovalPassword = null, priceApprovalCode = null }, user, ifMatch) {
   requireDb();
-  const discount = await resolveDiscount(user, discountPercent, discountReason, approvalUsername, approvalPassword);
+  const discount = await resolveDiscount(user, discountPercent, discountReason, approvalUsername, approvalPassword, approvalCode);
   const result = await withTransaction(async (client) => {
     const inv = await lockInvoice(client, invoiceId, user, ifMatch);
     if (inv.status !== 'returned') {
@@ -1214,7 +1220,7 @@ async function editReturned(invoiceId, { items, discountPercent = 0, discountRea
       ? await contracts.getContractById(client, inv.contract_id, user, { requireValid: false }) : null;
     const updated = await writeItemsAndTotals(client, {
       invoiceId, branchId: inv.branch_id, items, discountPercent: discount.percent, contract,
-      priceApproval: { username: priceApprovalUsername, password: priceApprovalPassword } }, user);
+      priceApproval: { username: priceApprovalUsername, password: priceApprovalPassword, code: priceApprovalCode, verified: discount.approver || null } }, user);
     await ledger.adjustInvoiceAccrual(client, {
       invoiceId, invoiceNumber: inv.invoice_number, newTotal: updated.total, newVat: updated.vat_total,
       newHospitalShare: updated.hospital_share || 0,

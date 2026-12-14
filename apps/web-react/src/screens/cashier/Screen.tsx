@@ -35,7 +35,7 @@ const FILTERS: Array<[string, string]> = [['sent,approved,partial', 'المعل�
 const EXP_ST: Record<string, [string, string]> = { pending: ['بانتظار المحاسب', 'status-sent'], approved: ['معتمد ومصروف', 'status-paid'], rejected: ['مرفوض', 'status-returned'], cancelled: ['ملغي', 'status-voided'] };
 const AMOUNT_RE = /^\d+(\.\d{1,2})?$/;
 const ADV_KIND: Record<string, string> = { deposit: 'دفعة مقدمة', refund: 'رد للمريض', applied: 'سداد فاتورة', returned: 'استرداد فاتورة إلى الدفعة' };
-const SUPERVISOR_FIELDS = [{ name: 'username', label: 'اسم مستخدم المشرف', required: true, maxLength: 50 }, { name: 'password', label: 'كلمة مرور المشرف', type: 'password', required: true, maxLength: 200 }];
+const SUPERVISOR_FIELDS = [{ name: 'username', label: 'اسم مستخدم المشرف', required: true, maxLength: 50 }, { name: 'password', label: 'كلمة مرور المشرف', type: 'password', required: true, maxLength: 200 }, { name: 'code', label: 'رمز التحقق بخطوتين (لو مفعّل عند المشرف)', maxLength: 20 }];
 
 /** Retries `send` with a supervisor's credentials when the server answers that the action needs one. */
 async function withSupervisor<T>(title: string, saveLabel: string, send: (approval: Record<string, string>) => Promise<T>): Promise<T | null> {
@@ -44,7 +44,7 @@ async function withSupervisor<T>(title: string, saveLabel: string, send: (approv
     if (!(err.status === 403 && err.details?.requiresApproval)) throw e;
     const sup = await ask({ title, saveLabel, message: err.message, fields: SUPERVISOR_FIELDS });
     if (!sup) return null;
-    return send({ approvalUsername: sup.username, approvalPassword: sup.password });
+    return send({ approvalUsername: sup.username, approvalPassword: sup.password, ...(sup.code ? { approvalCode: sup.code } : {}) });
   }
 }
 function printAdvance(patient: { fullName?: string; mrn?: string }, r: Advance & { balance: number }) {
@@ -210,9 +210,9 @@ function CancelRequests({ list, onDone }: { list: CancelReq[]; onDone(invoiceId:
             // A refund from the drawer needs a supervisor's approval when the cashier cannot refund.
             const err = e as ApiError;
             if (!(err.status === 403 && err.details?.requiresApproval)) throw e;
-            const sup = await ask({ title: 'موافقة مشرف على رد المبلغ', saveLabel: isRefund ? 'اعتماد الاسترداد' : 'اعتماد وإلغاء الفاتورة', message: err.message, fields: [{ name: 'username', label: 'اسم مستخدم المشرف', required: true, maxLength: 50 }, { name: 'password', label: 'كلمة مرور المشرف', type: 'password', required: true, maxLength: 200 }] });
+            const sup = await ask({ title: 'موافقة مشرف على رد المبلغ', saveLabel: isRefund ? 'اعتماد الاسترداد' : 'اعتماد وإلغاء الفاتورة', message: err.message, fields: SUPERVISOR_FIELDS });
             if (!sup) return;
-            out = await api<Decided>(`/invoices/cancel-requests/${r.id}/approve`, { ...body, approvalUsername: sup.username, approvalPassword: sup.password }, { idempotencyKey: newKey() });
+            out = await api<Decided>(`/invoices/cancel-requests/${r.id}/approve`, { ...body, approvalUsername: sup.username, approvalPassword: sup.password, ...(sup.code ? { approvalCode: sup.code } : {}) }, { idempotencyKey: newKey() });
           }
           toast.success(isRefund && out.refund ? `تم رد ${money(out.refund.amount)} من ${r.invoiceNumber} — إيصال رد ${out.refund.receiptNumber}`
             : out.refund ? `تم إلغاء ${r.invoiceNumber} ورد ${money(out.refund.amount)} — إيصال رد ${out.refund.receiptNumber}` : `تم إلغاء الفاتورة ${r.invoiceNumber}`, { duration: 7000 });

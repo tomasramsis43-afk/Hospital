@@ -194,11 +194,12 @@ export function Screen() {
     };
     // A supervisor can approve a discount above the limit and/or a doctor price outside the allowed range
     const approver = bill.approver.trim();
-    if (approver) { payload.priceApprovalUsername = approver; payload.priceApprovalPassword = bill.pass; }
+    const otp = bill.code.trim();
+    if (approver) { payload.priceApprovalUsername = approver; payload.priceApprovalPassword = bill.pass; if (otp) payload.priceApprovalCode = otp; }
     if (percent > 0) {
       payload.discountPercent = percent;
       payload.discountReason = bill.reason.trim();
-      if (approver) { payload.approvalUsername = approver; payload.approvalPassword = bill.pass; }
+      if (approver) { payload.approvalUsername = approver; payload.approvalPassword = bill.pass; if (otp) payload.approvalCode = otp; }
     }
     let inv: Invoice;
     try {
