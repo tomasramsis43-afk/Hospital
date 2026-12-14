@@ -120,7 +120,8 @@ try {
 
   # Encryption + upload in one step: rclone "crypt" layer over the Drive folder (AES-256 content encryption).
   $step = 'upload'; Log 'encrypting and uploading to Google Drive'
-  $obscured = (& $rclone obscure $pass); if ($LASTEXITCODE -ne 0) { throw 'rclone obscure failed' }
+  # The passphrase goes in through standard input, not the command line (other processes can read arguments).
+  $obscured = ($pass | & $rclone obscure -); if ($LASTEXITCODE -ne 0) { throw 'rclone obscure failed' }
   $env:RCLONE_CONFIG_HOSPITALCRYPT_TYPE = 'crypt'
   $env:RCLONE_CONFIG_HOSPITALCRYPT_REMOTE = "${remote}:$folder"
   $env:RCLONE_CONFIG_HOSPITALCRYPT_FILENAME_ENCRYPTION = 'off'
