@@ -14,6 +14,7 @@
     "db:migrate": "node scripts/init-schema.js",
     "db:encrypt-fields": "node scripts/encrypt-fields.js",
     "test": "node --test --test-concurrency=1 apps/server/test/*.test.js",
+    "test:forensic": "node --test --test-concurrency=1 apps/server/test/forensic/*.test.js",
     "db:init": "node scripts/init-schema.js",
     "start:prod": "node scripts/init-schema.js && node apps/server/src/main.js",
     "start:gateway": "node apps/server/src/gateway.js",
