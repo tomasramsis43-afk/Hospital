@@ -56,9 +56,20 @@ async function loadDisabled() {
 
 const under = (path, prefix) => path === prefix || path.startsWith(`${prefix}/`);
 
+/**
+ * The path as Express routes it: routing ignores letter case and an encoded letter reaches the same
+ * route, so /api/ER/tickets and /api/%65r/tickets are the ER API too.
+ */
+function routePath(path) {
+  let p = String(path || '');
+  try { p = decodeURIComponent(p); } catch { /* keep it as sent */ }
+  return p.toLowerCase().replace(/\/{2,}/g, '/');
+}
+
 /** The module whose API owns this path (relative to /api), if any. */
 function moduleForPath(path) {
-  return MODULES.find((m) => m.api.some((p) => under(path, p)) && !m.open.some((p) => under(path, p))) || null;
+  const p = routePath(path);
+  return MODULES.find((m) => m.api.some((x) => under(p, x)) && !m.open.some((x) => under(p, x))) || null;
 }
 
 /** Express middleware for /api and /api/v1: a disabled module's API is refused. */
