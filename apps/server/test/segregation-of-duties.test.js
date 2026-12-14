@@ -83,3 +83,19 @@ test('a closed month is reopened by the financial director, and not by whoever c
   await rejects(finance.reopenPeriod({ ...period, reason: 'تصحيح' }, U.director), 403);
   assert.equal((await finance.reopenPeriod({ ...period, reason: 'تصحيح ثان' }, U.director2)).status, 'open');
 });
+
+test('no single role runs the whole purchase: order, receive and pay are held apart', () => {
+  const holds = (role, ...perms) => perms.filter((p) => (RolePermissions[role] || []).includes(p));
+  const gm = 'general_manager';
+  assert.deepEqual(holds(gm, 'procurement:order', 'procurement:receive', 'procurement:inspect', 'supplier_payment:approve', 'supplier:manage_bank'), []);
+  // someone must still be able to do every step, or the purchase cycle stops
+  for (const p of ['procurement:request', 'procurement:approve', 'procurement:order', 'procurement:receive', 'procurement:inspect',
+    'supplier_payment:request', 'supplier_payment:approve', 'supplier:manage_bank']) {
+    assert.ok(Object.values(RolePermissions).some((l) => l.includes(p)), `nobody holds ${p}`);
+  }
+  // ordering and receiving never sit together in one role
+  for (const [role, l] of Object.entries(RolePermissions)) {
+    if (role === 'super_admin') continue;
+    assert.ok(!(l.includes('procurement:order') && l.includes('procurement:receive')), `${role} orders and receives`);
+  }
+});
