@@ -59,20 +59,33 @@ async function searchDrugs({ q, barcode, includeZero = false, scheduleClass = nu
   return rows.map((r) => ({ ...mapItem(r), nearestExpiry: r.nearest_expiry }));
 }
 
-async function upsertDrug(data, user) {
+async function upsertDrug(input, user) {
   requireDb();
-  const {
-    sku, name, genericName = null, manufacturer = null, barcode = null,
-    unit = 'علبة', minStock = 10, reorderLevel = null,
-    unitCost = 0, sellPrice = 0, isControlled = false,
-    scheduleClass = 'none', vatRate = 14
-  } = data;
   const branchId = branchOf(user);
-  if (!sku || !name) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'الكود والاسم مطلوبان', 400);
-  const allowed = ['none', 'table1', 'table2', 'table3', 'narcotic'];
-  const sched = allowed.includes(scheduleClass) ? scheduleClass : 'none';
-  const controlled = !!isControlled || sched !== 'none';
+  if (!input?.sku || !input?.name) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'الكود والاسم مطلوبان', 400);
   return withTransaction(async (client) => {
+    // Saving a drug that exists keeps every field the request does not send: a form that leaves the price,
+    // the cost, the VAT rate or the schedule empty does not reset them to 0 / 14% / "not controlled".
+    const { rows: [cur] } = await client.query(
+      'SELECT * FROM inventory_items WHERE branch_id = $1 AND sku = $2 FOR UPDATE', [branchId, input.sku]);
+    const sent = (k) => input[k] !== undefined && input[k] !== null && input[k] !== '';
+    const data = { ...input };
+    if (cur) {
+      const keep = { genericName: cur.generic_name, manufacturer: cur.manufacturer, barcode: cur.barcode, unit: cur.unit,
+        minStock: cur.min_stock, reorderLevel: cur.reorder_level, unitCost: cur.unit_cost, sellPrice: cur.sell_price,
+        scheduleClass: cur.schedule_class, vatRate: cur.vat_rate };
+      for (const [k, v] of Object.entries(keep)) if (!sent(k)) data[k] = v;
+      if (!sent('isControlled')) data.isControlled = cur.is_controlled;
+    }
+    const {
+      sku, name, genericName = null, manufacturer = null, barcode = null,
+      unit = 'علبة', minStock = 10, reorderLevel = null,
+      unitCost = 0, sellPrice = 0, isControlled = false,
+      scheduleClass = 'none', vatRate = 14
+    } = data;
+    const allowed = ['none', 'table1', 'table2', 'table3', 'narcotic'];
+    const sched = allowed.includes(scheduleClass) ? scheduleClass : 'none';
+    const controlled = !!isControlled || sched !== 'none';
     const { rows } = await client.query(
       `INSERT INTO inventory_items
          (sku, name, category, unit, min_stock, quantity, unit_cost, sell_price, barcode, generic_name, manufacturer, is_controlled, schedule_class, vat_rate, reorder_level, branch_id, created_by, updated_by)
