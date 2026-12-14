@@ -78,6 +78,12 @@ async function openTreasury(user = U.cashier, balance = '0') {
   return cashier.openShift(balance, user, { varianceReason: 'اختبار تدقيق' });
 }
 /** reception invoice -> cashier approval -> returns invoice row */
+// There is no direct void or refund any more: reception asks and the treasury decides.
+async function cancelViaRequest(invoiceId, reason, { amount = null, refundMethod = null } = {}) {
+  const req = await billing.requestCancellation(invoiceId, reason, U.reception, { amount });
+  return billing.decideCancellation(req.id, { approve: true, refundMethod, originalReceiptReturned: true }, U.supervisor);
+}
+
 async function approvedInvoice(price, { contractId, qty = 1 } = {}) {
   const patientId = await mkPatient();
   const serviceId = await mkService(price);
@@ -162,7 +168,7 @@ test('S03b [F-REV-01] partial refund of 300 on a paid 1000 invoice must reduce r
   const inv = await approvedInvoice(1000);
   await billing.pay(inv.id, { amount: '1000', method: 'cash', bookReceiptNumber: uniq('BK') }, U.supervisor);
   const before = await glSnapshot(['1100', '1300', '4100']);
-  const r = await billing.refund(inv.id, { amount: '300', method: 'cash', reason: 'جزء من الخدمة لم يقدم' }, U.supervisor);
+  const r = await cancelViaRequest(inv.id, 'جزء من الخدمة لم يقدم', { amount: '300', refundMethod: 'cash' });
   const d = delta(await glSnapshot(['1100', '1300', '4100']), before);
   assert.strictEqual(d[1100], -300, 'cash leaves the drawer');
   assert.strictEqual(d[1300], 0, `patient must not owe the refunded 300 again (AR moved ${d[1300]}, invoice is now "${r.invoice.status}" with ${r.invoice.remaining ?? 'n/a'} remaining)`);
@@ -237,7 +243,7 @@ test('S04d [F-INS-03] voiding a fully-covered invoice after its claim was collec
   const claim = await contracts.generateMonthlyClaim(c.id, now.getUTCFullYear(), now.getUTCMonth() + 1, U.admin);
   await contracts.updateClaimStatus(claim.id, 'paid', U.admin, { receivedAmount: String(claim.totalCompanyShare) });
   let refused = false;
-  try { await billing.voidInvoice(inv.id, 'اختبار', U.supervisor); } catch { refused = true; }
+  try { await cancelViaRequest(inv.id, 'اختبار'); } catch { refused = true; }
   const d = delta(await glSnapshot(['1300']), before);
   assert.ok(refused || d[1300] >= 0, `void after the company paid must be refused (AR moved to ${d[1300]})`);
 });
@@ -511,8 +517,8 @@ test('S09b [F-CTRL-05] the same paper receipt number can confirm two different c
 test('S10 voiding an unpaid invoice reverses its accrual exactly once', async () => {
   const inv = await approvedInvoice(250);
   const before = await glSnapshot(['1300', '4100']);
-  await billing.voidInvoice(inv.id, 'خطأ', U.supervisor);
-  await assert.rejects(billing.voidInvoice(inv.id, 'مرة ثانية', U.supervisor));
+  await cancelViaRequest(inv.id, 'خطأ');
+  await assert.rejects(cancelViaRequest(inv.id, 'مرة ثانية'));
   assert.deepStrictEqual(delta(await glSnapshot(['1300', '4100']), before), { 1300: -250, 4100: 250 });
   const { rows: [{ n }] } = await pool.query("SELECT COUNT(*)::int AS n FROM journal_entries WHERE reference_type = 'invoice_void' AND reference_id = $1", [String(inv.id)]);
   assert.strictEqual(n, 1);
@@ -561,7 +567,7 @@ test('S13 [F-GL-08] a manual journal can claim to be a system document and block
   await ledger.postJournal({ entryDate: null, description: 'قيد يدوي', referenceType: 'invoice_void', referenceId: String(inv.id),
     lines: [{ accountCode: '5200', debit: '1' }, { accountCode: '1110', credit: '1' }] }, U.accountant).catch(() => {});
   const before = await glSnapshot(['4100']);
-  await billing.voidInvoice(inv.id, 'إلغاء', U.supervisor);
+  await cancelViaRequest(inv.id, 'إلغاء');
   const d = delta(await glSnapshot(['4100']), before);
   assert.strictEqual(d[4100], 330, `voided invoice revenue reversed by ${d[4100]}`);
 });
