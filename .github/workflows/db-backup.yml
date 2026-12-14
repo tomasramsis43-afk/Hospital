@@ -3,6 +3,9 @@ name: Database backup
 # 10:23, 15:23 and 20:23 UTC), with a full restore test each time and an e-mail report.
 # Steps and restore instructions: scripts/backup-to-drive.sh. Setup: docs/BACKUP.md.
 #
+# This workflow backs up the Neon database. When the hospital runs with DATA_MODE=local the live data is on the
+# hospital machine and is backed up by scripts/backup-local-to-drive.ps1 (scheduled by scripts/install-backup-task.ps1).
+#
 # This repository is public: the run log shows only which step ran, never data or connection details.
 # GitHub turns scheduled workflows off after 60 days without any commit to a public repository;
 # if the e-mails stop, re-enable it under Actions → Database backup.
