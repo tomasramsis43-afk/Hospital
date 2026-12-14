@@ -36,9 +36,17 @@ test.before(async () => {
   await visit('2', ago(2), 'NULL', 'waiting'); // still waiting
   await visit('3', `NOW() - INTERVAL '7 days' - INTERVAL '10 minutes'`, `NOW() - INTERVAL '7 days' - INTERVAL '4 minutes'`); // waited 6 last week
 
-  const invoice = (code, total, status, at) => pool.query(
-    `INSERT INTO invoices (invoice_number, patient_id, branch_id, subtotal, total, status, created_at)
-     VALUES ($1, $2, $3, $4, $4, $5, ${at})`, [`DI${sfx}${code}`, p1, branchId, total, status]);
+  // Revenue is what the books hold (F-RPT-01): an issued invoice has its issue entry posted.
+  const invoice = async (code, total, status, at) => {
+    const { rows: [inv] } = await pool.query(
+      `INSERT INTO invoices (invoice_number, patient_id, branch_id, subtotal, total, status, created_at)
+       VALUES ($1, $2, $3, $4, $4, $5, ${at}) RETURNING id`, [`DI${sfx}${code}`, p1, branchId, total, status]);
+    if (status !== 'draft') {
+      await pool.query(
+        `INSERT INTO journal_entries (entry_number, description, status, branch_id, reference_type, reference_id)
+         VALUES ($1, 'إصدار فاتورة', 'posted', $2, 'invoice_issue', $3)`, [`DJ${sfx}${code}`, branchId, String(inv.id)]);
+    }
+  };
   await invoice('1', 300, 'approved', ago(1));
   await invoice('2', 999, 'draft', ago(1)); // not revenue
   await invoice('3', 200, 'paid', `NOW() - INTERVAL '7 days' - INTERVAL '1 minute'`);
