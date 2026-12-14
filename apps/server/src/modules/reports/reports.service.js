@@ -8,6 +8,11 @@ const { logger } = require('../../core/logger/logger');
 const { isDatabaseMock, getPool } = require('../../core/db/pool');
 const { INVOICE_DUE_SQL, ISSUED_INVOICE_SQL } = require('../ledger/finance.service');
 
+// Revenue as the books and the management dashboard count it (F-RPT-01): invoices whose issue is booked,
+// net of their credit notes. Every revenue figure here uses it, so the home page, the reports and the
+// management dashboard show the same number. The queries alias invoices as i.
+const REVENUE_AMOUNT = '(i.total - i.credited_amount)';
+
 const DAY = (col) => `(${col} AT TIME ZONE 'Africa/Cairo')::date`;
 
 function requireDb() {
@@ -28,13 +33,14 @@ async function dailyRevenueReport(date, user) {
   const pool = getPool();
   const [invoices, payments, shifts] = await Promise.all([
     pool.query(
-      `SELECT COALESCE(SUM(subtotal), 0) AS gross,
-              COALESCE(SUM(discount), 0) AS discounts,
-              COALESCE(SUM(total), 0) AS net,
+      `SELECT COALESCE(SUM(i.subtotal), 0) AS gross,
+              COALESCE(SUM(i.discount), 0) AS discounts,
+              COALESCE(SUM(i.credited_amount), 0) AS credits,
+              COALESCE(SUM(${REVENUE_AMOUNT}), 0) AS net,
               COUNT(*)::int AS invoices,
-              COUNT(*) FILTER (WHERE discount > 0)::int AS discounted
-         FROM invoices
-        WHERE branch_id = $1 AND status IN ('approved', 'partial', 'paid') AND ${DAY('created_at')} = $2::date`,
+              COUNT(*) FILTER (WHERE i.discount > 0)::int AS discounted
+         FROM invoices i
+        WHERE i.branch_id = $1 AND ${ISSUED_INVOICE_SQL} AND ${DAY('i.created_at')} = $2::date`,
       [branchId, day]),
     pool.query(
       `SELECT method, kind, COALESCE(SUM(amount), 0) AS amount, COUNT(*)::int AS n
@@ -67,6 +73,7 @@ async function dailyRevenueReport(date, user) {
     date: day,
     currency: 'EGP',
     gross: invoices.rows[0].gross,
+    credits: invoices.rows[0].credits,
     discounts: invoices.rows[0].discounts,
     net: invoices.rows[0].net,
     invoicesCount: invoices.rows[0].invoices,
@@ -162,7 +169,7 @@ async function kpis(user) {
     pool.query(`SELECT COUNT(*)::int AS n FROM visits WHERE branch_id = $1 AND ${DAY('opened_at')} = $2::date`, [branchId, today]),
     pool.query(`SELECT COUNT(*)::int AS n FROM admissions WHERE branch_id = $1 AND discharged_at IS NULL`, [branchId]),
     pool.query(`SELECT COUNT(*)::int AS n FROM clinical_orders WHERE branch_id = $1 AND status IN ('pending','paid','in_progress')`, [branchId]),
-    pool.query(`SELECT COALESCE(SUM(total),0) AS n FROM invoices WHERE branch_id = $1 AND status IN ('approved', 'partial', 'paid') AND ${DAY('created_at')} = $2::date`, [branchId, today]),
+    pool.query(`SELECT COALESCE(SUM(${REVENUE_AMOUNT}),0) AS n FROM invoices i WHERE i.branch_id = $1 AND ${ISSUED_INVOICE_SQL} AND ${DAY('i.created_at')} = $2::date`, [branchId, today]),
     pool.query(`SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE status = 'occupied')::int AS occupied, COUNT(*) FILTER (WHERE status = 'available')::int AS available FROM beds WHERE branch_id = $1`, [branchId])
   ]);
   const b = bedStats.rows[0];
@@ -204,7 +211,6 @@ async function kpis(user) {
 }
 
 const BLOOD_LOW_UNITS = 3;
-const REVENUE_STATUSES = "('approved', 'partial', 'paid')";
 const OPEN_ER = "('waiting', 'triaged', 'in_treatment')";
 
 /**
@@ -235,8 +241,8 @@ async function periodWidgets(pool, branchId, period) {
          FROM generate_series((${LOCAL_TODAY} - $2::int - $3::int)::timestamp,
                               (${LOCAL_TODAY} - $2::int - $3::int)::timestamp + ($5::int - 1) * $4::interval, $4::interval) WITH ORDINALITY t(l, i)
      ), inv AS (
-       SELECT created_at, total FROM invoices
-        WHERE branch_id = $1 AND status IN ${REVENUE_STATUSES} AND created_at >= (SELECT MIN(s) FROM b) AND created_at < (SELECT MAX(e) FROM b)
+       SELECT i.created_at, ${REVENUE_AMOUNT} AS total FROM invoices i
+        WHERE i.branch_id = $1 AND ${ISSUED_INVOICE_SQL} AND i.created_at >= (SELECT MIN(s) FROM b) AND i.created_at < (SELECT MAX(e) FROM b)
      ), vis AS (
        SELECT opened_at FROM visits
         WHERE branch_id = $1 AND opened_at >= (SELECT MIN(s) FROM b) AND opened_at < (SELECT MAX(e) FROM b)
@@ -255,8 +261,8 @@ async function periodWidgets(pool, branchId, period) {
          (SELECT COUNT(*) FROM patients WHERE branch_id = $1 AND created_at >= ${prevStart} AND created_at < ${prevEnd})::int AS patients_prev,
          (SELECT COUNT(*) FROM visits WHERE branch_id = $1 AND opened_at >= ${start})::int AS visits,
          (SELECT COUNT(*) FROM visits WHERE branch_id = $1 AND opened_at >= ${prevStart} AND opened_at < ${prevEnd})::int AS visits_prev,
-         (SELECT COALESCE(SUM(total), 0) FROM invoices WHERE branch_id = $1 AND status IN ${REVENUE_STATUSES} AND created_at >= ${start}) AS revenue,
-         (SELECT COALESCE(SUM(total), 0) FROM invoices WHERE branch_id = $1 AND status IN ${REVENUE_STATUSES} AND created_at >= ${prevStart} AND created_at < ${prevEnd}) AS revenue_prev`, win),
+         (SELECT COALESCE(SUM(${REVENUE_AMOUNT}), 0) FROM invoices i WHERE i.branch_id = $1 AND ${ISSUED_INVOICE_SQL} AND i.created_at >= ${start}) AS revenue,
+         (SELECT COALESCE(SUM(${REVENUE_AMOUNT}), 0) FROM invoices i WHERE i.branch_id = $1 AND ${ISSUED_INVOICE_SQL} AND i.created_at >= ${prevStart} AND i.created_at < ${prevEnd}) AS revenue_prev`, win),
     safe(pool.query(
       `SELECT
          (SELECT COUNT(*) FROM visits WHERE branch_id = $1 AND queue_status = 'waiting' AND status <> 'cancelled' AND ${DAY('opened_at')} = ${LOCAL_TODAY})::int AS waiting_now,
@@ -339,8 +345,8 @@ async function dashboard(user, period = 'day') {
                      WHERE branch_id = $1 GROUP BY 1) c ON c.day = d::date
         ORDER BY d`, [branchId]),
     pool.query(
-      `SELECT EXTRACT(HOUR FROM created_at AT TIME ZONE 'Africa/Cairo')::int AS h, COALESCE(SUM(total), 0) AS amount
-         FROM invoices WHERE branch_id = $1 AND status IN ('approved', 'partial', 'paid') AND ${DAY('created_at')} = CURRENT_DATE
+      `SELECT EXTRACT(HOUR FROM i.created_at AT TIME ZONE 'Africa/Cairo')::int AS h, COALESCE(SUM(${REVENUE_AMOUNT}), 0) AS amount
+         FROM invoices i WHERE i.branch_id = $1 AND ${ISSUED_INVOICE_SQL} AND ${DAY('i.created_at')} = CURRENT_DATE
         GROUP BY 1 ORDER BY 1`, [branchId]),
     pool.query(
       `SELECT
@@ -348,8 +354,8 @@ async function dashboard(user, period = 'day') {
          (SELECT COUNT(*) FROM patients WHERE branch_id = $1 AND ${week('created_at', 14, 7)})::int AS patients_prev,
          (SELECT COUNT(*) FROM visits WHERE branch_id = $1 AND ${week('opened_at', 7, 0)})::int AS visits_now,
          (SELECT COUNT(*) FROM visits WHERE branch_id = $1 AND ${week('opened_at', 14, 7)})::int AS visits_prev,
-         (SELECT COALESCE(SUM(total),0) FROM invoices WHERE branch_id = $1 AND status IN ('approved', 'partial', 'paid') AND ${week('created_at', 7, 0)}) AS revenue_now,
-         (SELECT COALESCE(SUM(total),0) FROM invoices WHERE branch_id = $1 AND status IN ('approved', 'partial', 'paid') AND ${week('created_at', 14, 7)}) AS revenue_prev`, [branchId]),
+         (SELECT COALESCE(SUM(${REVENUE_AMOUNT}),0) FROM invoices i WHERE i.branch_id = $1 AND ${ISSUED_INVOICE_SQL} AND ${week('i.created_at', 7, 0)}) AS revenue_now,
+         (SELECT COALESCE(SUM(${REVENUE_AMOUNT}),0) FROM invoices i WHERE i.branch_id = $1 AND ${ISSUED_INVOICE_SQL} AND ${week('i.created_at', 14, 7)}) AS revenue_prev`, [branchId]),
     safe(pool.query(
       `SELECT blood_type, COUNT(*)::int AS units FROM blood_units
         WHERE branch_id = $1 AND status = 'available' AND expiry_date >= CURRENT_DATE

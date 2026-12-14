@@ -6,7 +6,7 @@ import { money } from '../../lib/format';
 type Totals = { cases: number; cash: number; bank: number; credit: number };
 type MoveRow = Totals & { voucher: string; center: string; department: string; service: string };
 type Movement = { date: string; rows: MoveRow[]; totals: Totals };
-type Revenue = { gross: number; discounts: number; net: number; collected: number; refunds: number; invoicesCount: number; shiftVariance: number; byMethod: Record<string, number> };
+type Revenue = { gross: number; discounts: number; credits?: number; net: number; collected: number; refunds: number; invoicesCount: number; shiftVariance: number; byMethod: Record<string, number> };
 type Flow = { newPatients: number; visits: number; admissions: number; discharges: number };
 type Occupancy = { total: number; occupied: number; available: number; occupancyRate: string | number };
 
@@ -90,7 +90,7 @@ export function Screen() {
           <div className="field"><label htmlFor="rev-date">اليوم (القاهرة)</label><input id="rev-date" type="date" value={revDate} onChange={(e) => setRevDate(e.target.value)} /></div>
           <button className="btn btn-primary" type="button" onClick={() => void rev.reload()}>تحديث</button>
         </div>
-        {r && <Stats items={[['إجمالي قبل الخصم', money(r.gross)], ['الخصومات', money(r.discounts)], ['صافي الفواتير', money(r.net)], ['المحصّل', money(r.collected)], ['المسترد', money(r.refunds)], ['عدد الفواتير', r.invoicesCount], ['فرق الورديات', money(r.shiftVariance)]]} />}
+        {r && <Stats items={[['إجمالي قبل الخصم', money(r.gross)], ['الخصومات', money(r.discounts)], ['المرتجع (إشعارات دائنة)', money(r.credits ?? 0)], ['صافي الفواتير', money(r.net)], ['المحصّل', money(r.collected)], ['المسترد', money(r.refunds)], ['عدد الفواتير', r.invoicesCount], ['فرق الورديات', money(r.shiftVariance)]]} />}
         <div className="table-wrap"><table className="plain-table" data-no-search>
           <thead><tr><th>طريقة الدفع</th><th>المحصّل</th></tr></thead>
           <tbody>{r && Object.keys(r.byMethod || {}).length ? Object.entries(r.byMethod).map(([m, a]) => <tr key={m}><td>{METHODS[m] || m}</td><td className="num">{money(a)}</td></tr>) : <tr><td colSpan={2}>—</td></tr>}</tbody>

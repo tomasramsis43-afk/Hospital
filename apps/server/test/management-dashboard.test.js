@@ -157,6 +157,18 @@ test('F-RPT-01: an unapproved invoice is not revenue or receivable; the dashboar
   assert.equal(cents(r1.book, r0.book), 60000);
   assert.equal(cents(r1.documents, r0.documents), 60000);
   assert.equal(cents(r1.difference, r0.difference), 0);
+
+  // The home page, the hospital dashboard and the management dashboard count revenue the same way:
+  // a refund is a credit note and comes off all three.
+  const dashDay = async () => (await call('/api/reports/dashboard?period=day', { token: tokens.accountant })).body.summary.revenue.now;
+  const k1 = await kpis(); const d1 = await dashDay(); const m1 = await snapshot('day');
+  const asked = await call(`/api/invoices/${inv.body.id}/cancel-request`, { token: tokens.reception, body: { reason: 'خدمة لم تقدم', amount: '100' } });
+  assert.equal(asked.status, 201, JSON.stringify(asked.body));
+  const decided = await call(`/api/invoices/cancel-requests/${asked.body.id}/approve`, { token: tokens.admin, body: { refundMethod: 'card' } });
+  assert.equal(decided.status, 200, JSON.stringify(decided.body));
+  assert.equal(cents((await kpis()).todayRevenue, k1.todayRevenue), -10000);
+  assert.equal(cents(await dashDay(), d1), -10000);
+  assert.equal(cents((await snapshot('day')).kpis.revenue.value, m1.kpis.revenue.value), -10000);
 });
 
 test('management dashboard: waiting time and bed occupancy', async (t) => {
