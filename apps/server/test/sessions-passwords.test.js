@@ -174,6 +174,17 @@ test('a password set by an administrator in the user form also forces a change',
   assert.equal(signed.body.user.mustChangePassword, true);
 });
 
+test('an account an administrator opens asks for a new password at the first sign-in', async () => {
+  const tag3 = crypto.randomBytes(3).toString('hex');
+  const created = await call('/api/users', { body: { username: `ss_new_${tag3}`, password: 'Opened-by-admin-26', fullName: 'New', roles: ['nurse'] }, token: admin });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const signed = await login(`ss_new_${tag3}`, 'Opened-by-admin-26');
+  assert.equal(signed.status, 200);
+  assert.equal(signed.body.user.mustChangePassword, true);
+  const other = await call('/api/users/doctors', { token: signed.body.token });
+  assert.equal(other.body.error?.code, 'PASSWORD_CHANGE_REQUIRED');
+});
+
 test('deactivating a user ends their sessions', async () => {
   const tag2 = crypto.randomBytes(3).toString('hex');
   await auth.createUser({ username: `ss_off_${tag2}`, password, fullName: 'Off', roles: ['nurse'] });
