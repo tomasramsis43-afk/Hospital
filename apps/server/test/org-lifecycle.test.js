@@ -83,6 +83,31 @@ test('role grants: no self-grant and nobody hands out more than they hold', asyn
   assert.equal((await call('/api/organization/role-assignments', { userId: ids.rec, roleCode: 'storekeeper' }, boss)).status, 201);
 });
 
+test('ending a role follows the granting rules: same hospital, and a role the actor could grant', async () => {
+  const gm = await login('gm');
+  const boss = await login('boss');
+  const assignmentOf = async (userId, role) => (await getPool().query(
+    `SELECT a.id FROM user_role_assignments a JOIN role_catalog r ON r.id = a.role_id
+      WHERE a.user_id = $1 AND r.code = $2 AND a.status = 'active' ORDER BY a.id DESC LIMIT 1`, [userId, role])).rows[0]?.id;
+  const superRole = await assignmentOf(ids.boss, 'super_admin');
+  assert.ok(superRole, 'the system administrator holds an assignment');
+  assert.equal((await call(`/api/organization/role-assignments/${superRole}/end`, {}, gm)).status, 403, 'GM cannot take the system administrator role off');
+  // An account in another hospital is not the GM's to change, nor to list.
+  const { rows: [b2] } = await getPool().query(`INSERT INTO branches (name, code) VALUES ('فرع اختبار', $1) RETURNING id`, [`OT${suffix}`]);
+  const other = await auth.createUser({ username: `other_${suffix}`, password, fullName: 'other branch', roles: ['reception'], branchId: b2.id });
+  const otherRole = await assignmentOf(other.id, 'reception');
+  assert.ok(otherRole);
+  assert.equal((await call(`/api/organization/role-assignments/${otherRole}/end`, {}, gm)).status, 404);
+  const listed = await call('/api/users?limit=300&q=other_', null, gm);
+  assert.equal(listed.status, 200);
+  assert.ok(!listed.body.some((u) => u.id === other.id), 'GM lists only their hospital');
+  assert.ok((await call('/api/users?limit=300&q=other_', null, boss)).body.some((u) => u.id === other.id), 'the system administrator lists every branch');
+  // Inside the rules, ending works.
+  const g = await call('/api/organization/role-assignments', { userId: ids.rec2, roleCode: 'storekeeper' }, boss);
+  assert.equal(g.status, 201);
+  assert.equal((await call(`/api/organization/role-assignments/${g.body.id}/end`, {}, gm)).status, 200);
+});
+
 test('an assignment past its end date is ended by the expiry job; the role leaves the account and sessions die', async () => {
   const boss = await login('boss');
   const doc = await login('doc');

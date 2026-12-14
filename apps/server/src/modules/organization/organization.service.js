@@ -163,6 +163,17 @@ async function endRoleAssignment(id, actor) {
     const current = await client.query(`SELECT ura.*, r.code role_code FROM user_role_assignments ura JOIN role_catalog r ON r.id=ura.role_id WHERE ura.id=$1 FOR UPDATE`, [id]);
     if (!current.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'تكليف الدور غير موجود', 404);
     const row = current.rows[0];
+    // Ending a role follows the rules for granting it: the account is in the actor's hospital, and the
+    // actor could grant that role (so nobody takes the system administrator role off its holder but a
+    // system administrator).
+    const isSuper = (actor.roles || []).includes('super_admin');
+    const { rows: [target] } = await client.query('SELECT branch_id FROM users WHERE id = $1', [row.user_id]);
+    if (!target || (!isSuper && Number(target.branch_id || 1) !== branchOf(actor))) {
+      throw new AppError(ErrorCodes.NOT_FOUND, 'تكليف الدور غير موجود', 404);
+    }
+    if (!isSuper && (['super_admin', 'it_admin'].includes(row.role_code) || !canGrantRole(actor.roles || [], row.role_code))) {
+      throw new AppError(ErrorCodes.FORBIDDEN, 'لا يمكنك سحب دور لا تملك منحه', 403);
+    }
     await client.query(`UPDATE user_role_assignments SET status='ended', ends_at=GREATEST(starts_at, LEAST(COALESCE(ends_at,CURRENT_DATE),CURRENT_DATE)) WHERE id=$1`, [id]);
     await client.query('UPDATE users SET token_version=token_version+1 WHERE id=$1', [row.user_id]);
     await audit.record(client, { user: actor, action: 'user.role.end', entity: 'user_role_assignment', entityId: id, after: { userId: row.user_id, roleCode: row.role_code } });
