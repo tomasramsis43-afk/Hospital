@@ -420,6 +420,8 @@ async function voidSale(id, reason, user) {
     await client.query(
       `UPDATE pharmacy_sales SET status = 'voided', void_shift_id = $3, notes = COALESCE(notes,'') || $2 WHERE id = $1 AND status = 'completed'`,
       [id, reason ? `\nإلغاء: ${reason}` : '\nملغاة', voidShiftId]);
+    // What was dispensed against this sale is open again on the prescription.
+    await require('../prescriptions/prescriptions.service').reverseDispensesForSale(client, id, user);
     // Reverse accounting
     const payMethod = sale.paymentMethod || 'cash';
     const cashAccount = saleAccount(payMethod);
