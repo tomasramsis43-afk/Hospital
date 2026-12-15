@@ -6,6 +6,8 @@ const test = require('node:test');
 const assert = require('node:assert');
 
 const { allowGatewayRequest, gatewayGuard } = require('../src/middleware/gatewayGuard');
+const { canJoinDepartmentRoom, branchScopedRooms } = require('../src/realtime/gateway');
+const { safeSpreadsheetText } = require('../src/modules/report-exports/report-exports.service');
 
 const originalToken = process.env.GATEWAY_TOKEN;
 const originalHosts = process.env.GATEWAY_ALLOWED_HOSTS;
@@ -116,4 +118,36 @@ test('the middleware answers 403 without calling next', () => {
   assert.equal(nextCalled, false);
   assert.equal(res.statusCode, 403);
   assert.equal(res.body.error, 'FORBIDDEN');
+});
+
+test('department realtime rooms enforce role allowlists', () => {
+  assert.equal(canJoinDepartmentRoom('lab', ['lab_tech']), true);
+  assert.equal(canJoinDepartmentRoom('lab', ['doctor']), true);
+  assert.equal(canJoinDepartmentRoom('lab', ['reception']), false);
+  assert.equal(canJoinDepartmentRoom('radiology', ['radiology_tech']), true);
+  assert.equal(canJoinDepartmentRoom('radiology', ['accountant']), false);
+  assert.equal(canJoinDepartmentRoom('clinic', ['nurse']), true);
+  assert.equal(canJoinDepartmentRoom('ward', ['nurse']), true);
+  assert.equal(canJoinDepartmentRoom('ward', ['lab_tech']), false);
+  assert.equal(canJoinDepartmentRoom('er', ['er']), true);
+  assert.equal(canJoinDepartmentRoom('er', ['patient_portal']), false);
+});
+
+test('branch-sensitive realtime events are scoped to role and branch', () => {
+  assert.deepEqual(
+    branchScopedRooms(['role:doctor', 'role:nurse', 'branch:2'], { branchId: 2 }),
+    ['role:doctor:branch:2', 'role:nurse:branch:2', 'branch:2']
+  );
+  assert.deepEqual(branchScopedRooms(['role:admin'], {}), []);
+  assert.deepEqual(
+    branchScopedRooms(['clinic:باطنة', 'queue-display:باطنة'], { branchId: 3 }),
+    ['clinic:باطنة:branch:3', 'queue-display:باطنة:branch:3']
+  );
+});
+
+test('spreadsheet text neutralizes formula and control prefixes', () => {
+  assert.equal(safeSpreadsheetText('=HYPERLINK("x")'), "'=HYPERLINK(\"x\")");
+  assert.equal(safeSpreadsheetText('+SUM(A1:A2)'), "'+SUM(A1:A2)");
+  assert.equal(safeSpreadsheetText('@cmd'), "'@cmd");
+  assert.equal(safeSpreadsheetText('Normal supplier'), 'Normal supplier');
 });
