@@ -47,7 +47,7 @@
     <string name="biometric_lock">قفل بالبصمة</string>
     <string name="biometric_lock_sub">اطلب البصمة أو رمز الجهاز عند العودة للتطبيق</string>
     <string name="biometric_unavailable">لا توجد بصمة أو قفل شاشة على هذا الجهاز</string>
-    <string name="blood_type_n">فصيلة %1$s</string>
+    <string name="blood_type_n">فصيلة ⁨%1$s⁩</string>
     <string name="bp">الضغط</string>
     <string name="bp_label">الضغط</string>
     <string name="bp_short">ض</string>

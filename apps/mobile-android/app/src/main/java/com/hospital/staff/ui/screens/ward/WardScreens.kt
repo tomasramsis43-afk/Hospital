@@ -108,7 +108,7 @@ fun LooseVitalsInputs(values: SnapshotStateMap<String, String>, pulseKey: String
     val num = KeyboardOptions(keyboardType = KeyboardType.Decimal)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         LtrField(values["bp"].orEmpty(), { values["bp"] = it.filter { c -> c.isDigit() || c == '/' }.take(7) }, stringResource(R.string.bp_label),
-            Modifier.width(140.dp), KeyboardOptions(keyboardType = KeyboardType.Phone), supportingText = "120/80")
+            Modifier.width(140.dp), KeyboardOptions(keyboardType = KeyboardType.Phone))
         LtrField(values[pulseKey].orEmpty(), { values[pulseKey] = it.take(4) }, stringResource(R.string.pulse_label), Modifier.width(110.dp), num)
         LtrField(values["temp"].orEmpty(), { values["temp"] = it.take(4) }, stringResource(R.string.temp_label), Modifier.width(110.dp), num)
         LtrField(values["spo2"].orEmpty(), { values["spo2"] = it.take(3) }, "SpO₂ %", Modifier.width(110.dp), num)
@@ -361,11 +361,11 @@ fun AdmissionScreen(admissionId: Long, go: (String) -> Unit, back: () -> Unit) {
                         Spacer(Modifier.height(6.dp))
                         Text("${stringResource(R.string.diagnosis)}: $it", style = MaterialTheme.typography.bodyMedium, color = Hc.colors.text)
                     }
-                    if (adm.status != "admitted") {
+                    if (adm.status != "active") {
                         Spacer(Modifier.height(6.dp))
                         StatusPill(stringResource(R.string.discharged_on_n, Fmt.dateTime(adm.dischargedAt)), Tone.Neutral)
                     }
-                    if (access.discharge && adm.status == "admitted") {
+                    if (access.discharge && adm.status == "active") {
                         Spacer(Modifier.height(10.dp))
                         OutlinedButton(onClick = { discharging = true }, shape = RoundedCornerShape(8.dp)) { Text(stringResource(R.string.discharge)) }
                     }
@@ -379,9 +379,9 @@ fun AdmissionScreen(admissionId: Long, go: (String) -> Unit, back: () -> Unit) {
                 if (tabs.size > 1) Segmented(tabs, tab, { tab = it })
                 Spacer(Modifier.height(12.dp))
                 when (tab) {
-                    AdmTab.Mar -> MarPane(vm, adm, access.administer && adm.status == "admitted")
-                    AdmTab.Nursing -> NursingPane(vm, access.nursingWrite && adm.status == "admitted")
-                    AdmTab.Rx -> PrescriptionPane(adm.patientId, null, adm.id, access.prescribe && adm.status == "admitted")
+                    AdmTab.Mar -> MarPane(vm, adm, access.administer && adm.status == "active")
+                    AdmTab.Nursing -> NursingPane(vm, access.nursingWrite && adm.status == "active")
+                    AdmTab.Rx -> PrescriptionPane(adm.patientId, null, adm.id, access.prescribe && adm.status == "active")
                 }
             }
         }

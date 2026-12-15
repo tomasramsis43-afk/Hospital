@@ -11,6 +11,7 @@ import androidx.compose.material.icons.outlined.PersonSearch
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -116,14 +117,19 @@ private fun SignedInApp(app: AppContainer, activity: MainActivity) {
     val snackbar = remember { SnackbarHostState() }
     val tabs = remember(access) { tabsFor(access) }
 
-    // A tapped notification opens its screen once.
-    LaunchedEffect(activity.pendingRoute) {
-        activity.pendingRoute?.let { route -> runCatching { nav.navigate(route) }; activity.pendingRoute = null }
-    }
-
     CompositionLocalProvider(LocalAccess provides access, LocalSnackbar provides snackbar) {
         val backStack by nav.currentBackStackEntryAsState()
         val current = backStack?.destination?.route
+        // A tapped notification opens its screen once, after the NavHost (composed inside the
+        // Scaffold, so later than this) has its graph: the first back stack entry says so.
+        val ready = backStack != null
+        LaunchedEffect(activity.pendingRoute, ready) {
+            val route = activity.pendingRoute
+            if (ready && route != null) {
+                activity.pendingRoute = null
+                runCatching { nav.navigate(route) }
+            }
+        }
         Wallpaper {
             Scaffold(
                 containerColor = androidx.compose.ui.graphics.Color.Transparent,
@@ -135,7 +141,14 @@ private fun SignedInApp(app: AppContainer, activity: MainActivity) {
                                 selected = current == tab.route,
                                 onClick = { nav.switchTab(tab.route) },
                                 icon = { Icon(tab.icon, null) },
-                                label = { Text(stringResource(tab.label), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                                label = { Text(stringResource(tab.label), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = com.hospital.staff.ui.theme.Hc.colors.accent,
+                                    selectedTextColor = com.hospital.staff.ui.theme.Hc.colors.accent,
+                                    indicatorColor = com.hospital.staff.ui.theme.Hc.colors.accent.copy(alpha = 0.14f),
+                                    unselectedIconColor = com.hospital.staff.ui.theme.Hc.colors.textSecondary,
+                                    unselectedTextColor = com.hospital.staff.ui.theme.Hc.colors.textSecondary
+                                )
                             )
                         }
                     }

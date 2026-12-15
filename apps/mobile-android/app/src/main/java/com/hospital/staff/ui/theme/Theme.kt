@@ -133,6 +133,8 @@ fun HospitalTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composab
     val c = if (darkTheme) DarkColors else LightColors
     val scheme = if (darkTheme) darkColorScheme(
         primary = c.accent, onPrimary = Color(0xFF00213F), primaryContainer = Color(0xFF16365E), onPrimaryContainer = Color(0xFFD5E6FF),
+        // Selected segments, chips and the tab indicator use the accent tint, never Material's purple.
+        secondaryContainer = Color(0xFF16365E), onSecondaryContainer = Color(0xFFD5E6FF), tertiary = c.accent,
         secondary = c.accent, background = c.wallpaperBottom, onBackground = c.text, surface = Color(0xFF1C1C1E), onSurface = c.text,
         surfaceVariant = Color(0xFF2C2C2E), onSurfaceVariant = c.textSecondary, outline = c.borderStrong, outlineVariant = c.border,
         error = c.danger, onError = Color(0xFF3D0B0C), errorContainer = c.dangerBg, onErrorContainer = c.danger,
@@ -140,6 +142,7 @@ fun HospitalTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composab
         surfaceContainerLow = Color(0xFF1C1C1E), surfaceContainerLowest = Color(0xFF111113)
     ) else lightColorScheme(
         primary = c.accent, onPrimary = Color.White, primaryContainer = Color(0xFFD9E8FC), onPrimaryContainer = Color(0xFF053A7C),
+        secondaryContainer = Color(0xFFD9E8FC), onSecondaryContainer = Color(0xFF053A7C), tertiary = c.accent,
         secondary = c.accent, background = c.wallpaperBottom, onBackground = c.text, surface = Color.White, onSurface = c.text,
         surfaceVariant = Color(0xFFF2F2F7), onSurfaceVariant = c.textSecondary, outline = c.borderStrong, outlineVariant = c.border,
         error = c.danger, onError = Color.White, errorContainer = c.dangerBg, onErrorContainer = c.danger,

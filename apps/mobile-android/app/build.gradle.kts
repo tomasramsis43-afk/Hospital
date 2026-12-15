@@ -68,6 +68,8 @@ android {
             // ./gradlew testDebugUnitTest --tests '*ScreenTour*' -PscreenshotServer=http://localhost:3000
             (project.findProperty("screenshotServer") as String?)?.let { test.systemProperty("hospital.screenshotServer", it) }
             (project.findProperty("screenshotPassword") as String?)?.let { test.systemProperty("hospital.screenshotPassword", it) }
+            // Optional Maven mirror for the Android runtime Robolectric downloads at test time.
+            (project.findProperty("robolectricRepo") as String?)?.let { test.systemProperty("robolectric.dependency.repo.url", it) }
             test.systemProperty("roborazzi.test.record", "true")
             test.systemProperty("hospital.screenshotDir", rootProject.file("docs/screenshots").absolutePath)
         }

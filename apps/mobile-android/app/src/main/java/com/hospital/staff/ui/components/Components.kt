@@ -195,7 +195,7 @@ fun PatientHeader(
             Column(Modifier.weight(1f)) {
                 Text(name, style = MaterialTheme.typography.titleLarge, color = Hc.colors.text)
                 Text(
-                    (meta.filter { it.isNotBlank() } + mrn).joinToString(" · "),
+                    (meta.filter { it.isNotBlank() } + "\u2068$mrn\u2069").joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall, color = Hc.colors.textSecondary
                 )
             }
