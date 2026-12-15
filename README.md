@@ -24,6 +24,11 @@ npm test                  # server tests, need an empty migrated PostgreSQL in D
 npm run typecheck:web && npm run lint:web && npm run test:web
 ```
 
+## Mobile app for doctors and nurses
+
+`apps/mobile-android/` is a native Android app (Kotlin, Jetpack Compose) that signs in to this same
+server and uses its `/api`. Build and setup: `apps/mobile-android/README.md`.
+
 ## More
 
 `docs/` — backups (`BACKUP.md`), moving the server to another machine, Render gateway, security checklist,
