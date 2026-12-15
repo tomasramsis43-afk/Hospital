@@ -11,6 +11,7 @@ const { verifyToken } = require('../core/auth/token');
 const { logger } = require('../core/logger/logger');
 const { getPool, isDatabaseMock } = require('../core/db/pool');
 const { allowGatewayRequest } = require('../middleware/gatewayGuard');
+const sessions = require('../modules/auth/sessions.service');
 
 let io = null;
 let stopListening = null;
@@ -29,6 +30,23 @@ function canJoinDepartmentRoom(room, roles) {
   const allowedRoles = DEPARTMENT_ROOM_ROLES[room];
   if (!allowedRoles || !Array.isArray(roles)) return false;
   return roles.some((role) => allowedRoles.includes(role));
+}
+
+function branchScopedRooms(rooms, payload = {}) {
+  const branchId = payload.branchId;
+  if (branchId == null) return rooms.filter((room) => !room.startsWith('role:')
+    && !room.startsWith('clinic:')
+    && !room.startsWith('queue-display:')
+    && !room.startsWith('ward:')
+    && !room.startsWith('er:')
+    && !room.startsWith('lab:')
+    && !room.startsWith('radiology:'));
+  const scopedBranchId = Number(branchId) || 1;
+  return rooms.map((room) => room.startsWith('role:')
+    ? `${room}:branch:${scopedBranchId}`
+    : (/^(clinic|queue-display|ward|er|lab|radiology):/.test(room) && !room.endsWith(`:branch:${scopedBranchId}`)
+      ? `${room}:branch:${scopedBranchId}`
+      : room));
 }
 
 // Which rooms should hear each domain event.
@@ -122,9 +140,11 @@ function initRealtime(httpServer) {
         const row = rows[0];
         if (!row || !row.is_active || row.token_version !== (user.tv || 0)) throw new Error('revoked');
         if (row.totp_enabled && user.mfa !== true) throw new Error('mfa required');
+        if (user.sid && !await sessions.checkSession(user.sid, user.sub)) throw new Error('session revoked');
         socket.user.roles = row.roles || [];
         socket.user.branchId = row.branch_id || 1;
       }
+      socket.user.sid = user.sid || null;
       next();
     } catch (e) {
       next(new Error('unauthorized'));
@@ -132,27 +152,38 @@ function initRealtime(httpServer) {
   });
 
   io.on('connection', (socket) => {
-    const { id, roles, branchId } = socket.user;
-    const joined = [`user:${id}`, `branch:${branchId}`, ...roles.map((r) => `role:${r}`)];
+    const { id, roles, branchId, sid } = socket.user;
+    const joined = [`user:${id}`, `branch:${branchId}`, ...roles.map((r) => `role:${r}:branch:${branchId}`)];
     // Screens can opt into a department room, but only after authentication
     for (const room of joined) socket.join(room);
     for (const room of ['clinic', 'queue-display', 'ward', 'er', 'lab', 'radiology']) {
       socket.on(`join:${room}`, (suffix) => {
         if (!canJoinDepartmentRoom(room, roles)) return;
         if (typeof suffix === 'string' && /^[\w\u0600-\u06FF -]{1,60}$/.test(suffix)) {
-          socket.join(`${room}:${suffix}`);
+          socket.join(`${room}:${suffix}:branch:${branchId}`);
         }
       });
     }
     socket.emit('ready', { userId: id, rooms: joined });
+    if (sid && !isDatabaseMock()) {
+      const revokeCheck = setInterval(async () => {
+        try {
+          if (!await sessions.checkSession(sid, id)) socket.disconnect(true);
+        } catch (_) {
+          socket.disconnect(true);
+        }
+      }, 30000);
+      revokeCheck.unref?.();
+      socket.on('disconnect', () => clearInterval(revokeCheck));
+    }
     logger.debug('Realtime client connected', { userId: id });
   });
 
   const handler = (event) => {
     try {
-      const rooms = roomsFor(event.name, event.payload);
+      const rooms = branchScopedRooms(roomsFor(event.name, event.payload), event.payload);
       for (const room of rooms) io.to(room).emit('domain-event', { name: event.name, payload: event.payload, occurredAt: event.occurredAt });
-      io.to('role:admin').emit('admin-event', { name: event.name, payload: event.payload });
+      io.to(`role:admin:branch:${Number(event.payload?.branchId) || 1}`).emit('admin-event', { name: event.name, payload: event.payload });
     } catch (err) {
       logger.error('Realtime emit failed', { event: event.name, message: err.message });
     }
@@ -173,4 +204,4 @@ async function closeRealtime() {
   }
 }
 
-module.exports = { initRealtime, closeRealtime, roomsFor, canJoinDepartmentRoom };
+module.exports = { initRealtime, closeRealtime, roomsFor, canJoinDepartmentRoom, branchScopedRooms };
