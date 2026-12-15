@@ -1,0 +1,152 @@
+package com.hospital.staff.domain
+
+/**
+ * The same quick-pick list as the web encounter screen (apps/web-react/src/lib/icd10.ts).
+ * The doctor can still type any code or free text.
+ */
+data class Icd(val code: String, val ar: String, val en: String) {
+    fun label(english: Boolean) = "$code ${if (english) en else ar}"
+}
+
+object Icd10 {
+    val all: List<Icd> = listOf(
+        Icd("A09", "نزلة معوية والتهاب المعدة والأمعاء", "Infectious gastroenteritis and colitis"),
+        Icd("A15.0", "سل رئوي", "Pulmonary tuberculosis"),
+        Icd("B34.9", "عدوى فيروسية غير محددة", "Viral infection, unspecified"),
+        Icd("B35.3", "فطريات القدم", "Tinea pedis"),
+        Icd("B37.3", "فطريات مهبلية (كانديدا)", "Vaginal candidiasis"),
+        Icd("B86", "جرب", "Scabies"),
+        Icd("D50.9", "أنيميا نقص الحديد", "Iron deficiency anaemia"),
+        Icd("D64.9", "أنيميا غير محددة", "Anaemia, unspecified"),
+        Icd("E03.9", "قصور الغدة الدرقية", "Hypothyroidism"),
+        Icd("E05.9", "فرط نشاط الغدة الدرقية", "Thyrotoxicosis"),
+        Icd("E10.9", "سكري النوع الأول", "Type 1 diabetes mellitus"),
+        Icd("E11.9", "سكري النوع الثاني", "Type 2 diabetes mellitus"),
+        Icd("E11.65", "سكري النوع الثاني مع ارتفاع السكر", "Type 2 diabetes with hyperglycaemia"),
+        Icd("E16.2", "هبوط السكر", "Hypoglycaemia"),
+        Icd("E55.9", "نقص فيتامين د", "Vitamin D deficiency"),
+        Icd("E66.9", "سمنة", "Obesity"),
+        Icd("E78.5", "ارتفاع دهون الدم", "Hyperlipidaemia"),
+        Icd("E86", "جفاف", "Volume depletion (dehydration)"),
+        Icd("F32.9", "اكتئاب", "Depressive episode"),
+        Icd("F41.1", "قلق عام", "Generalised anxiety disorder"),
+        Icd("F51.0", "أرق", "Insomnia"),
+        Icd("G40.9", "صرع", "Epilepsy"),
+        Icd("G43.9", "صداع نصفي", "Migraine"),
+        Icd("G44.2", "صداع توتري", "Tension-type headache"),
+        Icd("G56.0", "متلازمة النفق الرسغي", "Carpal tunnel syndrome"),
+        Icd("H10.9", "التهاب الملتحمة", "Conjunctivitis"),
+        Icd("H52.1", "قصر نظر", "Myopia"),
+        Icd("H66.9", "التهاب الأذن الوسطى", "Otitis media"),
+        Icd("H60.9", "التهاب الأذن الخارجية", "Otitis externa"),
+        Icd("I10", "ارتفاع ضغط الدم الأساسي", "Essential hypertension"),
+        Icd("I20.9", "ذبحة صدرية", "Angina pectoris"),
+        Icd("I21.9", "جلطة قلبية حادة", "Acute myocardial infarction"),
+        Icd("I25.1", "مرض الشريان التاجي", "Atherosclerotic heart disease"),
+        Icd("I48.9", "رجفان أذيني", "Atrial fibrillation"),
+        Icd("I50.9", "هبوط القلب", "Heart failure"),
+        Icd("I63.9", "جلطة دماغية", "Cerebral infarction"),
+        Icd("I83.9", "دوالي الساقين", "Varicose veins of lower limbs"),
+        Icd("I84.9", "بواسير", "Haemorrhoids"),
+        Icd("J00", "زكام (نزلة برد)", "Acute nasopharyngitis (common cold)"),
+        Icd("J01.9", "التهاب الجيوب الأنفية الحاد", "Acute sinusitis"),
+        Icd("J02.9", "التهاب البلعوم الحاد", "Acute pharyngitis"),
+        Icd("J03.9", "التهاب اللوزتين الحاد", "Acute tonsillitis"),
+        Icd("J06.9", "عدوى الجهاز التنفسي العلوي", "Upper respiratory infection"),
+        Icd("J11.1", "إنفلونزا", "Influenza"),
+        Icd("J18.9", "التهاب رئوي", "Pneumonia"),
+        Icd("J20.9", "التهاب الشعب الهوائية الحاد", "Acute bronchitis"),
+        Icd("J30.4", "حساسية الأنف", "Allergic rhinitis"),
+        Icd("J44.9", "مرض الانسداد الرئوي المزمن", "COPD"),
+        Icd("J45.9", "ربو شعبي", "Asthma"),
+        Icd("K02.9", "تسوس الأسنان", "Dental caries"),
+        Icd("K21.9", "ارتجاع المريء", "Gastro-oesophageal reflux"),
+        Icd("K25.9", "قرحة المعدة", "Gastric ulcer"),
+        Icd("K29.7", "التهاب المعدة", "Gastritis"),
+        Icd("K30", "عسر الهضم", "Dyspepsia"),
+        Icd("K35.8", "التهاب الزائدة الدودية الحاد", "Acute appendicitis"),
+        Icd("K40.9", "فتق إربي", "Inguinal hernia"),
+        Icd("K58.9", "القولون العصبي", "Irritable bowel syndrome"),
+        Icd("K59.0", "إمساك", "Constipation"),
+        Icd("K73.9", "التهاب الكبد المزمن", "Chronic hepatitis"),
+        Icd("B18.2", "التهاب الكبد الوبائي سي المزمن", "Chronic viral hepatitis C"),
+        Icd("K76.0", "دهون على الكبد", "Fatty liver"),
+        Icd("K80.2", "حصوات المرارة", "Gallstones"),
+        Icd("L02.9", "خراج جلدي", "Cutaneous abscess"),
+        Icd("L20.9", "إكزيما تأتبية", "Atopic dermatitis"),
+        Icd("L23.9", "التهاب جلد تلامسي", "Allergic contact dermatitis"),
+        Icd("L40.9", "صدفية", "Psoriasis"),
+        Icd("L50.9", "أرتيكاريا (حساسية جلدية)", "Urticaria"),
+        Icd("L70.0", "حب الشباب", "Acne vulgaris"),
+        Icd("M06.9", "روماتويد", "Rheumatoid arthritis"),
+        Icd("M10.9", "نقرس", "Gout"),
+        Icd("M17.9", "خشونة الركبة", "Osteoarthritis of knee"),
+        Icd("M19.9", "خشونة المفاصل", "Osteoarthritis"),
+        Icd("M47.8", "خشونة الفقرات", "Spondylosis"),
+        Icd("M51.2", "انزلاق غضروفي قطني", "Lumbar disc displacement"),
+        Icd("M54.2", "ألم الرقبة", "Cervicalgia"),
+        Icd("M54.5", "ألم أسفل الظهر", "Low back pain"),
+        Icd("M75.1", "التهاب أوتار الكتف", "Rotator cuff syndrome"),
+        Icd("M79.1", "ألم عضلي", "Myalgia"),
+        Icd("M81.9", "هشاشة العظام", "Osteoporosis"),
+        Icd("N18.9", "فشل كلوي مزمن", "Chronic kidney disease"),
+        Icd("N20.0", "حصوة الكلى", "Kidney stone"),
+        Icd("N30.0", "التهاب المثانة الحاد", "Acute cystitis"),
+        Icd("N39.0", "التهاب المسالك البولية", "Urinary tract infection"),
+        Icd("N40", "تضخم البروستاتا", "Benign prostatic hyperplasia"),
+        Icd("N76.0", "التهاب المهبل", "Acute vaginitis"),
+        Icd("N92.0", "غزارة الطمث", "Heavy menstrual bleeding"),
+        Icd("N94.6", "آلام الدورة الشهرية", "Dysmenorrhoea"),
+        Icd("N97.9", "تأخر الإنجاب (أنثى)", "Female infertility"),
+        Icd("E28.2", "تكيس المبايض", "Polycystic ovary syndrome"),
+        Icd("O21.0", "قيء الحمل", "Mild hyperemesis gravidarum"),
+        Icd("O24.4", "سكر الحمل", "Gestational diabetes"),
+        Icd("O13", "ارتفاع ضغط الحمل", "Gestational hypertension"),
+        Icd("O80", "ولادة طبيعية", "Spontaneous vaginal delivery"),
+        Icd("O82", "ولادة قيصرية", "Caesarean delivery"),
+        Icd("P59.9", "صفراء حديثي الولادة", "Neonatal jaundice"),
+        Icd("R05", "سعال", "Cough"),
+        Icd("R10.4", "ألم بالبطن", "Abdominal pain"),
+        Icd("R11", "غثيان وقيء", "Nausea and vomiting"),
+        Icd("R07.4", "ألم بالصدر", "Chest pain"),
+        Icd("R42", "دوخة ودوار", "Dizziness"),
+        Icd("R50.9", "حمى", "Fever"),
+        Icd("R51", "صداع", "Headache"),
+        Icd("R53", "إرهاق وضعف عام", "Malaise and fatigue"),
+        Icd("R55", "إغماء", "Syncope"),
+        Icd("R56.0", "تشنجات حرارية", "Febrile convulsions"),
+        Icd("R06.0", "ضيق تنفس", "Dyspnoea"),
+        Icd("S06.0", "ارتجاج بالمخ", "Concussion"),
+        Icd("S52.5", "كسر بأسفل عظمة الكعبرة", "Fracture of lower end of radius"),
+        Icd("S72.0", "كسر عنق الفخذ", "Fracture of neck of femur"),
+        Icd("S82.6", "كسر الكاحل", "Fracture of lateral malleolus"),
+        Icd("S93.4", "التواء الكاحل", "Ankle sprain"),
+        Icd("S61.9", "جرح باليد", "Open wound of wrist and hand"),
+        Icd("T14.1", "جرح قطعي", "Open wound"),
+        Icd("T30.0", "حرق", "Burn"),
+        Icd("T78.4", "حساسية غير محددة", "Allergy, unspecified"),
+        Icd("T63.0", "لدغة ثعبان", "Snake venom"),
+        Icd("W57", "لدغة حشرة", "Insect bite"),
+        Icd("Z00.0", "فحص طبي عام", "General medical examination"),
+        Icd("Z00.1", "فحص طفل سليم", "Routine child health examination"),
+        Icd("Z01.4", "فحص نسائي", "Gynaecological examination"),
+        Icd("Z23", "تطعيم", "Immunization"),
+        Icd("Z34.9", "متابعة حمل طبيعي", "Supervision of normal pregnancy"),
+        Icd("Z09", "متابعة بعد علاج", "Follow-up examination"),
+        Icd("Z76.0", "تكرار روشتة", "Repeat prescription")
+    )
+
+    private fun norm(s: String) = s.lowercase()
+        .replace(Regex("[أإآ]"), "ا").replace('ة', 'ه').replace('ى', 'ي')
+        .replace(Regex("\\s+"), " ").trim()
+
+    /** Codes whose code, Arabic or English name contains every word typed. */
+    fun search(q: String, limit: Int = 12): List<Icd> {
+        val words = norm(q).split(' ').filter { it.isNotEmpty() }
+        if (words.isEmpty()) return emptyList()
+        return all.asSequence().filter { icd ->
+            val hay = norm("${icd.code} ${icd.ar} ${icd.en}")
+            words.all { hay.contains(it) }
+        }.take(limit).toList()
+    }
+}
