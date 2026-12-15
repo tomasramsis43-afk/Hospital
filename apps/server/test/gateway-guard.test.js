@@ -6,6 +6,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 
 const { allowGatewayRequest, gatewayGuard } = require('../src/middleware/gatewayGuard');
+const { canJoinDepartmentRoom } = require('../src/realtime/gateway');
 
 const originalToken = process.env.GATEWAY_TOKEN;
 const originalHosts = process.env.GATEWAY_ALLOWED_HOSTS;
@@ -116,4 +117,17 @@ test('the middleware answers 403 without calling next', () => {
   assert.equal(nextCalled, false);
   assert.equal(res.statusCode, 403);
   assert.equal(res.body.error, 'FORBIDDEN');
+});
+
+test('department realtime rooms enforce role allowlists', () => {
+  assert.equal(canJoinDepartmentRoom('lab', ['lab_tech']), true);
+  assert.equal(canJoinDepartmentRoom('lab', ['doctor']), true);
+  assert.equal(canJoinDepartmentRoom('lab', ['reception']), false);
+  assert.equal(canJoinDepartmentRoom('radiology', ['radiology_tech']), true);
+  assert.equal(canJoinDepartmentRoom('radiology', ['accountant']), false);
+  assert.equal(canJoinDepartmentRoom('clinic', ['nurse']), true);
+  assert.equal(canJoinDepartmentRoom('ward', ['nurse']), true);
+  assert.equal(canJoinDepartmentRoom('ward', ['lab_tech']), false);
+  assert.equal(canJoinDepartmentRoom('er', ['er']), true);
+  assert.equal(canJoinDepartmentRoom('er', ['patient_portal']), false);
 });

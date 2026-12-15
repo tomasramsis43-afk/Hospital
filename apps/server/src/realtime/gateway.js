@@ -16,6 +16,21 @@ let io = null;
 let stopListening = null;
 const redisClients = [];
 
+const DEPARTMENT_ROOM_ROLES = Object.freeze({
+  clinic: Object.freeze(['doctor', 'nurse', 'reception', 'reception_supervisor']),
+  'queue-display': Object.freeze(['doctor', 'nurse', 'reception', 'reception_supervisor']),
+  ward: Object.freeze(['nurse', 'doctor']),
+  er: Object.freeze(['doctor', 'nurse', 'reception', 'cashier', 'er']),
+  lab: Object.freeze(['lab_tech', 'doctor', 'nurse']),
+  radiology: Object.freeze(['radiology_tech', 'doctor', 'nurse'])
+});
+
+function canJoinDepartmentRoom(room, roles) {
+  const allowedRoles = DEPARTMENT_ROOM_ROLES[room];
+  if (!allowedRoles || !Array.isArray(roles)) return false;
+  return roles.some((role) => allowedRoles.includes(role));
+}
+
 // Which rooms should hear each domain event.
 const EVENT_ROOMS = {
   'patient.registered': (p) => ['role:reception', 'role:reception_supervisor', 'role:doctor', 'branch:' + (p.branchId || 1)],
@@ -123,6 +138,7 @@ function initRealtime(httpServer) {
     for (const room of joined) socket.join(room);
     for (const room of ['clinic', 'queue-display', 'ward', 'er', 'lab', 'radiology']) {
       socket.on(`join:${room}`, (suffix) => {
+        if (!canJoinDepartmentRoom(room, roles)) return;
         if (typeof suffix === 'string' && /^[\w\u0600-\u06FF -]{1,60}$/.test(suffix)) {
           socket.join(`${room}:${suffix}`);
         }
@@ -157,4 +173,4 @@ async function closeRealtime() {
   }
 }
 
-module.exports = { initRealtime, closeRealtime, roomsFor };
+module.exports = { initRealtime, closeRealtime, roomsFor, canJoinDepartmentRoom };
