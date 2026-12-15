@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Hospitals often run the system on a local network without a public certificate, so plain http
+  is allowed by the platform. The app itself refuses http for any public address (ServerUrl.kt):
+  only private LAN hosts may use it.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
