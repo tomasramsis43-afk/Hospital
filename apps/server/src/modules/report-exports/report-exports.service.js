@@ -16,9 +16,13 @@ const reportDefinitions = {
 function requireDb(){if(isDatabaseMock())throw new AppError(ErrorCodes.INTERNAL_ERROR,'التصدير يحتاج قاعدة بيانات',503)}
 function definition(code){const d=reportDefinitions[String(code)];if(!d)throw new AppError(ErrorCodes.NOT_FOUND,'التقرير غير مسجل للتصدير',404);return d}
 function safeName(s){return String(s).replace(/[^a-zA-Z0-9_-]+/g,'_').slice(0,80)}
+function safeSpreadsheetText(value) {
+  const text = String(value ?? '');
+  return /^[=+\-@\t\r\n]/.test(text) ? `'${text}` : text;
+}
 function dataRows(code, data){
-  if(code==='supplier-spend') return (data.spendBySupplier||[]).map(x=>({supplier:x.supplier_name,orders:x.orderCount,total:x.totalValue,average:x.averageValue}));
-  return (data.spendBySupplier||[]).map(x=>({supplier:x.supplier_name,orders:x.orderCount,total:x.totalValue,average:x.averageValue}))
+  if(code==='supplier-spend') return (data.spendBySupplier||[]).map(x=>({supplier:safeSpreadsheetText(x.supplier_name),orders:x.orderCount,total:x.totalValue,average:x.averageValue}));
+  return (data.spendBySupplier||[]).map(x=>({supplier:safeSpreadsheetText(x.supplier_name),orders:x.orderCount,total:x.totalValue,average:x.averageValue}))
 }
 const columns=[{key:'supplier',ar:'المورد',en:'Supplier'},{key:'orders',ar:'عدد الأوامر',en:'Orders'},{key:'total',ar:'إجمالي الإنفاق',en:'Total spend'},{key:'average',ar:'متوسط الأمر',en:'Average order'}];
 async function renderExcel(def, code, data, options, filePath){
@@ -41,4 +45,4 @@ async function listSchedules(code,user){requireDb();return withUserContext(user,
 async function setSchedule(id,active,user){requireDb();return withTransaction(async client=>{const q=await client.query('UPDATE report_schedules SET is_active=$1,updated_at=NOW() WHERE id=$2 AND branch_id=$3 AND (owner_id=$4 OR $5=true) RETURNING *',[!!active,id,branchOf(user),user.id,(user.roles||[]).includes('super_admin')]);if(!q.rows[0])throw new AppError(ErrorCodes.NOT_FOUND,'الجدولة غير موجودة',404);return {id:q.rows[0].id,isActive:q.rows[0].is_active}},user)}
 async function runSchedule(id,user){requireDb();const q=await getPool().query('SELECT * FROM report_schedules WHERE id=$1 AND branch_id=$2 AND (owner_id=$3 OR $4=true)',[id,branchOf(user),user.id,(user.roles||[]).includes('super_admin')]);if(!q.rows[0])throw new AppError(ErrorCodes.NOT_FOUND,'الجدولة غير موجودة',404);const row=q.rows[0];return createExport(row.report_code,{format:row.format,locale:row.locale,filters:row.filters||{}},{...user,id:row.owner_id})}
 
-module.exports={reportDefinitions,createExport,listExports,getDownload,createSchedule,listSchedules,setSchedule,runSchedule};
+module.exports={reportDefinitions,createExport,listExports,getDownload,createSchedule,listSchedules,setSchedule,runSchedule,safeSpreadsheetText};
