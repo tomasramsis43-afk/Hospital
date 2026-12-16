@@ -158,6 +158,21 @@ test('complaints: resolution time and SLA in the report', async (t) => {
   assert.ok(rep.byCategory.some((x) => x.category === 'waiting'));
 });
 
+test('staff who only record complaints see their own, not everyone\'s', async (t) => {
+  if (skip(t)) return;
+  const mine = await post('/complaints', { kind: 'complaint', party: 'staff', description: `شكوى من زميل ${sfx}` }, tokens.reception);
+  const other = await post('/complaints', { kind: 'complaint', party: 'staff', description: `شكوى تمريض ${sfx}` }, tokens.nurse);
+  const seen = await ok('/complaints', { token: tokens.reception });
+  assert.ok(seen.some((c) => c.id === mine.id));
+  assert.ok(!seen.some((c) => c.id === other.id));
+  assert.equal((await call(`/complaints/${other.id}`, { token: tokens.reception })).status, 404);
+  assert.equal((await call(`/complaints/${mine.id}`, { token: tokens.reception })).status, 200);
+  // Those who handle complaints see them all.
+  const all = await ok('/complaints');
+  assert.ok(all.some((c) => c.id === mine.id) && all.some((c) => c.id === other.id));
+  assert.equal((await call(`/complaints/${other.id}`, { token: tokens.gm })).status, 200);
+});
+
 test('security: visitor check-out and incidents', async (t) => {
   if (skip(t)) return;
   const v = await post('/visitors', { visitorName: `زائر ${sfx}`, purpose: 'patient_visit', host: 'غرفة 12' }, tokens.security);

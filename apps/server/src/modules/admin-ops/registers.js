@@ -132,7 +132,8 @@ const registers = {
   complaints: {
     title: 'الشكاوى والمقترحات', table: 'complaints', audit: 'complaint',
     number: { prefix: 'CMP', seq: 'complaint_seq' },
-    perms: { read: ['complaint:create', 'complaint:manage', 'admin_ops:read'], create: 'complaint:create', write: 'complaint:manage' },
+    // Staff who only record complaints see the ones they recorded; the whole register is for those who handle them.
+    perms: { read: ['complaint:create', 'complaint:manage', 'admin_ops:read'], readAll: ['complaint:manage', 'admin_ops:read'], create: 'complaint:create', write: 'complaint:manage' },
     dateField: 'receivedAt', order: "CASE t.status WHEN 'new' THEN 0 WHEN 'assigned' THEN 1 ELSE 2 END, t.received_at DESC",
     label: "t.number",
     status: { values: [['new', 'جديدة'], ['assigned', 'محولة للمسؤول'], ['resolved', 'تم الحل'], ['closed', 'مغلقة']], open: ['new', 'assigned'] },
