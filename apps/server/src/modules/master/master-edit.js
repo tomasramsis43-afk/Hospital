@@ -7,8 +7,30 @@
 const { AppError, ErrorCodes } = require('../../core/errors/AppError');
 const { isDatabaseMock, withTransaction } = require('../../core/db/pool');
 const audit = require('../../core/audit/audit');
+const { hasPermission } = require('../../../../../packages/shared/roles');
 
 const BLOOD = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
+const can = (user, perm) => hasPermission(user?.roles || [], perm) || (user?.tempPermissions || []).includes(perm);
+// A DATE column as the YYYY-MM-DD the user typed (pg reads DATE as local midnight).
+const isoDay = (d) => (d instanceof Date
+  ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  : (d == null ? null : String(d).slice(0, 10)));
+
+/**
+ * A registered blood unit keeps its ABO/Rh group and may not have its expiry pushed later: both decide
+ * who may receive it. Correcting either needs blood:override and a reason (kept in the audit entry).
+ * Shortening the expiry stays open to blood:manage.
+ */
+function bloodUnitChange(row, actor, values, body) {
+  const groupChange = values.blood_type !== undefined && values.blood_type !== row.blood_type;
+  const before = isoDay(row.expiry_date);
+  const laterExpiry = values.expiry_date !== undefined && before && values.expiry_date > before;
+  if (!groupChange && !laterExpiry) return null;
+  const what = groupChange ? 'تغيير فصيلة وحدة دم مسجلة' : 'مد صلاحية وحدة دم';
+  if (!can(actor, 'blood:override')) return new AppError(ErrorCodes.INSUFFICIENT_PERMISSION, `${what} يحتاج صلاحية تجاوز بنك الدم`, 403);
+  if (String(body?.reason || '').trim().length < 5) return bad(`اكتب سبب ${what}`);
+  return null;
+}
 // column: [bodyKey, type, options]
 const ENTITIES = {
   services: {
@@ -103,6 +125,7 @@ const ENTITIES = {
   bloodUnits: {
     table: 'blood_units', label: 'وحدة الدم', touch: true,
     guard: (row) => (row.status === 'available' ? null : 'لا يمكن تعديل وحدة دم غير متاحة (صُرفت أو منتهية)'),
+    change: bloodUnitChange,
     fields: {
       blood_type: ['bloodType', 'enum', { values: BLOOD }],
       donor_id: ['donorId', 'str', { max: 80, nullable: true }],
@@ -228,9 +251,11 @@ async function updateEntity(key, id, body, actor) {
   if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'التعديل يحتاج قاعدة بيانات', 503);
   const sets = [];
   const params = [];
+  const values = {};
   for (const [col, [bodyKey, type, opts]] of Object.entries(spec.fields)) {
     if (body?.[bodyKey] === undefined) continue;
-    params.push(coerce(bodyKey, type, opts, body[bodyKey]));
+    values[col] = coerce(bodyKey, type, opts, body[bodyKey]);
+    params.push(values[col]);
     sets.push(`${col} = $${params.length}`);
   }
   if (!sets.length) throw bad('لا يوجد ما يُحدَّث');
@@ -244,6 +269,10 @@ async function updateEntity(key, id, body, actor) {
     if (!before[0]) throw new AppError(ErrorCodes.NOT_FOUND, `${spec.label} غير موجود`, 404);
     const blocked = spec.guard && spec.guard(before[0], actor);
     if (blocked) throw new AppError(ErrorCodes.INSUFFICIENT_PERMISSION, blocked, 403);
+    // A change to a sensitive field that needs an extra permission and a reason (spec.change).
+    const refused = spec.change && spec.change(before[0], actor, values, body);
+    if (refused) throw refused;
+    const reason = spec.change && body?.reason ? String(body.reason).trim().slice(0, 500) : null;
     params.push(id);
     let rows;
     try {
@@ -256,7 +285,7 @@ async function updateEntity(key, id, body, actor) {
     }
     const pick = (r) => Object.fromEntries(Object.keys(spec.fields).map((c) => [c, r[c]]));
     await audit.record(client, { user: actor, action: `${key}.update`, entity: key, entityId: String(id),
-      before: pick(before[0]), after: pick(rows[0]) });
+      before: pick(before[0]), after: { ...pick(rows[0]), ...(reason && { reason }) } });
     return toCamel(rows[0]);
   }, actor);
 }

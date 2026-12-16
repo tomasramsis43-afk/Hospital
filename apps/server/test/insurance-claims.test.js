@@ -126,3 +126,21 @@ test('the hospital-borne share leaves receivables at issue and comes back on voi
   const all = await net(['invoice_issue', 'invoice_void']);
   assert.ok(Object.values(all).every((v) => v === '0.00'), `void reverses exactly what issue posted: ${JSON.stringify(all)}`);
 });
+
+test('an invoice drafted last month and approved this month is claimed this month, once', async (t) => {
+  if (isDatabaseMock()) { t.skip('requires a real PostgreSQL database'); return; }
+  const c = await contracts.createContract({ companyName: uniq('شركة '), contractNumber: uniq('IC'), startDate: day(-90), endDate: day(300),
+    coveragePercent: 100, hospitalSharePercent: 0, requiresApprovalAbove: 0 }, U.admin);
+  const inv = await invoiceFor(c.id, 450);
+  // drafted at the end of last month (Cairo), approved now
+  await pool.query("UPDATE invoices SET created_at = date_trunc('month', NOW()) - INTERVAL '2 hours' WHERE id = $1", [inv.id]);
+  await billing.approve(inv.id, U.cashier);
+  const { rows: [{ y, m }] } = await pool.query(
+    "SELECT EXTRACT(YEAR FROM NOW() - INTERVAL '1 month')::int AS y, EXTRACT(MONTH FROM NOW() - INTERVAL '1 month')::int AS m");
+  const last = await contracts.generateMonthlyClaim(c.id, y, m, U.admin);
+  assert.equal(last.totalInvoices, 0, 'not owed by the company before approval');
+  const { rows: [now] } = await pool.query('SELECT EXTRACT(YEAR FROM NOW())::int AS y, EXTRACT(MONTH FROM NOW())::int AS m');
+  const current = await contracts.generateMonthlyClaim(c.id, now.y, now.m, U.admin);
+  assert.deepEqual(await claimLines(current.id), [inv.id]);
+  assert.equal(current.totalCompanyShare, 450);
+});

@@ -22,10 +22,10 @@ let token;
 let recToken;
 let doctorId;
 
-async function call(path, body, tok, method) {
+async function call(path, body, tok, method, key = crypto.randomUUID()) {
   const res = await fetch(base + path, {
     method: method || (body ? 'POST' : 'GET'),
-    headers: { 'Content-Type': 'application/json', ...(tok && { Authorization: `Bearer ${tok}` }) },
+    headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key, ...(tok && { Authorization: `Bearer ${tok}` }) },
     body: body && JSON.stringify(body)
   });
   return { status: res.status, body: await res.json().catch(() => ({})) };
@@ -173,8 +173,12 @@ test('team fees: balance from completed surgeries, payment posts a journal, no o
 
   await fund('1110', 100);
   await fund('1200', 200);
-  const paid = await call('/api/accounting/team-fees/pay', { userId: doctorId, amount: 100, method: 'cash' }, token);
+  const payKey = crypto.randomUUID();
+  const paid = await call('/api/accounting/team-fees/pay', { userId: doctorId, amount: 100, method: 'cash' }, token, undefined, payKey);
   assert.strictEqual(paid.status, 201);
+  // pressing again after a timeout sends the same key: the first payment is replayed, not paid twice
+  const again = await call('/api/accounting/team-fees/pay', { userId: doctorId, amount: 100, method: 'cash' }, token, undefined, payKey);
+  assert.strictEqual(again.body.journal, paid.body.journal);
   assert.strictEqual(paid.body.remaining, 200);
   const { rows: lines } = await pool.query(
     `SELECT l.account_code, l.debit::text AS debit, l.credit::text AS credit FROM journal_entries e
