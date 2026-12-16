@@ -66,12 +66,21 @@ async function createReport(data, user) {
       });
     }
     const status = finalize ? 'final' : 'draft';
-    const { rows } = await client.query(
-      `INSERT INTO radiology_reports (order_id, patient_id, visit_id, modality, body_part,
-         findings, impression, recommendation, status, reported_by, branch_id)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
-      [order.id, order.patient_id, order.visit_id, modality, bodyPart, findings, impression,
-        recommendation, status, userId(user), order.branch_id]);
+    // One working draft per order: saving again (or finalising) updates it instead of adding a row each time.
+    const { rows: [draft] } = await client.query(
+      "SELECT id FROM radiology_reports WHERE order_id = $1 AND status = 'draft' ORDER BY id DESC LIMIT 1 FOR UPDATE", [order.id]);
+    const { rows } = draft
+      ? await client.query(
+        `UPDATE radiology_reports SET modality = $2, body_part = $3, findings = $4, impression = $5, recommendation = $6,
+                status = $7, reported_by = $8, reported_at = NOW()
+          WHERE id = $1 RETURNING *`,
+        [draft.id, modality, bodyPart, findings, impression, recommendation, status, userId(user)])
+      : await client.query(
+        `INSERT INTO radiology_reports (order_id, patient_id, visit_id, modality, body_part,
+           findings, impression, recommendation, status, reported_by, branch_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+        [order.id, order.patient_id, order.visit_id, modality, bodyPart, findings, impression,
+          recommendation, status, userId(user), order.branch_id]);
     if (finalize) {
       await client.query("UPDATE clinical_orders SET status = 'completed' WHERE id = $1", [order.id]);
       await outbox.enqueue(client, DomainEvents.RADIOLOGY_REPORT_READY, {
@@ -91,11 +100,18 @@ async function createReport(data, user) {
 
 async function verifyReport(reportId, user) {
   requireDb();
+  // The one who wrote the report does not verify it (a second pair of eyes).
   const { rows } = await getPool().query(
     `UPDATE radiology_reports SET status = 'verified', verified_by = $2, verified_at = NOW()
-      WHERE id = $1 AND branch_id = $3 AND status = 'final' RETURNING *`,
+      WHERE id = $1 AND branch_id = $3 AND status = 'final' AND reported_by IS DISTINCT FROM $2 RETURNING *`,
     [reportId, userId(user), branchOf(user)]);
-  if (!rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'التقرير غير موجود أو تم اعتماده', 404);
+  if (!rows[0]) {
+    const { rows: [mine] } = await getPool().query(
+      "SELECT 1 FROM radiology_reports WHERE id = $1 AND branch_id = $3 AND status = 'final' AND reported_by = $2",
+      [reportId, userId(user), branchOf(user)]);
+    if (mine) throw new AppError(ErrorCodes.FORBIDDEN, 'لا تعتمد تقريراً كتبته بنفسك؛ يعتمده زميل آخر', 403);
+    throw new AppError(ErrorCodes.NOT_FOUND, 'التقرير غير موجود أو تم اعتماده', 404);
+  }
   await audit.record(getPool(), {
     user, action: 'radiology.report.verify', entity: 'radiology_report', entityId: reportId,
     before: { status: 'final' }, after: { status: 'verified' }
