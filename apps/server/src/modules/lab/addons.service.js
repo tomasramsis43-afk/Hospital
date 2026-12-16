@@ -22,7 +22,7 @@ async function addTests(orderId, items, user, type = 'lab') {
   requireDb();
   const dept = DEPT[type];
   const { rows: [order] } = await getPool().query(
-    'SELECT id, visit_id, patient_id, notes, status, branch_id FROM clinical_orders WHERE id = $1 AND order_type = $2', [orderId, type]);
+    'SELECT id, visit_id, patient_id, notes, status, branch_id, invoice_id FROM clinical_orders WHERE id = $1 AND order_type = $2', [orderId, type]);
   if (!order || order.branch_id !== branchOf(user)) throw new AppError(ErrorCodes.NOT_FOUND, dept.order, 404);
   if (order.status === 'cancelled') throw new AppError(ErrorCodes.CONFLICT, 'الطلب ملغي', 409);
 
@@ -41,7 +41,7 @@ async function addTests(orderId, items, user, type = 'lab') {
     items: items.map((i) => ({ serviceId: i.serviceId, quantity: i.quantity || 1 }))
   }, user);
 
-  const parent = /invoice:(\d+)/.exec(order.notes || '')?.[1];
+  const parent = order.invoice_id || /invoice:(\d+)/.exec(order.notes || '')?.[1];
   if (parent) {
     await getPool().query('UPDATE invoices SET parent_invoice_id = $2 WHERE id = $1', [invoice.id, Number(parent)]);
   }
@@ -56,10 +56,10 @@ async function addTests(orderId, items, user, type = 'lab') {
 async function requestOrderCancellation(orderId, reason, user) {
   requireDb();
   const { rows: [order] } = await getPool().query(
-    "SELECT notes, status, branch_id FROM clinical_orders WHERE id = $1 AND order_type = 'lab'", [orderId]);
+    "SELECT notes, status, branch_id, invoice_id FROM clinical_orders WHERE id = $1 AND order_type = 'lab'", [orderId]);
   if (!order || order.branch_id !== branchOf(user)) throw new AppError(ErrorCodes.NOT_FOUND, 'طلب المعمل غير موجود', 404);
   if (order.status !== 'paid') throw new AppError(ErrorCodes.CONFLICT, 'لا يُلغى الطلب بعد استلام العينة', 409);
-  const invoiceId = Number(/invoice:(\d+)/.exec(order.notes || '')?.[1]);
+  const invoiceId = Number(order.invoice_id) || Number(/invoice:(\d+)/.exec(order.notes || '')?.[1]);
   if (!invoiceId) throw new AppError(ErrorCodes.CONFLICT, 'هذا الطلب ليس له فاتورة مستقلة، يُلغى من حساب المريض', 409);
   const { rows: [other] } = await getPool().query(
     `SELECT 1 FROM invoice_items ii LEFT JOIN services s ON s.id = ii.service_id

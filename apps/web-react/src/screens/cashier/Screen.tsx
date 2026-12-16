@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { can, amountField, api, ask, confirmDialog, formDialog, newKey, print, reasonField, toast, user, type ApiError } from '../../lib/legacy';
+import { can, amountField, api, apiOnce, ask, confirmDialog, formDialog, newKey, print, reasonField, toast, user, type ApiError } from '../../lib/legacy';
 import { useAction, useListNav, useLive, useLoad } from '../../lib/hooks';
 import { Segmented } from '../../components/Segmented';
 import { PatientPicker, type PatientHit } from '../../components/PatientPicker';
@@ -289,12 +289,12 @@ function Detail({ id, hasShift, onChanged, onClose }: { id: number; hasShift: bo
   const extra = (r: PayResult) => `${r.routing?.clinicQueued ? ' · أُضيف لطابور العيادة' : ''}${r.routing?.orders?.length ? ` · طلبات: ${r.routing.orders.map((o) => o.orderType).join(', ')}` : ''}${r.payment.bookReceiptNumber ? ` · دفتري ${r.payment.bookReceiptNumber}` : ''}`;
   const collect = async (a: string, b: string, part: { amount: string; method: string } | null, label: string) => {
     const results: PayResult[] = [];
-    const first = await api<PayResult>(`/invoices/${id}/pay`, { amount: a, method, bookReceiptNumber: b }, { idempotencyKey: newKey() });
+    const first = await apiOnce<PayResult>(`/invoices/${id}/pay`, { amount: a, method, bookReceiptNumber: b });
     toast.success(`${label} — إيصال ${first.payment.receiptNumber}${extra(first)}`, { duration: 7000 });
     results.push(first);
     if (part) {
       try {
-        const second = await api<PayResult>(`/invoices/${id}/pay`, { ...part, bookReceiptNumber: b }, { idempotencyKey: newKey() });
+        const second = await apiOnce<PayResult>(`/invoices/${id}/pay`, { ...part, bookReceiptNumber: b });
         toast.success(`تم تحصيل الجزء الثاني — إيصال ${second.payment.receiptNumber}`, { duration: 7000 });
         results.push(second);
       } catch (e) { toast.error(`الجزء الأول اتسجل، والثاني لم يتسجل: ${(e as Error).message}. راجع المتبقي قبل التحصيل.`); }

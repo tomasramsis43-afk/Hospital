@@ -85,6 +85,16 @@ async function openTicket(data, user) {
     if (!patient.rows[0] || patient.rows[0].branch_id !== branchOf(user)) {
       throw new AppError(ErrorCodes.NOT_FOUND, 'المريض غير موجود', 404);
     }
+    // One open ER case per patient: a second ticket would split the charges and the care team.
+    // The patient row lock makes two desks opening a ticket at the same moment take turns.
+    await client.query('SELECT 1 FROM patients WHERE id = $1 FOR UPDATE', [patientId]);
+    const { rows: [open] } = await client.query(
+      'SELECT ticket_number FROM er_tickets WHERE patient_id = $1 AND branch_id = $2 AND NOT (status = ANY($3::text[])) LIMIT 1',
+      [patientId, branchOf(user), CLOSED]);
+    if (open) {
+      throw new AppError(ErrorCodes.CONFLICT, `للمريض تذكرة طوارئ مفتوحة ${open.ticket_number}؛ استكمل عليها أو أغلقها أولاً`, 409,
+        { openTicket: open.ticket_number });
+    }
     if (visitId) {
       const visit = await client.query(
         'SELECT id FROM visits WHERE id = $1 AND patient_id = $2 AND branch_id = $3',
@@ -227,6 +237,13 @@ async function closeTicket(ticketId, data, user) {
   const ticket = await withTransaction(async (client) => {
     const current = await loadTicket(client, ticketId, user, true);
     if (CLOSED.includes(current.status)) throw new AppError(ErrorCodes.CONFLICT, 'التذكرة مغلقة بالفعل', 409);
+    // Services recorded on the case and not yet sent to the treasury would be forgotten once the case is closed.
+    const { rows: [unbilled] } = await client.query(
+      'SELECT COUNT(*)::int AS n FROM encounter_charges WHERE er_ticket_id = $1 AND invoice_id IS NULL', [ticketId]);
+    if (unbilled.n > 0) {
+      throw new AppError(ErrorCodes.CONFLICT,
+        `على الحالة ${unbilled.n} رسوم لم تُرسل للخزنة؛ اطلب السداد أولاً ثم أغلق التذكرة`, 409, { unbilledCharges: unbilled.n });
+    }
     const { rows } = await client.query(
       `UPDATE er_tickets SET status = $2, disposition = $3, closed_at = NOW()
        WHERE id = $1 RETURNING *`, [ticketId, status, data.disposition || null]);

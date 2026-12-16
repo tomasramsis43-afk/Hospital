@@ -156,3 +156,48 @@ test('a doctor account made on the users page is moved onto the real HR employee
   const spec = await getPool().query('SELECT specialties FROM users WHERE id = $1', [u.body.id]);
   assert.deepStrictEqual(spec.rows[0].specialties, ['عظام']);
 });
+
+test('linking an account cannot hand out the doctor role beyond the caller\'s own rights, nor reach another branch', async () => {
+  // the grant rules of the users page apply (assertCanGrantRoles / canGrantRole)
+  const gm = await auth.createUser({ username: `hl_gm_${suffix}`, password, fullName: 'Link GM', roles: ['general_manager'] });
+  const gmToken = await login(`hl_gm_${suffix}`);
+  const emp = await newDoctorEmployee(`DOC-${suffix}-6`, 'باطنة');
+
+  // self-link with addDoctorRole is refused and leaves nothing behind
+  const self = await call(`/api/hr/employees/${emp.id}/account`, { userId: gm.id, addDoctorRole: true }, gmToken, 'PUT');
+  assert.strictEqual(self.status, 403, JSON.stringify(self.body));
+  const { rows: gmRow } = await getPool().query('SELECT roles FROM users WHERE id = $1', [gm.id]);
+  assert.deepStrictEqual(gmRow[0].roles, ['general_manager']);
+  const { rows: empRow } = await getPool().query('SELECT user_id FROM employees WHERE id = $1', [emp.id]);
+  assert.strictEqual(empRow[0].user_id, null, 'the refused link must roll back');
+
+  // an HR manager may link accounts but may not hand out the doctor role (canGrantRole: rx:prescribe is not theirs)
+  const clerk = await auth.createUser({ username: `hl_clerk_${suffix}`, password, fullName: 'Link Clerk', roles: ['reception'] });
+  await auth.createUser({ username: `hl_hr_${suffix}`, password, fullName: 'Link HR', roles: ['hr_manager'] });
+  const hrToken = await login(`hl_hr_${suffix}`);
+  const other = await call(`/api/hr/employees/${emp.id}/account`, { userId: clerk.id, addDoctorRole: true }, hrToken, 'PUT');
+  assert.strictEqual(other.status, 403, JSON.stringify(other.body));
+  const { rows: clerkBefore } = await getPool().query('SELECT roles FROM users WHERE id = $1', [clerk.id]);
+  assert.deepStrictEqual(clerkBefore[0].roles, ['reception']);
+
+  // the plain link (no role change) still works for an authorised caller
+  const plain = await call(`/api/hr/employees/${emp.id}/account`, { userId: clerk.id }, gmToken, 'PUT');
+  assert.strictEqual(plain.status, 200, JSON.stringify(plain.body));
+  assert.strictEqual((await call(`/api/hr/employees/${emp.id}/account`, { userId: null }, gmToken, 'PUT')).status, 200);
+
+  // a super admin may still link and add the doctor role
+  const ok = await call(`/api/hr/employees/${emp.id}/account`, { userId: clerk.id, addDoctorRole: true }, adminToken, 'PUT');
+  assert.strictEqual(ok.status, 200, JSON.stringify(ok.body));
+  const { rows: clerkRow } = await getPool().query('SELECT roles FROM users WHERE id = $1', [clerk.id]);
+  assert.ok(clerkRow[0].roles.includes('doctor'));
+
+  // an account in another branch is not reachable from this branch
+  const { rows: [b2] } = await getPool().query(
+    'INSERT INTO branches (name, code) VALUES ($1, $2) RETURNING id', [`Link branch ${suffix}`, `HL-${suffix}`]);
+  const far = await auth.createUser({ username: `hl_far_${suffix}`, password, fullName: 'Far User', roles: ['reception'], branchId: b2.id });
+  const emp2 = await newDoctorEmployee(`DOC-${suffix}-7`, 'باطنة');
+  const cross = await call(`/api/hr/employees/${emp2.id}/account`, { userId: far.id }, gmToken, 'PUT');
+  assert.strictEqual(cross.status, 404, JSON.stringify(cross.body));
+  const { rows: emp2Row } = await getPool().query('SELECT user_id FROM employees WHERE id = $1', [emp2.id]);
+  assert.strictEqual(emp2Row[0].user_id, null);
+});
