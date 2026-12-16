@@ -32,6 +32,9 @@ function registerBillingRoutes(r) {
     // Reception's outpatient lab/radiology requests go to the department before the treasury
     res.status(201).json(await billing.createInvoice({ ...req.body, serviceFirst: true }, req.user));
   }));
+  r.get('/invoices/referral-sources', authenticate, requirePermission('invoice:create'), wrap(async (req, res) => {
+    res.json(await billing.referralSources(req.user));
+  }));
   r.get('/invoices/today-summary', authenticate, requirePermission('invoice:read'), wrap(async (req, res) => {
     res.json(await billing.todaySummary(req.user));
   }));

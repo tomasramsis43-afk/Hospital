@@ -227,7 +227,9 @@ const schemas = {
     approvalPassword: z.string().max(200).optional(), approvalCode: z.string().trim().max(20).optional(),
     priceApprovalUsername: optional(text(50)),
     priceApprovalPassword: z.string().max(200).optional(),
-    priceApprovalCode: z.string().trim().max(20).optional()
+    priceApprovalCode: z.string().trim().max(20).optional(),
+    // Patient came on behalf of a doctor or an employee: the invoice is charged to them, not the patient.
+    referral: z.object({ kind: z.enum(['doctor', 'employee']), employeeId: id }).nullable().optional()
   }).refine((d) => d.visitId || d.patientId, { message: 'patientId or visitId required', path: ['patientId'] })
     .refine((d) => !(d.doctorId && d.doctorEmployeeId), { message: 'اختر طبيبًا واحدًا فقط' }),
   invoiceEdit: z.object({

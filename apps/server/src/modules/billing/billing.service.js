@@ -18,6 +18,7 @@ const ledger = require('../ledger/ledger.service');
 const auth = require('../auth/auth.service');
 const { hasPermission } = require('../../../../../packages/shared/roles');
 const contracts = require('../contracts/contracts.service');
+const referralService = require('./referral.service');
 const doctorStatement = require('../doctor-statement/doctor-statement.service');
 const deposits = require('./deposits.service');
 const { nextQueueNumber } = require('../visits/visits.service');
@@ -51,6 +52,8 @@ const rowToInvoice = (r) => ({
   createdBy: r.created_by, sentAt: r.sent_at, approvedAt: r.approved_at, approvedBy: r.approved_by,
   returnedAt: r.returned_at, returnReason: r.return_reason,
   voidedAt: r.voided_at, voidReason: r.void_reason,
+  referralKind: r.referral_kind || null, referralEmployeeId: r.referral_employee_id || null, referralAmount: r.referral_amount ?? null,
+  referralName: r.referral_name || null,
   contractId: r.contract_id || null, coveragePercent: r.coverage_percent ?? null,
   hospitalSharePercent: r.hospital_share_percent ?? null,
   companyShare: r.company_share != null ? r.company_share : undefined,
@@ -416,7 +419,7 @@ async function queueName(client, items, specialty, branchId) {
 async function createInvoice({ visitId = null, patientId = null, specialty = null, doctorId = null, doctorEmployeeId = null, items,
   contractId = undefined, discountPercent = 0, discountReason = null,
   approvalUsername = null, approvalPassword = null, approvalCode = null, priceApprovalUsername = null, priceApprovalPassword = null, priceApprovalCode = null,
-  serviceFirst = false }, user, { client: outerClient = null } = {}) {
+  serviceFirst = false, referral = null }, user, { client: outerClient = null } = {}) {
   requireDb();
   if (doctorId && doctorEmployeeId) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'اختر طبيبًا واحدًا فقط', 400);
   const discount = await resolveDiscount(user, discountPercent, discountReason, approvalUsername, approvalPassword, approvalCode);
@@ -471,11 +474,14 @@ async function createInvoice({ visitId = null, patientId = null, specialty = nul
     } else {
       throw new AppError(ErrorCodes.VALIDATION_ERROR, 'حدد المريض أو الزيارة', 400, { fields: ['patientId', 'visitId'] });
     }
+    const ref = await referralService.validate(client, referral, visit.branch_id);
     const { rows } = await client.query(
       `INSERT INTO invoices (invoice_number, visit_id, patient_id, branch_id, created_by,
-         discount_percent, discount_reason, discount_requested_by, discount_approved_by, status, sent_at)
-       VALUES ('INV' || lpad(nextval('invoice_seq')::text, 8, '0'), $1,$2,$3,$4,$5,$6,$7,$8, 'sent', NOW()) RETURNING id`,
-      [visit.id, visit.patient_id, visit.branch_id, userId(user), discount.percent, discount.reason, userId(user), discount.approvedBy]);
+         discount_percent, discount_reason, discount_requested_by, discount_approved_by, status, sent_at,
+         referral_kind, referral_employee_id)
+       VALUES ('INV' || lpad(nextval('invoice_seq')::text, 8, '0'), $1,$2,$3,$4,$5,$6,$7,$8, 'sent', NOW(), $9, $10) RETURNING id`,
+      [visit.id, visit.patient_id, visit.branch_id, userId(user), discount.percent, discount.reason, userId(user), discount.approvedBy,
+        ref?.kind || null, ref?.employeeId || null]);
     const invoiceId = rows[0].id;
     const contract = await resolveInvoiceContract(client, { contractId, visitId: visit.id, patientId: visit.patient_id }, user);
     const inv = await writeItemsAndTotals(client, {
@@ -514,7 +520,7 @@ async function getInvoice(id, user) {
   requireDb();
   return withUserContext(user, async (client) => {
     const { rows } = await client.query(
-      `SELECT i.*, GREATEST(0, COALESCE(i.patient_share, i.total) - i.credited_amount - i.paid_amount) AS remaining, p.full_name AS patient_name, p.mrn AS patient_mrn, cr.*
+      `SELECT i.*, GREATEST(0, COALESCE(i.patient_share, i.total) - i.credited_amount - i.paid_amount) AS remaining, p.full_name AS patient_name, p.mrn AS patient_mrn, (SELECT e.full_name FROM employees e WHERE e.id = i.referral_employee_id) AS referral_name, cr.*
        FROM invoices i JOIN patients p ON p.id = i.patient_id
        LEFT JOIN LATERAL (
          SELECT status AS cancel_status, reason AS cancel_reason, decision_note AS cancel_note, requested_at AS cancel_requested_at, kind AS cancel_kind, amount AS cancel_amount
@@ -602,7 +608,7 @@ async function listInvoices({ visitId, patientId, status, number, limit = 50 }, 
   const order = String(status || '') === 'sent' ? 'i.sent_at ASC' : 'i.id DESC';
   return withUserContext(user, async (client) => {
     const { rows } = await client.query(
-      `SELECT i.*, GREATEST(0, COALESCE(i.patient_share, i.total) - i.credited_amount - i.paid_amount) AS remaining, p.full_name AS patient_name, p.mrn AS patient_mrn, cr.*
+      `SELECT i.*, GREATEST(0, COALESCE(i.patient_share, i.total) - i.credited_amount - i.paid_amount) AS remaining, p.full_name AS patient_name, p.mrn AS patient_mrn, (SELECT e.full_name FROM employees e WHERE e.id = i.referral_employee_id) AS referral_name, cr.*
        FROM invoices i JOIN patients p ON p.id = i.patient_id
        LEFT JOIN LATERAL (
          SELECT status AS cancel_status, reason AS cancel_reason, decision_note AS cancel_note, requested_at AS cancel_requested_at, kind AS cancel_kind, amount AS cancel_amount
@@ -1056,7 +1062,9 @@ async function approve(invoiceId, user, ifMatch) {
     // collection step, so the invoice is settled on approval and the patient is
     // routed now. Otherwise it would sit at 'approved' and never reach the clinic.
     const nothingDue = !(patientDueAmount(inv) > 0);
-    const { rows } = await client.query(
+    // Referred by a doctor or an employee: the patient pays nothing, the referrer is charged right after approval.
+    const referred = !nothingDue && !!inv.referral_kind;
+    let { rows } = await client.query(
       `UPDATE invoices SET status = $3, approved_at = NOW(), approved_by = $2, version = version + 1
        WHERE id = $1 RETURNING *, GREATEST(0, COALESCE(patient_share, total) - credited_amount - paid_amount) AS remaining`,
       [invoiceId, userId(user), nothingDue ? 'paid' : 'approved']);
@@ -1071,9 +1079,14 @@ async function approve(invoiceId, user, ifMatch) {
     await outbox.enqueue(client, DomainEvents.INVOICE_APPROVED, {
       invoiceId, invoiceNumber: inv.invoice_number, total: inv.total, patientId: inv.patient_id, visitId: inv.visit_id });
     // Settled on approval: the doctor's share and provider costs are earned now, not when the company pays its claim.
-    if (nothingDue) await doctorStatement.releaseForInvoice(client, rows[0], user);
+    if (referred) {
+      const charged = await referralService.charge(client, { ...inv, ...rows[0] }, user);
+      if (charged) rows = [charged];
+    }
+    const settled = nothingDue || referred;
+    if (settled) await doctorStatement.releaseForInvoice(client, rows[0], user);
     const out = rowToInvoice(rows[0]);
-    if (nothingDue && inv.visit_id) {
+    if (settled && inv.visit_id) {
       out.routing = await routeAfterPayment(client, {
         invoiceId, visitId: inv.visit_id, patientId: inv.patient_id, branchId: inv.branch_id, user
       });
@@ -1140,6 +1153,9 @@ async function requestCancellation(invoiceId, reason, user, { amount = null, ite
   const request = await withTransaction(async (client) => {
     const inv = await lockInvoice(client, invoiceId, user);
     if (inv.status === 'voided') throw new AppError(ErrorCodes.CONFLICT, 'الفاتورة ملغاة بالفعل', 409);
+    if (inv.referral_kind && inv.referral_amount != null) {
+      throw new AppError(ErrorCodes.CONFLICT, 'الفاتورة محمّلة على الجهة المحوِّلة ولا تُلغى أو تُسترد من هنا، راجع المحاسبة', 409);
+    }
     // Refund of one service: the amount is what the patient paid for it (after discount, their share under a contract)
     if (itemId) {
       const { rows: [item] } = await client.query(
@@ -1458,5 +1474,5 @@ async function todaySummary(user) {
   });
 }
 
-module.exports = { todaySummary, resolveDiscount, createInvoice, getInvoice, listInvoices, approve, returnInvoice, editReturned, resendReturned, pay, settleNothingDue, listCollections,
+module.exports = { referralSources: referralService.listSources, todaySummary, resolveDiscount, createInvoice, getInvoice, listInvoices, approve, returnInvoice, editReturned, resendReturned, pay, settleNothingDue, listCollections,
   requestCancellation, listCancelRequests, decideCancellation, releaseAfterService, sendHeldToCashier };

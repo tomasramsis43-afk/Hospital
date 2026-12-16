@@ -3,8 +3,10 @@ import { ask, toast } from '../../lib/legacy';
 import { DoctorSelect, autoDoctor, doctorName, type DoctorBook } from './Doctors';
 import { askOpenPrice, isProcedure, lineSpecialty, money, shareLabel, splitShares, type Contract, type DraftLine, type Service } from './shared';
 
-export type BillFields = { discount: string; reason: string; approver: string; pass: string; code: string; approvalOpen: boolean };
-export const EMPTY_BILL: BillFields = { discount: '0', reason: '', approver: '', pass: '', code: '', approvalOpen: false };
+export type BillFields = { discount: string; reason: string; approver: string; pass: string; code: string; approvalOpen: boolean; referral: string };
+export const EMPTY_BILL: BillFields = { discount: '0', reason: '', approver: '', pass: '', code: '', approvalOpen: false, referral: '' };
+
+export type ReferralSource = { id: number; code: string; name: string; isDoctor: boolean };
 
 /** Arabic spelling variants compare equal (أحمد / احمد, ة / ه, ى / ي), and Arabic digits as Latin. */
 const fold = (v: unknown) => String(v ?? '').toLowerCase()
@@ -112,6 +114,7 @@ function Bundles({ category, services, draft, onAdd }: { category: string; servi
 }
 
 type Props = {
+  referrals: ReferralSource[];
   title: string; category: string; er: boolean; patientName: string | null; book: DoctorBook; services: Service[]; contract: Contract | null; unitPrice(s: Service): number;
   draft: DraftLine[]; setDraft(fn: (d: DraftLine[]) => DraftLine[]): void;
   bill: BillFields; setBill(fn: (b: BillFields) => BillFields): void;
@@ -142,7 +145,7 @@ function sendLabel(draft: DraftLine[], services: Service[], category: string) {
   return 'إرسال الفاتورة للخزنة';
 }
 
-export function Bill({ title, category, er, patientName, book, services, contract, unitPrice, draft, setDraft, bill, setBill, editingNumber, busy, onSend, onClear, onCancelEdit }: Props) {
+export function Bill({ referrals, title, category, er, patientName, book, services, contract, unitPrice, draft, setDraft, bill, setBill, editingNumber, busy, onSend, onClear, onCancelEdit }: Props) {
   const send = sendLabel(draft, services, category);
   async function add(s: Service) {
     if (s.priceMode === 'open') {
@@ -291,6 +294,25 @@ export function Bill({ title, category, er, patientName, book, services, contrac
             <div className="field"><label htmlFor="discountReason">سبب الخصم</label>
               <input id="discountReason" maxLength={200} value={bill.reason} onChange={(e) => setBill((b) => ({ ...b, reason: e.target.value }))} />
             </div>
+          </div>
+          <div className="field">
+            <label htmlFor="referral">من طرف (اختياري)</label>
+            <select id="referral" value={bill.referral} onChange={(e) => setBill((b) => ({ ...b, referral: e.target.value }))}>
+              <option value="">بدون — المريض يدفع بنفسه</option>
+              <optgroup label="أطباء">
+                {referrals.filter((r) => r.isDoctor).map((r) => <option key={`d${r.id}`} value={`doctor:${r.id}`}>{r.name}</option>)}
+              </optgroup>
+              <optgroup label="موظفون">
+                {referrals.filter((r) => !r.isDoctor).map((r) => <option key={`e${r.id}`} value={`employee:${r.id}`}>{r.name}</option>)}
+              </optgroup>
+            </select>
+            {bill.referral && (
+              <div className="muted" role="note">
+                {bill.referral.startsWith('doctor:')
+                  ? 'المريض لا يدفع في الخزنة. تُخصم الفاتورة من حساب الطبيب (لو هو المعالج يُخصم نصيب المستشفى فقط).'
+                  : 'المريض لا يدفع في الخزنة. تُخصم الفاتورة كاملة من أول مرتب قادم للموظف.'}
+              </div>
+            )}
           </div>
           <details open={bill.approvalOpen} onToggle={(e) => { const o = (e.currentTarget as HTMLDetailsElement).open; setBill((b) => (b.approvalOpen === o ? b : { ...b, approvalOpen: o })); }}>
             <summary className="muted">خصم أعلى من حدك؟ بيانات مشرف الاعتماد</summary>
