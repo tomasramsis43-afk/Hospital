@@ -43,6 +43,9 @@ test.before(async () => {
   const v = await call('/api/visits', { patientId, specialty: 'باطنة' }, reception);
   assert.strictEqual(v.status, 201, JSON.stringify(v.body));
   const pool = getPool();
+  // the doctor treats this patient (clinical content follows the care relationship)
+  const { rows: [doc] } = await pool.query('SELECT id FROM users WHERE username = $1', [`pp_doc_${suffix}`]);
+  await pool.query('UPDATE visits SET doctor_id = $2 WHERE id = $1', [v.body.id, doc.id]);
   await pool.query(
     `INSERT INTO emr_notes (visit_id, patient_id, chief_complaint, diagnosis, plan, specialty)
      VALUES ($1, $2, 'صداع مستمر', ARRAY['ارتفاع ضغط الدم'], 'متابعة بعد أسبوعين', 'باطنة')`, [v.body.id, patientId]);
@@ -68,6 +71,16 @@ test('a doctor sees notes, diagnoses and the next appointment', async () => {
   assert.ok(r.body.patient.age && r.body.patient.age.years >= 30);
   assert.strictEqual(r.body.header.outstanding, null, "amounts are for reception and accounts only");
   assert.ok(r.body.events.some((e) => e.type === 'visit'));
+});
+
+test('a doctor with no care relationship sees the visit but no clinical content', async () => {
+  const other = await login('pp_doc2', ['doctor']);
+  const r = await call(`/api/patients/${patientId}/timeline`, null, other);
+  assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+  assert.strictEqual(r.body.clinical, false);
+  assert.ok(!r.body.events.some((e) => ['note', 'lab', 'radiology', 'nursing', 'attachment'].includes(e.type)));
+  assert.ok(r.body.events.some((e) => e.type === 'visit'));
+  assert.strictEqual((await call(`/api/patients/${patientId}/lab-results`, null, other)).status, 403);
 });
 
 test('reception sees the visit and appointment but no clinical content', async () => {

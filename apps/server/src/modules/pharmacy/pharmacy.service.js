@@ -159,15 +159,14 @@ async function receiveStock(data, user) {
  */
 async function allocateFefo(client, itemId, qtyNeeded) {
   const { rows: lots } = await client.query(
+    // Expired lots are left out by date in Cairo (the session time zone), not by the server's clock.
     `SELECT * FROM inventory_lots WHERE item_id = $1 AND quantity > 0
+        AND (expiry_date IS NULL OR expiry_date >= CURRENT_DATE)
       ORDER BY (expiry_date IS NULL) ASC, expiry_date ASC, id ASC FOR UPDATE`, [itemId]);
   let remain = Number(qtyNeeded);
   const allocations = [];
   for (const lot of lots) {
     if (remain <= 0) break;
-    if (lot.expiry_date && new Date(lot.expiry_date) < new Date(new Date().toDateString())) {
-      continue; // skip expired
-    }
     const take = Math.min(Number(lot.quantity), remain);
     if (take <= 0) continue;
     allocations.push({ lot, quantity: take });
@@ -177,6 +176,20 @@ async function allocateFefo(client, itemId, qtyNeeded) {
     throw new AppError(ErrorCodes.CONFLICT, 'الكمية غير كافية في التشغيلات الصالحة', 409, { missing: remain });
   }
   return allocations;
+}
+
+/** Lock inventory items named by itemId or sku, in id order. Rows that don't exist are skipped here. */
+async function lockItemsInOrder(client, lines, branchId) {
+  const ids = [];
+  const skus = [];
+  for (const l of lines || []) {
+    if (l && l.itemId != null && Number.isInteger(Number(l.itemId))) ids.push(Number(l.itemId));
+    else if (l && l.sku) skus.push(String(l.sku));
+  }
+  if (!ids.length && !skus.length) return;
+  await client.query(
+    `SELECT id FROM inventory_items WHERE branch_id = $1 AND (id = ANY($2::bigint[]) OR sku = ANY($3::text[]))
+      ORDER BY id FOR UPDATE`, [branchId, ids, skus]);
 }
 
 /** Debit side of a sale: the drawer for cash, the bank for card/transfer, receivables for credit (آجل). */
@@ -240,6 +253,32 @@ async function controlledRxLine(client, { item, qty, patientId, prescriptionItem
     { itemId: Number(item.id), scheduleClass: sched, requiresPrescription: true });
 }
 
+/**
+ * VAT inside each sale line (F-PH-02). The shelf price includes VAT, so a line's VAT is
+ * amount x rate / (100 + rate), on the line amount less its share of the sale discount
+ * (shared in proportion to the line amounts, the last line taking the rounding). A rate of 0
+ * (exempt medicine) gives no VAT. Sets vatAmount on each line and returns the sale's VAT.
+ */
+function allocateSaleVat(lines, subtotal, discount) {
+  let vat = '0.00';
+  let discLeft = Money.normalize(discount || 0);
+  const sub = Number(subtotal);
+  lines.forEach((ln, i) => {
+    let share = '0.00';
+    if (Money.isPositive(discLeft) && sub > 0) {
+      share = i === lines.length - 1 ? discLeft : Money.normalize(Number(discount) * Number(ln.lineTotal) / sub);
+      if (Money.compare(share, discLeft) > 0) share = discLeft;
+      if (Money.compare(share, ln.lineTotal) > 0) share = Money.normalize(ln.lineTotal);
+      discLeft = Money.subtract(discLeft, share);
+    }
+    const rate = Number(ln.vatRate) || 0;
+    const net = Money.subtract(ln.lineTotal, share);
+    ln.vatAmount = rate > 0 && Money.isPositive(net) ? Money.normalize(Number(net) * rate / (100 + rate)) : '0.00';
+    vat = Money.add(vat, ln.vatAmount);
+  });
+  return vat;
+}
+
 async function createSale(data, user) {
   requireDb();
   const {
@@ -261,6 +300,9 @@ async function createSale(data, user) {
         [patientId, branchOf(user)]);
       if (!patient.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'المريض غير موجود', 404);
     }
+    // Lock the sale's items in id order before anything else, the same order a write-off uses, so two
+    // sales, or a sale and a write-off, waiting on each other's items can't deadlock.
+    await lockItemsInOrder(client, items, branchOf(user));
     const lineRows = [];
     const movementIds = [];
     const rxPending = new Map();
@@ -317,7 +359,8 @@ async function createSale(data, user) {
         lineRows.push({
           itemId: item.id, name: item.name, lotId: a.lot.id, lotNumber: a.lot.lot_number,
           expiryDate: a.lot.expiry_date, quantity: a.quantity,
-          unitCost: a.lot.unit_cost, unitPrice, lineTotal, rx, balanceAfter: afterItem[0].quantity
+          unitCost: a.lot.unit_cost, unitPrice, lineTotal, rx, balanceAfter: afterItem[0].quantity,
+          vatRate: item.vat_rate != null ? Number(item.vat_rate) : 0
         });
       }
     }
@@ -334,6 +377,7 @@ async function createSale(data, user) {
       await billing().resolveDiscount(user, percent, discountReason, approvalUsername, approvalPassword);
     }
     const total = Money.subtract(subtotal, disc);
+    const vatAmount = allocateSaleVat(lineRows, subtotal, disc);
     let paid;
     try { paid = paymentMethod === 'credit' ? '0.00' : (paidAmount != null ? Money.normalize(paidAmount) : total); } catch {
       throw new AppError(ErrorCodes.VALIDATION_ERROR, 'المبلغ المدفوع غير صالح', 400);
@@ -352,17 +396,18 @@ async function createSale(data, user) {
     const shiftId = paymentMethod === 'cash' ? await lockPharmacyShift(client, user, 'البيع') : null;
     const { rows: saleRows } = await client.query(
       `INSERT INTO pharmacy_sales
-         (invoice_number, patient_id, customer_name, subtotal, discount, total, paid_amount, payment_method, notes, branch_id, created_by, shift_id)
-       VALUES ('PH' || lpad(nextval('pharmacy_invoice_seq')::text, 8, '0'), $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+         (invoice_number, patient_id, customer_name, subtotal, discount, total, paid_amount, payment_method, notes, branch_id, created_by, shift_id, vat_amount)
+       VALUES ('PH' || lpad(nextval('pharmacy_invoice_seq')::text, 8, '0'), $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
        RETURNING *`,
-      [patientId, customerName, subtotal, disc, total, paid, paymentMethod, notes, branchOf(user), user?.id ?? null, shiftId]);
+      [patientId, customerName, subtotal, disc, total, paid, paymentMethod, notes, branchOf(user), user?.id ?? null, shiftId, vatAmount]);
     const sale = saleRows[0];
     for (const ln of lineRows) {
       const { rows: [saleItem] } = await client.query(
         `INSERT INTO pharmacy_sale_items
-           (sale_id, item_id, lot_id, lot_number, expiry_date, quantity, unit_cost, unit_price, line_total)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
-        [sale.id, ln.itemId, ln.lotId, ln.lotNumber, ln.expiryDate, ln.quantity, ln.unitCost, ln.unitPrice, ln.lineTotal]);
+           (sale_id, item_id, lot_id, lot_number, expiry_date, quantity, unit_cost, unit_price, line_total, vat_rate, vat_amount)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
+        [sale.id, ln.itemId, ln.lotId, ln.lotNumber, ln.expiryDate, ln.quantity, ln.unitCost, ln.unitPrice, ln.lineTotal,
+         ln.vatRate, ln.vatAmount]);
       if (ln.rx) {
         await client.query(
           `INSERT INTO pharmacy_controlled_register
@@ -386,8 +431,12 @@ async function createSale(data, user) {
     const cogsN = Number(Money.normalize(cogs));
     const journalLines = [];
     if (totalNum > 0) {
+      // The price paid includes VAT: revenue is the total less the VAT in it, and the VAT is owed (2200).
       journalLines.push({ accountCode: cashAccount, debit: totalNum, memo: paymentMethod === 'credit' ? 'بيع صيدلية آجل' : 'تحصيل بيع صيدلية' });
-      journalLines.push({ accountCode: ledger.Accounts.PHARM_REV, credit: totalNum, memo: 'إيراد صيدلية' });
+      journalLines.push({ accountCode: ledger.Accounts.PHARM_REV, credit: Number(Money.subtract(total, vatAmount)), memo: 'إيراد صيدلية' });
+      if (Money.isPositive(vatAmount)) {
+        journalLines.push({ accountCode: ledger.Accounts.VAT, credit: Number(vatAmount), memo: 'ضريبة قيمة مضافة على مبيعات الصيدلية' });
+      }
     }
     if (cogsN > 0) {
       journalLines.push({ accountCode: '5100', debit: cogsN, memo: 'تكلفة بضاعة مباعة' });
@@ -407,7 +456,7 @@ async function createSale(data, user) {
     const controlled = lineRows.filter((ln) => ln.rx).map((ln) => ({
       itemId: ln.itemId, quantity: ln.quantity, prescriptionItemId: ln.rx.prescriptionItemId, scheduleClass: ln.rx.scheduleClass }));
     await audit.record(client, { user, action: 'pharmacy.sale', entity: 'pharmacy_sale', entityId: sale.id,
-      after: { invoiceNumber: sale.invoice_number, total, ...(controlled.length ? { patientId, controlled } : {}) } });
+      after: { invoiceNumber: sale.invoice_number, total, vatAmount, ...(controlled.length ? { patientId, controlled } : {}) } });
     logger.info('Pharmacy sale', { invoice: sale.invoice_number, total });
     return getSale(sale.id, user, client);
   }, user);
@@ -426,12 +475,14 @@ async function getSale(id, user, client) {
   return {
     id: s.id, invoiceNumber: s.invoice_number, patientId: s.patient_id, customerName: s.customer_name,
     subtotal: Number(s.subtotal), discount: Number(s.discount), total: Number(s.total),
+    vatAmount: Number(s.vat_amount || 0),
     paidAmount: Number(s.paid_amount), paymentMethod: s.payment_method, status: s.status,
     notes: s.notes, createdAt: s.created_at,
     items: items.map((x) => ({
       id: x.id, itemId: x.item_id, sku: x.sku, name: x.name, lotNumber: x.lot_number,
       expiryDate: x.expiry_date, quantity: Number(x.quantity), unitPrice: Number(x.unit_price),
-      unitCost: Number(x.unit_cost), lineTotal: Number(x.line_total)
+      unitCost: Number(x.unit_cost), lineTotal: Number(x.line_total),
+      vatRate: x.vat_rate != null ? Number(x.vat_rate) : null, vatAmount: Number(x.vat_amount || 0)
     }))
   };
 }
@@ -497,15 +548,21 @@ async function voidSale(id, reason, user) {
     await client.query(
       `UPDATE pharmacy_sales SET status = 'voided', void_shift_id = $3, notes = COALESCE(notes,'') || $2 WHERE id = $1 AND status = 'completed'`,
       [id, reason ? `\nإلغاء: ${reason}` : '\nملغاة', voidShiftId]);
+    // What was dispensed against this sale is open again on the prescription.
+    await require('../prescriptions/prescriptions.service').reverseDispensesForSale(client, id, user);
     // Reverse accounting
     const payMethod = sale.paymentMethod || 'cash';
     const cashAccount = saleAccount(payMethod);
     const totalNum = Number(sale.total || 0);
+    const saleVat = Money.normalize(sale.vatAmount || 0);
     const cogs = (sale.items || []).reduce((s, ln) => s + Number(ln.unitCost || 0) * Number(ln.quantity || 0), 0);
     const cogsN = Number(Money.normalize(cogs));
     const revLines = [];
     if (totalNum > 0) {
-      revLines.push({ accountCode: ledger.Accounts.PHARM_REV, debit: totalNum, memo: 'عكس إيراد' });
+      revLines.push({ accountCode: ledger.Accounts.PHARM_REV, debit: Number(Money.subtract(sale.total, saleVat)), memo: 'عكس إيراد' });
+      if (Money.isPositive(saleVat)) {
+        revLines.push({ accountCode: ledger.Accounts.VAT, debit: Number(saleVat), memo: 'عكس ضريبة مبيعات الصيدلية' });
+      }
       revLines.push({ accountCode: cashAccount, credit: totalNum, memo: 'عكس تحصيل' });
     }
     if (cogsN > 0) {
@@ -688,7 +745,17 @@ async function listSuppliers(user) {
   }));
 }
 
-/** Full purchase invoice → posts stock with lots */
+/**
+ * Full purchase invoice → posts stock with lots.
+ *
+ * A line can be the invoice for goods already received by a pharmacy receipt (توريد), which put them
+ * in stock against 2150 (goods received not invoiced). Such a line (againstReceipt) adds no stock: it
+ * invoices the open receipts of that lot and clears 2150 instead of debiting inventory again. A line
+ * for a lot that has open receipts must say which it is: againstReceipt, or newStock for a separate
+ * delivery of the same lot (recorded in the audit). Otherwise the goods would be counted twice.
+ *
+ * VAT is charged on the value after the invoice discount, spread over the lines by their value.
+ */
 async function createPurchase(data, user) {
   requireDb();
   const {
@@ -731,10 +798,40 @@ async function createPurchase(data, user) {
       const item = rows[0];
       const vatRate = vatRateOf(line.vatRate, item.vat_rate != null ? item.vat_rate : 14);
       const lineSub = Money.normalize(Number(cost) * qty);
-      const lineVat = Money.normalize(Number(lineSub) * vatRate / 100);
       subtotal = Money.normalize(Number(subtotal) + Number(lineSub));
-      vatAmount = Money.normalize(Number(vatAmount) + Number(lineVat));
-      prepared.push({ item, qty, cost, lotNumber: line.lotNumber, expiryDate: line.expiryDate || null, vatRate, lineSub, lineVat });
+      const lotNumber = String(line.lotNumber).trim();
+      // Receipts of this lot still waiting for their invoice.
+      const { rows: open } = await client.query(
+        `SELECT m.id, m.quantity, l.unit_cost
+           FROM inventory_movements m JOIN inventory_lots l ON l.id = m.lot_id
+          WHERE m.item_id = $1 AND m.branch_id = $2 AND m.reference_type = 'pharmacy_receive'
+            AND m.invoiced_purchase_id IS NULL AND lower(btrim(l.lot_number)) = lower($3)
+          ORDER BY m.id
+          FOR UPDATE OF m`,
+        [item.id, branchOf(user), lotNumber]);
+      const openQty = Math.round(open.reduce((a, m) => a + Number(m.quantity), 0) * 1000) / 1000;
+      let receipts = [];
+      if (line.againstReceipt) {
+        if (!open.length) {
+          throw new AppError(ErrorCodes.VALIDATION_ERROR,
+            `مفيش توريد مفتوح للصنف ${item.name} تشغيلة ${lotNumber} — سجّل البند كبضاعة جديدة`, 400);
+        }
+        if (qty < openQty) {
+          throw new AppError(ErrorCodes.VALIDATION_ERROR,
+            `التوريد المفتوح للصنف ${item.name} تشغيلة ${lotNumber} كميته ${openQty}، والبند ${qty}. الفاتورة لازم تغطي التوريد كله`, 400);
+        }
+        receipts = open;
+      } else if (open.length && !line.newStock) {
+        throw new AppError(ErrorCodes.CONFLICT,
+          `الصنف ${item.name} تشغيلة ${lotNumber} اتورّد قبل كده بكمية ${openQty} ولسه من غير فاتورة. ` +
+          'لو الفاتورة دي عن نفس التوريد اختار "على توريد سابق"، ولو دي شحنة جديدة اختار "شحنة جديدة"', 409,
+          { sku: item.sku, lotNumber, openQuantity: openQty });
+      }
+      const receivedQty = receipts.length ? openQty : 0;
+      const receivedValue = receipts.reduce((a, m) => Money.add(a, Money.normalize(Number(m.unit_cost) * Number(m.quantity))), Money.normalize(0));
+      const invoicedReceiptValue = Money.normalize(Number(cost) * receivedQty);
+      prepared.push({ item, qty, cost, lotNumber, expiryDate: line.expiryDate || null, vatRate, lineSub,
+        receipts, receivedQty, receivedValue, invoicedReceiptValue, newStock: !receipts.length && !!line.newStock && open.length > 0 });
     }
     let disc;
     try { disc = Money.normalize(discount || 0); } catch {
@@ -743,6 +840,16 @@ async function createPurchase(data, user) {
     if (Money.compare(disc, 0) < 0 || Money.compare(disc, subtotal) > 0) {
       throw new AppError(ErrorCodes.VALIDATION_ERROR, 'الخصم لا يكون سالباً ولا أكبر من قيمة البنود', 400, { fields: ['discount'] });
     }
+    // VAT on each line's value after its share of the invoice discount; the last line takes the rounding.
+    let discLeft = disc;
+    prepared.forEach((ln, i) => {
+      const share = i === prepared.length - 1 || Money.compare(subtotal, 0) === 0
+        ? discLeft
+        : Money.normalize(Number(disc) * Number(ln.lineSub) / Number(subtotal));
+      discLeft = Money.subtract(discLeft, share);
+      ln.lineVat = Money.normalize(Number(Money.subtract(ln.lineSub, share)) * ln.vatRate / 100);
+      vatAmount = Money.normalize(Number(vatAmount) + Number(ln.lineVat));
+    });
     const total = Money.add(Money.subtract(subtotal, disc), vatAmount);
 
     const { rows: pur } = await client.query(
@@ -756,25 +863,40 @@ async function createPurchase(data, user) {
     for (const ln of prepared) {
       await client.query(
         `INSERT INTO pharmacy_purchase_items
-           (purchase_id, item_id, lot_number, expiry_date, quantity, unit_cost, vat_rate, line_subtotal, line_vat, line_total)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+           (purchase_id, item_id, lot_number, expiry_date, quantity, unit_cost, vat_rate, line_subtotal, line_vat, line_total, against_receipt)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
         [purchase.id, ln.item.id, ln.lotNumber, ln.expiryDate, ln.qty, ln.cost, ln.vatRate, ln.lineSub, ln.lineVat,
-         Money.normalize(Number(ln.lineSub) + Number(ln.lineVat))]);
+         Money.normalize(Number(ln.lineSub) + Number(ln.lineVat)), ln.receipts.length > 0]);
 
-      const added = await stock.addToLot(client, {
-        item: ln.item, lotNumber: ln.lotNumber, expiryDate: ln.expiryDate, quantity: ln.qty, unitCost: ln.cost, userId: user?.id
-      });
-      await stock.recordMovement(client, {
-        itemId: ln.item.id, lotId: added.lotId, type: 'in', quantity: ln.qty, balanceAfter: added.balanceAfter,
-        reason: 'فاتورة شراء ' + purchase.purchase_number, referenceType: 'pharmacy_purchase', referenceId: purchase.id,
-        branchId: branchOf(user), userId: user?.id
-      });
+      if (ln.receipts.length) {
+        await client.query('UPDATE inventory_movements SET invoiced_purchase_id = $1 WHERE id = ANY($2::bigint[])',
+          [purchase.id, ln.receipts.map((m) => m.id)]);
+      }
+      // Quantity beyond what the receipts brought in is a delivery of its own and goes into stock.
+      const extra = Math.round((ln.qty - ln.receivedQty) * 1000) / 1000;
+      if (extra > 0) {
+        const added = await stock.addToLot(client, {
+          item: ln.item, lotNumber: ln.lotNumber, expiryDate: ln.expiryDate, quantity: extra, unitCost: ln.cost, userId: user?.id
+        });
+        await stock.recordMovement(client, {
+          itemId: ln.item.id, lotId: added.lotId, type: 'in', quantity: extra, balanceAfter: added.balanceAfter,
+          reason: 'فاتورة شراء ' + purchase.purchase_number, referenceType: 'pharmacy_purchase', referenceId: purchase.id,
+          branchId: branchOf(user), userId: user?.id
+        });
+      }
     }
+    const invoicedReceipts = prepared.filter((ln) => ln.receipts.length);
+    const receiptsInvoiced = invoicedReceipts.reduce((a, ln) => Money.add(a, ln.invoicedReceiptValue), Money.normalize(0));
+    const receiptsAtCost = invoicedReceipts.reduce((a, ln) => Money.add(a, ln.receivedValue), Money.normalize(0));
+    const receiptDifference = Money.subtract(receiptsInvoiced, receiptsAtCost);
     // Accounting: the lots carry the line cost, so inventory is debited with the line subtotal and an
     // invoice discount is income (discount received), keeping 1400 equal to the lots at cost.
     // Input VAT reduces the VAT owed; the supplier is owed the invoice total.
+    // Goods already received clear 2150 at the invoice price, as a supplier invoice on a receipt does;
+    // a price that differs from the receipt is left on 2150 and reported for review (matchNote).
     const purLines = [
-      { accountCode: ledger.Accounts.INV, debit: subtotal, memo: 'مخزون مشتريات' },
+      { accountCode: ledger.Accounts.INV, debit: Money.subtract(subtotal, receiptsInvoiced), memo: 'مخزون مشتريات' },
+      { accountCode: stock.StockAccounts.GOODS_NOT_INVOICED, debit: receiptsInvoiced, memo: 'بضاعة موردة مفوترة' },
       { accountCode: '2200', debit: vatAmount, memo: 'ضريبة مشتريات (قابلة للخصم)' },
       { accountCode: ledger.Accounts.AP, credit: total, memo: 'ذمم موردين' },
       { accountCode: stock.StockAccounts.PURCHASE_DISCOUNT, credit: disc, memo: 'خصم مكتسب' }
@@ -787,11 +909,19 @@ async function createPurchase(data, user) {
       referenceType: 'pharmacy_purchase',
       referenceId: purchase.id
     });
+    const matchNote = Money.compare(receiptDifference, 0) !== 0
+      ? `قيمة التوريد بالتكلفة ${receiptsAtCost} وقيمته في الفاتورة ${receiptsInvoiced}`
+      : null;
     await audit.record(client, { user, action: 'pharmacy.purchase', entity: 'pharmacy_purchase', entityId: purchase.id,
-      after: { purchaseNumber: purchase.purchase_number, total } });
+      after: {
+        purchaseNumber: purchase.purchase_number, total,
+        againstReceipts: invoicedReceipts.map((ln) => ({ sku: ln.item.sku, lotNumber: ln.lotNumber, quantity: ln.receivedQty })),
+        newStockDespiteOpenReceipt: prepared.filter((ln) => ln.newStock).map((ln) => ({ sku: ln.item.sku, lotNumber: ln.lotNumber })),
+        matchNote
+      } });
     return {
       id: purchase.id, purchaseNumber: purchase.purchase_number, subtotal: Number(subtotal),
-      discount: Number(disc), vatAmount: Number(vatAmount), total: Number(total), status: 'posted'
+      discount: Number(disc), vatAmount: Number(vatAmount), total: Number(total), status: 'posted', matchNote
     };
   }, user);
 }
@@ -898,10 +1028,11 @@ async function taxReport({ from, to } = {}, user) {
         WHERE branch_id = $1 AND status = 'posted'
           AND created_at::date BETWEEN $2::date AND $3::date`, [branchId, fromD, toD])
   ]);
-  // Approximate output VAT from sales: if vat_amount stored use it, else estimate 14% of (total) for non-zero
+  // Output VAT is what the sales posted to 2200 (their vat_amount): zero for exempt medicines and for
+  // sales made before VAT was calculated, never an estimate on the total.
   const s = sales.rows[0];
   const p = purchases.rows[0];
-  const salesVat = Number(s.vat) > 0 ? Number(s.vat) : Money.normalize(Number(s.total) * 14 / 114);
+  const salesVat = Money.normalize(s.vat);
   return {
     from: fromD, to: toD,
     sales: { count: s.n, subtotal: Number(s.subtotal), discount: Number(s.discount), total: Number(s.total), vat: Number(salesVat) },
@@ -1002,7 +1133,12 @@ async function writeOffLots(data, user) {
   return withTransaction(async (client) => {
     const lines = [];
     let total = 0;
-    // lock in a stable order so two concurrent write-offs cannot deadlock
+    // Lock the lots' items first, in id order, as a sale does, then the lots in id order, so a
+    // write-off can't deadlock with another write-off or with a sale.
+    const { rows: owners } = await client.query(
+      `SELECT DISTINCT l.item_id FROM inventory_lots l JOIN inventory_items i ON i.id = l.item_id
+        WHERE l.id = ANY($1::bigint[]) AND i.branch_id = $2`, [[...seen], branchOf(user)]);
+    await lockItemsInOrder(client, owners.map((o) => ({ itemId: o.item_id })), branchOf(user));
     const ordered = [...items].sort((a, b) => Number(a.lotId) - Number(b.lotId));
     for (const ln of ordered) {
       const { rows } = await client.query(

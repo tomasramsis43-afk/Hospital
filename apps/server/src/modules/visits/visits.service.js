@@ -14,6 +14,13 @@ const { eventBus, DomainEvents } = require('../../core/events/EventBus');
 const { isDatabaseMock, getPool, withTransaction, withUserContext } = require('../../core/db/pool');
 const audit = require('../../core/audit/audit');
 const outbox = require('../../jobs/outbox-relay');
+const { BUSINESS_TIME_ZONE } = require('../../core/time/businessDay');
+
+// The queue is today's (business time zone): a visit counts from the day it joined the queue, which for an
+// invoice paid later is the payment day (queued_at), otherwise the day it was opened. ER and inpatient stays
+// are not queue entries and can last several days, so they stay listed while open.
+const QUEUED_TODAY = (v) => `((COALESCE(${v}queued_at, ${v}opened_at) AT TIME ZONE '${BUSINESS_TIME_ZONE}')::date
+  = (NOW() AT TIME ZONE '${BUSINESS_TIME_ZONE}')::date)`;
 
 /**
  * Next queue number for today (Cairo time), per branch and specialty.
@@ -224,7 +231,9 @@ async function getVisitByIdDb(id, user) {
 }
 
 async function listOpenVisitsDb({ branchId, specialty, limit = 50, mine = false }, user) {
-  const where = ["v.status = 'open'"];
+  // A visit whose invoice is not paid yet is not in the queue (it joins when paid, see billing routeAfterPayment).
+  const where = ["v.status = 'open'", "v.queue_status IS DISTINCT FROM 'awaiting_payment'",
+    `(v.visit_type IN ('emergency', 'inpatient') OR ${QUEUED_TODAY('v.')})`];
   const params = [];
   if (branchId) { params.push(branchId); where.push(`v.branch_id = $${params.length}`); }
   if (specialty) { params.push(specialty); where.push(`v.specialty = $${params.length}`); }
@@ -258,6 +267,7 @@ async function callNextDb(specialty, user) {
        WHERE id = (
          SELECT id FROM visits
          WHERE status = 'open' AND queue_status = 'waiting' AND specialty = $1 ${branchClause}
+           AND ${QUEUED_TODAY('')}
          ORDER BY opened_at ASC LIMIT 1 FOR UPDATE SKIP LOCKED
        ) RETURNING *`, params);
     const row = res.rows[0];

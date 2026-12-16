@@ -47,7 +47,7 @@ test.before(async () => {
   base = `http://127.0.0.1:${server.address().port}`;
   token = await loginAs(`icq_admin_${suffix}`);
   recToken = await loginAs(`icq_rec_${suffix}`);
-  const p = await call('/api/patients', { fullName: `Icq Patient ${suffix}`, phone }, token);
+  const p = await call('/api/patients', { fullName: `Icq Patient ${suffix}`, phone, bloodType: 'AB-' }, token);
   assert.strictEqual(p.status, 201);
   patientId = p.body.id;
 });
@@ -101,6 +101,8 @@ test('blood bank: add, issue once, expired units are refused', async () => {
   assert.strictEqual(avail.status, 200);
   assert.ok(JSON.stringify(avail.body).includes(String(unit.body.id)));
 
+  // Issue needs a compatible cross-match on record (blood-crossmatch.test.js covers the rules).
+  assert.strictEqual((await call('/api/blood/crossmatches', { unitId: unit.body.id, patientId, result: 'compatible' }, token)).status, 201);
   const issued = await call('/api/blood/issue', { unitId: unit.body.id, patientId }, token);
   assert.strictEqual(issued.status, 200);
   assert.strictEqual(issued.body.status, 'issued');

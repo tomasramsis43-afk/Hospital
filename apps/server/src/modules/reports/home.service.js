@@ -16,7 +16,7 @@ async function clinic(client, user, branch) {
     `SELECT v.id, v.queue_number, v.specialty, v.opened_at, v.queue_status, p.id AS patient_id, p.full_name, p.allergies
        FROM visits v JOIN patients p ON p.id = v.patient_id
       WHERE v.branch_id = $1 AND v.status = 'open' AND v.queue_status IN ('waiting', 'called')
-        AND v.doctor_id = $2 AND ${TODAY('v.opened_at')}
+        AND v.doctor_id = $2 AND ${TODAY('COALESCE(v.queued_at, v.opened_at)')}
       ORDER BY (v.queue_status = 'called') DESC, v.queue_number NULLS LAST, v.opened_at LIMIT 12`, [branch, user.id]);
   const seen = await client.query(
     `SELECT COUNT(*)::int AS n FROM visits WHERE branch_id = $1 AND doctor_id = $2 AND queue_status = 'done' AND ${TODAY('opened_at')}`,
