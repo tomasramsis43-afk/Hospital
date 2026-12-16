@@ -58,6 +58,8 @@ async function checkChargeDoctor(client, scope, { doctorId, doctorEmployeeId }, 
 // scope = { erTicketId } | { admissionId }
 const scopeColumn = (scope) => (scope.erTicketId ? 'er_ticket_id' : 'admission_id');
 const scopeId = (scope) => scope.erTicketId || scope.admissionId;
+// Marks the department request that gathers a case's lab (or radiology) charges.
+const orderTag = (scope) => `${scope.erTicketId ? 'er' : 'inpatient'} ticket:${scopeId(scope)}`;
 
 async function loadScope(client, scope, user, forUpdate = false) {
   const lock = forUpdate ? ' FOR UPDATE' : '';
@@ -115,12 +117,22 @@ async function addCharge(scope, { serviceId, quantity = 1, chargeType = 'service
     const { category, code, name_ar: name } = svc.rows[0];
     // Lab and radiology see an ER or inpatient request at once, before anything is paid: the account
     // is settled later (ER batches, inpatient discharge), so the order is opened ready to work.
+    // All the tests of one case go in ONE request (one row in the department's list) for as long as the
+    // department has not started on it; once a sample is taken a later test opens a new request.
     if (['lab', 'radiology'].includes(category) && target.visit_id) {
-      await client.query(
-        `INSERT INTO clinical_orders (visit_id, patient_id, order_type, items, priority, notes, ordered_by, branch_id, status)
-         VALUES ($1,$2,$3,$4::jsonb,'normal',$5,$6,$7,'paid')`,
-        [target.visit_id, target.patient_id, category, JSON.stringify([{ code, name, serviceId, quantity: qty }]),
-          `${scope.erTicketId ? 'er' : 'inpatient'} charge:${rows[0].id}`, userId(user), branchOf(user)]);
+      const item = { code, name, serviceId, quantity: qty, chargeId: rows[0].id };
+      const tag = orderTag(scope);
+      const open = await client.query(
+        `SELECT id FROM clinical_orders WHERE visit_id = $1 AND order_type = $2 AND status = 'paid' AND notes = $3
+          ORDER BY id LIMIT 1 FOR UPDATE`, [target.visit_id, category, tag]);
+      if (open.rows[0]) {
+        await client.query('UPDATE clinical_orders SET items = items || $2::jsonb WHERE id = $1', [open.rows[0].id, JSON.stringify([item])]);
+      } else {
+        await client.query(
+          `INSERT INTO clinical_orders (visit_id, patient_id, order_type, items, priority, notes, ordered_by, branch_id, status)
+           VALUES ($1,$2,$3,$4::jsonb,'normal',$5,$6,$7,'paid')`,
+          [target.visit_id, target.patient_id, category, JSON.stringify([item]), tag, userId(user), branchOf(user)]);
+      }
     }
     await audit.record(client, {
       user, action: 'charge.add', entity: scope.erTicketId ? 'er_ticket' : 'admission', entityId: scopeId(scope),
@@ -149,9 +161,13 @@ async function lockEditableCharge(client, scope, chargeId, user) {
   }
   let order = null;
   if (['lab', 'radiology'].includes(charge.category)) {
+    // The request holding this charge: a grouped one (item carries chargeId) or an older one-per-charge request.
     const o = await client.query(
-      'SELECT id, status FROM clinical_orders WHERE visit_id = $1 AND notes = $2 FOR UPDATE',
-      [target.visit_id, `${scope.erTicketId ? 'er' : 'inpatient'} charge:${charge.id}`]);
+      `SELECT id, status, items, notes FROM clinical_orders
+        WHERE visit_id = $1 AND order_type = $2
+          AND (notes = $3 OR (notes = $4 AND items @> $5::jsonb)) FOR UPDATE`,
+      [target.visit_id, charge.category, `${scope.erTicketId ? 'er' : 'inpatient'} charge:${charge.id}`,
+        orderTag(scope), JSON.stringify([{ chargeId: charge.id }])]);
     order = o.rows[0] || null;
     if (order && order.status !== 'paid') {
       throw new AppError(ErrorCodes.CONFLICT, `بدأ العمل على طلب "${charge.name_ar}" في المعمل أو الأشعة، تواصل معهم لإلغائه`, 409);
@@ -168,7 +184,15 @@ async function removeCharge(scope, chargeId, user) {
   requireDb();
   await withTransaction(async (client) => {
     const { charge, order } = await lockEditableCharge(client, scope, chargeId, user);
-    if (order) await client.query("UPDATE clinical_orders SET status = 'cancelled' WHERE id = $1", [order.id]);
+    if (order) {
+      const rest = (order.items || []).filter((i) => i.chargeId !== charge.id);
+      // The last test leaves nothing to work on, so the whole request is cancelled; otherwise only its line goes.
+      if (!rest.length || rest.length === (order.items || []).length) {
+        await client.query("UPDATE clinical_orders SET status = 'cancelled' WHERE id = $1", [order.id]);
+      } else {
+        await client.query('UPDATE clinical_orders SET items = $2::jsonb WHERE id = $1', [order.id, JSON.stringify(rest)]);
+      }
+    }
     await client.query('DELETE FROM encounter_charges WHERE id = $1', [charge.id]);
     await audit.record(client, {
       user, action: 'charge.remove', entity: scope.erTicketId ? 'er_ticket' : 'admission', entityId: scopeId(scope),

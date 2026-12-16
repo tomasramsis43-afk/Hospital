@@ -35,7 +35,10 @@ async function erTicket() {
   return { erTicketId: id };
 }
 const row = async (id) => (await pool.query('SELECT * FROM encounter_charges WHERE id = $1', [id])).rows[0];
-const orderOf = async (id) => (await pool.query("SELECT * FROM clinical_orders WHERE notes = $1", [`er charge:${id}`])).rows[0];
+const orderOf = async (id) => (await pool.query(
+  "SELECT * FROM clinical_orders WHERE items @> $1::jsonb", [JSON.stringify([{ chargeId: id }])])).rows[0];
+const ordersOf = async (scope) => (await pool.query(
+  "SELECT * FROM clinical_orders WHERE notes = $1 ORDER BY id", [`er ticket:${scope.erTicketId}`])).rows;
 const auditCount = async (action) => Number((await pool.query(
   'SELECT count(*) c FROM audit_log WHERE action = $1 AND actor_id = $2', [action, admin.id])).rows[0].c);
 
@@ -111,8 +114,37 @@ test('removing a lab charge cancels its request, unless the lab already started'
   assert.equal(await row(first), undefined);
 
   const second = (await charges.addCharge(scope, { serviceId: labSvc, quantity: 1, chargeType: 'lab' }, admin)).id;
-  await pool.query("UPDATE clinical_orders SET status = 'in_progress' WHERE notes = $1", [`er charge:${second}`]);
+  await pool.query("UPDATE clinical_orders SET status = 'in_progress' WHERE id = $1", [(await orderOf(second)).id]);
   await assert.rejects(charges.removeCharge(scope, second, admin), /بدأ العمل/);
   assert.ok(await row(second));
   assert.equal((await orderOf(second)).status, 'in_progress');
+});
+
+test('all the lab tests of one case share one request until the lab starts', async (t) => {
+  if (isDatabaseMock()) { t.skip('requires a real PostgreSQL database'); return; }
+  const scope = await erTicket();
+  const ids = [];
+  for (let i = 0; i < 3; i++) ids.push((await charges.addCharge(scope, { serviceId: labSvc, quantity: 1, chargeType: 'lab' }, admin)).id);
+  let orders = await ordersOf(scope);
+  assert.equal(orders.length, 1, 'one request, not one per test');
+  assert.equal(orders[0].items.length, 3);
+
+  // taking one test back removes only its line
+  await charges.removeCharge(scope, ids[1], admin);
+  orders = await ordersOf(scope);
+  assert.equal(orders.length, 1);
+  assert.deepEqual(orders[0].items.map((i) => i.chargeId), [ids[0], ids[2]]);
+  assert.equal(orders[0].status, 'paid');
+
+  // once the lab has the sample, a new test opens a second request and the first is locked
+  await pool.query("UPDATE clinical_orders SET status = 'in_progress' WHERE id = $1", [orders[0].id]);
+  const late = (await charges.addCharge(scope, { serviceId: labSvc, quantity: 1, chargeType: 'lab' }, admin)).id;
+  orders = await ordersOf(scope);
+  assert.equal(orders.length, 2);
+  assert.deepEqual(orders[1].items.map((i) => i.chargeId), [late]);
+  await assert.rejects(charges.removeCharge(scope, ids[0], admin), /بدأ العمل/);
+
+  // removing the last test of a request cancels it
+  await charges.removeCharge(scope, late, admin);
+  assert.equal((await ordersOf(scope))[1].status, 'cancelled');
 });
