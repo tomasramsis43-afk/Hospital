@@ -105,6 +105,7 @@ async function verifyReport(reportId, user) {
 
 async function getPatientReports(patientId, limit = 20, user) {
   requireDb();
+  if (user) await require('../emr/emr.service').ensureResultAccess(getPool(), Number(patientId), user, 'radiology:report');
   const { rows } = await getPool().query(
     `SELECT r.*, u.full_name AS reported_by_name
        FROM radiology_reports r LEFT JOIN users u ON u.id = r.reported_by
@@ -125,6 +126,7 @@ async function getReport(reportId, user) {
        LEFT JOIN users u ON u.id = r.reported_by
       WHERE r.id = $1 AND r.branch_id = $2`, [reportId, branchOf(user)]);
   if (!rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'التقرير غير موجود', 404);
+  await require('../emr/emr.service').ensureResultAccess(getPool(), rows[0].patient_id, user, 'radiology:report');
   await audit.recordAccess(user, [rows[0].patient_id], 'radiology.report.view');
   return rowToReport(rows[0]);
 }

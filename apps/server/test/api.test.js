@@ -317,12 +317,17 @@ test('patient records cannot be read across branches', async () => {
   }, branch2RadToken);
   assert.strictEqual(radiologyReport.status, 201);
 
+  // results follow the care relationship (as notes do): another branch's doctor has none, so nothing is returned
   const crossBranchLabResults = await call(`/api/patients/${created.body.id}/lab-results`, null, branch1DoctorToken);
-  assert.strictEqual(crossBranchLabResults.status, 200);
-  assert.strictEqual(crossBranchLabResults.body.length, 0);
+  assert.strictEqual(crossBranchLabResults.status, 403);
+  assert.ok(!Array.isArray(crossBranchLabResults.body));
   const crossBranchRadiologyReports = await call(`/api/patients/${created.body.id}/radiology-reports`, null, branch1DoctorToken);
-  assert.strictEqual(crossBranchRadiologyReports.status, 200);
-  assert.strictEqual(crossBranchRadiologyReports.body.length, 0);
+  assert.strictEqual(crossBranchRadiologyReports.status, 403);
+  assert.ok(!Array.isArray(crossBranchRadiologyReports.body));
+  // the treating doctor still reads them
+  const ownLabResults = await call(`/api/patients/${created.body.id}/lab-results`, null, branch2DoctorToken);
+  assert.strictEqual(ownLabResults.status, 200);
+  assert.ok(ownLabResults.body.length >= 1);
 
   await auth.createUser({
     username: 'branch1-pharmacist', password, fullName: 'Branch 1 Pharmacist',
