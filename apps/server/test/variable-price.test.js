@@ -66,3 +66,19 @@ test('ER charges carry the typed amount to the cashier', async () => {
   assert.equal(sent.status, 201, JSON.stringify(sent.body));
   assert.equal(Number(sent.body.total), 1000);
 });
+
+test('an open-price service is refused as an ER charge, so the payment request is never blocked', async () => {
+  const { getPool } = require('../src/core/db/pool');
+  const { rows: [open] } = await getPool().query(
+    `INSERT INTO services (code, name_ar, category, price, branch_id, is_active, vat_rate, price_mode, min_price, max_price)
+     VALUES ($1, $2, 'procedure', 0, 1, true, 0, 'open', 100, 900) RETURNING id`, [`VP-OPEN-${sfx}`, `خياطة ${sfx}`]);
+  const ticket = await call('/api/er/tickets', reception, { patientId: await patient(), complaint: 'جرح' });
+  const path = `/api/er/tickets/${ticket.body.id}`;
+  const refused = await call(`${path}/charges`, reception, { serviceId: open.id });
+  assert.equal(refused.status, 400, JSON.stringify(refused.body));
+  assert.match(refused.body.error.message, /سعر مفتوح/);
+  await call(`${path}/charges`, reception, { serviceId: fixed });
+  const sent = await call(`${path}/payment-request`, reception, {});
+  assert.equal(sent.status, 201, JSON.stringify(sent.body));
+  assert.equal(Number(sent.body.total), 300);
+});

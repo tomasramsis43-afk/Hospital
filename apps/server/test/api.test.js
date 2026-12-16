@@ -317,12 +317,17 @@ test('patient records cannot be read across branches', async () => {
   }, branch2RadToken);
   assert.strictEqual(radiologyReport.status, 201);
 
+  // results follow the care relationship (as notes do): another branch's doctor has none, so nothing is returned
   const crossBranchLabResults = await call(`/api/patients/${created.body.id}/lab-results`, null, branch1DoctorToken);
-  assert.strictEqual(crossBranchLabResults.status, 200);
-  assert.strictEqual(crossBranchLabResults.body.length, 0);
+  assert.strictEqual(crossBranchLabResults.status, 403);
+  assert.ok(!Array.isArray(crossBranchLabResults.body));
   const crossBranchRadiologyReports = await call(`/api/patients/${created.body.id}/radiology-reports`, null, branch1DoctorToken);
-  assert.strictEqual(crossBranchRadiologyReports.status, 200);
-  assert.strictEqual(crossBranchRadiologyReports.body.length, 0);
+  assert.strictEqual(crossBranchRadiologyReports.status, 403);
+  assert.ok(!Array.isArray(crossBranchRadiologyReports.body));
+  // the treating doctor still reads them
+  const ownLabResults = await call(`/api/patients/${created.body.id}/lab-results`, null, branch2DoctorToken);
+  assert.strictEqual(ownLabResults.status, 200);
+  assert.ok(ownLabResults.body.length >= 1);
 
   await auth.createUser({
     username: 'branch1-pharmacist', password, fullName: 'Branch 1 Pharmacist',
@@ -1134,6 +1139,9 @@ test('EMR: notes persist, allergies travel with the encounter, orders follow the
 test('lab and radiology: payment first, sample, critical results, report verification', async () => {
   await auth.createUser({ username: 'lab1', password, fullName: 'Lab Tech', roles: ['lab_tech'] });
   await auth.createUser({ username: 'rad1', password, fullName: 'Radiology Tech', roles: ['radiology_tech'] });
+  // a second pair of eyes verifies what the first entered
+  await auth.createUser({ username: 'lab2', password, fullName: 'Lab Tech 2', roles: ['lab_tech'] });
+  await auth.createUser({ username: 'rad2', password, fullName: 'Radiology Tech 2', roles: ['radiology_tech'] });
   const admin = (await login('admin')).body.token;
   const doctor = (await login('doctor')).body.token;
   const labTech = (await login('lab1')).body.token;
@@ -1171,7 +1179,8 @@ test('lab and radiology: payment first, sample, critical results, report verific
   assert.strictEqual(result.body.version, 1);
   assert.strictEqual((await call(`/api/orders/${labOrder.body.id}`, null, doctor)).body.status, 'completed');
 
-  const verified = await call(`/api/lab/results/${result.body.id}/verify`, {}, labTech);
+  assert.strictEqual((await call(`/api/lab/results/${result.body.id}/verify`, {}, labTech)).status, 403, 'not by the one who entered it');
+  const verified = await call(`/api/lab/results/${result.body.id}/verify`, {}, (await login('lab2')).body.token);
   assert.strictEqual(verified.status, 200);
   assert.strictEqual(verified.body.status, 'verified');
 
@@ -1197,7 +1206,8 @@ test('lab and radiology: payment first, sample, critical results, report verific
   assert.strictEqual(report.body.status, 'final');
   assert.strictEqual((await call(`/api/orders/${radOrder.body.id}`, null, doctor)).body.status, 'completed');
 
-  const verifiedReport = await call(`/api/radiology/reports/${report.body.id}/verify`, {}, radTech);
+  assert.strictEqual((await call(`/api/radiology/reports/${report.body.id}/verify`, {}, radTech)).status, 403, 'not by its writer');
+  const verifiedReport = await call(`/api/radiology/reports/${report.body.id}/verify`, {}, (await login('rad2')).body.token);
   assert.strictEqual(verifiedReport.status, 200);
   assert.strictEqual(verifiedReport.body.status, 'verified');
 

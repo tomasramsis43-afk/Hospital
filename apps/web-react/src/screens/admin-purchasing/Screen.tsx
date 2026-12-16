@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { OpsScreen, type Ctx } from '../../admin-ops/OpsScreen';
 import { OPS, Register, type Row } from '../../admin-ops/Register';
-import { api, ask, confirmDialog, toast } from '../../lib/legacy';
+import { api, apiOnce, ask, confirmDialog, toast } from '../../lib/legacy';
 import { money } from '../../lib/format';
 
 async function attempt(fn: () => Promise<unknown>, ok: string, reload: () => Promise<void>) {
@@ -17,7 +17,7 @@ function fundTools(row: Row, reload: () => Promise<void>, ctx: Ctx) {
       fields: [{ name: 'amount', label: 'المبلغ', type: 'number', step: '0.01', min: 0, required: true },
         { name: 'cashAccount', label: 'من حساب', type: 'select', required: true, options: ctx.lookups.cashAccounts },
         { name: 'description', label: 'البيان', maxLength: 300 }] });
-    if (v) await attempt(() => api(`${OPS}/petty-cash-funds/${row.id}/issue`, v), 'تم الصرف وترحيل القيد', reload);
+    if (v) await attempt(() => apiOnce(`${OPS}/petty-cash-funds/${row.id}/issue`, v), 'تم الصرف وترحيل القيد', reload);
   };
   const expense = async () => {
     const v = await ask({ title: `مصروف من العهدة: ${String(row.name)}`, saveLabel: 'تسجيل', message: `الرصيد المتاح ${money(row.cashOnHand)}`,
@@ -26,17 +26,17 @@ function fundTools(row: Row, reload: () => Promise<void>, ctx: Ctx) {
         { name: 'receiptNo', label: 'رقم الإيصال', maxLength: 60 },
         { name: 'expenseAccount', label: 'حساب المصروف', type: 'select', required: true, options: accounts },
         { name: 'entryOn', label: 'التاريخ', type: 'date' }] });
-    if (v) await attempt(() => api(`${OPS}/petty-cash-funds/${row.id}/expense`, { ...v, entryOn: v.entryOn || undefined }), 'تم تسجيل المصروف', reload);
+    if (v) await attempt(() => apiOnce(`${OPS}/petty-cash-funds/${row.id}/expense`, { ...v, entryOn: v.entryOn || undefined }), 'تم تسجيل المصروف', reload);
   };
   const settle = async () => {
     if (!(await confirmDialog('تسوية العهدة', `ترحيل المصروفات المعلقة ${money(row.spentPending)} على حساباتها؟`, 'تسوية'))) return;
-    await attempt(() => api(`${OPS}/petty-cash-funds/${row.id}/settle`, {}), 'تمت التسوية وترحيل القيد', reload);
+    await attempt(() => apiOnce(`${OPS}/petty-cash-funds/${row.id}/settle`, {}), 'تمت التسوية وترحيل القيد', reload);
   };
   const giveBack = async () => {
     const v = await ask({ title: `رد للخزنة: ${String(row.name)}`, saveLabel: 'رد وترحيل', message: `الرصيد النقدي ${money(row.cashOnHand)}`,
       fields: [{ name: 'amount', label: 'المبلغ', type: 'number', step: '0.01', min: 0, required: true, value: String(row.cashOnHand || '') },
         { name: 'cashAccount', label: 'إلى حساب', type: 'select', required: true, options: ctx.lookups.cashAccounts }] });
-    if (v) await attempt(() => api(`${OPS}/petty-cash-funds/${row.id}/return`, v), 'تم الرد وترحيل القيد', reload);
+    if (v) await attempt(() => apiOnce(`${OPS}/petty-cash-funds/${row.id}/return`, v), 'تم الرد وترحيل القيد', reload);
   };
   return (
     <>
@@ -66,7 +66,7 @@ function SupplyIssues({ ctx }: { ctx: Ctx }) {
         { name: 'quantity', label: 'الكمية', type: 'number', step: '0.001', min: 0, required: true },
         { name: 'note', label: 'ملاحظة', maxLength: 300 }] });
     if (!v) return;
-    await attempt(() => api(`${OPS}/supply-issues`, { ...v, departmentId: Number(v.departmentId), quantity: Number(v.quantity) }), 'تم الصرف', async () => { setN((x) => x + 1); await ctx.reload(); });
+    await attempt(() => apiOnce(`${OPS}/supply-issues`, { ...v, departmentId: Number(v.departmentId), quantity: Number(v.quantity) }), 'تم الصرف', async () => { setN((x) => x + 1); await ctx.reload(); });
   };
   return (
     <>
