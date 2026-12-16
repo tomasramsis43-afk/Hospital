@@ -370,14 +370,36 @@ async function dispense(id, data, user) {
   const rx = await withTransaction(async (client) => {
     const cur = await getRx(client, Number(id), user, { lock: true });
     if (!['active', 'partially_dispensed'].includes(cur.status)) throw conflict('الوصفة ليست مفتوحة للصرف');
+    // The sale this dispense is recorded against must be a live sale of this branch, for this patient
+    // (when the sale names one), and must hold each drug handed over in at least that quantity.
+    let soldByItem = null;
+    if (data.saleId) {
+      const { rows: [sale] } = await client.query(
+        'SELECT id, patient_id, status FROM pharmacy_sales WHERE id = $1 AND branch_id = $2', [Number(data.saleId), branchOf(user)]);
+      if (!sale) throw bad('فاتورة الصيدلية غير موجودة', ['saleId']);
+      if (sale.status !== 'completed') throw conflict('فاتورة الصيدلية ملغاة');
+      if (sale.patient_id != null && Number(sale.patient_id) !== Number(cur.patientId)) throw conflict('فاتورة الصيدلية لمريض آخر');
+      const { rows: sold } = await client.query(
+        'SELECT item_id, SUM(quantity)::numeric AS q FROM pharmacy_sale_items WHERE sale_id = $1 GROUP BY item_id', [sale.id]);
+      soldByItem = new Map(sold.map((r) => [Number(r.item_id), Number(r.q)]));
+    }
     const done = [];
+    const perSaleItem = new Map();
     for (const line of lines) {
       const item = cur.items.find((i) => Number(i.id) === Number(line.prescriptionItemId));
       const qty = Number(line.quantity);
       if (!item) throw bad('دواء غير موجود في الوصفة', ['items']);
       if (!(qty > 0)) throw bad('الكمية المصروفة غير صحيحة', ['quantity']);
-      if (item.dispensedQuantity + qty > item.quantity) throw conflict(`${item.drugName}: الكمية أكبر من المتبقي في الوصفة`);
-      await client.query('UPDATE prescription_items SET dispensed_quantity = dispensed_quantity + $2 WHERE id = $1', [item.id, qty]);
+      if (soldByItem && item.itemId) {
+        const want = (perSaleItem.get(Number(item.itemId)) || 0) + qty;
+        if (want > (soldByItem.get(Number(item.itemId)) || 0)) throw conflict(`${item.drugName}: غير موجود في فاتورة الصيدلية بهذه الكمية`);
+        perSaleItem.set(Number(item.itemId), want);
+      }
+      // Guarded in SQL, so the same line twice in one request (or two pharmacists at once) cannot pass the prescribed quantity.
+      const upd = await client.query(
+        'UPDATE prescription_items SET dispensed_quantity = dispensed_quantity + $2 WHERE id = $1 AND dispensed_quantity + $2 <= quantity',
+        [item.id, qty]);
+      if (!upd.rowCount) throw conflict(`${item.drugName}: الكمية أكبر من المتبقي في الوصفة`);
       done.push({ prescriptionItemId: item.id, drugName: item.drugName, quantity: qty });
     }
     const { rows } = await client.query(
@@ -392,6 +414,31 @@ async function dispense(id, data, user) {
   }, user);
   outbox.notify();
   return rx;
+}
+
+/**
+ * A voided pharmacy sale gives back what was dispensed against it: the prescription lines are open again for
+ * those quantities, and the prescription returns to partly dispensed (or active). Called in the void's transaction.
+ */
+async function reverseDispensesForSale(client, saleId, user) {
+  const { rows } = await client.query(
+    'SELECT id, prescription_id, items FROM prescription_dispenses WHERE sale_id = $1 AND reversed_at IS NULL FOR UPDATE', [saleId]);
+  for (const d of rows) {
+    for (const it of Array.isArray(d.items) ? d.items : []) {
+      await client.query(
+        'UPDATE prescription_items SET dispensed_quantity = GREATEST(0, dispensed_quantity - $2) WHERE id = $1 AND prescription_id = $3',
+        [Number(it.prescriptionItemId), Number(it.quantity) || 0, d.prescription_id]);
+    }
+    await client.query(
+      `UPDATE prescriptions p SET status = CASE
+              WHEN (SELECT COALESCE(SUM(dispensed_quantity), 0) FROM prescription_items WHERE prescription_id = p.id) > 0
+              THEN 'partially_dispensed' ELSE 'active' END
+        WHERE p.id = $1 AND p.status IN ('dispensed', 'partially_dispensed')`, [d.prescription_id]);
+    await client.query('UPDATE prescription_dispenses SET reversed_at = NOW() WHERE id = $1', [d.id]);
+    await audit.record(client, { user, action: 'rx.dispense_reverse', entity: 'prescription', entityId: d.prescription_id,
+      after: { saleId, dispenseId: d.id, items: d.items } });
+  }
+  return rows.length;
 }
 
 /**
@@ -489,4 +536,4 @@ async function formulary(q, user) {
   });
 }
 
-module.exports = { reportedMedicines, formulary, check, evaluate, createPrescription, listPrescriptions, getPrescription, cancelPrescription, dispense, administer, marChart };
+module.exports = { reverseDispensesForSale, reportedMedicines, formulary, check, evaluate, createPrescription, listPrescriptions, getPrescription, cancelPrescription, dispense, administer, marChart };
