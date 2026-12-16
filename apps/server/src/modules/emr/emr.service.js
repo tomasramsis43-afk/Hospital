@@ -142,8 +142,9 @@ async function createNote(data, user) {
 /**
  * A lab or radiology order on a visit that belongs to an open ER ticket or a current admission is
  * not paid at reception: each item becomes a charge on that account (settled at the ER batch or the
- * discharge invoice) and the order opens ready for the department. Every item must match a catalog
- * service by code; otherwise nothing changes and the order waits for payment as before.
+ * discharge invoice) and the order opens ready for the department. Every item must be a catalog
+ * service (resolved by code in resolveCatalogItems); otherwise nothing changes and the order waits
+ * for payment as before.
  * Returns 'er' | 'admission' when charged, null otherwise.
  */
 async function chargeToEncounter(client, order, visit, items, user) {
@@ -155,13 +156,7 @@ async function chargeToEncounter(client, order, visit, items, user) {
     `SELECT id FROM admissions WHERE visit_id = $1 AND discharged_at IS NULL AND final_invoice_id IS NULL
       ORDER BY id DESC LIMIT 1`, [visit.id]);
   if (!er && !adm) return null;
-  const codes = items.map((i) => String(i.code || '').trim());
-  if (codes.some((c) => !c)) return null;
-  const { rows: services } = await client.query(
-    'SELECT id, code FROM services WHERE branch_id = $1 AND is_active AND code = ANY($2::text[])',
-    [visit.branch_id || branchOf(user), codes]);
-  const byCode = new Map(services.map((s) => [s.code, s.id]));
-  if (codes.some((c) => !byCode.has(c))) return null;
+  if (items.some((i) => !(Number(i.serviceId) > 0))) return null;
   // The ordering doctor gave the service and earns its share.
   const isDoctor = (user?.roles || []).includes('doctor');
   for (const item of items) {
@@ -170,11 +165,42 @@ async function chargeToEncounter(client, order, visit, items, user) {
          charge_type, note, created_by, doctor_user_id)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
       [visit.branch_id || branchOf(user), visit.patient_id, er ? er.id : null, adm ? adm.id : null,
-        byCode.get(String(item.code).trim()), Number(item.quantity) > 0 ? Number(item.quantity) : 1,
+        Number(item.serviceId), Number(item.quantity) > 0 ? Number(item.quantity) : 1,
         order.order_type, `order:${order.id}`, userId(user), isDoctor ? userId(user) : null]);
   }
   await client.query("UPDATE clinical_orders SET status = 'paid' WHERE id = $1", [order.id]);
   return er ? 'er' : 'admission';
+}
+
+/**
+ * Ties each requested item to the service catalogue, so the order carries the service it is billed
+ * as: by code (what the doctor's picker sends), or for an older client that sends a name only, by an
+ * exact name that fits a single active service of that kind. An item that matches nothing is kept as
+ * typed (it is ordered but cannot be charged or matched to a payment). A code of a service of another
+ * kind is refused, so a lab request never bills an X-ray.
+ */
+async function resolveCatalogItems(client, items, orderType, branchId) {
+  const norm = (v) => String(v || '').trim().toLowerCase();
+  const codes = items.map((i) => norm(i.code)).filter(Boolean);
+  const { rows: services } = await client.query(
+    `SELECT DISTINCT ON (lower(trim(code))) id, code, name_ar, name_en, category
+       FROM services WHERE branch_id = $1 AND is_active AND (category = $2 OR lower(trim(code)) = ANY($3::text[]))
+      ORDER BY lower(trim(code)), effective_from DESC NULLS LAST, id DESC`, [branchId, orderType, codes]);
+  const byCode = new Map(services.map((s) => [norm(s.code), s]));
+  return items.map((item) => {
+    const code = norm(item.code);
+    let svc = code ? byCode.get(code) : null;
+    if (svc && svc.category !== orderType) {
+      throw new AppError(ErrorCodes.VALIDATION_ERROR, `الخدمة «${svc.name_ar}» ليست من نوع هذا الطلب`, 400, { fields: ['items'] });
+    }
+    if (!svc && !code && norm(item.name)) {
+      const hits = services.filter((s) => s.category === orderType
+        && (norm(s.name_ar) === norm(item.name) || norm(s.name_en) === norm(item.name)));
+      if (hits.length === 1) svc = hits[0];
+    }
+    if (!svc) return item;
+    return { ...item, code: svc.code, name: String(item.name || '').trim() || svc.name_ar, serviceId: svc.id };
+  });
 }
 
 /**
@@ -195,17 +221,18 @@ async function createOrder(data, user) {
   const order = await withTransaction(async (client) => {
     const visit = await loadVisit(client, visitId, user, true);
     await ensureClinicalAccess(client, visit.patient_id, user);
+    const lines = await resolveCatalogItems(client, items, orderType, visit.branch_id || branchOf(user));
     const { rows } = await client.query(
       `INSERT INTO clinical_orders (visit_id, patient_id, order_type, items, priority, notes, ordered_by, branch_id)
        VALUES ($1,$2,$3,$4::jsonb,$5,$6,$7,$8) RETURNING *`,
-      [visit.id, visit.patient_id, orderType, JSON.stringify(items), priority, notes,
+      [visit.id, visit.patient_id, orderType, JSON.stringify(lines), priority, notes,
         userId(user), visit.branch_id || branchOf(user)]);
     // ER and inpatient requests go to the department straight away and are billed on the case account.
-    const billed = await chargeToEncounter(client, rows[0], visit, items, user);
+    const billed = await chargeToEncounter(client, rows[0], visit, lines, user);
     if (billed) rows[0].status = 'paid';
     await audit.record(client, {
       user, action: 'order.create', entity: 'clinical_order', entityId: rows[0].id,
-      after: { visitId: visit.id, patientId: visit.patient_id, orderType, priority, items, billedTo: billed }
+      after: { visitId: visit.id, patientId: visit.patient_id, orderType, priority, items: lines, billedTo: billed }
     });
     await outbox.enqueue(client, DomainEvents.ORDER_CREATED, {
       orderId: rows[0].id, visitId: visit.id, patientId: visit.patient_id, orderType, priority
@@ -318,7 +345,7 @@ async function getWorklist(orderType, statuses, user) {
     const { rows } = await client.query(
       `SELECT o.*, u.full_name AS ordered_by_name, p.full_name AS patient_name, p.mrn, v.visit_number,
               (SELECT i.invoice_number FROM invoices i
-                WHERE i.status = 'draft' AND o.notes = 'auto from invoice:' || i.id::text) AS held_invoice_number
+                WHERE i.status = 'draft' AND (o.notes = 'auto from invoice:' || i.id::text OR o.invoice_id = i.id)) AS held_invoice_number
          FROM clinical_orders o
          JOIN patients p ON p.id = o.patient_id
          JOIN visits v ON v.id = o.visit_id

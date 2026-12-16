@@ -802,15 +802,17 @@ async function openDepartmentOrders(client, ctx) {
  * procedure") it goes at once; without, only once every order of the invoice is completed or cancelled.
  */
 async function releaseAfterService(client, orderId, user, { force = false } = {}) {
-  const { rows: [order] } = await client.query('SELECT notes, visit_id FROM clinical_orders WHERE id = $1', [orderId]);
-  const invoiceId = Number(/^auto from invoice:(\d+)$/.exec(order?.notes || '')?.[1]);
+  const { rows: [order] } = await client.query('SELECT notes, visit_id, invoice_id FROM clinical_orders WHERE id = $1', [orderId]);
+  // Opened from the invoice (notes marker) or the doctor's own request the invoice paid for (invoice_id)
+  const invoiceId = Number(order?.invoice_id) || Number(/^auto from invoice:(\d+)$/.exec(order?.notes || '')?.[1]);
   if (!invoiceId) return null;
   const { rows: [inv] } = await client.query(
     'SELECT id, invoice_number, total, patient_id, visit_id, branch_id, status FROM invoices WHERE id = $1 FOR UPDATE', [invoiceId]);
   if (!inv || inv.status !== 'draft') return null;
   const { rows: [left] } = await client.query(
     `SELECT COUNT(*)::int AS n FROM clinical_orders
-      WHERE visit_id = $1 AND notes = $2 AND status NOT IN ('completed', 'cancelled')`, [inv.visit_id, order.notes]);
+      WHERE ((visit_id = $1 AND notes = $2) OR invoice_id = $3) AND status NOT IN ('completed', 'cancelled')`,
+    [inv.visit_id, `auto from invoice:${invoiceId}`, invoiceId]);
   if (left.n > 0 && !force) return null;
   await client.query("UPDATE invoices SET status = 'sent', sent_at = NOW() WHERE id = $1", [invoiceId]);
   await audit.record(client, { user, action: 'invoice.send', entity: 'invoice', entityId: invoiceId,
@@ -821,10 +823,73 @@ async function releaseAfterService(client, orderId, user, { force = false } = {}
   return { invoiceId, invoiceNumber: inv.invoice_number };
 }
 
+/**
+ * The doctor's own pending requests that this invoice pays for: same patient and kind, asked for in the
+ * last week, every requested service on the invoice (one line each, quantities counted). They become
+ * paid and linked to the invoice, so the department works the doctor's request (with its notes) and no
+ * second order is opened. Returns the linked order ids and the invoice lines no request covers.
+ */
+async function linkDoctorOrders(client, { invoiceId, patientId, branchId, user }, orderType, group) {
+  const free = new Map();
+  for (const r of group) {
+    if (r.service_id) free.set(Number(r.service_id), (free.get(Number(r.service_id)) || 0) + (Number(r.quantity) || 1));
+  }
+  if (!free.size) return { linked: [], left: group };
+  const { rows } = await client.query(
+    `SELECT id, visit_id, items FROM clinical_orders
+      WHERE patient_id = $1 AND branch_id = $2 AND order_type = $3 AND status = 'pending' AND invoice_id IS NULL
+        AND ordered_at > NOW() - INTERVAL '7 days'
+      ORDER BY ordered_at, id FOR UPDATE`, [patientId, branchId, orderType]);
+  const linked = [];
+  for (const o of rows) {
+    const items = Array.isArray(o.items) ? o.items : [];
+    const need = new Map();
+    let usable = items.length > 0;
+    for (const i of items) {
+      const sid = Number(i?.serviceId);
+      if (!(sid > 0)) { usable = false; break; }
+      need.set(sid, (need.get(sid) || 0) + 1);
+    }
+    if (!usable || [...need].some(([sid, q]) => (free.get(sid) || 0) < q)) continue;
+    for (const [sid, q] of need) free.set(sid, free.get(sid) - q);
+    await client.query("UPDATE clinical_orders SET status = 'paid', invoice_id = $2 WHERE id = $1", [o.id, invoiceId]);
+    await audit.record(client, { user, action: 'order.paid', entity: 'clinical_order', entityId: o.id,
+      before: { status: 'pending' }, after: { status: 'paid', invoiceId } });
+    await outbox.enqueue(client, DomainEvents.ORDER_STATUS_CHANGED, {
+      orderId: o.id, visitId: o.visit_id, patientId, orderType, from: 'pending', to: 'paid', invoiceId });
+    linked.push(o.id);
+  }
+  if (!linked.length) return { linked, left: group };
+  const left = [];
+  for (const r of group) {
+    if (!r.service_id) { left.push(r); continue; }
+    const sid = Number(r.service_id);
+    const q = Math.min(Number(r.quantity) || 1, free.get(sid) || 0);
+    if (q > 0) { left.push({ ...r, quantity: q }); free.set(sid, free.get(sid) - q); }
+  }
+  return { linked, left };
+}
+
 async function openOrderGroups(client, { invoiceId, visitId, patientId, branchId, user }, byType, types) {
   const opened = [];
   for (const orderType of types) {
-    const group = byType[orderType] || [];
+    let group = byType[orderType] || [];
+    if (!group.length) continue;
+    const exists = await client.query(
+      `SELECT id FROM clinical_orders
+       WHERE order_type = $2 AND (invoice_id = $3 OR (visit_id = $1 AND notes ~ ('invoice:' || $4 || '(\\D|$)')))
+       ORDER BY id`, [visitId, orderType, Number(invoiceId), String(invoiceId)]);
+    if (exists.rows[0]) {
+      for (const { id } of exists.rows) {
+        await client.query(
+          `UPDATE clinical_orders SET status = 'paid' WHERE id = $1 AND status IN ('pending','paid')`, [id]);
+        opened.push({ orderType, orderId: id, reused: true });
+      }
+      continue;
+    }
+    const doctor = await linkDoctorOrders(client, { invoiceId, patientId, branchId, user }, orderType, group);
+    opened.push(...doctor.linked.map((orderId) => ({ orderType, orderId, reused: true })));
+    group = doctor.left;
     if (!group.length) continue;
     const payload = group.map((r) => ({
       code: r.code || null,
@@ -832,17 +897,6 @@ async function openOrderGroups(client, { invoiceId, visitId, patientId, branchId
       serviceId: r.service_id,
       quantity: r.quantity
     }));
-    const exists = await client.query(
-      `SELECT id FROM clinical_orders
-       WHERE visit_id = $1 AND order_type = $2 AND notes ~ ('invoice:' || $3 || '(\\D|$)')
-       LIMIT 1`, [visitId, orderType, String(invoiceId)]);
-    if (exists.rows[0]) {
-      await client.query(
-        `UPDATE clinical_orders SET status = 'paid' WHERE id = $1 AND status IN ('pending','paid')`,
-        [exists.rows[0].id]);
-      opened.push({ orderType, orderId: exists.rows[0].id, reused: true });
-      continue;
-    }
     const { rows } = await client.query(
       `INSERT INTO clinical_orders (visit_id, patient_id, order_type, items, priority, notes, ordered_by, branch_id, status)
        VALUES ($1,$2,$3,$4::jsonb,'normal',$5,$6,$7,'paid') RETURNING id`,
@@ -993,12 +1047,16 @@ async function releaseVoidedInvoice(client, inv, user = null) {
   await doctorStatement.releaseForInvoice(client, { ...inv, status: 'voided' }, user);
   const note = `auto from invoice:${inv.id}`;
   const started = await client.query(
-    "SELECT 1 FROM clinical_orders WHERE visit_id = $1 AND notes = $2 AND status NOT IN ('pending','paid','cancelled')",
-    [inv.visit_id, note]);
+    `SELECT 1 FROM clinical_orders WHERE ((visit_id = $1 AND notes = $2) OR invoice_id = $3)
+        AND status NOT IN ('pending','paid','cancelled')`,
+    [inv.visit_id, note, inv.id]);
   if (started.rows[0]) {
     throw new AppError(ErrorCodes.CONFLICT, 'بدأ تنفيذ المعمل أو الأشعة لهذه الفاتورة، لا يمكن إلغاؤها', 409);
   }
   await client.query("UPDATE clinical_orders SET status = 'cancelled' WHERE visit_id = $1 AND notes = $2", [inv.visit_id, note]);
+  // The doctor's own request this invoice paid for is still wanted: it waits for payment again.
+  await client.query(
+    "UPDATE clinical_orders SET status = 'pending', invoice_id = NULL WHERE invoice_id = $1 AND status IN ('pending', 'paid')", [inv.id]);
   await client.query(
     `UPDATE visits SET queue_status = 'cancelled', status = 'cancelled'
       WHERE id = $1 AND visit_type = 'clinic' AND queue_status = 'waiting'
