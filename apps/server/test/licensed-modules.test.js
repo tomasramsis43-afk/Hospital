@@ -87,6 +87,10 @@ test('a disabled module is hidden and its API refused; shared paths stay open', 
   assert.strictEqual(er.status, 403);
   assert.strictEqual(er.body.error.code, 'MODULE_DISABLED');
   assert.strictEqual((await call('/api/v1/er/tickets', { token: admin })).status, 403);
+  // Routing ignores case and decodes letters, so the gate does too.
+  assert.strictEqual((await call('/api/ER/tickets', { token: admin })).status, 403);
+  assert.strictEqual((await call('/api/v1/Er/tickets', { token: admin })).status, 403);
+  assert.strictEqual((await call('/api/%65r/tickets', { token: admin })).status, 403);
   assert.strictEqual((await call('/api/hr/employees', { token: admin })).status, 403);
   // Other departments read the HR doctor list, so it stays open.
   assert.strictEqual((await call('/api/hr/doctors', { token: admin })).status, 200);
@@ -107,4 +111,6 @@ test('path matching keeps prefixes apart', () => {
   assert.strictEqual(modules.moduleForPath('/orders/1'), null);
   assert.strictEqual(modules.moduleForPath('/hr/doctors/on-shift'), null);
   assert.strictEqual(modules.moduleForPath('/hr/payroll'), modules.MODULES.find((m) => m.code === 'hr'));
+  assert.strictEqual(modules.moduleForPath('/HR/Payroll').code, 'hr');
+  assert.strictEqual(modules.moduleForPath('/HR/Doctors/on-shift'), null);
 });

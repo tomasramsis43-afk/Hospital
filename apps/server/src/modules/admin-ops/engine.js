@@ -22,6 +22,11 @@ function requireDb() {
 
 /** The user may act when they hold any of the permissions (super_admin holds all). */
 const allowed = (user, perms) => [].concat(perms).some((p) => hasPermission(user?.roles || [], p));
+/** A register with perms.readAll shows a user without those permissions only the rows they created. */
+function ownRowsOnly(reg, user) {
+  return !!reg.perms.readAll && !allowed(user, reg.perms.readAll);
+}
+
 function guard(user, perms) {
   if (!allowed(user, perms)) throw new AppError(ErrorCodes.FORBIDDEN, 'ليس لديك صلاحية لهذا الإجراء', 403);
 }
@@ -226,6 +231,7 @@ function makeEngine(registers) {
       if (texts.length) add(`concat_ws(' ', ${texts.join(', ')}) ILIKE ?`, `%${String(query.q).trim().slice(0, 100)}%`);
     }
     if (reg.listWhere) where.push(reg.listWhere);
+    if (ownRowsOnly(reg, user)) add('t.created_by = ?', user.id);
     const limit = Math.min(Math.max(parseInt(query.limit, 10) || 300, 1), 1000);
     const { rows } = await getPool().query(
       `${selectSql(reg, registers)} WHERE ${where.join(' AND ')} ORDER BY ${reg.order || 't.id DESC'} LIMIT ${limit}`, params);
@@ -236,6 +242,11 @@ function makeEngine(registers) {
     requireDb();
     const reg = regOf(key);
     guard(user, reg.perms.read);
+    if (ownRowsOnly(reg, user)) {
+      const { rows: [own] } = await getPool().query(
+        `SELECT created_by FROM ${reg.table} WHERE id = $1 AND branch_id = $2`, [id, branchOf(user)]);
+      if (!own || Number(own.created_by) !== Number(user.id)) throw new AppError(ErrorCodes.NOT_FOUND, 'السجل غير موجود', 404);
+    }
     return getRow(getPool(), reg, id, user);
   }
 

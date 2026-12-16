@@ -394,7 +394,9 @@ async function linkAccount(employeeId, { userId = null, addDoctorRole = false } 
         before: { userId: emp[0].user_id } });
       return { employeeId, userId: null };
     }
-    const { rows: usr } = await client.query('SELECT id, roles, is_active FROM users WHERE id = $1 FOR UPDATE', [userId]);
+    // the account must be in the caller's branch (the same rule as the employee above)
+    const { rows: usr } = await client.query(
+      'SELECT id, roles, is_active FROM users WHERE id = $1 AND COALESCE(branch_id, 1) = $2 FOR UPDATE', [userId, branchOf(actor)]);
     if (!usr[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'المستخدم غير موجود', 404);
     const { rows: taken } = await client.query(
       'SELECT id, full_name, employee_code FROM employees WHERE user_id = $1 AND id <> $2', [userId, employeeId]);
@@ -409,8 +411,12 @@ async function linkAccount(employeeId, { userId = null, addDoctorRole = false } 
         throw new AppError(ErrorCodes.VALIDATION_ERROR, `هذا الحساب مرتبط بالموظف ${taken[0].full_name}`, 409);
       }
     }
+    const grantDoctor = addDoctorRole && emp[0].is_doctor && !(usr[0].roles || []).includes('doctor');
+    // adding the doctor role goes through the same grant rules as the users page:
+    // no self-grant and never a role whose permissions (e.g. rx:prescribe) exceed the caller's own
+    if (grantDoctor) auth.assertCanGrantRoles(actor, [...(usr[0].roles || []), 'doctor'], usr[0].roles || [], userId);
     await client.query('UPDATE employees SET user_id = $2 WHERE id = $1', [employeeId, userId]);
-    if (addDoctorRole && emp[0].is_doctor && !(usr[0].roles || []).includes('doctor')) {
+    if (grantDoctor) {
       await client.query("UPDATE users SET roles = array_append(roles, 'doctor') WHERE id = $1", [userId]);
     }
     const specialties = await syncUserSpecialties(client, employeeId, userId);

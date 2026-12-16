@@ -252,11 +252,12 @@ function Store({ drugs, refreshAll }: { drugs: { data: Drug[] | undefined; reloa
   const [moves, setMoves] = useState<{ drug: Drug; rows: Array<{ createdAt: string; type: string; lotNumber?: string; quantity: number; balanceAfter: number; reason: string }> } | null>(null);
   const sched = useLoad(() => api<Array<{ scheduleClass: string; name: string; sku: string }>>('/pharmacy/scheduled'));
   const shown = (drugs.data || []).filter((d) => !q.trim() || `${d.name} ${d.sku}`.toLowerCase().includes(q.trim().toLowerCase()));
+  // Empty fields are left out: a new drug takes the server defaults, an existing one keeps what it has.
   const saveDrug = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const form = e.currentTarget; const f = new FormData(form); const s = (k: string) => String(f.get(k) || '').trim() || undefined;
     void run(async () => {
-      await api('/pharmacy/drugs', { sku: s('sku'), name: s('name'), genericName: s('genericName'), manufacturer: s('manufacturer'), barcode: s('barcode'), unit: s('unit') || 'علبة', unitCost: s('unitCost') || '0', sellPrice: s('sellPrice') || '0', minStock: s('minStock') || '10', isControlled: f.get('isControlled') === 'on', scheduleClass: s('scheduleClass') || 'none', vatRate: s('vatRate') || 14 });
+      await api('/pharmacy/drugs', { sku: s('sku'), name: s('name'), genericName: s('genericName'), manufacturer: s('manufacturer'), barcode: s('barcode'), unit: s('unit'), unitCost: s('unitCost'), sellPrice: s('sellPrice'), minStock: s('minStock'), isControlled: f.get('isControlled') === 'on' || undefined, scheduleClass: s('scheduleClass') === 'none' ? undefined : s('scheduleClass'), vatRate: s('vatRate') });
       toast.success('تم حفظ الدواء'); form.reset(); await drugs.reload(); void sched.reload();
     });
   };
@@ -385,8 +386,12 @@ function Purchases({ drugs, refreshAll }: { drugs: Drug[]; refreshAll(): void })
   const { busy, run } = useAction();
   const suppliers = useLoad(() => api<Array<{ id: number; code: string; name: string; phone?: string; taxId?: string; address?: string; active?: boolean }>>('/pharmacy/suppliers'));
   const purchases = useLoad(() => api<Array<{ id: number; purchaseNumber: string; supplierName?: string; vatAmount: number; total: number }>>('/pharmacy/purchases?limit=20'));
-  const [lines, setLines] = useState<Array<{ sku: string; quantity: string; lotNumber: string; expiryDate?: string; unitCost: string }>>([]);
-  const [line, setLine] = useState({ sku: '', quantity: '', lotNumber: '', expiryDate: '', unitCost: '' });
+  // kind: a plain new delivery, the invoice for goods already received by توريد, or a separate
+  // delivery of a lot that still has a receipt waiting for its invoice.
+  type LineKind = 'new' | 'receipt' | 'newStock';
+  const KIND_LABEL: Record<LineKind, string> = { new: 'بضاعة جديدة', receipt: 'على توريد سابق', newStock: 'شحنة جديدة لنفس التشغيلة' };
+  const [lines, setLines] = useState<Array<{ sku: string; quantity: string; lotNumber: string; expiryDate?: string; unitCost: string; kind: LineKind }>>([]);
+  const [line, setLine] = useState<{ sku: string; quantity: string; lotNumber: string; expiryDate: string; unitCost: string; kind: LineKind }>({ sku: '', quantity: '', lotNumber: '', expiryDate: '', unitCost: '', kind: 'new' });
   const [head, setHead] = useState({ supplierId: '', supInv: '', discount: '0' });
   const saveSupplier = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -400,17 +405,19 @@ function Purchases({ drugs, refreshAll }: { drugs: Drug[]; refreshAll(): void })
   const addLine = () => {
     if (!line.sku.trim() || !line.quantity || !line.lotNumber.trim() || !line.unitCost) { toast.error('أكمل بيانات البند'); return; }
     setLines((l) => [...l, { ...line, sku: line.sku.trim(), lotNumber: line.lotNumber.trim(), expiryDate: line.expiryDate || undefined }]);
-    setLine({ sku: '', quantity: '', lotNumber: '', expiryDate: '', unitCost: '' });
+    setLine({ sku: '', quantity: '', lotNumber: '', expiryDate: '', unitCost: '', kind: 'new' });
   };
   const post = () => void run(async () => {
     if (!lines.length) throw new Error('أضف بنداً واحداً على الأقل');
-    await api('/pharmacy/purchases', { supplierId: head.supplierId ? Number(head.supplierId) : undefined, supplierInvoiceNo: head.supInv.trim() || undefined, discount: Number(head.discount || 0), items: lines });
+    const items = lines.map(({ kind, ...l }) => ({ ...l, againstReceipt: kind === 'receipt' || undefined, newStock: kind === 'newStock' || undefined }));
+    const r = await api<{ matchNote?: string | null }>('/pharmacy/purchases', { supplierId: head.supplierId ? Number(head.supplierId) : undefined, supplierInvoiceNo: head.supInv.trim() || undefined, discount: Number(head.discount || 0), items });
     toast.success('تم ترحيل فاتورة الشراء');
+    if (r?.matchNote) toast.error(`سعر الفاتورة مختلف عن التوريد، راجعه مع الحسابات: ${r.matchNote}`);
     setLines([]); setHead({ supplierId: '', supInv: '', discount: '0' });
     await purchases.reload(); refreshAll();
   });
   const sumLines = lines.reduce((s, l) => s + Number(l.quantity) * Number(l.unitCost), 0);
-  const L = (k: keyof typeof line) => ({ value: line[k], onChange: (e: { target: { value: string } }) => setLine({ ...line, [k]: e.target.value }) });
+  const L = (k: Exclude<keyof typeof line, 'kind'>) => ({ value: line[k], onChange: (e: { target: { value: string } }) => setLine({ ...line, [k]: e.target.value }) });
   return (
     <div className="layout">
       <div className="stack">
@@ -437,11 +444,12 @@ function Purchases({ drugs, refreshAll }: { drugs: Drug[]; refreshAll(): void })
           <div className="field-row"><div className="field"><label htmlFor="p-sku">كود الصنف</label><input id="p-sku" list="ph-skus" {...L('sku')} /></div><div className="field"><label htmlFor="p-qty">الكمية</label><input id="p-qty" inputMode="decimal" {...L('quantity')} /></div></div>
           <div className="field-row"><div className="field"><label htmlFor="p-lot">تشغيلة</label><input id="p-lot" {...L('lotNumber')} /></div><div className="field"><label htmlFor="p-exp">الصلاحية</label><input id="p-exp" type="date" {...L('expiryDate')} /></div></div>
           <div className="field-row"><div className="field"><label htmlFor="p-cost">تكلفة الوحدة</label><input id="p-cost" inputMode="decimal" {...L('unitCost')} /></div><div className="field"><label htmlFor="p-disc">خصم الفاتورة</label><input id="p-disc" inputMode="decimal" value={head.discount} onChange={(e) => setHead({ ...head, discount: e.target.value })} /></div></div>
+          <div className="field"><label htmlFor="p-kind">نوع البند</label><select id="p-kind" value={line.kind} onChange={(e) => setLine({ ...line, kind: e.target.value as LineKind })}>{(Object.keys(KIND_LABEL) as LineKind[]).map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}</select></div>
           <div className="actions"><button className="btn" type="button" onClick={addLine}>إضافة بند للفاتورة</button>{can('inventory:manage') && <button className="btn btn-primary" type="button" disabled={busy || !lines.length} onClick={post}>ترحيل فاتورة الشراء</button>}</div>
           {!lines.length ? <p className="list-meta">لا بنود بعد</p> : (
-            <table className="top"><thead><tr><th>الصنف</th><th>الكمية</th><th>تشغيلة</th><th>الصلاحية</th><th>التكلفة</th><th><span className="sr-only">حذف</span></th></tr></thead>
-              <tbody>{lines.map((l, i) => <tr key={i}><td><bdi>{l.sku}</bdi> <span className="list-meta">{drugs.find((d) => d.sku === l.sku)?.name || ''}</span></td><td className="num">{l.quantity}</td><td><bdi>{l.lotNumber}</bdi></td><td>{l.expiryDate || '—'}</td><td className="num">{money(l.unitCost)}</td><td><button className="btn btn-sm" type="button" aria-label="حذف البند" onClick={() => setLines((x) => x.filter((_, j) => j !== i))}>×</button></td></tr>)}
-                <tr className="total"><td colSpan={4}>الإجمالي قبل الخصم والضريبة</td><td className="num">{money(sumLines)}</td><td /></tr></tbody></table>
+            <table className="top"><thead><tr><th>الصنف</th><th>الكمية</th><th>تشغيلة</th><th>الصلاحية</th><th>التكلفة</th><th>النوع</th><th><span className="sr-only">حذف</span></th></tr></thead>
+              <tbody>{lines.map((l, i) => <tr key={i}><td><bdi>{l.sku}</bdi> <span className="list-meta">{drugs.find((d) => d.sku === l.sku)?.name || ''}</span></td><td className="num">{l.quantity}</td><td><bdi>{l.lotNumber}</bdi></td><td>{l.expiryDate || '—'}</td><td className="num">{money(l.unitCost)}</td><td>{KIND_LABEL[l.kind]}</td><td><button className="btn btn-sm" type="button" aria-label="حذف البند" onClick={() => setLines((x) => x.filter((_, j) => j !== i))}>×</button></td></tr>)}
+                <tr className="total"><td colSpan={4}>الإجمالي قبل الخصم والضريبة</td><td className="num">{money(sumLines)}</td><td /><td /></tr></tbody></table>
           )}
           <div className="scroll s160 top">
             <table><thead><tr><th>رقم</th><th>مورد</th><th>ضريبة</th><th>الإجمالي</th></tr></thead>
@@ -565,7 +573,7 @@ function Reports() {
       {r && (
         <table className="top tax"><tbody>
           <tr><th>الفترة</th><td><bdi>{`${r.from} → ${r.to}`}</bdi></td></tr>
-          <tr><th>المبيعات</th><td>{`${r.sales.count} فاتورة · إجمالي ${money(r.sales.total)} · خصم ${money(r.sales.discount)} · ضريبة تقديرية ${money(r.sales.vat)}`}</td></tr>
+          <tr><th>المبيعات</th><td>{`${r.sales.count} فاتورة · إجمالي ${money(r.sales.total)} · خصم ${money(r.sales.discount)} · ضريبة المبيعات ${money(r.sales.vat)}`}</td></tr>
           <tr><th>المشتريات</th><td>{`${r.purchases.count} فاتورة · إجمالي ${money(r.purchases.total)} · ضريبة مدخلة ${money(r.purchases.vat)}`}</td></tr>
           <tr className="total"><th>صافي الضريبة المستحقة</th><td className="num">{money(r.netVatPayable)}</td></tr>
         </tbody></table>

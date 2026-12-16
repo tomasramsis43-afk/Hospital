@@ -7,6 +7,10 @@ const { AppError, ErrorCodes } = require('../../core/errors/AppError');
 const { logger } = require('../../core/logger/logger');
 const { isDatabaseMock, getPool } = require('../../core/db/pool');
 const { INVOICE_DUE_SQL, ISSUED_INVOICE_SQL } = require('../ledger/finance.service');
+const { hasPermission } = require('../../../../../packages/shared/roles');
+
+/** Money figures (revenue, amounts owed) are for report:financial; report:operational gets counts only. */
+const seesMoney = (user) => hasPermission(user?.roles || [], 'report:financial');
 
 const DAY = (col) => `(${col} AT TIME ZONE 'Africa/Cairo')::date`;
 
@@ -199,7 +203,8 @@ async function kpis(user) {
     surgeriesToday: surgeriesToday.rows[0].n,
     unpaidInvoices: unpaidInvoices.rows[0].n,
     unpaidAmount: unpaidInvoices.rows[0].amount,
-    lowStockItems: lowStock.rows[0].n
+    lowStockItems: lowStock.rows[0].n,
+    ...(seesMoney(user) ? {} : { todayRevenue: undefined, unpaidAmount: undefined })
   };
 }
 
@@ -395,7 +400,7 @@ async function dashboard(user, period = 'day') {
     ...discounts.rows.map((r) => ({ level: 'warning', source: 'cashier', title: `خصم استثنائي على فاتورة #${r.id}`, note: 'بانتظار الموافقة', at: r.created_at }))
   ];
 
-  return {
+  const out = {
     ...extra,
     trends: {
       newPatients: pct(t.patients_now, t.patients_prev),
@@ -407,6 +412,13 @@ async function dashboard(user, period = 'day') {
     alerts,
     approvals
   };
+  if (!seesMoney(user)) {
+    delete out.trends.revenue;
+    delete out.revenueByHour;
+    if (out.summary) delete out.summary.revenue;
+    if (Array.isArray(out.series)) out.series = out.series.map(({ revenue, prevRevenue, ...rest }) => rest);
+  }
+  return out;
 }
 
 module.exports = {
