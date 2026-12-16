@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAction, useLive, useLoad } from '../../lib/hooks';
 import { api, ask, editPatient, newKey, toast, type ApiError } from '../../lib/legacy';
-import { Bill, EMPTY_BILL, lineKey, type BillFields } from './Bill';
+import { Bill, EMPTY_BILL, lineKey, type BillFields, type ReferralSource } from './Bill';
 import { ClinicForm, type ClinicHandle } from './ClinicForm';
 import { doctorBody, doctorName, focusMissingDoctor, useDoctorBook } from './Doctors';
 import { ErCases, ErForm } from './Er';
@@ -44,6 +44,7 @@ export function Screen() {
   const specMaster = useLoad(() => api<string[]>('/specialties').catch(() => []));
   const specialties = specMaster.data?.length ? specMaster.data : FALLBACK_SPECIALTIES;
   const book = useDoctorBook();
+  const referrals = useLoad(() => api<ReferralSource[]>('/invoices/referral-sources').catch(() => []));
   const today = useLoad(() => api<DaySummary>('/invoices/today-summary').catch(() => null));
 
   const [pane, setPane] = useState<Pane>('queue');
@@ -201,6 +202,10 @@ export function Screen() {
       payload.discountReason = bill.reason.trim();
       if (approver) { payload.approvalUsername = approver; payload.approvalPassword = bill.pass; if (otp) payload.approvalCode = otp; }
     }
+    if (bill.referral) {
+      const [kind, id] = bill.referral.split(':');
+      payload.referral = { kind, employeeId: Number(id) };
+    }
     let inv: Invoice;
     try {
       if (editing) {
@@ -305,6 +310,7 @@ export function Screen() {
   const er = tab === 'emergency';
   const billPane = (
     <Bill
+      referrals={referrals.data || []}
       title={er ? 'خدمات الطوارئ' : OTHER_TITLES[tab] || ''} category={er ? 'all' : tab} er={er}
       patientName={ps?.p.fullName || null} book={book}
       services={svcList} contract={ps?.contract || null} unitPrice={unitPrice}
