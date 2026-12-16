@@ -94,6 +94,13 @@ async function addCharge(scope, { serviceId, quantity = 1, chargeType = 'service
     const svc = await client.query(
       'SELECT id, code, name_ar, category, price_mode FROM services WHERE id = $1 AND branch_id = $2 AND is_active = true', [serviceId, branchOf(user)]);
     if (!svc.rows[0]) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'الخدمة غير متاحة لهذا الفرع', 400, { fields: ['serviceId'] });
+    // An open-price service is priced by a doctor's decision with a note at the treasury invoice; a case
+    // account charge has neither, so it would make the ER batch or discharge payment request fail every time.
+    if (svc.rows[0].price_mode === 'open') {
+      throw new AppError(ErrorCodes.VALIDATION_ERROR,
+        `الخدمة "${svc.rows[0].name_ar}" بسعر مفتوح يحدده الطبيب، ولا تُضاف كرسم على حساب الطوارئ أو الإقامة؛ اطلبها بفاتورة من الاستقبال`,
+        400, { fields: ['serviceId'] });
+    }
     if (unitPrice && svc.rows[0].price_mode !== 'variable') {
       throw new AppError(ErrorCodes.VALIDATION_ERROR, `الخدمة "${svc.rows[0].name_ar}" بسعر ثابت`, 400, { fields: ['unitPrice'] });
     }
