@@ -59,3 +59,16 @@ test('a cash payment moves cash_before to cash_after by its amount and names the
   assert.equal(last.actor_name, 'au cash');
   assert.equal(Math.round((Number(last.cash_after) - Number(last.cash_before)) * 100) / 100, 250);
 });
+
+test('non-cash actions skip the cash balance; only cash movements carry it', async () => {
+  const { isCashAction } = require('../src/core/audit/audit');
+  assert.ok(isCashAction('invoice.pay') && isCashAction('shift.close') && isCashAction('patient.deposit'));
+  assert.ok(!isCashAction('patient.create') && !isCashAction('invoice.approve') && !isCashAction('hr.shift_assign'));
+  const patient = await call('/api/patients', 'rec', { fullName: `مريض بلا نقدية ${sfx}`, phone: `014${sfx}5`, confirmNotDuplicate: true });
+  const { rows: [row] } = await pool.query(
+    "SELECT branch_id, cash_before, cash_after FROM audit_log WHERE action = 'patient.create' AND entity_id = $1", [String(patient.id)]);
+  assert.ok(row, 'patient.create wrote an audit row');
+  assert.ok(row.branch_id != null, 'the row has a branch, so it was eligible for a balance before');
+  assert.equal(row.cash_after, null);
+  assert.equal(row.cash_before, null);
+});
