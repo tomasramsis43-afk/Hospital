@@ -14,6 +14,7 @@ const { AppError, ErrorCodes } = require('../../core/errors/AppError');
 const { isDatabaseMock, getPool, withTransaction } = require('../../core/db/pool');
 const audit = require('../../core/audit/audit');
 const billing = require('../billing/billing.service');
+const outbox = require('../../jobs/outbox-relay');
 const { canSeePrices } = require('../../../../../packages/shared/roles');
 
 const branchOf = (user) => user?.branchId || 1;
@@ -93,6 +94,13 @@ async function addCharge(scope, { serviceId, quantity = 1, chargeType = 'service
     const svc = await client.query(
       'SELECT id, code, name_ar, category, price_mode FROM services WHERE id = $1 AND branch_id = $2 AND is_active = true', [serviceId, branchOf(user)]);
     if (!svc.rows[0]) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'الخدمة غير متاحة لهذا الفرع', 400, { fields: ['serviceId'] });
+    // An open-price service is priced by a doctor's decision with a note at the treasury invoice; a case
+    // account charge has neither, so it would make the ER batch or discharge payment request fail every time.
+    if (svc.rows[0].price_mode === 'open') {
+      throw new AppError(ErrorCodes.VALIDATION_ERROR,
+        `الخدمة "${svc.rows[0].name_ar}" بسعر مفتوح يحدده الطبيب، ولا تُضاف كرسم على حساب الطوارئ أو الإقامة؛ اطلبها بفاتورة من الاستقبال`,
+        400, { fields: ['serviceId'] });
+    }
     if (unitPrice && svc.rows[0].price_mode !== 'variable') {
       throw new AppError(ErrorCodes.VALIDATION_ERROR, `الخدمة "${svc.rows[0].name_ar}" بسعر ثابت`, 400, { fields: ['unitPrice'] });
     }
@@ -170,101 +178,102 @@ async function accrueDaily(admissionId, user) {
 /** Build the invoice (payment request to the cashier) from all uninvoiced charges. */
 async function requestPayment(scope, user, { doctorEmployeeId = null } = {}) {
   requireDb();
-  const pool = getPool();
   const col = scope.erTicketId ? 'er_tickets' : 'admissions';
   const flag = scope.erTicketId ? 'payment_requested_at' : 'final_invoice_requested_at';
   const link = scope.erTicketId ? 'invoice_id' : 'final_invoice_id';
   if (scope.admissionId) await accrueDaily(scope.admissionId, user);
   if (scope.erTicketId) return requestErBatch(scope.erTicketId, user, doctorEmployeeId);
 
-  // claim: only one request can pass
-  const claim = await pool.query(
-    `UPDATE ${col} SET ${flag} = NOW() WHERE id = $1 AND branch_id = $2 AND ${flag} IS NULL RETURNING patient_id, visit_id`,
-    [scopeId(scope), branchOf(user)]);
-  if (!claim.rows[0]) {
-    await loadScope(pool, scope, user);
-    throw new AppError(ErrorCodes.CONFLICT, 'تم إرسال طلب السداد من قبل', 409);
-  }
-  try {
-    const lines = await pool.query(
-      `SELECT service_id, unit_price, doctor_waived, doctor_user_id, doctor_employee_id, revenue_to, SUM(quantity)::int AS qty
-         FROM encounter_charges
-        WHERE ${scopeColumn(scope)} = $1 AND invoice_id IS NULL AND branch_id = $2
-        GROUP BY service_id, unit_price, doctor_waived, doctor_user_id, doctor_employee_id, revenue_to`,
+  // One transaction: the claim, the invoice and the link to exactly the charges read into it commit
+  // together. The claim row lock makes a concurrent addCharge/accrueDaily wait and then see the invoice,
+  // and a crash part way leaves nothing behind (no orphan invoice to be billed again on retry).
+  const invoice = await withTransaction(async (client) => {
+    const claim = await client.query(
+      `UPDATE ${col} SET ${flag} = NOW() WHERE id = $1 AND branch_id = $2 AND ${flag} IS NULL RETURNING patient_id, visit_id`,
       [scopeId(scope), branchOf(user)]);
-    if (!lines.rows.length) {
+    if (!claim.rows[0]) {
+      await loadScope(client, scope, user);
+      throw new AppError(ErrorCodes.CONFLICT, 'تم إرسال طلب السداد من قبل', 409);
+    }
+    const pending = await client.query(
+      `SELECT id, service_id, quantity, unit_price, doctor_waived, doctor_user_id, doctor_employee_id, revenue_to
+         FROM encounter_charges
+        WHERE ${scopeColumn(scope)} = $1 AND invoice_id IS NULL AND branch_id = $2 ORDER BY id`,
+      [scopeId(scope), branchOf(user)]);
+    if (!pending.rows.length) {
       throw new AppError(ErrorCodes.VALIDATION_ERROR, 'لا توجد رسوم لإرسالها للخزنة', 400, { fields: ['charges'] });
     }
-    const invoice = await billing.createInvoice({
+    const created = await billing.createInvoice({
       visitId: claim.rows[0].visit_id || null,
       patientId: claim.rows[0].visit_id ? null : claim.rows[0].patient_id,
-      items: lines.rows.map((l) => toItem(l.service_id, l.qty, l.unit_price, l.doctor_waived, null,
-        { doctorId: l.doctor_user_id, doctorEmployeeId: l.doctor_employee_id, revenueTo: l.revenue_to }))
-    }, user);
-    await withTransaction(async (client) => {
-      await client.query(`UPDATE ${col} SET ${link} = $2 WHERE id = $1`, [scopeId(scope), invoice.id]);
-      await client.query(
-        `UPDATE encounter_charges SET invoice_id = $2 WHERE ${scopeColumn(scope)} = $1 AND invoice_id IS NULL`,
-        [scopeId(scope), invoice.id]);
-      await audit.record(client, {
-        user, action: 'charge.payment_request', entity: scope.erTicketId ? 'er_ticket' : 'admission',
-        entityId: scopeId(scope), after: { invoiceId: invoice.id, total: invoice.total }
-      });
-    }, user);
-    return invoice;
-  } catch (err) {
-    await pool.query(`UPDATE ${col} SET ${flag} = NULL WHERE id = $1 AND ${link} IS NULL`, [scopeId(scope)]);
-    throw err;
+      items: groupLines(pending.rows, null)
+    }, user, { client });
+    await client.query(`UPDATE ${col} SET ${link} = $2 WHERE id = $1`, [scopeId(scope), created.id]);
+    // only the charges read into this invoice: one added meanwhile must stay uninvoiced, never lost
+    await client.query(
+      `UPDATE encounter_charges SET invoice_id = $2 WHERE ${scopeColumn(scope)} = $1 AND invoice_id IS NULL AND id = ANY($3::int[])`,
+      [scopeId(scope), created.id, pending.rows.map((c) => c.id)]);
+    await audit.record(client, {
+      user, action: 'charge.payment_request', entity: scope.erTicketId ? 'er_ticket' : 'admission',
+      entityId: scopeId(scope), after: { invoiceId: created.id, total: created.total }
+    });
+    return created;
+  }, user);
+  outbox.notify();
+  return invoice;
+}
+
+/** Group charges into invoice lines: one line per service, price, waiver, doctor and revenue owner. */
+function groupLines(charges, doctorEmployeeId) {
+  const byLine = new Map();
+  for (const c of charges) {
+    const key = `${c.service_id}:${c.unit_price ?? ''}:${c.doctor_waived}:${c.doctor_user_id ?? ''}:${c.doctor_employee_id ?? ''}:${c.revenue_to}`;
+    const line = byLine.get(key) || toItem(c.service_id, 0, c.unit_price, c.doctor_waived, doctorEmployeeId,
+      { doctorId: c.doctor_user_id, doctorEmployeeId: c.doctor_employee_id, revenueTo: c.revenue_to });
+    line.quantity += c.quantity;
+    byLine.set(key, line);
   }
+  return [...byLine.values()];
 }
 
 /** ER: invoice only the charges not yet invoiced. Repeatable; the cashier sees just the new batch. */
 async function requestErBatch(erTicketId, user, doctorEmployeeId) {
-  const pool = getPool();
-  const claim = await pool.query(
-    `UPDATE er_tickets SET request_lock = true WHERE id = $1 AND branch_id = $2 AND request_lock = false
-     RETURNING patient_id, visit_id`, [erTicketId, branchOf(user)]);
-  if (!claim.rows[0]) {
-    await loadScope(pool, { erTicketId }, user);
-    throw new AppError(ErrorCodes.CONFLICT, 'جاري إرسال طلب سداد لهذه الحالة، حاول بعد لحظات', 409);
-  }
-  try {
+  // One transaction, like the inpatient request: request_lock is taken and dropped inside it, so a
+  // second request waits on the row and a crash part way can neither leave an orphan invoice nor a stuck lock.
+  const invoice = await withTransaction(async (client) => {
+    const claim = await client.query(
+      `UPDATE er_tickets SET request_lock = true WHERE id = $1 AND branch_id = $2 AND request_lock = false
+       RETURNING patient_id, visit_id`, [erTicketId, branchOf(user)]);
+    if (!claim.rows[0]) {
+      await loadScope(client, { erTicketId }, user);
+      throw new AppError(ErrorCodes.CONFLICT, 'جاري إرسال طلب سداد لهذه الحالة، حاول بعد لحظات', 409);
+    }
     // snapshot the exact charge ids in this batch so a charge added meanwhile is never marked invoiced unbilled
-    const pending = await pool.query(
+    const pending = await client.query(
       `SELECT id, service_id, quantity, unit_price, doctor_waived, doctor_user_id, doctor_employee_id, revenue_to FROM encounter_charges
         WHERE er_ticket_id = $1 AND invoice_id IS NULL AND branch_id = $2 ORDER BY id`,
       [erTicketId, branchOf(user)]);
     if (!pending.rows.length) {
       throw new AppError(ErrorCodes.VALIDATION_ERROR, 'لا توجد رسوم جديدة لإرسالها للخزنة', 400, { fields: ['charges'] });
     }
-    const byLine = new Map();
-    for (const c of pending.rows) {
-      const key = `${c.service_id}:${c.unit_price ?? ''}:${c.doctor_waived}:${c.doctor_user_id ?? ''}:${c.doctor_employee_id ?? ''}:${c.revenue_to}`;
-      const line = byLine.get(key) || toItem(c.service_id, 0, c.unit_price, c.doctor_waived, doctorEmployeeId,
-        { doctorId: c.doctor_user_id, doctorEmployeeId: c.doctor_employee_id, revenueTo: c.revenue_to });
-      line.quantity += c.quantity;
-      byLine.set(key, line);
-    }
-    const invoice = await billing.createInvoice({
+    const created = await billing.createInvoice({
       visitId: claim.rows[0].visit_id || null,
       patientId: claim.rows[0].visit_id ? null : claim.rows[0].patient_id,
-      items: [...byLine.values()]
-    }, user);
-    await withTransaction(async (client) => {
-      await client.query(
-        `UPDATE encounter_charges SET invoice_id = $2 WHERE er_ticket_id = $1 AND invoice_id IS NULL AND id = ANY($3::int[])`,
-        [erTicketId, invoice.id, pending.rows.map((c) => c.id)]);
-      await client.query(
-        'UPDATE er_tickets SET invoice_id = $2, payment_requested_at = NOW() WHERE id = $1', [erTicketId, invoice.id]);
-      await audit.record(client, {
-        user, action: 'charge.payment_request', entity: 'er_ticket', entityId: erTicketId,
-        after: { invoiceId: invoice.id, total: invoice.total, batch: true }
-      });
-    }, user);
-    return invoice;
-  } finally {
-    await pool.query('UPDATE er_tickets SET request_lock = false WHERE id = $1', [erTicketId]);
-  }
+      items: groupLines(pending.rows, doctorEmployeeId)
+    }, user, { client });
+    await client.query(
+      `UPDATE encounter_charges SET invoice_id = $2 WHERE er_ticket_id = $1 AND invoice_id IS NULL AND id = ANY($3::int[])`,
+      [erTicketId, created.id, pending.rows.map((c) => c.id)]);
+    await client.query(
+      'UPDATE er_tickets SET invoice_id = $2, payment_requested_at = NOW(), request_lock = false WHERE id = $1', [erTicketId, created.id]);
+    await audit.record(client, {
+      user, action: 'charge.payment_request', entity: 'er_ticket', entityId: erTicketId,
+      after: { invoiceId: created.id, total: created.total, batch: true }
+    });
+    return created;
+  }, user);
+  outbox.notify();
+  return invoice;
 }
 
 module.exports = { addCharge, listCharges, accrueDaily, requestPayment };
