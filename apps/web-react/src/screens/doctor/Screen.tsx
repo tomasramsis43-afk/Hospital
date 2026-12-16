@@ -20,7 +20,8 @@ type Line = { key: number; itemId?: number; drugName: string; genericName: strin
 type Drug = { itemId: number; name: string; genericName?: string; inStock?: boolean };
 
 const STATUS: Record<string, string> = { pending: 'بانتظار السداد', paid: 'مدفوع', in_progress: 'جارٍ التنفيذ', completed: 'مكتمل', cancelled: 'ملغي' };
-const NEXT: Record<string, string> = { pending: 'paid', paid: 'in_progress', in_progress: 'completed' };
+// Payment is recorded at the treasury only, so a pending order offers no step here.
+const NEXT: Record<string, string> = { paid: 'in_progress', in_progress: 'completed' };
 const ROUTE: Record<string, string> = { oral: 'بالفم', iv: 'وريدي', im: 'عضلي', sc: 'تحت الجلد', topical: 'موضعي', inhaled: 'استنشاق', rectal: 'شرجي', sublingual: 'تحت اللسان', ophthalmic: 'قطرة عين', otic: 'قطرة أذن', nasal: 'بالأنف', other: 'أخرى' };
 const SEV: Record<string, [string, string]> = { contraindicated: ['ممنوع', 'danger'], major: ['خطير', 'danger'], moderate: ['متوسط', 'warning'], minor: ['بسيط', 'info'] };
 const RX_STATUS: Record<string, [string, string]> = { active: ['نشطة', 'info'], partially_dispensed: ['صُرفت جزئياً', 'warning'], dispensed: ['صُرفت', 'success'], cancelled: ['ملغاة', 'danger'], completed: ['منتهية', ''] };
