@@ -118,8 +118,10 @@ test('an invoice discount is income; the stock stays at line cost and 1400 equal
   const drug = await mkDrug(14);
   const before = await snap(['1400', '2100', '2200', '4310']);
   const p = await pharmacy.createPurchase({ supplierInvoiceNo: uniq('SI'), discount: '50', items: [{ itemId: drug.id, quantity: 10, unitCost: '100', lotNumber: uniq('L') }] }, U.admin);
-  assert.equal(p.total, 1090); // 1000 - 50 + 140
-  assert.deepEqual(delta(await snap(['1400', '2100', '2200', '4310']), before), { 1400: 1000, 2100: -1090, 2200: 140, 4310: -50 });
+  // VAT is on the value after the discount: (1000 - 50) × 14% = 133.
+  assert.equal(p.vatAmount, 133);
+  assert.equal(p.total, 1083); // 1000 - 50 + 133
+  assert.deepEqual(delta(await snap(['1400', '2100', '2200', '4310']), before), { 1400: 1000, 2100: -1083, 2200: 133, 4310: -50 });
   await rejects(() => pharmacy.createPurchase({ supplierInvoiceNo: uniq('SI'), discount: '2000', items: [{ itemId: drug.id, quantity: 1, unitCost: '100', lotNumber: uniq('L') }] }, U.admin), 400);
 });
 
@@ -141,6 +143,65 @@ test('receiving outside a purchase books the stock as received and not yet invoi
   await pharmacy.receiveStock({ sku: drug.sku, quantity: 100, lotNumber: uniq('L'), unitCost: '10' }, U.admin);
   assert.deepEqual(delta(await snap(['1400', '2150', '2100']), before), { 1400: 1000, 2150: -1000, 2100: 0 });
   assert.deepEqual(await itemState(drug.id), { item: 100, lots: 100 });
+});
+
+test('the invoice discount is spread over the lines before their VAT', async (t) => {
+  if (isDatabaseMock()) { t.skip('requires a real PostgreSQL database'); return; }
+  const taxed = await mkDrug(14);
+  const exempt = await mkDrug(0);
+  const p = await pharmacy.createPurchase({ supplierInvoiceNo: uniq('SI'), discount: '100', items: [
+    { itemId: taxed.id, quantity: 10, unitCost: '50', lotNumber: uniq('L') },
+    { itemId: exempt.id, quantity: 10, unitCost: '50', lotNumber: uniq('L') }
+  ] }, U.admin);
+  // Each line takes 50 of the discount; only the taxed line pays VAT: (500 - 50) × 14% = 63.
+  assert.equal(p.vatAmount, 63);
+  assert.equal(p.total, 963);
+  const { rows } = await pool.query('SELECT line_vat::numeric AS v FROM pharmacy_purchase_items WHERE purchase_id = $1 ORDER BY id', [p.id]);
+  assert.deepEqual(rows.map((r) => Number(r.v)), [63, 0]);
+});
+
+test('an invoice on a pharmacy receipt clears 2150 and does not add the goods again', async (t) => {
+  if (isDatabaseMock()) { t.skip('requires a real PostgreSQL database'); return; }
+  const drug = await mkDrug(0);
+  const lot = uniq('L');
+  await pharmacy.receiveStock({ sku: drug.sku, quantity: 20, lotNumber: lot, unitCost: '10' }, U.admin);
+  const before = await snap(['1400', '2150', '2100']);
+  // Without saying which it is, the invoice for a lot with an open receipt is refused.
+  await rejects(() => pharmacy.createPurchase({ supplierInvoiceNo: uniq('SI'), items: [{ itemId: drug.id, quantity: 20, unitCost: '10', lotNumber: lot }] }, U.admin), 409, /اتورّد قبل كده/);
+  // It must cover the whole receipt.
+  await rejects(() => pharmacy.createPurchase({ supplierInvoiceNo: uniq('SI'), items: [{ itemId: drug.id, quantity: 5, unitCost: '10', lotNumber: lot, againstReceipt: true }] }, U.admin), 400);
+  const p = await pharmacy.createPurchase({ supplierInvoiceNo: uniq('SI'), items: [{ itemId: drug.id, quantity: 20, unitCost: '10', lotNumber: lot.toLowerCase(), againstReceipt: true }] }, U.admin);
+  assert.equal(p.matchNote, null);
+  assert.deepEqual(delta(await snap(['1400', '2150', '2100']), before), { 1400: 0, 2150: 200, 2100: -200 });
+  assert.deepEqual(await itemState(drug.id), { item: 20, lots: 20 });
+  // The receipt is invoiced once.
+  await rejects(() => pharmacy.createPurchase({ supplierInvoiceNo: uniq('SI'), items: [{ itemId: drug.id, quantity: 20, unitCost: '10', lotNumber: lot, againstReceipt: true }] }, U.admin), 400, /مفيش توريد مفتوح/);
+  // A later delivery of the same lot with its own invoice is new stock.
+  await pharmacy.createPurchase({ supplierInvoiceNo: uniq('SI'), items: [{ itemId: drug.id, quantity: 5, unitCost: '10', lotNumber: lot }] }, U.admin);
+  assert.deepEqual(await itemState(drug.id), { item: 25, lots: 25 });
+});
+
+test('an invoice on a receipt can carry more of the lot, a new delivery, or another price', async (t) => {
+  if (isDatabaseMock()) { t.skip('requires a real PostgreSQL database'); return; }
+  const drug = await mkDrug(0);
+  const lot = uniq('L');
+  await pharmacy.receiveStock({ sku: drug.sku, quantity: 10, lotNumber: lot, unitCost: '10' }, U.admin);
+  let before = await snap(['1400', '2150', '2100']);
+  // 10 already received + 5 more on the same invoice, at 11 instead of 10.
+  const p = await pharmacy.createPurchase({ supplierInvoiceNo: uniq('SI'), items: [{ itemId: drug.id, quantity: 15, unitCost: '11', lotNumber: lot, againstReceipt: true }] }, U.admin);
+  assert.match(p.matchNote, /100/);
+  assert.deepEqual(delta(await snap(['1400', '2150', '2100']), before), { 1400: 55, 2150: 110, 2100: -165 });
+  assert.deepEqual(await itemState(drug.id), { item: 15, lots: 15 });
+  // A separate delivery while a receipt is open is allowed when said so.
+  const lot2 = uniq('L');
+  await pharmacy.receiveStock({ sku: drug.sku, quantity: 4, lotNumber: lot2, unitCost: '10' }, U.admin);
+  before = await snap(['1400', '2150']);
+  await pharmacy.createPurchase({ supplierInvoiceNo: uniq('SI'), items: [{ itemId: drug.id, quantity: 6, unitCost: '10', lotNumber: lot2, newStock: true }] }, U.admin);
+  assert.deepEqual(delta(await snap(['1400', '2150']), before), { 1400: 60, 2150: 0 });
+  assert.deepEqual(await itemState(drug.id), { item: 25, lots: 25 });
+  const { rows: [a] } = await pool.query(
+    "SELECT after_data FROM audit_log WHERE action = 'pharmacy.purchase' ORDER BY id DESC LIMIT 1");
+  assert.equal(JSON.stringify(a.after_data).includes(lot2), true);
 });
 
 test('a stock count moves the lots with the item and books the shortage or surplus', async (t) => {
