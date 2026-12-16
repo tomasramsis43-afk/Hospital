@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { Segmented } from '../../components/Segmented';
-import { api } from '../../lib/legacy';
+import { api, can } from '../../lib/legacy';
 import { useLive, useLoad } from '../../lib/hooks';
 import { ExportButtons } from '../../components/ExportButtons';
 
@@ -15,8 +15,9 @@ type Unit = 'hour' | 'day';
 type Pair = { now: Num; prev: Num; change: number | null };
 type Dash = {
   period: Period; unit: Unit; alerts: Item[]; approvals: Item[];
-  summary: { newPatients: Pair; visits: Pair; revenue: Pair };
-  series: Array<{ at: string; revenue: number; visits: number; prevRevenue: number; prevVisits: number }>;
+  // revenue figures come only to report:financial
+  summary: { newPatients: Pair; visits: Pair; revenue?: Pair };
+  series: Array<{ at: string; revenue?: number; visits: number; prevRevenue?: number; prevVisits: number }>;
   waiting: { now: number; longestMinutes: number | null; avgMinutes: number | null; prevAvgMinutes: number | null; seen: number };
   er: Array<{ level: number | null; count: number; longestMinutes: number | null }>;
   wards: Array<{ ward: string; total: number; occupied: number; available: number }>;
@@ -357,10 +358,11 @@ export function Screen() {
   const sum = dash?.summary;
   const series = dash?.series || [];
   const unit: Unit = dash?.unit || (period === 'day' ? 'hour' : 'day');
-  const revenue = num(sum?.revenue.now);
+  const money = can('report:financial');
+  const revenue = num(sum?.revenue?.now);
   const lastIdx = unit === 'hour' ? cairoHour() : series.length - 1;
-  const peak = series.reduce((best, v, i) => (v.revenue > (series[best]?.revenue || 0) ? i : best), 0);
-  const hasRevenue = series.some((v) => v.revenue > 0 || v.prevRevenue > 0);
+  const peak = series.reduce((best, v, i) => ((v.revenue ?? 0) > (series[best]?.revenue || 0) ? i : best), 0);
+  const hasRevenue = series.some((v) => (v.revenue ?? 0) > 0 || (v.prevRevenue ?? 0) > 0);
   const hasVisits = series.some((v) => v.visits > 0 || v.prevVisits > 0);
   const visitTotal = series.reduce((s, v) => s + v.visits, 0);
   const rate = num(kp.occupancyRate);
@@ -368,11 +370,12 @@ export function Screen() {
 
   const kpiRows: Array<[string, unknown]> = [
     ['الفترة', P.suffix],
-    ['مرضى جدد', sum?.newPatients.now ?? ''], ['الزيارات', sum?.visits.now ?? ''], ['الإيراد', fmt(sum?.revenue.now, 2)],
-    [`الإيراد — ${P.prev}`, fmt(sum?.revenue.prev, 2)], ['متوسط الانتظار (دقيقة)', dash?.waiting.avgMinutes ?? ''],
+    ['مرضى جدد', sum?.newPatients.now ?? ''], ['الزيارات', sum?.visits.now ?? ''],
+    ...(money ? [['الإيراد', fmt(sum?.revenue?.now, 2)], [`الإيراد — ${P.prev}`, fmt(sum?.revenue?.prev, 2)]] as Array<[string, unknown]> : []),
+    ['متوسط الانتظار (دقيقة)', dash?.waiting.avgMinutes ?? ''],
     ['إشغال الأسرّة', rate == null ? '' : `${rate}%`], ['أسرّة متاحة', kp.bedsAvailable ?? ''], ['حالات طوارئ مفتوحة', kp.erOpen ?? ''],
     ['عمليات اليوم', kp.surgeriesToday ?? ''], ['مرضى منوَّمون', kp.activeAdmissions ?? ''], ['طلبات معلقة', kp.pendingOrders ?? ''],
-    ['فواتير غير مسددة', kp.unpaidInvoices ?? ''], ['مبالغ غير مسددة', fmt(kp.unpaidAmount, 2)], ['أصناف تحت الحد الأدنى', kp.lowStockItems ?? ''],
+    ['فواتير غير مسددة', kp.unpaidInvoices ?? ''], ...(money ? [['مبالغ غير مسددة', fmt(kp.unpaidAmount, 2)]] as Array<[string, unknown]> : []), ['أصناف تحت الحد الأدنى', kp.lowStockItems ?? ''],
     ...(dash?.wards || []).map((w): [string, unknown] => [`إشغال ${w.ward}`, `${w.occupied}/${w.total}`])
   ];
 
@@ -406,9 +409,9 @@ export function Screen() {
         <Kpi href="../doctor/" icon="visits" label={`الزيارات — ${P.suffix}`} loading={dl} value={sum ? fmt(sum.visits.now) : undefined}>
           <Trend value={sum?.visits.change} note={P.compare} />
         </Kpi>
-        <Kpi href="../cashier/" icon="money" label={`الإيراد — ${P.suffix}`} loading={dl} value={sum ? fmt(revenue) : undefined} unit="ج.م">
-          <Trend value={sum?.revenue.change} note={P.compare} />
-        </Kpi>
+        {money && <Kpi href="../cashier/" icon="money" label={`الإيراد — ${P.suffix}`} loading={dl} value={sum ? fmt(revenue) : undefined} unit="ج.م">
+          <Trend value={sum?.revenue?.change} note={P.compare} />
+        </Kpi>}
         <Kpi href="../ward/" icon="bed" label="إشغال الأسرّة الآن" loading={kl} value={rate == null ? undefined : `${rate}%`}>
           <div className={`dash-meter${rate != null && rate >= 90 ? ' danger' : rate != null && rate >= 80 ? ' warning' : ''}`} role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={rate ?? 0} aria-label="إشغال الأسرّة"><i style={{ inlineSize: `${Math.min(100, rate ?? 0)}%` }} /></div>
           {!!kp.bedsTotal && <span className="dash-trend-note"><bdi className="num">{kp.bedsOccupied}</bdi> من <bdi className="num">{kp.bedsTotal}</bdi> سرير مشغول</span>}
@@ -416,7 +419,7 @@ export function Screen() {
       </div>
 
       <div className="dash-row dash-row-main">
-        <section className="chart-card dash-revenue" aria-labelledby="dash-rev-title">
+        {money && <section className="chart-card dash-revenue" aria-labelledby="dash-rev-title">
           <div className="dash-panel-head">
             <h2 className="panel-title" id="dash-rev-title">{P.revenue}</h2>
             {hasRevenue && <Legend prevLabel={P.prev} />}
@@ -427,16 +430,16 @@ export function Screen() {
               <span>{`ج.م — ${P.suffix}`}</span>
             </div>
             <dl className="dash-rev-stats">
-              <div><dt>{P.prev}</dt><dd className="num"><V v={sum ? fmt(sum.revenue.prev) : undefined} loading={dl} /></dd></div>
-              <div><dt>{unit === 'hour' ? 'ساعة الذروة' : 'أعلى يوم'}</dt><dd className="num"><V v={dash ? (series.some((v) => v.revenue > 0) ? peakLabel : '') : undefined} loading={dl} /></dd></div>
+              <div><dt>{P.prev}</dt><dd className="num"><V v={sum ? fmt(sum.revenue?.prev) : undefined} loading={dl} /></dd></div>
+              <div><dt>{unit === 'hour' ? 'ساعة الذروة' : 'أعلى يوم'}</dt><dd className="num"><V v={dash ? (series.some((v) => (v.revenue ?? 0) > 0) ? peakLabel : '') : undefined} loading={dl} /></dd></div>
               <div><dt>{P.per}</dt><dd className="num"><V v={sum ? fmt((revenue ?? 0) / (lastIdx + 1)) : undefined} loading={dl} /></dd></div>
               <div><dt>غير مسدد الآن</dt><dd className="num"><V v={k.data ? fmt(kp.unpaidAmount) : undefined} loading={kl} /></dd></div>
             </dl>
           </div>
           {dl ? <div className="dash-series"><span className="dash-skel block" /></div>
-            : hasRevenue ? <SeriesChart points={series.map((v) => ({ at: v.at, value: v.revenue, prev: v.prevRevenue }))} unit={unit} money prevLabel={P.prev} />
+            : hasRevenue ? <SeriesChart points={series.map((v) => ({ at: v.at, value: v.revenue ?? 0, prev: v.prevRevenue ?? 0 }))} unit={unit} money prevLabel={P.prev} />
               : <div className="dash-empty dash-empty-chart"><Icon name="receipt" size={28} /><span>لا توجد فواتير معتمدة في هذه الفترة ولا في الفترة السابقة.</span></div>}
-        </section>
+        </section>}
         <Attention alerts={dash?.alerts || []} approvals={dash?.approvals || []} loading={dl} />
       </div>
 
@@ -448,7 +451,7 @@ export function Screen() {
           <Op href="../ward/" icon="admit" label="مرضى منوَّمون" value={kp.activeAdmissions} loading={kl} />
           <Op icon="flask" label="طلبات معلقة" value={kp.pendingOrders} loading={kl} sub="معمل وأشعة وإجراءات" />
           <Op href="../cashier/" icon="receipt" label="فواتير غير مسددة" value={kp.unpaidInvoices} loading={kl}
-            sub={k.data ? <><bdi className="num">{fmt(kp.unpaidAmount)}</bdi> ج.م</> : undefined} />
+            sub={k.data && money ? <><bdi className="num">{fmt(kp.unpaidAmount)}</bdi> ج.م</> : undefined} />
           <Op href="../inventory/" icon="box" label="أصناف تحت الحد الأدنى" value={kp.lowStockItems} loading={kl} tone={(kp.lowStockItems ?? 0) > 0 ? 'warning' : ''} />
         </div>
       </section>
