@@ -715,7 +715,7 @@ async function settleNothingDue(invoiceId, user) {
     }
     const upd = await client.query(
       `UPDATE invoices SET status = 'paid', version = version + 1
-       WHERE id = $1 RETURNING *, GREATEST(0, COALESCE(patient_share, total) - paid_amount) AS remaining`, [invoiceId]);
+       WHERE id = $1 RETURNING *, GREATEST(0, COALESCE(patient_share, total) - credited_amount - paid_amount) AS remaining`, [invoiceId]);
     await doctorStatement.releaseForInvoice(client, upd.rows[0], user);
     await audit.record(client, { user, action: 'invoice.settle_nothing_due', entity: 'invoice', entityId: invoiceId,
       before: { status: inv.status }, after: { status: 'paid', patientShare: inv.patient_share, companyShare: inv.company_share } });
@@ -948,6 +948,35 @@ async function sendHeldToCashier(orderId, user) {
  * and provider cost follow. Only through a refund request from reception that the treasury approved
  * (decideCancellation); there is no direct refund.
  */
+/**
+ * Cash leaves the drawer only for money that came in as cash (F-REF-03): a cash refund is capped at what was
+ * paid on the invoice in cash or from the patient's advance and not yet refunded in cash, so a card or transfer
+ * payment cannot be turned into cash at the desk. It also needs that much cash in the drawer it is paid out of.
+ * Card and transfer refunds keep the overall cap (what is paid on the invoice).
+ */
+async function assertRefundable(client, inv, method, amount, shift) {
+  if (method !== 'cash') return;
+  const { rows: [{ room }] } = await client.query(
+    `SELECT GREATEST(0, COALESCE(SUM(CASE
+              WHEN kind = 'payment' AND method IN ('cash', 'deposit') THEN amount
+              WHEN kind = 'refund' AND method = 'cash' THEN -amount
+              ELSE 0 END), 0))::numeric(14,2)::text AS room
+       FROM payments WHERE invoice_id = $1`, [inv.id]);
+  if (Money.compare(amount, room) > 0) {
+    throw new AppError(ErrorCodes.CONFLICT,
+      `لا يُرد ${amount} نقداً: المدفوع نقداً على الفاتورة ولم يُرد ${room}. الباقي يُرد بنفس طريقة دفعه (بطاقة أو تحويل)`, 409,
+      { method, refundableInCash: room });
+  }
+  if (shift) {
+    const { EXPECTED_SQL } = require('../cashier/cashier.service');
+    const { rows: [{ expected }] } = await client.query(EXPECTED_SQL, [shift.id]);
+    if (Money.compare(amount, expected || 0) > 0) {
+      throw new AppError(ErrorCodes.FINANCIAL_LOCK,
+        `الدرج فيه ${Money.normalize(expected || 0)} فقط ولا يكفي لرد ${amount} نقداً`, 409, { drawer: Money.normalize(expected || 0) });
+    }
+  }
+}
+
 async function applyRefund(client, inv, { amount, method, reason, shift, itemId = null }, user) {
     const invoiceId = inv.id;
     if (inv.status === 'voided') throw new AppError(ErrorCodes.CONFLICT, 'الفاتورة ملغاة', 409);
@@ -959,6 +988,7 @@ async function applyRefund(client, inv, { amount, method, reason, shift, itemId 
     if (over.rows[0].over) {
       throw new AppError(ErrorCodes.CONFLICT, 'مبلغ الاسترداد أكبر من المدفوع', 409, { paidAmount: inv.paid_amount });
     }
+    await assertRefundable(client, inv, method, Money.normalize(amount), shift);
     // Cash taken back out of a drawer counts against the refunder's open shift, if there is one
     const payment = await recordMovement(client, inv,
       { kind: 'refund', method, amount, reason, shiftId: shift?.id ?? null }, user);
@@ -1009,7 +1039,7 @@ async function approve(invoiceId, user, ifMatch) {
     const nothingDue = !(patientDueAmount(inv) > 0);
     const { rows } = await client.query(
       `UPDATE invoices SET status = $3, approved_at = NOW(), approved_by = $2, version = version + 1
-       WHERE id = $1 RETURNING *, total - paid_amount AS remaining`,
+       WHERE id = $1 RETURNING *, GREATEST(0, COALESCE(patient_share, total) - credited_amount - paid_amount) AS remaining`,
       [invoiceId, userId(user), nothingDue ? 'paid' : 'approved']);
     // Revenue and the receivable are recognised here, on approval, not when reception drafts the
     // invoice (F-REV-02): a returned or abandoned draft never reaches the books. Invoices drafted
@@ -1044,7 +1074,7 @@ async function returnInvoice(invoiceId, reason, user, ifMatch) {
     }
     const { rows } = await client.query(
       `UPDATE invoices SET status = 'returned', returned_at = NOW(), returned_by = $2, return_reason = $3, version = version + 1
-       WHERE id = $1 RETURNING *, total - paid_amount AS remaining`, [invoiceId, userId(user), reason]);
+       WHERE id = $1 RETURNING *, GREATEST(0, COALESCE(patient_share, total) - credited_amount - paid_amount) AS remaining`, [invoiceId, userId(user), reason]);
     await audit.record(client, { user, action: 'invoice.return', entity: 'invoice', entityId: invoiceId,
       before: { status: 'sent' }, after: { status: 'returned', reason } });
     await outbox.enqueue(client, DomainEvents.INVOICE_RETURNED, {
@@ -1219,6 +1249,7 @@ async function decideCancellation(requestId, { approve, note = null, refundMetho
           throw new AppError(ErrorCodes.FORBIDDEN, 'من طلب الإلغاء لا يعتمد رد مبلغه', 403);
         }
         if (!shift) throw new AppError(ErrorCodes.FINANCIAL_LOCK, 'افتح وردية أولاً قبل رد أي مبلغ', 409);
+        await assertRefundable(client, inv, refundMethod, Money.normalize(inv.paid_amount), shift);
         refundPayment = await recordMovement(client, inv, {
           kind: 'refund', method: refundMethod, amount: inv.paid_amount, reason: req.reason, shiftId: shift.id
         }, user);
@@ -1231,7 +1262,7 @@ async function decideCancellation(requestId, { approve, note = null, refundMetho
       await releaseVoidedInvoice(client, inv, user);
       const upd = await client.query(
         `UPDATE invoices SET status = 'voided', voided_at = NOW(), void_reason = $2, voided_by = $3, version = version + 1
-         WHERE id = $1 RETURNING *, total - paid_amount AS remaining`, [inv.id, req.reason, userId(user)]);
+         WHERE id = $1 RETURNING *, GREATEST(0, COALESCE(patient_share, total) - credited_amount - paid_amount) AS remaining`, [inv.id, req.reason, userId(user)]);
       invoice = upd.rows[0];
       await ledger.reverseInvoiceAccrual(client, {
         invoiceId: inv.id, invoiceNumber: inv.invoice_number, total: inv.total, vatTotal: inv.vat_total,
@@ -1313,7 +1344,7 @@ async function resendReturned(invoiceId, user, ifMatch) {
       `UPDATE invoices SET status = 'sent', sent_at = NOW(),
          return_reason = NULL, returned_at = NULL, returned_by = NULL,
          version = version + 1
-       WHERE id = $1 RETURNING *, total - paid_amount AS remaining`, [invoiceId]);
+       WHERE id = $1 RETURNING *, GREATEST(0, COALESCE(patient_share, total) - credited_amount - paid_amount) AS remaining`, [invoiceId]);
     await audit.record(client, { user, action: 'invoice.resend', entity: 'invoice', entityId: invoiceId,
       before: { status: 'returned' }, after: { status: 'sent' } });
     await outbox.enqueue(client, DomainEvents.INVOICE_SENT, {
