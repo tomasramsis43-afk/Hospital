@@ -200,6 +200,17 @@ async function registerPatientDb(data, user) {
       { possibleDuplicates: duplicates.similar.map((r) => ({ id: r.id, mrn: r.mrn, fullName: r.full_name })) });
   }
   const patient = await withTransaction(async (client) => {
+    // Two desks registering the same national ID at the same moment both pass the check above; the lock
+    // on that ID makes the second wait, and the check is repeated inside the transaction.
+    if (nationalIdBidx) {
+      await client.query("SELECT pg_advisory_xact_lock(hashtext('patient-national-id:' || $1))", [nationalIdBidx]);
+      const { rows: [taken] } = await client.query(
+        `SELECT id, mrn FROM patients WHERE national_id_bidx = $1 AND is_active = true ${isSuperAdmin ? '' : 'AND branch_id = $2'} LIMIT 1`,
+        isSuperAdmin ? [nationalIdBidx] : [nationalIdBidx, branchId]);
+      if (taken) {
+        throw new AppError(ErrorCodes.CONFLICT, 'يوجد مريض مسجل بنفس الرقم القومي', 409, { existingId: taken.id, existingMRN: taken.mrn });
+      }
+    }
     const res = await client.query(
       `INSERT INTO patients (mrn, full_name, phone, national_id_enc, national_id_bidx,
          date_of_birth, gender, address, blood_type, allergies, branch_id, created_by,
