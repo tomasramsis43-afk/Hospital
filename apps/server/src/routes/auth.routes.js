@@ -102,12 +102,13 @@ function registerAuthRoutes(r) {
   r.get('/users/doctors', authenticate, wrap(async (req, res) => {
     if (isDatabaseMock()) return res.json([]);
     const { specialty } = req.query;
-    const params = [];
+    // Doctors of the caller's own hospital.
+    const params = [Number(req.user.branchId || 1)];
     let clause = '';
-    if (specialty) { params.push(specialty); clause = 'AND $1 = ANY(COALESCE(specialties, ARRAY[]::text[]))'; }
+    if (specialty) { params.push(specialty); clause = 'AND $2 = ANY(COALESCE(specialties, ARRAY[]::text[]))'; }
     const { rows } = await getPool().query(
       `SELECT id, full_name, username, roles, specialties FROM users
-        WHERE is_active = true AND 'doctor' = ANY(roles) ${clause} ORDER BY full_name`, params);
+        WHERE is_active = true AND 'doctor' = ANY(roles) AND branch_id = $1 ${clause} ORDER BY full_name`, params);
     res.json(rows.map((u) => ({ id: u.id, fullName: u.full_name, username: u.username,
       specialties: u.specialties || [] })));
   }));
