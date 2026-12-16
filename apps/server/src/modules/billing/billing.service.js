@@ -410,11 +410,14 @@ async function queueName(client, items, specialty, branchId) {
 async function createInvoice({ visitId = null, patientId = null, specialty = null, doctorId = null, doctorEmployeeId = null, items,
   contractId = undefined, discountPercent = 0, discountReason = null,
   approvalUsername = null, approvalPassword = null, priceApprovalUsername = null, priceApprovalPassword = null,
-  serviceFirst = false }, user) {
+  serviceFirst = false }, user, { client: outerClient = null } = {}) {
   requireDb();
   if (doctorId && doctorEmployeeId) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'اختر طبيبًا واحدًا فقط', 400);
   const discount = await resolveDiscount(user, discountPercent, discountReason, approvalUsername, approvalPassword);
-  const created = await withTransaction(async (client) => {
+  // A caller that passes its own client makes the invoice part of its transaction (e.g. linking the
+  // charges it bills), and wakes the outbox itself once that transaction commits.
+  const inTransaction = (fn) => (outerClient ? fn(outerClient) : withTransaction(fn, user));
+  const created = await inTransaction(async (client) => {
     let visit = null;
     if (visitId) {
       const v = await client.query('SELECT id, patient_id, branch_id FROM visits WHERE id = $1', [visitId]);
@@ -489,8 +492,8 @@ async function createInvoice({ visitId = null, patientId = null, specialty = nul
       invoiceId, invoiceNumber: inv.invoice_number, total: inv.total,
       patientId: visit.patient_id, visitId, branchId: visit.branch_id });
     return rowToInvoice(inv);
-  }, user);
-  outbox.notify();
+  });
+  if (!outerClient) outbox.notify();
   logger.info('Invoice created', { invoiceNumber: created.invoiceNumber, total: created.total,
     discount: created.discount });
   return created;
