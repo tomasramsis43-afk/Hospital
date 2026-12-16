@@ -184,3 +184,42 @@ test('deactivating a user ends their sessions', async () => {
   assert.equal(rows[0].n, 0);
   assert.equal((await call('/api/auth/me', { token: t })).status, 401);
 });
+
+test('no reset or set of a password on an account whose rights match or exceed the caller\'s', async () => {
+  const gm = await auth.createUser({ username: `ss_gm_${tag}`, password, fullName: 'Sessions GM', roles: ['general_manager'] });
+  const gm2 = await auth.createUser({ username: `ss_gm2_${tag}`, password, fullName: 'Sessions GM 2', roles: ['general_manager'] });
+  const fd = await auth.createUser({ username: `ss_fd_${tag}`, password, fullName: 'Sessions FD', roles: ['financial_director'] });
+  const it = await auth.createUser({ username: `ss_it_${tag}`, password, fullName: 'Sessions IT', roles: ['it_admin'] });
+  const gmTok = (await login(gm.username)).body.token;
+  const itTok = (await login(it.username)).body.token;
+  assert.ok(gmTok && itTok);
+
+  // a general manager cannot take over a peer general manager (the finance director is his to manage)
+  for (const target of [gm2]) {
+    const r = await call(`/api/users/${target.id}/reset-password`, { body: {}, token: gmTok });
+    assert.equal(r.status, 403, JSON.stringify(r.body));
+    const p = await call(`/api/users/${target.id}`, { method: 'PATCH', body: { password: 'Taken-over-2026' }, token: gmTok });
+    assert.equal(p.status, 403, JSON.stringify(p.body));
+    assert.equal((await login(target.username, 'Taken-over-2026')).status, 401);
+    assert.equal((await login(target.username)).status, 200, 'the owner\'s password is untouched');
+  }
+  // nor can IT admin reset a finance director or a general manager
+  for (const target of [fd, gm2]) {
+    assert.equal((await call(`/api/users/${target.id}/reset-password`, { body: {}, token: itTok })).status, 403);
+  }
+
+  // a general manager still resets an account whose rights are within his own
+  const desk = await auth.createUser({ username: `ss_qual_${tag}`, password, fullName: 'Sessions Quality', roles: ['quality'] });
+  const ok = await call(`/api/users/${desk.id}/reset-password`, { body: {}, token: gmTok });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  // and IT admin still resets the staff roles it hands out (reception, nurse...)
+  const clerk = await auth.createUser({ username: `ss_rec_${tag}`, password, fullName: 'Sessions Reception', roles: ['reception'] });
+  const itOk = await call(`/api/users/${clerk.id}/reset-password`, { body: {}, token: itTok });
+  assert.equal(itOk.status, 200, JSON.stringify(itOk.body));
+
+  // the account's own password still changes through the user form, and super_admin keeps the override
+  const own = await call(`/api/users/${gm.id}`, { method: 'PATCH', body: { password: 'Own-change-2026x' }, token: gmTok });
+  assert.equal(own.status, 200, JSON.stringify(own.body));
+  const sa = await call(`/api/users/${fd.id}/reset-password`, { body: {}, token: admin });
+  assert.equal(sa.status, 200, JSON.stringify(sa.body));
+});
