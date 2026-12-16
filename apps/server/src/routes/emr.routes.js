@@ -87,6 +87,9 @@ function registerEmrRoutes(r) {
   r.post('/lab/catalog', authenticate, requirePermission('lab:result'), validate('labTest'), wrap(async (req, res) => {
     res.status(201).json(await require('../modules/lab/catalog.service').saveTest(req.body, req.user));
   }));
+  r.post('/lab/catalog/range', authenticate, requirePermission('lab:result'), validate('labRange'), wrap(async (req, res) => {
+    res.status(201).json(await require('../modules/lab/catalog.service').saveRange(req.body, req.user));
+  }));
   r.post('/lab/results', authenticate, requirePermission('lab:result'), validate('labResult'), wrap(async (req, res) => {
     res.status(201).json(await lab.enterResult(req.body, req.user));
   }));

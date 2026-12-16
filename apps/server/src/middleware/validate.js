@@ -409,6 +409,7 @@ const schemas = {
       }).refine((r) => r.low == null || r.high == null || r.low <= r.high, { message: 'الحد الأدنى أكبر من الأعلى' })).max(20)
     })).min(1).max(60)
   }),
+  labRange: z.object({ testId: optional(id), serviceId: optional(id), name: text(200), unit: optional(text(40)), range: text(60) }),
   labResult: z.object({ orderId: id, tests: labTests }),
   labCorrection: z.object({ reason: text(300), tests: labTests }),
   radiologyReport: z.object({
