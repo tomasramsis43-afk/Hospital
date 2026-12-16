@@ -68,7 +68,7 @@ function registerAuthRoutes(r) {
     res.json(await sessions.endAllForUser(req.params.id, req.user));
   }));
   r.post('/users/:id/reset-password', authenticate, requirePermission('user:manage'), intParam, wrap(async (req, res) => {
-    res.json(await sessions.resetPassword(req.params.id, req.user, auth.assertCanManageTarget));
+    res.json(await sessions.resetPassword(req.params.id, req.user, auth.assertCanResetPassword));
   }));
 
   // ---------- Users / staff directory ----------
