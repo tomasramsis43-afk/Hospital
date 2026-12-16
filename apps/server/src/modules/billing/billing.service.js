@@ -772,22 +772,33 @@ async function routeAfterPayment(client, { invoiceId, visitId, patientId, branch
       WHERE c.invoice_id = $1 AND c.er_ticket_id IS NOT NULL AND s.category IN ('lab', 'radiology')`, [invoiceId]);
   if (er.total > 0 && er.ordered === er.total) { byType.lab = []; byType.radiology = []; }
 
+  // An ER batch bills work already done in the ER: it never sends the patient to a clinic queue or opens a
+  // procedure order for it (F-RCP-01). The same holds for any invoice of an ER visit.
+  const { rows: [ctx] } = await client.query(
+    `SELECT EXISTS (SELECT 1 FROM encounter_charges WHERE invoice_id = $1 AND er_ticket_id IS NOT NULL)
+            OR EXISTS (SELECT 1 FROM er_tickets WHERE invoice_id = $1) AS er_batch,
+            (SELECT visit_type FROM visits WHERE id = $2) AS visit_type`, [invoiceId, visitId]);
+  if (ctx.er_batch || ctx.visit_type === 'emergency') { byType.clinic = []; byType.procedure = []; }
+
   const summary = { visitId, clinicQueued: false, orders: [] };
 
   // Paid: a visit that waited for this payment (a department queue too) joins today's queue.
   await enterQueue(client, visitId);
   if (byType.clinic.length) {
     const specialty = byType.clinic.find((r) => r.specialty)?.specialty || null;
-    await client.query(
+    // A visit the doctor already finished is not put back in the queue by a late payment.
+    const queued = await client.query(
       `UPDATE visits SET status = 'open',
          queue_status = 'waiting',
          queued_at = NOW(),
          specialty = COALESCE($2, specialty)
-       WHERE id = $1`, [visitId, specialty]);
-    await outbox.enqueue(client, DomainEvents.VISIT_OPENED, {
-      visitId, patientId, branchId, reason: 'invoice_paid_clinic'
-    });
-    summary.clinicQueued = true;
+       WHERE id = $1 AND status NOT IN ('completed', 'cancelled')`, [visitId, specialty]);
+    if (queued.rowCount) {
+      await outbox.enqueue(client, DomainEvents.VISIT_OPENED, {
+        visitId, patientId, branchId, reason: 'invoice_paid_clinic'
+      });
+      summary.clinicQueued = true;
+    }
   }
 
   summary.orders.push(...await openOrderGroups(client, { invoiceId, visitId, patientId, branchId, user }, byType, ['lab', 'radiology', 'procedure']));
