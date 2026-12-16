@@ -324,6 +324,11 @@ async function listUsers({ role, q, active, limit = 100 } = {}, actor) {
   }
   const params = [];
   const where = ['1=1'];
+  // Accounts of the actor's own hospital; the system administrator sees every branch.
+  if (actor && !isSuperAdmin(actor)) {
+    params.push(Number(actor.branchId || 1));
+    where.push(`u.branch_id = $${params.length}`);
+  }
   if (role) {
     params.push(role);
     where.push(`$${params.length} = ANY(u.roles)`);
@@ -688,6 +693,7 @@ module.exports = {
   assertCanManageTarget,
   assertCanSetPassword,
   assertCanResetPassword,
+  assertCanGrantRoles,
   createUser,
   listUsers,
   updateUser,

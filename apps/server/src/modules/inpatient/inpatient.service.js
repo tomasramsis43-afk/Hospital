@@ -81,9 +81,12 @@ async function setBedStatus(bedId, status, user) {
   if (status === 'occupied' && bed.status !== 'occupied') {
     throw new AppError(ErrorCodes.CONFLICT, 'السرير يُشغل من خلال تسجيل إدخال مريض', 409);
   }
+  // Only from the state just read: an admission that took the bed meanwhile is not overwritten.
   const updated = await pool.query(
-    'UPDATE beds SET status = $2, updated_at = NOW() WHERE id = $1 AND branch_id = $3 RETURNING *', [bedId, status, branchOf(user)]);
-  if (!updated.rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'السرير غير موجود', 404);
+    `UPDATE beds SET status = $2, updated_at = NOW()
+      WHERE id = $1 AND branch_id = $3 AND status = $4 AND status <> 'occupied' RETURNING *`,
+    [bedId, status, branchOf(user), bed.status]);
+  if (!updated.rows[0]) throw new AppError(ErrorCodes.CONFLICT, 'تغيرت حالة السرير الآن؛ حدّث الشاشة وحاول مرة أخرى', 409);
   await audit.record(pool, {
     user, action: 'bed.status', entity: 'bed', entityId: bedId,
     before: { status: bed.status }, after: { status }

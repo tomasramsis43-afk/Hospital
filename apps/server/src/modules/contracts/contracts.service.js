@@ -492,13 +492,15 @@ async function generateMonthlyClaim(contractId, year, month, user) {
     // Only invoices the treasury approved (approved, partly or fully paid) are claimed (F-INS-04);
     // returned or unapproved ones are not owed by the company yet. An invoice already listed in
     // another claim is not claimed twice. Months are Cairo months (the session time zone, 0085).
+    // An invoice belongs to the month the treasury approved it (when the company starts to owe it), so one
+    // drafted on the 31st and approved on the 1st is claimed in the new month instead of falling between two.
     const { rows: eligible } = await client.query(
       `SELECT i.id, i.company_share, COALESCE(i.patient_share, i.total - i.company_share) AS patient_share
          FROM invoices i
         WHERE i.contract_id = $1 AND i.branch_id = $2
           AND i.status IN ('approved', 'partial', 'paid')
-          AND EXTRACT(YEAR FROM i.created_at) = $3
-          AND EXTRACT(MONTH FROM i.created_at) = $4
+          AND EXTRACT(YEAR FROM COALESCE(i.approved_at, i.created_at)) = $3
+          AND EXTRACT(MONTH FROM COALESCE(i.approved_at, i.created_at)) = $4
           AND NOT EXISTS (
             SELECT 1 FROM insurance_claim_items ci JOIN insurance_claims oc ON oc.id = ci.claim_id
              WHERE ci.invoice_id = i.id

@@ -257,9 +257,16 @@ test('treasury officer approves refunds: cash needs an open shift, card does not
   assert.strictEqual(card.status, 200, JSON.stringify(card.body));
 
   await freeTreasury();
+  // An empty drawer cannot pay cash out (F-REF-03), so this drawer opens with cash in it.
   const opened = await call('/api/shifts/open', { openingBalance: 0, varianceReason: 'اختبار' }, tsTok);
   assert.ok([200, 201].includes(opened.status), JSON.stringify(opened.body));
-  const cash = await decide(await askRefund(), 'cash');
+  const second = await askRefund();
+  const empty = await decide(second, 'cash');
+  assert.strictEqual(empty.status, 409, JSON.stringify(empty.body));
+  await freeTreasury();
+  const filled = await call('/api/shifts/open', { openingBalance: 100, varianceReason: 'اختبار' }, tsTok);
+  assert.ok([200, 201].includes(filled.status), JSON.stringify(filled.body));
+  const cash = await decide(second, 'cash');
   assert.strictEqual(cash.status, 200, JSON.stringify(cash.body));
   const { rows } = await getPool().query(
     "SELECT shift_id FROM payments WHERE invoice_id = $1 AND kind = 'refund' AND method = 'cash'", [inv.body.id]);

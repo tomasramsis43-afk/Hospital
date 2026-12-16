@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { can, api, editRecord, patch, toast } from '../../lib/legacy';
 import { useAction, useLoad } from '../../lib/hooks';
 import { AddButton, Sheet } from '../../components/Sheet';
@@ -7,6 +7,8 @@ import { PatientPicker, type PatientHit } from '../../components/PatientPicker';
 type Unit = { id: number; bloodType: string; volumeMl: number; expiryDate?: string; donorId?: string; status: string };
 const TYPES = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
 const UNIT_STATUS: Record<string, string> = { available: 'متاحة', issued: 'صُرفت', reserved: 'محجوزة', expired: 'منتهية', discarded: 'مستبعدة' };
+type Crossmatch = { id: number; result: 'compatible' | 'incompatible'; testedAt: string };
+const CM_RESULT: Record<string, string> = { compatible: 'متوافق', incompatible: 'غير متوافق' };
 
 export function Screen() {
   const { data, error, loading, reload } = useLoad(() => Promise.all([
@@ -18,6 +20,22 @@ export function Screen() {
   const [adding, setAdding] = useState(false);
   const [issuing, setIssuing] = useState<Unit | null>(null);
   const [patient, setPatient] = useState<PatientHit | null>(null);
+  // Latest cross-match of the unit being issued with the chosen patient (issue needs a compatible one).
+  const [emergency, setEmergency] = useState(false);
+  const issuingId = issuing?.id;
+  const patientId = patient?.id;
+  const pair = issuingId && patientId ? `${issuingId}:${patientId}` : '';
+  const [cmOf, setCmOf] = useState<{ pair: string; cm: Crossmatch | null } | null>(null);
+  const cm = pair && cmOf?.pair === pair ? cmOf.cm : undefined;
+  useEffect(() => {
+    if (!issuingId || !patientId) return;
+    const key = `${issuingId}:${patientId}`;
+    let live = true;
+    api<Crossmatch[]>(`/blood/crossmatches?unitId=${issuingId}&patientId=${patientId}`)
+      .then((rows) => { if (live) setCmOf({ pair: key, cm: rows[0] || null }); })
+      .catch(() => { if (live) setCmOf({ pair: key, cm: null }); });
+    return () => { live = false; };
+  }, [issuingId, patientId]);
 
   const add = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -40,14 +58,25 @@ export function Screen() {
   const issue = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!issuing) return;
+    const f = new FormData(e.currentTarget);
     void run(async () => {
       if (!patient) throw new Error('اختر المريض أولاً');
-      await api('/blood/issue', { unitId: issuing.id, patientId: patient.id });
+      await api('/blood/issue', {
+        unitId: issuing.id, patientId: patient.id,
+        ...(emergency && { emergencyRelease: true, reason: String(f.get('reason') || '') })
+      });
       toast.success(`تم صرف الوحدة #${issuing.id} إلى ${patient.fullName}`);
-      setIssuing(null); setPatient(null);
+      setIssuing(null); setPatient(null); setEmergency(false);
       await reload();
     });
   };
+
+  const recordCrossmatch = (result: 'compatible' | 'incompatible') => run(async () => {
+    if (!issuing || !patient) throw new Error('اختر المريض أولاً');
+    const saved = await api<Crossmatch>('/blood/crossmatches', { unitId: issuing.id, patientId: patient.id, result });
+    setCmOf({ pair: `${issuing.id}:${patient.id}`, cm: saved });
+    toast.success('تم تسجيل نتيجة اختبار التوافق');
+  });
 
   const edit = (u: Unit) => run(async () => {
     const saved = await editRecord({
@@ -57,7 +86,9 @@ export function Screen() {
         { key: 'bloodType', label: 'الفصيلة', type: 'select', options: TYPES.map((b) => [b, b]) },
         { key: 'volumeMl', label: 'الحجم (مل)', type: 'number', min: 1, max: 600 },
         { key: 'expiryDate', label: 'تاريخ الصلاحية', type: 'date', required: true },
-        { key: 'donorId', label: 'رقم المتبرع', maxLength: 80 }
+        { key: 'donorId', label: 'رقم المتبرع', maxLength: 80 },
+        // Changing the group or pushing the expiry later needs the blood bank override permission and a reason.
+        { key: 'reason', label: 'سبب تغيير الفصيلة أو مد الصلاحية', maxLength: 500 }
       ],
       save: (payload) => patch('/blood/units/' + u.id, payload)
     });
@@ -88,7 +119,7 @@ export function Screen() {
                     <td className="num">{u.id}</td><td><bdi>{u.bloodType}</bdi></td><td className="num">{u.volumeMl}</td>
                     <td className="num">{u.expiryDate ? String(u.expiryDate).slice(0, 10) : '—'}</td><td><bdi>{u.donorId || '—'}</bdi></td><td>{UNIT_STATUS[u.status] || u.status}</td>
                     <td className="row-actions">{can('blood:manage') && u.status === 'available' && <>
-                      <button className="btn btn-sm btn-primary" type="button" disabled={busy} onClick={() => { setPatient(null); setIssuing(u); }}>صرف</button>
+                      <button className="btn btn-sm btn-primary" type="button" disabled={busy} onClick={() => { setPatient(null); setEmergency(false); setIssuing(u); }}>صرف</button>
                       <button className="btn btn-sm" type="button" disabled={busy} onClick={() => void edit(u)}>تعديل</button>
                     </>}</td>
                   </tr>
@@ -115,7 +146,16 @@ export function Screen() {
       <Sheet title={issuing ? `صرف الوحدة #${issuing.id} · ${issuing.bloodType}` : ''} open={!!issuing} onClose={() => setIssuing(null)}>
         <form onSubmit={issue}>
           <PatientPicker required value={patient} onChange={setPatient} autoFocus />
-          <div className="actions"><button className="btn btn-primary" type="submit" disabled={busy || !patient}>صرف</button><button className="btn" type="button" onClick={() => setIssuing(null)}>إلغاء</button></div>
+          {patient && <div className="field">
+            <span>اختبار التوافق (Cross-match): {cm === undefined ? '…' : cm ? <strong>{CM_RESULT[cm.result] || cm.result}</strong> : 'لم يُسجَّل'}</span>
+            {can('blood:crossmatch') && <div className="title-actions">
+              <button className="btn btn-sm" type="button" disabled={busy} onClick={() => void recordCrossmatch('compatible')}>تسجيل: متوافق</button>
+              <button className="btn btn-sm" type="button" disabled={busy} onClick={() => void recordCrossmatch('incompatible')}>تسجيل: غير متوافق</button>
+            </div>}
+          </div>}
+          <div className="field check-field"><label className="check"><input type="checkbox" checked={emergency} onChange={(e) => setEmergency(e.target.checked)} /> صرف طارئ بدون اختبار توافق (يحتاج صلاحية التجاوز، ويُسجَّل)</label></div>
+          {emergency && <div className="field"><label htmlFor="bb-reason">سبب الصرف الطارئ *</label><textarea id="bb-reason" name="reason" rows={2} required minLength={5} maxLength={500} /></div>}
+          <div className="actions"><button className="btn btn-primary" type="submit" disabled={busy || !patient || (!emergency && cm?.result !== 'compatible')}>صرف</button><button className="btn" type="button" onClick={() => setIssuing(null)}>إلغاء</button></div>
         </form>
       </Sheet>
     </>
