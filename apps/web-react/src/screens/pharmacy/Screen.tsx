@@ -137,7 +137,7 @@ function Sales({ rx, reloadRx, refreshAll }: { rx: { data: Rx[] | undefined; err
 
   const checkout = () => void run(async () => {
     if (!cart.length) throw new Error('السلة فارغة');
-    const payload: Record<string, unknown> = { items: cart.map((c) => ({ itemId: c.itemId, quantity: c.quantity, unitPrice: c.unitPrice })), discount: Number(discount || 0), paymentMethod: method, customerName: customer.trim() || undefined, patientId: patientId ? Number(patientId) : undefined };
+    const payload: Record<string, unknown> = { items: cart.map((c) => ({ itemId: c.itemId, quantity: c.quantity, unitPrice: c.unitPrice, prescriptionItemId: c.rxItemId })), discount: Number(discount || 0), paymentMethod: method, customerName: customer.trim() || undefined, patientId: patientId ? Number(patientId) : undefined };
     if (Number(discount) > 0) {
       const r = await ask({ title: 'سبب الخصم', saveLabel: 'متابعة', fields: [reasonField('سبب الخصم')] });
       if (!r) return;

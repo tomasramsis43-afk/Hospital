@@ -197,6 +197,49 @@ async function lockPharmacyShift(client, user, action) {
   return rows[0].id;
 }
 
+/** A scheduled (جدول) or controlled item: sold only to a patient against an open prescription line. */
+function isControlledItem(item) {
+  return !!item.is_controlled || (item.schedule_class != null && item.schedule_class !== 'none');
+}
+
+/**
+ * The open prescription line that covers selling `qty` of a controlled item to the patient, locked.
+ * What is left on a line is its quantity less what was already handed over: the larger of the
+ * quantity recorded as dispensed and the quantity sold against it in the controlled register
+ * (voided sales excluded), less what earlier lines of this same sale take (`pending`).
+ */
+async function controlledRxLine(client, { item, qty, patientId, prescriptionItemId, pending, user }) {
+  const sched = item.schedule_class && item.schedule_class !== 'none' ? item.schedule_class : 'controlled';
+  if (!patientId) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR,
+      `${item.name} دواء مراقب (جدول) ولا يُباع إلا لمريض مسجل بوصفة طبية مفتوحة`, 400,
+      { fields: ['patientId'], itemId: Number(item.id), scheduleClass: sched });
+  }
+  const params = [patientId, branchOf(user), item.id];
+  let pick = '';
+  if (prescriptionItemId) { params.push(prescriptionItemId); pick = `AND pi.id = $${params.length}`; }
+  const { rows } = await client.query(
+    `SELECT pi.id, pi.prescription_id, pi.quantity, pi.dispensed_quantity, p.prescriber_id,
+            COALESCE((SELECT SUM(r.quantity) FROM pharmacy_controlled_register r
+                       WHERE r.prescription_item_id = pi.id AND r.voided_at IS NULL), 0) AS sold
+       FROM prescription_items pi JOIN prescriptions p ON p.id = pi.prescription_id
+      WHERE p.patient_id = $1 AND p.branch_id = $2 AND pi.item_id = $3
+        AND p.status IN ('active', 'partially_dispensed') ${pick}
+      ORDER BY p.created_at ASC, pi.id ASC
+        FOR UPDATE OF p`, params);
+  for (const r of rows) {
+    const used = Math.max(Number(r.dispensed_quantity), Number(r.sold)) + (pending.get(Number(r.id)) || 0);
+    const left = Math.round((Number(r.quantity) - used) * 1000) / 1000;
+    if (left >= qty) {
+      pending.set(Number(r.id), (pending.get(Number(r.id)) || 0) + qty);
+      return { prescriptionId: Number(r.prescription_id), prescriptionItemId: Number(r.id), prescriberId: r.prescriber_id, scheduleClass: sched };
+    }
+  }
+  throw new AppError(ErrorCodes.CONFLICT,
+    `${item.name} دواء مراقب (جدول): لا توجد وصفة مفتوحة لهذا المريض تغطي الكمية المطلوبة (${qty})`, 409,
+    { itemId: Number(item.id), scheduleClass: sched, requiresPrescription: true });
+}
+
 async function createSale(data, user) {
   requireDb();
   const {
@@ -220,6 +263,7 @@ async function createSale(data, user) {
     }
     const lineRows = [];
     const movementIds = [];
+    const rxPending = new Map();
     let subtotal = '0.00';
     for (const line of items) {
       const qty = Number(line.quantity);
@@ -235,6 +279,10 @@ async function createSale(data, user) {
       if (Number(item.quantity) < qty) {
         throw new AppError(ErrorCodes.CONFLICT, `الكمية غير كافية: ${item.name}`, 409);
       }
+      // Controlled / scheduled drugs go only to a patient against an open prescription line.
+      const rx = isControlledItem(item)
+        ? await controlledRxLine(client, { item, qty, patientId, prescriptionItemId: line.prescriptionItemId, pending: rxPending, user })
+        : null;
       // The catalogue sell price wins. A different price needs price:approve;
       // an item with no sell price must be priced explicitly.
       const listPrice = Money.normalize(item.sell_price || 0);
@@ -269,7 +317,7 @@ async function createSale(data, user) {
         lineRows.push({
           itemId: item.id, name: item.name, lotId: a.lot.id, lotNumber: a.lot.lot_number,
           expiryDate: a.lot.expiry_date, quantity: a.quantity,
-          unitCost: a.lot.unit_cost, unitPrice, lineTotal
+          unitCost: a.lot.unit_cost, unitPrice, lineTotal, rx, balanceAfter: afterItem[0].quantity
         });
       }
     }
@@ -310,11 +358,20 @@ async function createSale(data, user) {
       [patientId, customerName, subtotal, disc, total, paid, paymentMethod, notes, branchOf(user), user?.id ?? null, shiftId]);
     const sale = saleRows[0];
     for (const ln of lineRows) {
-      await client.query(
+      const { rows: [saleItem] } = await client.query(
         `INSERT INTO pharmacy_sale_items
            (sale_id, item_id, lot_id, lot_number, expiry_date, quantity, unit_cost, unit_price, line_total)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
         [sale.id, ln.itemId, ln.lotId, ln.lotNumber, ln.expiryDate, ln.quantity, ln.unitCost, ln.unitPrice, ln.lineTotal]);
+      if (ln.rx) {
+        await client.query(
+          `INSERT INTO pharmacy_controlled_register
+             (sale_id, sale_item_id, item_id, schedule_class, lot_id, lot_number, quantity, balance_after,
+              patient_id, prescription_id, prescription_item_id, prescriber_id, dispensed_by, branch_id)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+          [sale.id, saleItem.id, ln.itemId, ln.rx.scheduleClass, ln.lotId, ln.lotNumber, ln.quantity, ln.balanceAfter,
+           patientId, ln.rx.prescriptionId, ln.rx.prescriptionItemId, ln.rx.prescriberId, user?.id ?? null, branchOf(user)]);
+      }
     }
     // Link movements to sale
     await client.query(
@@ -347,8 +404,10 @@ async function createSale(data, user) {
       });
     }
 
+    const controlled = lineRows.filter((ln) => ln.rx).map((ln) => ({
+      itemId: ln.itemId, quantity: ln.quantity, prescriptionItemId: ln.rx.prescriptionItemId, scheduleClass: ln.rx.scheduleClass }));
     await audit.record(client, { user, action: 'pharmacy.sale', entity: 'pharmacy_sale', entityId: sale.id,
-      after: { invoiceNumber: sale.invoice_number, total } });
+      after: { invoiceNumber: sale.invoice_number, total, ...(controlled.length ? { patientId, controlled } : {}) } });
     logger.info('Pharmacy sale', { invoice: sale.invoice_number, total });
     return getSale(sale.id, user, client);
   }, user);
@@ -430,6 +489,11 @@ async function voidSale(id, reason, user) {
         [ln.item_id, ln.lot_id, ln.quantity, after[0].quantity, reason || 'إلغاء فاتورة صيدلية',
          String(id), branchOf(user), user?.id ?? null]);
     }
+    // The controlled register keeps its rows; they are marked voided so the prescription line is free again.
+    await client.query(
+      `UPDATE pharmacy_controlled_register SET voided_at = NOW(), voided_by = $2, void_reason = $3
+        WHERE sale_id = $1 AND voided_at IS NULL`,
+      [id, user?.id ?? null, reason || null]);
     await client.query(
       `UPDATE pharmacy_sales SET status = 'voided', void_shift_id = $3, notes = COALESCE(notes,'') || $2 WHERE id = $1 AND status = 'completed'`,
       [id, reason ? `\nإلغاء: ${reason}` : '\nملغاة', voidShiftId]);
@@ -855,6 +919,38 @@ async function listScheduledDrugs(user) {
   return rows.map(mapItem);
 }
 
+/** The controlled-drugs register: each controlled sale line with its patient, prescription and prescriber. */
+async function listControlledRegister({ from, to, itemId, limit = 200 } = {}, user) {
+  requireDb();
+  const params = [branchOf(user)];
+  const where = ['r.branch_id = $1'];
+  if (from) { params.push(from); where.push(`r.created_at::date >= $${params.length}::date`); }
+  if (to) { params.push(to); where.push(`r.created_at::date <= $${params.length}::date`); }
+  if (itemId) { params.push(Number(itemId)); where.push(`r.item_id = $${params.length}`); }
+  params.push(Math.min(Number(limit) || 200, 500));
+  const { rows } = await getPool().query(
+    `SELECT r.*, i.name AS item_name, i.sku, s.invoice_number, p.mrn, p.full_name AS patient_name,
+            rx.rx_number, pr.full_name AS prescriber_name, u.full_name AS dispensed_by_name
+       FROM pharmacy_controlled_register r
+       JOIN inventory_items i ON i.id = r.item_id
+       JOIN pharmacy_sales s ON s.id = r.sale_id
+       JOIN patients p ON p.id = r.patient_id
+       JOIN prescriptions rx ON rx.id = r.prescription_id
+       LEFT JOIN users pr ON pr.id = r.prescriber_id
+       LEFT JOIN users u ON u.id = r.dispensed_by
+      WHERE ${where.join(' AND ')}
+      ORDER BY r.created_at DESC, r.id DESC LIMIT $${params.length}`, params);
+  return rows.map((r) => ({
+    id: Number(r.id), createdAt: r.created_at, saleId: Number(r.sale_id), invoiceNumber: r.invoice_number,
+    itemId: Number(r.item_id), sku: r.sku, name: r.item_name, scheduleClass: r.schedule_class,
+    lotNumber: r.lot_number, quantity: Number(r.quantity), balanceAfter: r.balance_after != null ? Number(r.balance_after) : null,
+    patientId: r.patient_id, mrn: r.mrn, patientName: r.patient_name,
+    prescriptionId: Number(r.prescription_id), rxNumber: r.rx_number, prescriptionItemId: Number(r.prescription_item_id),
+    prescriberName: r.prescriber_name, dispensedBy: r.dispensed_by_name,
+    voidedAt: r.voided_at, voidReason: r.void_reason
+  }));
+}
+
 // ---------- Expiry overview, write-off, low stock, item card ----------
 async function expiryOverview(user) {
   requireDb();
@@ -1029,7 +1125,7 @@ module.exports = {
   searchDrugs, upsertDrug, receiveStock, createSale, getSale, listSales, voidSale,
   dashboard, listLots, expiringReport,
   upsertSupplier, listSuppliers, createPurchase, listPurchases,
-  createStockCount, listStockCounts, taxReport, listScheduledDrugs,
+  createStockCount, listStockCounts, taxReport, listScheduledDrugs, listControlledRegister,
   expiryOverview, writeOffLots, listWriteOffs, lowStock, itemMovements
 };
 
