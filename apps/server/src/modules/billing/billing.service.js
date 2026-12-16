@@ -772,7 +772,9 @@ async function routeAfterPayment(client, { invoiceId, visitId, patientId, branch
   // paid ER batch must not open them again. Charges from before that rule have no order and still route here.
   const { rows: [er] } = await client.query(
     `SELECT COUNT(*)::int AS total,
-            COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM clinical_orders o WHERE o.notes = 'er charge:' || c.id)
+            COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM clinical_orders o WHERE o.notes = 'er charge:' || c.id
+                                              OR (o.notes = 'er ticket:' || c.er_ticket_id
+                                                  AND o.items @> jsonb_build_array(jsonb_build_object('chargeId', c.id))))
                                OR c.note LIKE 'order:%')::int AS ordered
        FROM encounter_charges c JOIN services s ON s.id = c.service_id
       WHERE c.invoice_id = $1 AND c.er_ticket_id IS NOT NULL AND s.category IN ('lab', 'radiology')`, [invoiceId]);

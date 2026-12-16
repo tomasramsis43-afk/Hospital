@@ -84,3 +84,17 @@ test('a late payment does not put a finished clinic visit back in the queue', as
   const { rows: [v] } = await pool.query('SELECT status, queue_status FROM visits WHERE id = $1', [inv.visit_id]);
   assert.deepEqual([v.status, v.queue_status], ['completed', 'done']);
 });
+
+test('paying an ER batch does not reopen the lab tests already gathered into one request', async (t) => {
+  if (isDatabaseMock()) { t.skip('requires a real PostgreSQL database'); return; }
+  const ticket = await er.openTicket({ patientId: await patient(), complaint: 'ألم' }, U.reception);
+  const scope = { erTicketId: ticket.id };
+  for (let i = 0; i < 3; i++) await charges.addCharge(scope, { serviceId: await service('lab', 60), chargeType: 'lab' }, U.reception);
+  const lab = () => pool.query("SELECT id, items FROM clinical_orders WHERE visit_id = $1 AND order_type = 'lab' AND status <> 'cancelled'", [ticket.visitId]);
+  assert.equal((await lab()).rows.length, 1, 'the three tests share one request before payment');
+  const invoice = await charges.requestPayment(scope, U.reception);
+  await settle(invoice.id);
+  const after = (await lab()).rows;
+  assert.equal(after.length, 1, 'payment opens no second request');
+  assert.equal(after[0].items.length, 3);
+});
