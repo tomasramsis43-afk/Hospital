@@ -28,7 +28,7 @@ test.before(async () => {
   await initDb({});
   if (isDatabaseMock()) return;
   const auth = require('../src/modules/auth/auth.service');
-  for (const [username, role] of [['lf_tech', 'lab_tech'], ['lf_reception', 'reception'], ['lf_cashier', 'cashier_supervisor'], ['lf_doctor', 'doctor']]) {
+  for (const [username, role] of [['lf_tech', 'lab_tech'], ['lf_tech2', 'lab_tech'], ['lf_reception', 'reception'], ['lf_cashier', 'cashier_supervisor'], ['lf_doctor', 'doctor']]) {
     await auth.createUser({ username, password, fullName: username, roles: [role] }).catch(() => {});
   }
   server = createApp().listen(0);
@@ -108,9 +108,12 @@ test('lab flow: linked test, correction, verified-only print, history, add-on an
   assert.ok(!stale.body.some((a) => a.resultId === first.body.id));
 
   assert.equal((await call(`/lab/results/${fixed.body.id}/report`, { token: tech })).status, 409);
-  assert.equal((await call(`/lab/results/${fixed.body.id}/verify`, { token: tech, body: {} })).status, 200);
+  // the tech who entered the result does not verify it; a colleague does
+  assert.equal((await call(`/lab/results/${fixed.body.id}/verify`, { token: tech, body: {} })).status, 403);
+  const tech2 = await login('lf_tech2');
+  assert.equal((await call(`/lab/results/${fixed.body.id}/verify`, { token: tech2, body: {} })).status, 200);
   const report = await call(`/lab/results/${fixed.body.id}/report`, { token: tech });
-  assert.equal(report.body.reports[0].verifiedBy, 'lf_tech');
+  assert.equal(report.body.reports[0].verifiedBy, 'lf_tech2');
 
   const history = await call(`/lab/results/${fixed.body.id}/timeline`, { token: tech });
   assert.deepEqual(history.body.map((e) => e.action),
