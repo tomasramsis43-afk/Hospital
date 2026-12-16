@@ -3,8 +3,8 @@ import { ask, toast } from '../../lib/legacy';
 import { DoctorSelect, autoDoctor, doctorName, type DoctorBook } from './Doctors';
 import { askOpenPrice, isProcedure, lineSpecialty, money, shareLabel, splitShares, type Contract, type DraftLine, type Service } from './shared';
 
-export type BillFields = { discount: string; reason: string; approver: string; pass: string; approvalOpen: boolean };
-export const EMPTY_BILL: BillFields = { discount: '0', reason: '', approver: '', pass: '', approvalOpen: false };
+export type BillFields = { discount: string; reason: string; approver: string; pass: string; code: string; approvalOpen: boolean };
+export const EMPTY_BILL: BillFields = { discount: '0', reason: '', approver: '', pass: '', code: '', approvalOpen: false };
 
 /** Arabic spelling variants compare equal (أحمد / احمد, ة / ه, ى / ي), and Arabic digits as Latin. */
 const fold = (v: unknown) => String(v ?? '').toLowerCase()
@@ -300,6 +300,9 @@ export function Bill({ title, category, er, patientName, book, services, contrac
               </div>
               <div className="field"><label htmlFor="approverPass">كلمة المرور</label>
                 <input id="approverPass" name="approver-code" type="password" autoComplete="one-time-code" data-lpignore="true" value={bill.pass} onChange={(e) => setBill((b) => ({ ...b, pass: e.target.value }))} />
+              </div>
+              <div className="field"><label htmlFor="approverOtp">رمز التحقق (لو مفعّل)</label>
+                <input id="approverOtp" name="approver-otp" inputMode="numeric" maxLength={20} autoComplete="off" data-lpignore="true" value={bill.code} onChange={(e) => setBill((b) => ({ ...b, code: e.target.value }))} />
               </div>
             </div>
           </details>

@@ -89,7 +89,7 @@ async function collectDeposit(patientId, { amount, method = 'cash', bookReceiptN
   }, user);
 }
 
-async function refundDeposit(patientId, { amount, method = 'cash', reason, approvalUsername, approvalPassword } = {}, user) {
+async function refundDeposit(patientId, { amount, method = 'cash', reason, approvalUsername, approvalPassword, approvalCode = null } = {}, user) {
   requireDb();
   const amt = checkAmount(amount);
   if (!METHODS.includes(method)) throw bad('طريقة الرد غير صالحة', ['method']);
@@ -100,7 +100,7 @@ async function refundDeposit(patientId, { amount, method = 'cash', reason, appro
     if (!approvalUsername || !approvalPassword) {
       throw new AppError(ErrorCodes.INSUFFICIENT_PERMISSION, 'رد الدفعة المقدمة يحتاج موافقة مشرف', 403, { requiresApproval: true });
     }
-    approver = await auth.verifyCredentials(approvalUsername, approvalPassword, 'invoice:refund');
+    approver = await auth.verifyCredentials(approvalUsername, approvalPassword, 'invoice:refund', approvalCode);
     if (Number(approver.id) === Number(user.id)) throw new AppError(ErrorCodes.FORBIDDEN, 'اعتماد الرد من مشرف غيرك', 403);
   }
   return withTransaction(async (client) => {

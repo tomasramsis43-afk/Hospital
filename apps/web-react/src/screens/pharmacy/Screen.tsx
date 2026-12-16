@@ -147,9 +147,9 @@ function Sales({ rx, reloadRx, refreshAll }: { rx: { data: Rx[] | undefined; err
     try { sale = await api('/pharmacy/sales', payload, { idempotencyKey: newKey() }); } catch (e) {
       const err = e as ApiError;
       if (!(err.status === 403 && err.details?.requiresApproval)) throw e;
-      const sup = await ask({ title: 'موافقة مشرف على الخصم', saveLabel: 'اعتماد وإتمام البيع', message: err.message, fields: [{ name: 'username', label: 'اسم مستخدم المشرف', required: true, maxLength: 50 }, { name: 'password', label: 'كلمة مرور المشرف', type: 'password', required: true, maxLength: 200 }] });
+      const sup = await ask({ title: 'موافقة مشرف على الخصم', saveLabel: 'اعتماد وإتمام البيع', message: err.message, fields: [{ name: 'username', label: 'اسم مستخدم المشرف', required: true, maxLength: 50 }, { name: 'password', label: 'كلمة مرور المشرف', type: 'password', required: true, maxLength: 200 }, { name: 'code', label: 'رمز التحقق بخطوتين (لو مفعّل عند المشرف)', maxLength: 20 }] });
       if (!sup) return;
-      sale = await api('/pharmacy/sales', { ...payload, approvalUsername: sup.username, approvalPassword: sup.password }, { idempotencyKey: newKey() });
+      sale = await api('/pharmacy/sales', { ...payload, approvalUsername: sup.username, approvalPassword: sup.password, ...(sup.code ? { approvalCode: sup.code } : {}) }, { idempotencyKey: newKey() });
     }
     toast.success(`تم البيع: ${sale.invoiceNumber}`);
     try { print('printPharmacyInvoice', sale); } catch { /* the sale is saved; printing can be repeated from the list */ }

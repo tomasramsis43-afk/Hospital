@@ -74,7 +74,7 @@ const schemas = {
     discount: optional(moneyOrZero),
     discountReason: optional(text(300)),
     approvalUsername: optional(text(50)),
-    approvalPassword: optional(z.string().min(1).max(200)),
+    approvalPassword: optional(z.string().min(1).max(200)), approvalCode: z.string().trim().max(20).optional(),
     paymentMethod: z.enum(['cash', 'card', 'transfer', 'credit']).default('cash'),
     paidAmount: optional(moneyOrZero),
     notes: optional(text(500))
@@ -224,9 +224,10 @@ const schemas = {
     discountPercent: z.coerce.number().min(0).max(100).default(0),
     discountReason: optional(text(300)),
     approvalUsername: optional(text(50)),
-    approvalPassword: z.string().max(200).optional(),
+    approvalPassword: z.string().max(200).optional(), approvalCode: z.string().trim().max(20).optional(),
     priceApprovalUsername: optional(text(50)),
-    priceApprovalPassword: z.string().max(200).optional()
+    priceApprovalPassword: z.string().max(200).optional(),
+    priceApprovalCode: z.string().trim().max(20).optional()
   }).refine((d) => d.visitId || d.patientId, { message: 'patientId or visitId required', path: ['patientId'] })
     .refine((d) => !(d.doctorId && d.doctorEmployeeId), { message: 'اختر طبيبًا واحدًا فقط' }),
   invoiceEdit: z.object({
@@ -234,9 +235,10 @@ const schemas = {
     discountPercent: z.coerce.number().min(0).max(100).default(0),
     discountReason: optional(text(300)),
     approvalUsername: optional(text(50)),
-    approvalPassword: z.string().max(200).optional(),
+    approvalPassword: z.string().max(200).optional(), approvalCode: z.string().trim().max(20).optional(),
     priceApprovalUsername: optional(text(50)),
-    priceApprovalPassword: z.string().max(200).optional()
+    priceApprovalPassword: z.string().max(200).optional(),
+    priceApprovalCode: z.string().trim().max(20).optional()
   }),
   serviceCreate: z.object({
     code: optional(text(40).transform((v) => v.toUpperCase())), nameAr: text(160), nameEn: optional(text(160)),
@@ -279,7 +281,7 @@ const schemas = {
   patientDeposit: z.object({ amount: money, method: method.default('cash'), bookReceiptNumber: text(60) }),
   patientDepositRefund: z.object({
     amount: money, method: method.default('cash'), reason: text(500),
-    approvalUsername: optional(text(50)), approvalPassword: optional(z.string().min(1).max(200))
+    approvalUsername: optional(text(50)), approvalPassword: optional(z.string().min(1).max(200)), approvalCode: z.string().trim().max(20).optional()
   }),
   withholdingRemit: z.object({
     accountCode: z.enum(['2420', '2430']), amount: money, method: z.enum(['bank', 'cash']).default('bank'), reference: text(100),
@@ -306,7 +308,7 @@ const schemas = {
   cancelRequest: z.object({ reason: text(500), amount: optional(money), itemId: optional(z.coerce.number().int().positive()) }),
   cancelApprove: z.object({
     note: optional(text(500)), refundMethod: optional(invoiceMethod), originalReceiptReturned: z.boolean().optional(),
-    approvalUsername: optional(text(50)), approvalPassword: optional(z.string().min(1).max(200))
+    approvalUsername: optional(text(50)), approvalPassword: optional(z.string().min(1).max(200)), approvalCode: z.string().trim().max(20).optional()
   }),
   cancelReject: z.object({ note: text(500) }),
   // New flow: count the cash physically received from the previous shift.

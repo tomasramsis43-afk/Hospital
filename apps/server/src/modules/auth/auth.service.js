@@ -617,8 +617,12 @@ async function regenerateBackupCodes(user, code) {
  * toward MAX_FAILED and a locked account cannot approve. A wrong password and a
  * user without the permission get the same 401, so this cannot be used to test
  * whether a password is right.
+ *
+ * An approver with two-step verification on approves as they sign in: the password and a code
+ * from their app (or a backup code). Without the code the answer says one is needed
+ * (approvalCodeRequired); a wrong code counts toward the lockout like a wrong password.
  */
-async function verifyCredentials(username, password, permission) {
+async function verifyCredentials(username, password, permission, code = null) {
   if (isDatabaseMock()) throw new AppError(ErrorCodes.INTERNAL_ERROR, 'الاعتماد يحتاج قاعدة بيانات', 503);
   const denied = new AppError(ErrorCodes.UNAUTHORIZED,
     'بيانات اعتماد المشرف غير صحيحة أو لا يملك صلاحية الاعتماد', 401);
@@ -641,6 +645,25 @@ async function verifyCredentials(username, password, permission) {
   }
   const current = await withEffectiveRoles(pool, row);
   if (permission && !hasPermission(current.roles, permission)) throw denied;
+  if (row.totp_enabled && row.totp_secret_enc != null) {
+    const given = String(code || '').trim();
+    if (!given) {
+      throw new AppError(ErrorCodes.UNAUTHORIZED, 'المشرف مفعّل عنده التحقق بخطوتين: اكتب الرمز من تطبيقه', 401,
+        { approvalCodeRequired: true });
+    }
+    let ok2 = await claimTotpStep(pool, row.id, decrypt(row.totp_secret_enc), given);
+    if (!ok2) ok2 = !!(await claimBackupCode(pool, row, given));
+    if (!ok2) {
+      await pool.query(
+        `UPDATE users SET
+           locked_until = CASE WHEN failed_attempts + 1 >= $2 THEN NOW() + make_interval(mins => $3) ELSE locked_until END,
+           failed_attempts = CASE WHEN failed_attempts + 1 >= $2 THEN 0 ELSE failed_attempts + 1 END
+         WHERE id = $1`, [row.id, MAX_FAILED, LOCK_MINUTES]);
+      await audit.record(pool, { user: { id: row.id, branchId: row.branch_id }, action: 'auth.approval_2fa_failed',
+        entity: 'user', entityId: row.id });
+      throw new AppError(ErrorCodes.UNAUTHORIZED, 'رمز التحقق بخطوتين للمشرف غير صحيح', 401, { approvalCodeRequired: true });
+    }
+  }
   if (row.failed_attempts) await pool.query('UPDATE users SET failed_attempts = 0 WHERE id = $1', [row.id]);
   return mapUser(current);
 }
