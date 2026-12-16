@@ -91,6 +91,24 @@ export const lang = (): 'ar' | 'en' => i18nObj()?.lang || (document.documentElem
 export const tx = (text: string): string => i18nObj()?.tx(text) ?? text;
 export const newKey = (): string => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}${Math.random().toString(16).slice(2)}`).replace(/[^A-Za-z0-9_-]/g, '');
 
+// One Idempotency-Key per money action until it succeeds: pressing again after a timeout sends the same key,
+// so the server replays the first outcome instead of collecting or posting twice. A changed amount or field is
+// a different action and gets its own key; the server releases a key whose request failed.
+const pendingKeys = new Map<string, string>();
+export const keyFor = (action: string): string => {
+  let key = pendingKeys.get(action);
+  if (!key) { key = newKey(); pendingKeys.set(action, key); }
+  return key;
+};
+export const keyDone = (action: string): void => { pendingKeys.delete(action); };
+/** POST a money action with a key that stays the same for the same path and payload until it succeeds. */
+export async function apiOnce<T = unknown>(path: string, body: unknown = {}): Promise<T> {
+  const action = `${path}\n${JSON.stringify(body)}`;
+  const out = await api<T>(path, body, { idempotencyKey: keyFor(action) });
+  keyDone(action);
+  return out;
+}
+
 /** Wires a public page's language button (once per element). */
 export function langToggle(button: HTMLElement | null) {
   if (!button || button.dataset.ready) return;
