@@ -324,6 +324,19 @@ test('a supplier invoice is posted with server totals and matched to its receipt
   await rejects(() => suppliers.createInvoice({ supplierId: o.supplierId, invoiceNumber: uniq('SI'), subtotal: 100, discount: 150 }, U.accountant), 400);
 });
 
+test('two invoices entered at the same time for one receipt: only one bills it', async (t) => {
+  if (isDatabaseMock()) { t.skip('requires a real PostgreSQL database'); return; }
+  const drug = await mkDrug(0);
+  const o = await mkOrder({ qty: 10, cost: 20, itemId: drug.id });
+  const r = await suppliers.receiveOrder({ orderId: o.orderId, items: [{ orderItemId: o.lineId, quantity: 10, lotNumber: uniq('L') }] }, U.buyer);
+  const results = await Promise.allSettled([1, 2, 3].map(() =>
+    suppliers.createInvoice({ supplierId: o.supplierId, receiptId: r.id, invoiceNumber: uniq('SI'), subtotal: 200 }, U.accountant)));
+  assert.equal(results.filter((x) => x.status === 'fulfilled').length, 1);
+  for (const x of results.filter((y) => y.status === 'rejected')) assert.equal(x.reason.statusCode, 409, x.reason.message);
+  const { rows: [c] } = await pool.query("SELECT COUNT(*)::int AS n FROM supplier_invoices WHERE receipt_id = $1 AND status <> 'voided'", [r.id]);
+  assert.equal(c.n, 1);
+});
+
 test('a supplier is paid only after someone else approves, never above what is owed', async (t) => {
   if (isDatabaseMock()) { t.skip('requires a real PostgreSQL database'); return; }
   const supplierId = await mkSupplier();

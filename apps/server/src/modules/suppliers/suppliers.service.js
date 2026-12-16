@@ -295,7 +295,8 @@ async function createInvoice(data, user) {
     let matchNote = null;
     if (data.receiptId) {
       const { rows: [r] } = await client.query(
-        'SELECT * FROM goods_receipts WHERE id = $1 AND branch_id = $2', [data.receiptId, branchOf(user)]);
+        // Locked, so two invoices entered at the same time can't both bill this receipt.
+        'SELECT * FROM goods_receipts WHERE id = $1 AND branch_id = $2 FOR UPDATE', [data.receiptId, branchOf(user)]);
       if (!r || Number(r.supplier_id) !== Number(data.supplierId)) {
         throw new AppError(ErrorCodes.VALIDATION_ERROR, 'الاستلام ليس لهذا المورد', 400, { fields: ['receiptId'] });
       }
