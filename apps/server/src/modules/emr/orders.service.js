@@ -62,7 +62,7 @@ async function getOrder(orderId, user) {
  * the treasury has not refunded every service of the order on it. Null when cancelling loses no money.
  */
 async function collectedInvoiceOf(client, order) {
-  const invoiceId = Number(/invoice:(\d+)/.exec(order.notes || '')?.[1]);
+  const invoiceId = Number(order.invoice_id) || Number(/invoice:(\d+)/.exec(order.notes || '')?.[1]);
   if (!invoiceId) return null;
   const { rows: [inv] } = await client.query(
     "SELECT id, invoice_number FROM invoices WHERE id = $1 AND status NOT IN ('draft', 'voided')", [invoiceId]);

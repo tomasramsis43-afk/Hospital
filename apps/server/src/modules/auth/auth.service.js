@@ -295,9 +295,11 @@ async function createUser(data, actor, { skipDoctorEmployee = false } = {}) {
   try {
     const user = await withTransaction(async (client) => {
       const res = await client.query(
-        `INSERT INTO users (username, password_hash, full_name, roles, branch_id, specialties)
-         VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
-        [normalize(username), passwordHash, fullName.trim(), roles, branchId, specs]);
+        // An account someone else opens starts with a password they chose: the new user picks their
+        // own at the first sign-in, as after a reset. Accounts made by setup scripts (no actor) do not.
+        `INSERT INTO users (username, password_hash, full_name, roles, branch_id, specialties, must_change_password)
+         VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+        [normalize(username), passwordHash, fullName.trim(), roles, branchId, specs, Boolean(actor)]);
       const created = mapUser(res.rows[0]);
       created.specialties = res.rows[0].specialties || [];
       await audit.record(client, { user: actor, action: 'user.create', entity: 'user', entityId: created.id, after: { username: created.username, roles } });
@@ -691,6 +693,7 @@ module.exports = {
   assertCanManageTarget,
   assertCanSetPassword,
   assertCanResetPassword,
+  assertCanGrantRoles,
   createUser,
   listUsers,
   updateUser,
