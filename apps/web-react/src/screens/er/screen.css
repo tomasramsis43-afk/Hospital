@@ -34,3 +34,8 @@
 .charge-group-head span { color: var(--color-text-muted); }
 .charge-group.none { background: var(--color-warning-soft); border-color: var(--color-warning); }
 .charge-group.none .charge-group-head strong { color: var(--color-warning); }
+
+.charge-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.charge-actions { display: inline-flex; gap: 4px; flex: 0 0 auto; }
+.charge-actions .danger { color: var(--color-danger); }
+.charge-edit { display: grid; gap: 8px; margin-block: 6px; padding: 10px; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-surface-soft); }

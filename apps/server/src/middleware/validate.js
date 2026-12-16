@@ -462,6 +462,12 @@ const schemas = {
     revenueTo: z.enum(['doctor', 'hospital']).optional(),
     note: optional(text(300))
   }).refine((d) => !(d.doctorId && d.doctorEmployeeId), { message: 'اختر طبيبًا واحدًا فقط', path: ['doctorId'] }),
+  chargeUpdate: z.object({
+    quantity: z.coerce.number().int().min(1).max(999).optional(),
+    doctorId: optional(id),
+    doctorEmployeeId: optional(id),
+    revenueTo: z.enum(['doctor', 'hospital']).optional()
+  }).refine((d) => !(d.doctorId && d.doctorEmployeeId), { message: 'اختر طبيبًا واحدًا فقط', path: ['doctorId'] }),
   erTeamDoctor: z.object({
     doctorId: optional(id),
     doctorEmployeeId: optional(id),
