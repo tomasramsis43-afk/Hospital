@@ -10,7 +10,24 @@ type TeamMember = { id: number; level: string; levelLabel: string; key: string; 
 type ErDoctor = { key: string; name: string; specialties: string[] };
 type Detail = Ticket & { team?: TeamMember[]; vitals: { temp?: string; bp?: string; pulse?: number; spo2?: number }; allergies?: string[]; manualTicketRef?: string; companion?: { name?: string; phone?: string; relation?: string } };
 type Service = { id: number; nameAr: string; price?: string; category: string };
-type Charges = { charges: Array<{ serviceName: string; quantity: number; lineTotal?: string; invoiceId?: number | null; doctorName?: string | null; revenueTo?: string }>; runningTotal: string | null };
+type Charge = { serviceName: string; quantity: number; lineTotal?: string; invoiceId?: number | null; doctorId?: number | null; doctorEmployeeId?: number | null; doctorName?: string | null; revenueTo?: string };
+type Charges = { charges: Charge[]; runningTotal: string | null };
+type ChargeGroup = { key: string; kind: 'doctor' | 'hospital' | 'none'; label: string; items: Charge[] };
+
+// Services of one ER ticket gathered under whoever gave them, so a long list never mixes doctors.
+function groupCharges(list: Charge[]): ChargeGroup[] {
+  const groups = new Map<string, ChargeGroup>();
+  for (const c of list) {
+    const kind = c.revenueTo === 'hospital' ? 'hospital' : c.doctorId || c.doctorEmployeeId ? 'doctor' : 'none';
+    const key = kind === 'doctor' ? (c.doctorId ? `u${c.doctorId}` : `e${c.doctorEmployeeId}`) : kind;
+    const label = kind === 'doctor' ? `د. ${c.doctorName || ''}` : kind === 'hospital' ? 'الإدارة (بدون نصيب طبيب)' : 'بدون طبيب محدد';
+    const g = groups.get(key) || { key, kind, label, items: [] };
+    g.items.push(c);
+    groups.set(key, g);
+  }
+  return [...groups.values()];
+}
+const groupTotal = (g: ChargeGroup) => (g.items.every((c) => c.lineTotal != null) ? g.items.reduce((n, c) => n + Number(c.lineTotal), 0) : null);
 
 // Who gave a service: a doctor of the case team, or nobody (the administration keeps the revenue).
 const HOSPITAL = 'hospital';
@@ -41,13 +58,16 @@ function TicketDetail({ id, services, doctors, onChanged, onClosed }: { id: numb
   const others = services.filter((s) => !diagnostic(s));
   const t = d.data;
   const team = t?.team || [];
+  // With one doctor on the case he is the obvious choice; with several, the user must pick, so nothing lands on the first by accident.
+  const byValue = by || (team.length === 0 ? HOSPITAL : team.length === 1 ? team[0].key : '');
   const reloadBoth = async () => { await Promise.all([d.reload(), onChanged()]); };
 
   const addCharge = (serviceId: number, quantity: number) => run(async () => {
     const s = services.find((x) => x.id === serviceId);
     if (!s) throw new Error('لا توجد تحاليل أو أشعة في قائمة الخدمات');
     if (!Number.isInteger(quantity) || quantity < 1) throw new Error('الكمية غير صحيحة');
-    const who = by || team[0]?.key || HOSPITAL;
+    const who = byValue;
+    if (!who) throw new Error('اختر من قدّم الخدمة أولاً');
     await api(`/er/tickets/${id}/charges`, { serviceId, quantity, chargeType: diagnostic(s) ? s.category : 'service',
       ...(who === HOSPITAL ? { revenueTo: 'hospital' } : { ...doctorBody(who), revenueTo: 'doctor' }) });
     if (diagnostic(s)) toast.success(`أُرسل طلب ${s.nameAr} للمعمل/الأشعة`);
@@ -172,7 +192,8 @@ function TicketDetail({ id, services, doctors, onChanged, onClosed }: { id: numb
 
       <div onKeyDown={onChargeKey}>
         <div className="field"><label htmlFor="er-by">الخدمة قدّمها</label>
-          <select id="er-by" value={by || team[0]?.key || HOSPITAL} onChange={(e) => setBy(e.target.value)} data-no-search>
+          <select id="er-by" value={byValue} onChange={(e) => setBy(e.target.value)} data-no-search>
+            {!byValue && <option value="">اختر من قدّم الخدمة</option>}
             {team.map((m) => <option key={m.key} value={m.key}>{`${m.name} (${m.levelLabel})`}</option>)}
             <option value={HOSPITAL}>الإدارة (الإيراد للمستشفى بدون نصيب طبيب)</option>
           </select>
@@ -197,7 +218,15 @@ function TicketDetail({ id, services, doctors, onChanged, onClosed }: { id: numb
           <button className="btn btn-primary" type="button" disabled={busy || !canPay} onClick={() => void payRequest()}>إرسال طلب السداد للخزنة (Enter)</button>
         </div>
         <div className="muted charges">
-          {(ch.data?.charges || []).map((c, i) => <div key={i}><bdi>{c.serviceName}</bdi>{` × ${c.quantity}${c.lineTotal != null ? ` = ${c.lineTotal}` : ''}`}<span className="by">{c.revenueTo === 'hospital' ? ' · الإدارة' : c.doctorName ? <> · <bdi translate="no">{c.doctorName}</bdi></> : null}</span>{c.invoiceId && <span className="sent"> · أُرسلت للخزنة</span>}</div>)}
+          {groupCharges(ch.data?.charges || []).map((g) => {
+            const sum = groupTotal(g);
+            return (
+              <section key={g.key} className={`charge-group ${g.kind}`} aria-label={g.label}>
+                <div className="charge-group-head"><strong><bdi translate="no">{g.label}</bdi></strong><span>{`${g.items.length} خدمة${sum != null ? ` · ${sum}` : ''}`}</span></div>
+                {g.items.map((c, i) => <div key={i} className="charge-line"><bdi>{c.serviceName}</bdi>{` × ${c.quantity}${c.lineTotal != null ? ` = ${c.lineTotal}` : ''}`}{c.invoiceId && <span className="sent"> · أُرسلت للخزنة</span>}</div>)}
+              </section>
+            );
+          })}
           {ch.data?.runningTotal != null && <strong>{`الإجمالي: ${ch.data.runningTotal}`}</strong>}
         </div>
       </div>

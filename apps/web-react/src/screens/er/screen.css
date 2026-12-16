@@ -27,3 +27,10 @@
 .er-team li .btn { margin-inline-start: auto; }
 .er-team .badge { min-inline-size: 64px; justify-content: center; }
 .charges .by { color: var(--color-text-muted); }
+
+/* Services grouped under the doctor who gave them */
+.charge-group { border: 1px solid var(--color-border); border-radius: 10px; padding: 8px 10px; display: grid; gap: 4px; }
+.charge-group-head { display: flex; justify-content: space-between; gap: 8px; color: var(--color-text); padding-block-end: 4px; border-block-end: 1px solid var(--color-border); }
+.charge-group-head span { color: var(--color-text-muted); }
+.charge-group.none { background: var(--color-warning-soft); border-color: var(--color-warning); }
+.charge-group.none .charge-group-head strong { color: var(--color-warning); }
