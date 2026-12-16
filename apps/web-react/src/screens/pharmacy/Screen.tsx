@@ -252,11 +252,12 @@ function Store({ drugs, refreshAll }: { drugs: { data: Drug[] | undefined; reloa
   const [moves, setMoves] = useState<{ drug: Drug; rows: Array<{ createdAt: string; type: string; lotNumber?: string; quantity: number; balanceAfter: number; reason: string }> } | null>(null);
   const sched = useLoad(() => api<Array<{ scheduleClass: string; name: string; sku: string }>>('/pharmacy/scheduled'));
   const shown = (drugs.data || []).filter((d) => !q.trim() || `${d.name} ${d.sku}`.toLowerCase().includes(q.trim().toLowerCase()));
+  // Empty fields are left out: a new drug takes the server defaults, an existing one keeps what it has.
   const saveDrug = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const form = e.currentTarget; const f = new FormData(form); const s = (k: string) => String(f.get(k) || '').trim() || undefined;
     void run(async () => {
-      await api('/pharmacy/drugs', { sku: s('sku'), name: s('name'), genericName: s('genericName'), manufacturer: s('manufacturer'), barcode: s('barcode'), unit: s('unit') || 'علبة', unitCost: s('unitCost') || '0', sellPrice: s('sellPrice') || '0', minStock: s('minStock') || '10', isControlled: f.get('isControlled') === 'on', scheduleClass: s('scheduleClass') || 'none', vatRate: s('vatRate') || 14 });
+      await api('/pharmacy/drugs', { sku: s('sku'), name: s('name'), genericName: s('genericName'), manufacturer: s('manufacturer'), barcode: s('barcode'), unit: s('unit'), unitCost: s('unitCost'), sellPrice: s('sellPrice'), minStock: s('minStock'), isControlled: f.get('isControlled') === 'on' || undefined, scheduleClass: s('scheduleClass') === 'none' ? undefined : s('scheduleClass'), vatRate: s('vatRate') });
       toast.success('تم حفظ الدواء'); form.reset(); await drugs.reload(); void sched.reload();
     });
   };
