@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { can, api, newKey, toast } from '../../lib/legacy';
+import { can, api, newKey, toast, confirmDialog } from '../../lib/legacy';
 import { useAction, useLive, useLoad } from '../../lib/hooks';
 import { withPrice } from '../../lib/format';
 import { ExportButtons } from '../../components/ExportButtons';
@@ -10,7 +10,7 @@ type TeamMember = { id: number; level: string; levelLabel: string; key: string; 
 type ErDoctor = { key: string; name: string; specialties: string[] };
 type Detail = Ticket & { team?: TeamMember[]; vitals: { temp?: string; bp?: string; pulse?: number; spo2?: number }; allergies?: string[]; manualTicketRef?: string; companion?: { name?: string; phone?: string; relation?: string } };
 type Service = { id: number; nameAr: string; price?: string; category: string };
-type Charge = { serviceName: string; quantity: number; lineTotal?: string; invoiceId?: number | null; doctorId?: number | null; doctorEmployeeId?: number | null; doctorName?: string | null; revenueTo?: string };
+type Charge = { id: number; category?: string; serviceName: string; quantity: number; lineTotal?: string; invoiceId?: number | null; doctorId?: number | null; doctorEmployeeId?: number | null; doctorName?: string | null; revenueTo?: string };
 type Charges = { charges: Charge[]; runningTotal: string | null };
 type ChargeGroup = { key: string; kind: 'doctor' | 'hospital' | 'none'; label: string; items: Charge[] };
 
@@ -39,6 +39,7 @@ const doctorBody = (key: string) => {
 
 const STATUS: Record<string, string> = { waiting: 'بانتظار الفرز', triaged: 'مفروز', in_treatment: 'تحت العلاج', admitted: 'داخل', discharged: 'خرج', left: 'انصرف' };
 const LEVELS: [string, string][] = [['1', '1 — حرج'], ['2', '2 — عاجل جداً'], ['3', '3 — عاجل'], ['4', '4 — أقل إلحاحاً'], ['5', '5 — غير عاجل']];
+const diagnosticCharge = (c: Charge) => ['lab', 'radiology'].includes(c.category || '');
 const diagnostic = (s: Service) => ['lab', 'radiology'].includes(s.category);
 const val = (f: FormData, k: string) => String(f.get(k) || '').trim();
 
@@ -53,6 +54,7 @@ function TicketDetail({ id, services, doctors, onChanged, onClosed }: { id: numb
   const [qty, setQty] = useState('1');
   const [by, setBy] = useState('');
   const [newDoc, setNewDoc] = useState('');
+  const [editing, setEditing] = useState<{ id: number; qty: string; by: string } | null>(null);
   const [newLevel, setNewLevel] = useState('resident');
   const labs = services.filter(diagnostic);
   const others = services.filter((s) => !diagnostic(s));
@@ -71,6 +73,30 @@ function TicketDetail({ id, services, doctors, onChanged, onClosed }: { id: numb
     await api(`/er/tickets/${id}/charges`, { serviceId, quantity, chargeType: diagnostic(s) ? s.category : 'service',
       ...(who === HOSPITAL ? { revenueTo: 'hospital' } : { ...doctorBody(who), revenueTo: 'doctor' }) });
     if (diagnostic(s)) toast.success(`أُرسل طلب ${s.nameAr} للمعمل/الأشعة`);
+    await ch.reload();
+  });
+  const keyOf = (c: Charge) => (c.revenueTo === 'hospital' ? HOSPITAL : c.doctorId ? `user:${c.doctorId}` : c.doctorEmployeeId ? `employee:${c.doctorEmployeeId}` : '');
+  const startEdit = (c: Charge) => setEditing({ id: c.id, qty: String(c.quantity), by: keyOf(c) });
+  const saveEdit = (c: Charge) => run(async () => {
+    if (!editing) return;
+    const qty = Number(editing.qty);
+    const body: Record<string, unknown> = {};
+    if (!diagnosticCharge(c) && qty !== c.quantity) {
+      if (!Number.isInteger(qty) || qty < 1) throw new Error('الكمية غير صحيحة');
+      body.quantity = qty;
+    }
+    if (editing.by && editing.by !== keyOf(c)) Object.assign(body, editing.by === HOSPITAL ? { revenueTo: 'hospital' } : { ...doctorBody(editing.by), revenueTo: 'doctor' });
+    if (!Object.keys(body).length) { setEditing(null); return; }
+    await api(`/er/tickets/${id}/charges/${c.id}`, body, { method: 'PATCH' });
+    toast.success('تم تعديل الخدمة');
+    setEditing(null);
+    await ch.reload();
+  });
+  const removeCharge = (c: Charge) => run(async () => {
+    if (!(await confirmDialog('حذف خدمة', `حذف "${c.serviceName}" من تذكرة الطوارئ؟${diagnosticCharge(c) ? ' سيُلغى طلبها في المعمل أو الأشعة.' : ''}`, 'حذف'))) return;
+    await api(`/er/tickets/${id}/charges/${c.id}`, undefined, { method: 'DELETE' });
+    toast.success('تم حذف الخدمة');
+    if (editing?.id === c.id) setEditing(null);
     await ch.reload();
   });
   const addMember = () => run(async () => {
@@ -223,7 +249,32 @@ function TicketDetail({ id, services, doctors, onChanged, onClosed }: { id: numb
             return (
               <section key={g.key} className={`charge-group ${g.kind}`} aria-label={g.label}>
                 <div className="charge-group-head"><strong><bdi translate="no">{g.label}</bdi></strong><span>{`${g.items.length} خدمة${sum != null ? ` · ${sum}` : ''}`}</span></div>
-                {g.items.map((c, i) => <div key={i} className="charge-line"><bdi>{c.serviceName}</bdi>{` × ${c.quantity}${c.lineTotal != null ? ` = ${c.lineTotal}` : ''}`}{c.invoiceId && <span className="sent"> · أُرسلت للخزنة</span>}</div>)}
+                {g.items.map((c) => (
+                  <div key={c.id} className="charge-line">
+                    <div className="charge-row">
+                      <span><bdi>{c.serviceName}</bdi>{` × ${c.quantity}${c.lineTotal != null ? ` = ${c.lineTotal}` : ''}`}{c.invoiceId && <span className="sent"> · أُرسلت للخزنة</span>}</span>
+                      {!c.invoiceId && editing?.id !== c.id && can('er:create') && (
+                        <span className="charge-actions">
+                          <button className="btn btn-sm btn-ghost" type="button" disabled={busy} onClick={() => startEdit(c)} aria-label={`تعديل ${c.serviceName}`}>تعديل</button>
+                          <button className="btn btn-sm btn-ghost danger" type="button" disabled={busy} onClick={() => void removeCharge(c)} aria-label={`حذف ${c.serviceName}`}>حذف</button>
+                        </span>
+                      )}
+                    </div>
+                    {editing?.id === c.id && (
+                      <div className="charge-edit">
+                        {!diagnosticCharge(c) && <div className="field"><label htmlFor={`er-eq-${c.id}`}>الكمية</label><input id={`er-eq-${c.id}`} inputMode="numeric" value={editing.qty} onChange={(e) => setEditing({ ...editing, qty: e.target.value })} /></div>}
+                        <div className="field"><label htmlFor={`er-eb-${c.id}`}>قدّمها</label>
+                          <select id={`er-eb-${c.id}`} value={editing.by} onChange={(e) => setEditing({ ...editing, by: e.target.value })} data-no-search>
+                            {!editing.by && <option value="">اختر من قدّم الخدمة</option>}
+                            {team.map((m) => <option key={m.key} value={m.key}>{`${m.name} (${m.levelLabel})`}</option>)}
+                            <option value={HOSPITAL}>الإدارة (الإيراد للمستشفى بدون نصيب طبيب)</option>
+                          </select>
+                        </div>
+                        <div className="actions"><button className="btn btn-primary btn-sm" type="button" disabled={busy} onClick={() => void saveEdit(c)}>حفظ</button><button className="btn btn-sm" type="button" disabled={busy} onClick={() => setEditing(null)}>إلغاء</button></div>
+                      </div>
+                    )}
+                  </div>
+                ))}
               </section>
             );
           })}

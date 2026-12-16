@@ -131,6 +131,86 @@ async function addCharge(scope, { serviceId, quantity = 1, chargeType = 'service
   return { id: charge.id, ...(await listCharges(scope, user)) };
 }
 
+/**
+ * Loads one charge of this ER ticket / admission and refuses what can no longer change: a charge that
+ * was sent to the cashier is locked to its invoice, and a lab or radiology request that work has begun on
+ * (sample taken, result entered) cannot be pulled back from the department.
+ */
+async function lockEditableCharge(client, scope, chargeId, user) {
+  const target = await loadScope(client, scope, user, true);
+  const { rows } = await client.query(
+    `SELECT c.*, s.name_ar, s.category FROM encounter_charges c JOIN services s ON s.id = c.service_id
+      WHERE c.id = $1 AND c.${scopeColumn(scope)} = $2 AND c.branch_id = $3 FOR UPDATE OF c`,
+    [chargeId, scopeId(scope), branchOf(user)]);
+  const charge = rows[0];
+  if (!charge) throw new AppError(ErrorCodes.NOT_FOUND, 'الخدمة غير موجودة', 404);
+  if (charge.invoice_id) {
+    throw new AppError(ErrorCodes.CONFLICT, 'الخدمة أُرسلت للخزنة ولا يمكن تعديلها أو إلغاؤها', 409);
+  }
+  let order = null;
+  if (['lab', 'radiology'].includes(charge.category)) {
+    const o = await client.query(
+      'SELECT id, status FROM clinical_orders WHERE visit_id = $1 AND notes = $2 FOR UPDATE',
+      [target.visit_id, `${scope.erTicketId ? 'er' : 'inpatient'} charge:${charge.id}`]);
+    order = o.rows[0] || null;
+    if (order && order.status !== 'paid') {
+      throw new AppError(ErrorCodes.CONFLICT, `بدأ العمل على طلب "${charge.name_ar}" في المعمل أو الأشعة، تواصل معهم لإلغائه`, 409);
+    }
+  }
+  return { charge, order };
+}
+
+const chargeSnapshot = (c) => ({ serviceId: c.service_id, quantity: c.quantity, doctorId: c.doctor_user_id,
+  doctorEmployeeId: c.doctor_employee_id, revenueTo: c.revenue_to });
+
+/** Takes back a charge added by mistake; its untouched lab/radiology request is cancelled with it. */
+async function removeCharge(scope, chargeId, user) {
+  requireDb();
+  await withTransaction(async (client) => {
+    const { charge, order } = await lockEditableCharge(client, scope, chargeId, user);
+    if (order) await client.query("UPDATE clinical_orders SET status = 'cancelled' WHERE id = $1", [order.id]);
+    await client.query('DELETE FROM encounter_charges WHERE id = $1', [charge.id]);
+    await audit.record(client, {
+      user, action: 'charge.remove', entity: scope.erTicketId ? 'er_ticket' : 'admission', entityId: scopeId(scope),
+      before: { chargeId: charge.id, ...chargeSnapshot(charge), service: charge.name_ar }
+    });
+  }, user);
+  return listCharges(scope, user);
+}
+
+/** Corrects the quantity or the doctor of a charge that has not been invoiced yet. */
+async function updateCharge(scope, chargeId, { quantity, doctorId = null, doctorEmployeeId = null, revenueTo }, user) {
+  requireDb();
+  if (quantity === undefined && !doctorId && !doctorEmployeeId && !revenueTo) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'لا يوجد تعديل', 400);
+  }
+  await withTransaction(async (client) => {
+    const { charge } = await lockEditableCharge(client, scope, chargeId, user);
+    const sets = [];
+    const vals = [charge.id];
+    const set = (col, v) => { vals.push(v); sets.push(`${col} = $${vals.length}`); };
+    if (quantity !== undefined && Number(quantity) !== charge.quantity) {
+      if (['lab', 'radiology'].includes(charge.category)) {
+        throw new AppError(ErrorCodes.VALIDATION_ERROR, 'كمية التحليل أو الأشعة لا تتغير؛ ألغِ الطلب وأضفه من جديد', 400, { fields: ['quantity'] });
+      }
+      set('quantity', Number(quantity));
+    }
+    if (revenueTo === 'hospital') {
+      set('revenue_to', 'hospital'); set('doctor_user_id', null); set('doctor_employee_id', null);
+    } else if (doctorId || doctorEmployeeId) {
+      await checkChargeDoctor(client, scope, { doctorId, doctorEmployeeId }, user);
+      set('revenue_to', 'doctor'); set('doctor_user_id', doctorId || null); set('doctor_employee_id', doctorEmployeeId || null);
+    }
+    if (!sets.length) return;
+    const { rows } = await client.query(`UPDATE encounter_charges SET ${sets.join(', ')} WHERE id = $1 RETURNING *`, vals);
+    await audit.record(client, {
+      user, action: 'charge.update', entity: scope.erTicketId ? 'er_ticket' : 'admission', entityId: scopeId(scope),
+      before: { chargeId: charge.id, ...chargeSnapshot(charge) }, after: { chargeId: charge.id, ...chargeSnapshot(rows[0]) }
+    });
+  }, user);
+  return listCharges(scope, user);
+}
+
 async function listCharges(scope, user) {
   requireDb();
   const pool = getPool();
@@ -276,4 +356,4 @@ async function requestErBatch(erTicketId, user, doctorEmployeeId) {
   return invoice;
 }
 
-module.exports = { addCharge, listCharges, accrueDaily, requestPayment };
+module.exports = { addCharge, updateCharge, removeCharge, listCharges, accrueDaily, requestPayment };

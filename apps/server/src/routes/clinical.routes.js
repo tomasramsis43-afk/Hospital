@@ -156,6 +156,20 @@ function registerClinicalRoutes(r) {
   r.post('/er/tickets/:id/charges', authenticate, requirePermission('er:create'), intParam, validate('charge'), wrap(async (req, res) => {
     res.status(201).json(await charges.addCharge({ erTicketId: Number(req.params.id) }, req.body, req.user));
   }));
+  const chargeIdOf = (req) => {
+    const n = Number(req.params.chargeId);
+    return Number.isInteger(n) && n > 0 ? n : null;
+  };
+  r.patch('/er/tickets/:id/charges/:chargeId', authenticate, requirePermission('er:create'), intParam, validate('chargeUpdate'), wrap(async (req, res) => {
+    const chargeId = chargeIdOf(req);
+    if (!chargeId) return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'غير موجود' } });
+    res.json(await charges.updateCharge({ erTicketId: Number(req.params.id) }, chargeId, req.body, req.user));
+  }));
+  r.delete('/er/tickets/:id/charges/:chargeId', authenticate, requirePermission('er:create'), intParam, wrap(async (req, res) => {
+    const chargeId = chargeIdOf(req);
+    if (!chargeId) return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'غير موجود' } });
+    res.json(await charges.removeCharge({ erTicketId: Number(req.params.id) }, chargeId, req.user));
+  }));
   r.post('/er/tickets/:id/payment-request', authenticate, requirePermission('er:create'), intParam, validate('erPaymentRequest'), wrap(async (req, res) => {
     res.status(201).json(priced(req.user, await charges.requestPayment({ erTicketId: Number(req.params.id) }, req.user, req.body)));
   }));
