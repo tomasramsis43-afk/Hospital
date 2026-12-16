@@ -22,12 +22,16 @@ function msFromEnv(name, fallback) {
 //   DB_STATEMENT_TIMEOUT_MS: the longest one SQL statement may run before Postgres cancels it.
 //   DB_IDLE_TX_TIMEOUT_MS:  how long a transaction may sit open with nothing running before Postgres ends it.
 //   DB_SLOW_MS:             a transaction or a wait for a connection longer than this is written to the log.
+//   DB_POOL_MAX:            how many connections the API keeps open at most (default 10).
+// The statement limit holds for every statement: those inside a transaction (set again there) and the
+// plain reads outside one, such as reports, so one slow query can't keep a connection forever.
 const LIMITS = {
   connect: msFromEnv('DB_CONNECT_TIMEOUT_MS', 10000),
   statement: msFromEnv('DB_STATEMENT_TIMEOUT_MS', 30000),
   idleTx: msFromEnv('DB_IDLE_TX_TIMEOUT_MS', 30000),
   slow: msFromEnv('DB_SLOW_MS', 5000)
 };
+const POOL_MAX = Math.max(1, msFromEnv('DB_POOL_MAX', 10) || 10);
 
 async function createPool(config) {
   if (process.env.NODE_ENV === 'production' && process.env.ALLOW_MOCK_DB === 'true') {
@@ -52,7 +56,7 @@ async function createPool(config) {
     ? {
         connectionString,
         ssl: sslDisabled ? false : { rejectUnauthorized: true },
-        max: 10,
+        max: POOL_MAX,
         idleTimeoutMillis: 30000,
         connectionTimeoutMillis: LIMITS.connect
       }
@@ -65,7 +69,7 @@ async function createPool(config) {
         ssl: (config.ssl || process.env.DB_SSL === 'true')
           ? { rejectUnauthorized: true }
           : false,
-        max: 10,
+        max: POOL_MAX,
         connectionTimeoutMillis: LIMITS.connect
       };
 
@@ -89,6 +93,11 @@ async function createPool(config) {
     });
     // Every session works in the hospital's business time zone (F-TZ-01); migration 0085 sets the same database default.
     client.query(`SET TIME ZONE '${BUSINESS_TIME_ZONE}'`).catch((err) => logger.error('Cannot set session time zone', { message: err.message }));
+    // Statements outside a transaction get the same limit as those inside one. Set with SET, not as a
+    // connection parameter, which a connection pooler in front of the database may refuse.
+    if (LIMITS.statement) {
+      client.query(`SET statement_timeout = ${LIMITS.statement}`).catch((err) => logger.error('Cannot set statement timeout', { message: err.message }));
+    }
   });
 
   try {
