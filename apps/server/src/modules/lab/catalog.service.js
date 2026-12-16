@@ -32,6 +32,65 @@ async function saveTest(data, user) {
   }, user);
 }
 
+/**
+ * Reads a normal range typed as text: "70 - 110", "< 5", "≤ 5", "> 10", "≥ 10".
+ * Anything else (for example "Negative") cannot be compared with a number, so it is refused here.
+ */
+function parseRangeText(text) {
+  const t = String(text || '').trim().replace(/[–—−]/g, '-').replace(/،/g, '.').replace(/٫/g, '.');
+  const num = '(-?\\d+(?:\\.\\d+)?)';
+  let m = new RegExp(`^${num}\\s*(?:-|to|إلى|الى)\\s*${num}$`, 'i').exec(t);
+  if (m) return { low: Number(m[1]), high: Number(m[2]) };
+  m = new RegExp(`^(?:<|≤|<=|up to|حتى)\\s*${num}$`, 'i').exec(t);
+  if (m) return { high: Number(m[1]) };
+  m = new RegExp(`^(?:>|≥|>=)\\s*${num}$`, 'i').exec(t);
+  if (m) return { low: Number(m[1]) };
+  return null;
+}
+
+/**
+ * The lab doctor records a normal range while entering a result: it is kept in the test catalogue (the test
+ * is created when it is not there yet), so the next result of that test shows it and flags high/low by itself.
+ * The range applies to every patient; sex- or age-specific ranges are set in the tests guide.
+ */
+async function saveRange({ testId = null, serviceId = null, name, unit = null, range }, user) {
+  const parsed = parseRangeText(range);
+  if (!parsed || (parsed.low != null && parsed.high != null && parsed.low > parsed.high)) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR,
+      'اكتب المعدل بصيغة 70 - 110 أو < 5 أو > 10 ليُحسب التنبيه تلقائيًا (للنصوص مثل Negative اتركه في خانة المعدل للنتيجة فقط)', 400, { fields: ['range'] });
+  }
+  const itemName = String(name || '').trim();
+  return withTransaction(async (client) => {
+    let found;
+    if (testId) found = (await client.query('SELECT * FROM lab_tests WHERE id = $1 FOR UPDATE', [testId])).rows[0];
+    if (!found && serviceId) found = (await client.query('SELECT * FROM lab_tests WHERE service_id = $1 AND active ORDER BY id LIMIT 1 FOR UPDATE', [serviceId])).rows[0];
+    if (!found) found = (await client.query('SELECT * FROM lab_tests WHERE name = $1 FOR UPDATE', [itemName])).rows[0];
+    if (!found) {
+      if (serviceId) {
+        const { rows: [svc] } = await client.query(
+          "SELECT id FROM services WHERE id = $1 AND category = 'lab' AND branch_id = $2", [serviceId, user.branchId || 1]);
+        if (!svc) serviceId = null;
+      }
+      const items = [{ name: itemName, unit: unit || null, ranges: [parsed] }];
+      const { rows: [r] } = await client.query(
+        `INSERT INTO lab_tests (name, sample_type, items, active, updated_by, service_id) VALUES ($1,'blood',$2,true,$3,$4) RETURNING *`,
+        [itemName, JSON.stringify(items), user.id, serviceId || null]);
+      await audit.record(client, { user, action: 'lab.catalog_save', entity: 'lab_test', entityId: r.id, after: row(r) });
+      return row(r);
+    }
+    const items = found.items || [];
+    let item = items.find((i) => String(i.name).trim().toLowerCase() === itemName.toLowerCase());
+    if (!item) { item = { name: itemName, unit: unit || null, ranges: [] }; items.push(item); }
+    if (unit && !item.unit) item.unit = unit;
+    // The all-patients range is replaced; sex/age-specific ones stay as they are.
+    item.ranges = [...(item.ranges || []).filter((r) => r.sex || r.ageMin != null || r.ageMax != null), parsed];
+    const { rows: [r] } = await client.query(
+      'UPDATE lab_tests SET items = $2, updated_by = $3, updated_at = NOW() WHERE id = $1 RETURNING *', [found.id, JSON.stringify(items), user.id]);
+    await audit.record(client, { user, action: 'lab.catalog_range', entity: 'lab_test', entityId: r.id, after: { item: itemName, range: parsed } });
+    return row(r);
+  }, user);
+}
+
 function ageYears(dob) {
   return dob ? Math.floor((Date.now() - new Date(dob).getTime()) / 31557600000) : null;
 }
@@ -76,4 +135,4 @@ async function applyCatalog(client, tests, patientId) {
   });
 }
 
-module.exports = { listTests, saveTest, applyCatalog, matchRange, flagFor };
+module.exports = { listTests, saveTest, saveRange, parseRangeText, applyCatalog, matchRange, flagFor };

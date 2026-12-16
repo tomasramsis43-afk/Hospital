@@ -11,7 +11,7 @@ type Test = { name: string; code?: string | null; value: string; unit?: string |
 type Result = { id: number; orderId: number; patientId: number; visitId?: number; sampleId?: number; patientName?: string; mrn?: string; status: string; critical?: boolean; enteredAt: string; version: number; barcode?: string; correctionReason?: string; receivedBy?: string; enteredBy?: string; verifiedBy?: string; tests: Test[] };
 type CatalogTest = { id: number; name: string; serviceId?: number; sampleType?: string; items: Array<{ name: string; unit?: string }> };
 type LabPanel = { id: number; name: string; tests: Array<CatalogTest & { serviceId?: number }> };
-type Row = { key: number; name: string; code?: string; value: string; unit: string; range: string; placeholder?: string; flag: string; manual?: boolean };
+type Row = { key: number; serviceId?: number; name: string; code?: string; value: string; unit: string; range: string; placeholder?: string; flag: string; manual?: boolean };
 type Active = { order: Order; correcting?: Result };
 type LabDialogs = { testEditor(o: { tests: CatalogTest[]; onSaved(): Promise<void> }): Promise<unknown>; panelEditor(o: { tests: CatalogTest[]; panels: LabPanel[]; onSaved(): Promise<void> }): unknown; trend(patientId: number, name: string): Promise<unknown>; timeline(id: number): Promise<unknown> };
 type Globals = { LabDialogs: LabDialogs; Code128: { svg(code: string, o: { module: number; height: number }): string }; qrcode(t: number, l: string): { addData(s: string): void; make(): void; createSvgTag(o: object): string } };
@@ -83,11 +83,19 @@ function ResultCard({ r, title, canWork, onChanged, onCorrect, showWho }: { r: R
         })}</tbody>
       </table>
       <div className="actions">
-        {canWork && r.status === 'final' && <button className="btn btn-sm" type="button" disabled={busy} onClick={act(async () => { await api(`/lab/results/${r.id}/verify`, {}); toast.success('تم اعتماد النتيجة'); await onChanged(); })}>اعتماد</button>}
+        {canWork && r.status === 'final' && <>
+          <button className="btn btn-sm" type="button" disabled={busy} onClick={act(async () => { await api(`/lab/results/${r.id}/verify`, {}); toast.success('تم اعتماد النتيجة'); await onChanged(); })}>اعتماد</button>
+          <button className="btn btn-sm btn-primary" type="button" disabled={busy} onClick={act(async () => {
+            await api(`/lab/results/${r.id}/verify`, {});
+            toast.success('تم اعتماد النتيجة');
+            await printReport(r.visitId ? `/lab/visits/${r.visitId}/report` : `/lab/results/${r.id}/report`);
+            await onChanged();
+          })}>اعتماد وطباعة</button>
+        </>}
         {canWork && r.status !== 'corrected' && <button className="btn btn-sm" type="button" onClick={() => onCorrect(r)}>تعديل</button>}
         {r.status === 'verified' && <>
-          <button className="btn btn-sm" type="button" disabled={busy} onClick={act(() => printReport(`/lab/results/${r.id}/report`))}>طباعة</button>
-          {r.visitId && <button className="btn btn-sm" type="button" disabled={busy} onClick={act(() => printReport(`/lab/visits/${r.visitId}/report`))}>طباعة تحاليل الزيارة</button>}
+          <button className="btn btn-sm" type="button" disabled={busy} onClick={act(() => printReport(`/lab/results/${r.id}/report`))}>طباعة النتيجة</button>
+          {r.visitId && <button className="btn btn-sm" type="button" disabled={busy} onClick={act(() => printReport(`/lab/visits/${r.visitId}/report`))}>طباعة ملف التحاليل</button>}
           <button className="btn btn-sm" type="button" disabled={busy} onClick={act(() => shareResult(r))}>رابط / QR</button>
         </>}
         {showWho && r.status !== 'verified' && <span className="muted">غير معتمدة — الطباعة معطلة حتى الاعتماد</span>}
@@ -97,15 +105,15 @@ function ResultCard({ r, title, canWork, onChanged, onCorrect, showWho }: { r: R
   );
 }
 
-function Entry({ active, sample, catalog, panels, canWork, onSaved, onReload }: {
-  active: Active; sample: Sample | null; catalog: CatalogTest[]; panels: LabPanel[]; canWork: boolean; onSaved(patientId: number): Promise<unknown>; onReload(): Promise<unknown>;
+function Entry({ active, sample, catalog, panels, canWork, onSaved, onReload, onCatalogChanged }: {
+  active: Active; sample: Sample | null; catalog: CatalogTest[]; panels: LabPanel[]; canWork: boolean; onSaved(patientId: number): Promise<unknown>; onReload(): Promise<unknown>; onCatalogChanged(): Promise<unknown>;
 }) {
   const { order, correcting } = active;
   const catalogFor = (item?: { serviceId?: number }) => catalog.find((t) => t.serviceId && t.serviceId === item?.serviceId);
   const [rows, setRows] = useState<Row[]>(() => {
     if (correcting) return correcting.tests.map((t) => ({ ...row(t.name, t.code || undefined, t.unit || ''), value: t.value, range: t.code ? '' : t.referenceRange || '', flag: t.flag }));
     const out: Row[] = [];
-    for (const item of order.items || []) { const t = catalogFor(item); if (t) out.push(...itemsOf(t)); else if (item.name) out.push(row(item.name)); }
+    for (const item of order.items || []) { const t = catalogFor(item); if (t) out.push(...itemsOf(t)); else if (item.name) out.push({ ...row(item.name), serviceId: item.serviceId }); }
     return out.length ? out : [row()];
   });
   const [reason, setReason] = useState('');
@@ -133,6 +141,14 @@ function Entry({ active, sample, catalog, panels, canWork, onSaved, onReload }: 
     const res = await api<Array<{ code?: string; flag: string; referenceRange?: string }>>('/lab/results/preview', { orderId: order.id, tests: f.map(toTest) });
     const byKey = new Map(f.map((r, i) => [r.key, res[i]]));
     setRows((rs) => rs.map((r) => { const p = byKey.get(r.key); return p?.code && !r.manual ? { ...r, flag: p.flag, placeholder: p.referenceRange || '' } : r; }));
+  });
+  // The lab doctor keeps the normal range he typed for this test: it shows by itself next time and flags high/low.
+  const saveRange = (r: Row) => void run(async () => {
+    if (!r.name.trim()) throw new Error('اختر الفحص أولاً');
+    const testId = Number(/^T(\d+)$/.exec(r.code || '')?.[1]) || undefined;
+    await api('/lab/catalog/range', { testId, serviceId: r.serviceId, name: r.name.trim(), unit: r.unit.trim() || undefined, range: r.range.trim() });
+    toast.success(`تم حفظ المعدل الطبيعي لـ ${r.name.trim()}، وسيظهر تلقائيًا في المرات القادمة`);
+    await onCatalogChanged();
   });
   const receive = () => void run(async () => {
     const sampleType = (order.items || []).map(catalogFor).find(Boolean)?.sampleType || 'blood';
@@ -220,7 +236,8 @@ function Entry({ active, sample, catalog, panels, canWork, onSaved, onReload }: 
                 </select></div>
               <div className="value"><label htmlFor={id('v')}>النتيجة</label><input id={id('v')} value={r.value} onChange={(e) => set(r.key, { value: e.target.value })} onBlur={preview} /></div>
               <div><label htmlFor={id('u')}>الوحدة</label><input id={id('u')} value={r.unit} onChange={(e) => set(r.key, { unit: e.target.value })} /></div>
-              <div><label htmlFor={id('r')}>المعدل</label><input id={id('r')} value={r.range} placeholder={r.placeholder} onChange={(e) => set(r.key, { range: e.target.value })} /></div>
+              <div><label htmlFor={id('r')}>المعدل</label><input id={id('r')} value={r.range} placeholder={r.placeholder} onChange={(e) => set(r.key, { range: e.target.value })} />
+                {canWork && r.range.trim() && <button className="btn btn-sm link-btn" type="button" disabled={busy} onClick={() => saveRange(r)} title="يحفظ هذا المعدل لهذا التحليل ويظهر تلقائيًا بعد كده">حفظ المعدل للتحليل</button>}</div>
               <div><label htmlFor={id('f')}>التنبيه</label><select id={id('f')} value={r.flag} data-no-search onChange={(e) => set(r.key, { flag: e.target.value, manual: true })}>{FLAGS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
               <button className="btn btn-sm remove" type="button" aria-label="حذف الفحص" onClick={() => setRows((rs) => rs.filter((x) => x.key !== r.key))}>×</button>
             </div>
@@ -386,7 +403,7 @@ export function Screen() {
         </div>
 
         <div>
-          {active && <Entry key={activeKey} active={active} sample={active.correcting ? null : samples.find((x) => x.orderId === active.order.id) || null} catalog={catalog} panels={panels} canWork={canWork}
+          {active && <Entry key={activeKey} onCatalogChanged={defs.reload} active={active} sample={active.correcting ? null : samples.find((x) => x.orderId === active.order.id) || null} catalog={catalog} panels={panels} canWork={canWork}
             onReload={reloadAll} onSaved={async (pid) => { setActive(null); setPatientId(pid); await reloadAll(); }} />}
           {!!s?.verify.length && (
             <section className="panel">
