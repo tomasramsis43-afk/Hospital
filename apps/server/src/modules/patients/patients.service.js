@@ -374,7 +374,55 @@ async function getPatientById(id, user) {
   return patient;
 }
 
-const PATIENT_TABLES = ['visits', 'invoices', 'admissions', 'emr_notes', 'clinical_orders', 'appointments'];
+/**
+ * Every column in the schema that points at a patient file, and what a merge does with it.
+ *   move            — every row goes to the kept file
+ *   one_per_patient — at most one row per patient: moved when the kept file has none, otherwise the
+ *                     kept file's row wins and the duplicate's row stays on the old (merged) file
+ *   keep            — a record of an event on that exact file (audit, access); it stays where it is
+ *   self            — handled by the merge itself
+ * test/patient-merge.test.js reads the schema and fails when a column is missing here, so a new table
+ * with a patient_id (or a foreign key to patients) must be added to this list.
+ */
+const PATIENT_REFERENCES = {
+  'visits.patient_id': { action: 'move' },
+  'invoices.patient_id': { action: 'move' },
+  'admissions.patient_id': { action: 'move' },
+  'emr_notes.patient_id': { action: 'move' },
+  'clinical_orders.patient_id': { action: 'move' },
+  'appointments.patient_id': { action: 'move' },
+  'lab_samples.patient_id': { action: 'move' },
+  'lab_results.patient_id': { action: 'move' },
+  'lab_report_links.patient_id': { action: 'move' },
+  'radiology_reports.patient_id': { action: 'move' },
+  'nursing_notes.patient_id': { action: 'move' },
+  'patient_vitals.patient_id': { action: 'move' },
+  'prescriptions.patient_id': { action: 'move' },
+  'medication_administrations.patient_id': { action: 'move' },
+  'er_tickets.patient_id': { action: 'move' },
+  'surgeries.patient_id': { action: 'move' },
+  'blood_units.issued_to': { action: 'move' },
+  'emr_attachments.patient_id': { action: 'move' },
+  'referrals.patient_id': { action: 'move' },
+  'consents.patient_id': { action: 'move' },
+  'quality_incidents.patient_id': { action: 'move' },
+  'online_appointment_requests.patient_id': { action: 'move' },
+  'pharmacy_sales.patient_id': { action: 'move' },
+  'encounter_charges.patient_id': { action: 'move' },
+  'doctor_share_lines.patient_id': { action: 'move' },
+  'doctor_account_entries.patient_id': { action: 'move' },
+  'patient_deposits.patient_id': { action: 'move' },
+  'patient_messages.patient_id': { action: 'move' },
+  // optional: tables added by other changes, skipped while they do not exist yet (see mergePatients)
+  'blood_crossmatches.patient_id': { action: 'move', optional: true },
+  'pharmacy_controlled_register.patient_id': { action: 'move', optional: true },
+  'patient_contracts.patient_id': { action: 'one_per_patient' },
+  'access_log.patient_id': { action: 'keep', reason: 'append-only record of who opened which file' },
+  'break_glass_events.patient_id': { action: 'keep', reason: 'emergency access was granted to that file only' },
+  'patient_merges.source_id': { action: 'keep', reason: 'the merge record itself' },
+  'patient_merges.target_id': { action: 'keep', reason: 'the merge record itself' },
+  'patients.merged_into': { action: 'self' }
+};
 
 /**
  * Merge a duplicate file (source) into the file to keep (target).
@@ -399,20 +447,61 @@ async function mergePatients({ sourceId, targetId, reason }, user) {
     if (!source.is_active || source.merged_into || !target.is_active || target.merged_into) {
       throw new AppError(ErrorCodes.CONFLICT, 'أحد الملفين مدموج أو غير نشط', 409);
     }
+    // A patient can be admitted only once at a time; two live admissions must be settled by staff first.
+    const { rows: liveAdmissions } = await client.query(
+      `SELECT patient_id FROM admissions WHERE patient_id = ANY($1::int[]) AND status = 'active'`, [[sourceId, targetId]]);
+    if (new Set(liveAdmissions.map((r) => r.patient_id)).size > 1) {
+      throw new AppError(ErrorCodes.CONFLICT, 'الملفان عليهما دخول قائم؛ يجب خروج أحدهما قبل الدمج', 409);
+    }
     const moved = {};
-    for (const table of PATIENT_TABLES) {
-      const r = await client.query(`UPDATE ${table} SET patient_id = $1 WHERE patient_id = $2`, [targetId, sourceId]);
+    const kept = {};
+    const tables = [...new Set(Object.keys(PATIENT_REFERENCES).map((ref) => ref.split('.')[0]))];
+    const { rows: present } = await client.query(
+      'SELECT t FROM unnest($1::text[]) AS t WHERE to_regclass(t) IS NOT NULL', [tables]);
+    const exists = new Set(present.map((r) => r.t));
+    for (const [ref, rule] of Object.entries(PATIENT_REFERENCES)) {
+      if (rule.action !== 'move' && rule.action !== 'one_per_patient') continue;
+      const [table, column] = ref.split('.');
+      if (!exists.has(table)) continue;
+      if (rule.action === 'one_per_patient') {
+        // The kept file's own row wins; the duplicate's row moves only when the kept file has none.
+        const r = await client.query(
+          `UPDATE ${table} SET ${column} = $1 WHERE ${column} = $2
+              AND NOT EXISTS (SELECT 1 FROM ${table} WHERE ${column} = $1)`, [targetId, sourceId]);
+        moved[table] = r.rowCount;
+        const left = await client.query(`SELECT COUNT(*)::int AS n FROM ${table} WHERE ${column} = $1`, [sourceId]);
+        if (left.rows[0].n) kept[table] = left.rows[0].n;
+        continue;
+      }
+      const r = await client.query(`UPDATE ${table} SET ${column} = $1 WHERE ${column} = $2`, [targetId, sourceId]);
       moved[table] = r.rowCount;
     }
-    // Allergies are safety data: the kept file gets the union of both.
-    // If the kept file has no national ID, take the source's encrypted value.
+    // Allergies, chronic conditions and current medications are safety data: the kept file gets the
+    // union of both. Blanks on the kept file (national ID, kept encrypted, blood type, birth date…) are
+    // filled from the source; nothing the kept file already has is overwritten.
     await client.query(
       `UPDATE patients SET allergies = ARRAY(SELECT DISTINCT unnest(allergies || $2::text[])),
+         chronic_conditions = ARRAY(SELECT DISTINCT unnest(COALESCE(chronic_conditions, '{}') || $6::text[])),
+         current_medications = ARRAY(SELECT DISTINCT unnest(COALESCE(current_medications, '{}') || $7::text[])),
          national_id_enc = COALESCE(national_id_enc, $3),
          national_id_bidx = COALESCE(national_id_bidx, $4),
          national_id = COALESCE(national_id, $5),
+         blood_type = COALESCE(blood_type, $8),
+         date_of_birth = COALESCE(date_of_birth, $9),
+         gender = COALESCE(gender, $10),
+         phone = COALESCE(phone, $11),
+         address = COALESCE(address, $12),
+         emergency_contact_name = CASE WHEN emergency_contact_name IS NULL AND emergency_contact_phone IS NULL
+                                       THEN $13 ELSE emergency_contact_name END,
+         emergency_contact_phone = CASE WHEN emergency_contact_name IS NULL AND emergency_contact_phone IS NULL
+                                        THEN $14 ELSE emergency_contact_phone END,
+         emergency_contact_relation = CASE WHEN emergency_contact_name IS NULL AND emergency_contact_phone IS NULL
+                                           THEN $15 ELSE emergency_contact_relation END,
          updated_at = NOW() WHERE id = $1`,
-      [targetId, source.allergies || [], source.national_id_enc, source.national_id_bidx, source.national_id]);
+      [targetId, source.allergies || [], source.national_id_enc, source.national_id_bidx, source.national_id,
+        source.chronic_conditions || [], source.current_medications || [], source.blood_type, source.date_of_birth,
+        source.gender, source.phone, source.address, source.emergency_contact_name, source.emergency_contact_phone,
+        source.emergency_contact_relation]);
     await client.query(
       `UPDATE patients SET is_active = false, merged_into = $2, merged_at = NOW(), merged_by = $3, updated_at = NOW()
        WHERE id = $1`, [sourceId, targetId, Number.isInteger(user?.id) ? user.id : null]);
@@ -424,10 +513,10 @@ async function mergePatients({ sourceId, targetId, reason }, user) {
       [sourceId, targetId, source.mrn, target.mrn, reason, JSON.stringify(moved),
         Number.isInteger(user?.id) ? user.id : null, user?.branchId ?? null]);
     await audit.record(client, { user, action: 'patient.merge', entity: 'patient', entityId: targetId,
-      before: { sourceId, sourceMrn: source.mrn }, after: { targetId, targetMrn: target.mrn, moved, reason } });
+      before: { sourceId, sourceMrn: source.mrn }, after: { targetId, targetMrn: target.mrn, moved, kept, reason } });
     await outbox.enqueue(client, DomainEvents.PATIENT_MERGED, {
       sourceId, targetId, sourceMrn: source.mrn, targetMrn: target.mrn });
-    return { sourceId, targetId, sourceMrn: source.mrn, targetMrn: target.mrn, moved };
+    return { sourceId, targetId, sourceMrn: source.mrn, targetMrn: target.mrn, moved, kept };
   }, user);
   outbox.notify();
   logger.info('Patients merged', { sourceMrn: result.sourceMrn, targetMrn: result.targetMrn });
@@ -621,6 +710,7 @@ async function getTimeline(id, user) {
 
 module.exports = {
   mergePatients,
+  PATIENT_REFERENCES,
   getPatientCard,
   registerPatient,
   findPatients,

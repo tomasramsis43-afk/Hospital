@@ -63,7 +63,14 @@ function registerQualityRoutes(r) {
     res.status(201).json(await bloodBank.addUnit(req.body, req.user));
   }));
   r.post('/blood/issue', authenticate, requirePermission('blood:manage'), validate('bloodIssue'), wrap(async (req, res) => {
-    res.json(await bloodBank.issueUnit(req.body.unitId, req.body.patientId, req.user));
+    res.json(await bloodBank.issueUnit(req.body.unitId, req.body.patientId, req.user,
+      { emergencyRelease: req.body.emergencyRelease, reason: req.body.reason }));
+  }));
+  r.get('/blood/crossmatches', authenticate, requirePermission('blood:read'), wrap(async (req, res) => {
+    res.json(await bloodBank.listCrossmatches(req.query, req.user));
+  }));
+  r.post('/blood/crossmatches', authenticate, requirePermission('blood:crossmatch'), validate('bloodCrossmatch'), wrap(async (req, res) => {
+    res.status(201).json(await bloodBank.recordCrossmatch(req.body, req.user));
   }));
 
   // Quality incidents
