@@ -13,6 +13,8 @@ process.env.JWT_SECRET = process.env.JWT_SECRET || crypto.randomBytes(32).toStri
 const { initDb, getPool, isDatabaseMock } = require('../src/core/db/pool');
 const { createApp } = require('../src/app');
 const auth = require('../src/modules/auth/auth.service');
+// Payment marks an order paid; the status API no longer can (it is the treasury's step).
+const payOrder = (id) => require('../src/modules/emr/orders.service').markPaid(id);
 const totp = require('../src/core/auth/totp');
 
 const password = 'Test-password-123';
@@ -297,7 +299,7 @@ test('patient records cannot be read across branches', async () => {
     visitId: visit.body.id, orderType: 'lab', items: [{ name: 'CBC', code: 'CBC' }]
   }, branch2DoctorToken);
   assert.strictEqual(labOrder.status, 201);
-  await call(`/api/orders/${labOrder.body.id}/status`, { status: 'paid' }, branch2DoctorToken);
+  await payOrder(labOrder.body.id);
   const sample = await call('/api/lab/samples', { orderId: labOrder.body.id }, branch2LabToken);
   assert.strictEqual(sample.status, 201);
   const labResult = await call('/api/lab/results', {
@@ -309,7 +311,7 @@ test('patient records cannot be read across branches', async () => {
     visitId: visit.body.id, orderType: 'radiology', items: [{ name: 'Chest X-ray' }]
   }, branch2DoctorToken);
   assert.strictEqual(radiologyOrder.status, 201);
-  await call(`/api/orders/${radiologyOrder.body.id}/status`, { status: 'paid' }, branch2DoctorToken);
+  await payOrder(radiologyOrder.body.id);
   const radiologyReport = await call('/api/radiology/reports', {
     orderId: radiologyOrder.body.id, modality: 'XRAY', impression: 'Normal'
   }, branch2RadToken);
@@ -1111,7 +1113,10 @@ test('EMR: notes persist, allergies travel with the encounter, orders follow the
   assert.strictEqual(worklist.status, 200);
   assert.ok(worklist.body.some((o) => o.id === order.body.id && o.patientName === 'مريض العيادة'));
 
-  for (const status of ['paid', 'in_progress', 'completed']) {
+  const manualPaid = await call(`/api/orders/${order.body.id}/status`, { status: 'paid' }, doctor);
+  assert.strictEqual(manualPaid.status, 409, 'paid is set by the treasury, not by hand');
+  await payOrder(order.body.id);
+  for (const status of ['in_progress', 'completed']) {
     const moved = await call(`/api/orders/${order.body.id}/status`, { status }, doctor);
     assert.strictEqual(moved.status, 200, `transition to ${status}`);
     assert.strictEqual(moved.body.status, status);
@@ -1149,7 +1154,7 @@ test('lab and radiology: payment first, sample, critical results, report verific
   const early = await call('/api/lab/samples', { orderId: labOrder.body.id }, labTech);
   assert.strictEqual(early.status, 409, 'no sample before payment');
 
-  await call(`/api/orders/${labOrder.body.id}/status`, { status: 'paid' }, doctor);
+  await payOrder(labOrder.body.id);
   const sample = await call('/api/lab/samples', { orderId: labOrder.body.id, sampleType: 'blood' }, labTech);
   assert.strictEqual(sample.status, 201);
   assert.match(sample.body.barcode, /^LAB/);
@@ -1187,7 +1192,7 @@ test('lab and radiology: payment first, sample, critical results, report verific
   }, radTech);
   assert.strictEqual(earlyReport.status, 409);
 
-  await call(`/api/orders/${radOrder.body.id}/status`, { status: 'paid' }, doctor);
+  await payOrder(radOrder.body.id);
   const report = await call('/api/radiology/reports', {
     orderId: radOrder.body.id, modality: 'XRAY', bodyPart: 'الصدر',
     findings: 'لا توجد بؤر مرضية', impression: 'صورة طبيعية'
