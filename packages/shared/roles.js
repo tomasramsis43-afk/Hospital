@@ -161,6 +161,8 @@ const Permissions = {
   'quality:record': 'تسجيل مؤشرات الجودة',
   'blood:read': 'عرض بنك الدم',
   'blood:manage': 'إدارة وحدات الدم',
+  'blood:crossmatch': 'تسجيل نتيجة اختبار التوافق (Cross-match) لوحدة دم',
+  'blood:override': 'صرف دم طارئ بدون اختبار توافق وتصحيح فصيلة وحدة مسجلة',
   'report:operational': 'التقارير التشغيلية',
 
   // Admin
@@ -225,7 +227,7 @@ const RolePermissions = {
     'bed:read', 'bed:manage', 'bed:configure', 'admission:create', 'admission:read', 'admission:discharge',
     'nursing:read', 'report:financial', 'audit:read',
     'er:read', 'er:create', 'er:triage', 'er:manage',
-    'quality:read', 'quality:record', 'blood:read', 'blood:manage', 'report:operational',
+    'quality:read', 'quality:record', 'blood:read', 'blood:manage', 'blood:crossmatch', 'blood:override', 'report:operational',
     'employee:read', 'employee:manage', 'department:manage', 'approval:request', 'approval:act',
     'appointment:read', 'schedule:manage', 'schedule:override',
     'workorder:create', 'transaction:create', 'complaint:create'
@@ -292,7 +294,7 @@ const RolePermissions = {
     'workorder:create', 'transaction:create', 'complaint:create'
   ],
   [Roles.LAB_TECH]: [
-    'patient:read', 'lab:result', 'blood:read', 'blood:manage',
+    'patient:read', 'lab:result', 'blood:read', 'blood:manage', 'blood:crossmatch',
     'workorder:create', 'transaction:create'
   ],
   [Roles.RADIOLOGY_TECH]: [
@@ -301,7 +303,7 @@ const RolePermissions = {
   ],
   [Roles.PHARMACIST]: [
     'rx:read', 'rx:dispense',
-    'patient:read', 'inventory:read', 'pharmacy:sell', 'shift:open', 'blood:read', 'blood:manage', 'supplier:read', 'supplier:create', 'supplier:update', 'procurement:request', 'procurement:receive', 'procurement:inspect', 'supplier_report:read',
+    'patient:read', 'inventory:read', 'pharmacy:sell', 'shift:open', 'blood:read', 'blood:manage', 'blood:crossmatch', 'supplier:read', 'supplier:create', 'supplier:update', 'procurement:request', 'procurement:receive', 'procurement:inspect', 'supplier_report:read',
     'workorder:create', 'transaction:create'
   ],
   [Roles.STOREKEEPER]: [
