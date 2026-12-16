@@ -572,7 +572,7 @@ function Reports() {
       {r && (
         <table className="top tax"><tbody>
           <tr><th>الفترة</th><td><bdi>{`${r.from} → ${r.to}`}</bdi></td></tr>
-          <tr><th>المبيعات</th><td>{`${r.sales.count} فاتورة · إجمالي ${money(r.sales.total)} · خصم ${money(r.sales.discount)} · ضريبة تقديرية ${money(r.sales.vat)}`}</td></tr>
+          <tr><th>المبيعات</th><td>{`${r.sales.count} فاتورة · إجمالي ${money(r.sales.total)} · خصم ${money(r.sales.discount)} · ضريبة المبيعات ${money(r.sales.vat)}`}</td></tr>
           <tr><th>المشتريات</th><td>{`${r.purchases.count} فاتورة · إجمالي ${money(r.purchases.total)} · ضريبة مدخلة ${money(r.purchases.vat)}`}</td></tr>
           <tr className="total"><th>صافي الضريبة المستحقة</th><td className="num">{money(r.netVatPayable)}</td></tr>
         </tbody></table>

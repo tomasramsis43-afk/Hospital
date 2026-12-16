@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { OpsScreen, type Ctx } from '../../admin-ops/OpsScreen';
 import { OPS, type Row } from '../../admin-ops/Register';
-import { api, ask, notice, toast } from '../../lib/legacy';
+import { api, apiOnce, ask, notice, toast } from '../../lib/legacy';
 import { useAction } from '../../lib/hooks';
 import { money } from '../../lib/format';
 
@@ -14,7 +14,7 @@ function Depreciation({ ctx }: { ctx: Ctx }) {
   const [month, setMonth] = useState(cairoMonth(1));
   const { busy, run } = useAction();
   const go = () => run(async () => {
-    const r = await api<{ assets: number; total: string; journal: { entryNumber: string } | null }>(`${OPS}/fixed-assets/depreciation`, { month: `${month}-01` });
+    const r = await apiOnce<{ assets: number; total: string; journal: { entryNumber: string } | null }>(`${OPS}/fixed-assets/depreciation`, { month: `${month}-01` });
     if (!r.assets) toast.info('لا يوجد إهلاك جديد لهذا الشهر');
     else toast.success(`تم ترحيل إهلاك ${r.assets} أصل بقيمة ${money(r.total)} — قيد ${r.journal?.entryNumber}`);
     await ctx.reload();
@@ -41,7 +41,7 @@ function tools(row: Row, reload: () => Promise<void>, ctx: Ctx) {
       ] });
     if (!v) return;
     try {
-      const r = await api<{ journal: { entryNumber: string } }>(`${OPS}/fixed-assets/${row.id}/acquisition`, { creditAccount: v.creditAccount, entryDate: v.entryDate || undefined });
+      const r = await apiOnce<{ journal: { entryNumber: string } }>(`${OPS}/fixed-assets/${row.id}/acquisition`, { creditAccount: v.creditAccount, entryDate: v.entryDate || undefined });
       toast.success(`تم ترحيل قيد الشراء ${r.journal.entryNumber}`); await reload();
     } catch (e) { toast.error((e as Error).message); }
   };
@@ -55,7 +55,7 @@ function tools(row: Row, reload: () => Promise<void>, ctx: Ctx) {
       ] });
     if (!v) return;
     try {
-      await api(`${OPS}/fixed-assets/${row.id}/dispose`, { disposedOn: v.disposedOn, method: v.method, value: v.value || '0', cashAccount: v.cashAccount || undefined });
+      await apiOnce(`${OPS}/fixed-assets/${row.id}/dispose`, { disposedOn: v.disposedOn, method: v.method, value: v.value || '0', cashAccount: v.cashAccount || undefined });
       toast.success('تم الاستبعاد'); await reload();
     } catch (e) { toast.error((e as Error).message); }
   };
