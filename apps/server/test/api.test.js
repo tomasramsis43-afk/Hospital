@@ -862,6 +862,8 @@ test('nurse registers the patient and opens a manual ticket; reception completes
   const admin = (await login('admin')).body.token;
   const rec = (await login('desk')).body.token;
   await call('/api/users', { username: 'er_nurse', password, fullName: 'ممرضة', roles: ['nurse'] }, admin);
+  // An account an administrator opens asks for a new password first; this test is about the ER flow.
+  await getPool().query("UPDATE users SET must_change_password = false WHERE username = 'er_nurse'");
   const nurse = (await login('er_nurse')).body.token;
   const p = await call('/api/patients', { fullName: 'مريض التذكرة اليدوية', phone: '01066661234' }, nurse);
   assert.strictEqual(p.status, 201);

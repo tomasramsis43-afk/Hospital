@@ -110,6 +110,8 @@ test('users list shows the linked employee and ignores free-text specialties for
 test('a linked doctor can open patients booked under his HR record; others cannot', async () => {
   const emp = await newDoctorEmployee(`DOC-${suffix}-4`, 'باطنة');
   const acc = await call(`/api/hr/employees/${emp.id}/account`, { username: `doc_${suffix}_4`, password }, adminToken);
+  // An account HR opens asks for a new password first; this test is about record access.
+  await getPool().query('UPDATE users SET must_change_password = false WHERE username = $1', [`doc_${suffix}_4`]);
   assert.strictEqual(acc.status, 201);
   await auth.createUser({ username: `doc_${suffix}_other`, password, fullName: 'Other Doctor', roles: ['doctor'] });
 
