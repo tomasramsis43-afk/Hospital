@@ -66,7 +66,8 @@ const schemas = {
       itemId: optional(id),
       sku: optional(text(60)),
       quantity: z.coerce.number().positive().max(100000),
-      unitPrice: optional(moneyOrZero)
+      unitPrice: optional(moneyOrZero),
+      prescriptionItemId: optional(id)
     })).min(1).max(200),
     patientId: optional(id),
     customerName: optional(text(200)),
