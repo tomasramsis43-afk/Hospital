@@ -64,6 +64,9 @@ function registerPharmacyRoutes(r) {
   r.get('/pharmacy/scheduled', authenticate, requirePermission('inventory:read'), wrap(async (req, res) => {
     res.json(await pharmacy.listScheduledDrugs(req.user));
   }));
+  r.get('/pharmacy/controlled-register', authenticate, requirePermission('inventory:read'), wrap(async (req, res) => {
+    res.json(await pharmacy.listControlledRegister(req.query, req.user));
+  }));
   r.get('/pharmacy/suppliers', authenticate, requirePermission('inventory:read'), wrap(async (req, res) => {
     res.json(await pharmacy.listSuppliers(req.user));
   }));
