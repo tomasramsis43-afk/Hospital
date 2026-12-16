@@ -207,15 +207,21 @@ async function enterResult(data, user) {
 }
 
 /**
- * Senior lab staff verify a final result.
+ * Senior lab staff verify a final result. The one who entered it does not verify it (a second pair of eyes).
  */
 async function verifyResult(resultId, user) {
   requireDb();
   const { rows } = await getPool().query(
     `UPDATE lab_results SET status = 'verified', verified_by = $2, verified_at = NOW()
-      WHERE id = $1 AND branch_id = $3 AND status = 'final' RETURNING *`,
+      WHERE id = $1 AND branch_id = $3 AND status = 'final' AND entered_by IS DISTINCT FROM $2 RETURNING *`,
     [resultId, userId(user), branchOf(user)]);
-  if (!rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'النتيجة غير موجودة أو تم اعتمادها', 404);
+  if (!rows[0]) {
+    const { rows: [mine] } = await getPool().query(
+      "SELECT 1 FROM lab_results WHERE id = $1 AND branch_id = $3 AND status = 'final' AND entered_by = $2",
+      [resultId, userId(user), branchOf(user)]);
+    if (mine) throw new AppError(ErrorCodes.FORBIDDEN, 'لا تعتمد نتيجة أدخلتها بنفسك؛ يعتمدها زميل آخر', 403);
+    throw new AppError(ErrorCodes.NOT_FOUND, 'النتيجة غير موجودة أو تم اعتمادها', 404);
+  }
   await audit.record(getPool(), {
     user, action: 'lab.result.verify', entity: 'lab_result', entityId: resultId,
     before: { status: 'final' }, after: { status: 'verified' }
@@ -225,6 +231,7 @@ async function verifyResult(resultId, user) {
 
 async function getPatientResults(patientId, limit = 20, user) {
   requireDb();
+  if (user) await require('../emr/emr.service').ensureResultAccess(getPool(), Number(patientId), user, 'lab:result');
   const { rows } = await getPool().query(
     `SELECT r.*, u.full_name AS entered_by_name, uv.full_name AS verified_by_name, s.barcode
        FROM lab_results r
@@ -261,6 +268,7 @@ async function getResult(resultId, user) {
        LEFT JOIN users u ON u.id = r.entered_by
       WHERE r.id = $1 AND r.branch_id = $2`, [resultId, branchOf(user)]);
   if (!rows[0]) throw new AppError(ErrorCodes.NOT_FOUND, 'النتيجة غير موجودة', 404);
+  await require('../emr/emr.service').ensureResultAccess(getPool(), rows[0].patient_id, user, 'lab:result');
   await audit.recordAccess(user, [rows[0].patient_id], 'lab.result.view');
   return rowToResult(rows[0]);
 }

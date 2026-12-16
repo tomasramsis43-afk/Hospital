@@ -18,6 +18,8 @@ type RxItem = { drugName: string; genericName?: string; strengthMg?: string; dos
 type Rx = { id: number; rxNumber: string; status: string; createdAt: string; prescriberName?: string; patientName: string; mrn?: string; allergies: string[]; notes?: string; alerts: Alert[]; items: RxItem[] };
 type Line = { key: number; itemId?: number; drugName: string; genericName: string; strengthMg: string; timesPerDay: string; durationDays: string; quantity: string; qtyTouched?: boolean; route: string; instructions: string };
 type Drug = { itemId: number; name: string; genericName?: string; inStock?: boolean };
+type CatalogService = { id: number; code: string; nameAr: string; category: string };
+type OrderLine = { code: string; name: string };
 
 const STATUS: Record<string, string> = { pending: 'بانتظار السداد', paid: 'مدفوع', in_progress: 'جارٍ التنفيذ', completed: 'مكتمل', cancelled: 'ملغي' };
 // Payment is recorded at the treasury only, so a pending order offers no step here.
@@ -296,6 +298,10 @@ function EncounterView({ visitId, onClosed, onVisits, specialties }: { visitId: 
   const { busy, run } = useAction();
   const [noteKey, setNoteKey] = useState(0);
   const [orderKey, setOrderKey] = useState(0);
+  // Orders are picked from the service catalogue, so each line carries the service code it is billed by.
+  const catalog = useLoad(() => api<CatalogService[]>('/services').catch(() => [] as CatalogService[]));
+  const [orderType, setOrderType] = useState('lab');
+  const [picked, setPicked] = useState<OrderLine[]>([]);
   const [tab, setTab] = useState<Tab>('note');
   const [dx, setDx] = useState<string[]>([]);
   const [sheet, setSheet] = useState<'' | 'refer' | 'consent'>('');
@@ -342,11 +348,14 @@ function EncounterView({ visitId, onClosed, onVisits, specialties }: { visitId: 
     ev.preventDefault();
     const fd = new FormData(ev.currentTarget);
     void run(async () => {
+      // Free-typed names (not in the catalogue) are still accepted, but are not billed by code.
       const names = split(String(fd.get('items') || ''));
-      if (!names.length) throw new Error('أدخل فحصاً واحداً على الأقل');
-      await api('/emr/orders', { visitId: visit.id, orderType: fd.get('type'), items: names.map((name) => ({ name })), priority: fd.get('priority'), notes: String(fd.get('notes') || '').trim() });
+      const items = [...picked.map(({ code, name }) => ({ code, name })), ...names.map((name) => ({ name }))];
+      if (!items.length) throw new Error('اختر فحصاً واحداً على الأقل');
+      await api('/emr/orders', { visitId: visit.id, orderType, items, priority: fd.get('priority'), notes: String(fd.get('notes') || '').trim() });
       toast.success('تم إرسال الطلب');
       setOrderKey((k) => k + 1);
+      setPicked([]);
       await enc.reload();
     });
   };
@@ -413,11 +422,23 @@ function EncounterView({ visitId, onClosed, onVisits, specialties }: { visitId: 
         ]} /></div>
       <form onSubmit={createOrder} key={orderKey}>
         <div className="row3">
-          <div className="field"><label htmlFor="o-type">نوع الطلب</label><select id="o-type" name="type" data-no-search><option value="lab">معمل</option><option value="radiology">أشعة</option><option value="procedure">إجراء</option></select></div>
+          <div className="field"><label htmlFor="o-type">نوع الطلب</label><select id="o-type" name="type" data-no-search value={orderType} onChange={(ev) => { setOrderType(ev.target.value); setPicked([]); }}><option value="lab">معمل</option><option value="radiology">أشعة</option><option value="procedure">إجراء</option></select></div>
           <div className="field"><label htmlFor="o-pri">الأولوية</label><select id="o-pri" name="priority" data-no-search><option value="normal">عادية</option><option value="urgent">عاجلة</option><option value="stat">فورية</option></select></div>
           <div className="field"><label htmlFor="o-notes">ملاحظات</label><input id="o-notes" name="notes" /></div>
         </div>
-        <div className="field"><label htmlFor="o-items">الفحوصات (افصل بفاصلة)</label><input id="o-items" name="items" placeholder="CBC، CRP، سكر صائم" /></div>
+        <div className="field"><label htmlFor="o-svc">الفحص من قائمة الخدمات</label>
+          <select id="o-svc" value="" onChange={(ev) => {
+            const svc = (catalog.data || []).find((x) => x.code === ev.target.value);
+            if (svc && !picked.some((x) => x.code === svc.code)) setPicked([...picked, { code: svc.code, name: svc.nameAr }]);
+          }}>
+            <option value="">اختر الفحص…</option>
+            {(catalog.data || []).filter((x, i, all) => x.category === orderType && all.findIndex((y) => y.code === x.code) === i).map((x) => <option key={x.id} value={x.code}>{x.nameAr}</option>)}
+          </select>
+        </div>
+        {!!picked.length && <div className="dx-chips">{picked.map((x) => (
+          <span className="chip" key={x.code}><bdi translate="no">{x.name}</bdi> <button className="btn btn-sm" type="button" aria-label={`حذف ${x.name}`} onClick={() => setPicked(picked.filter((y) => y.code !== x.code))}>×</button></span>
+        ))}</div>}
+        <div className="field"><label htmlFor="o-items">فحوصات غير موجودة بالقائمة (افصل بفاصلة)</label><input id="o-items" name="items" placeholder="CBC، CRP، سكر صائم" /></div>
         <div className="actions"><button className="btn btn-primary" type="submit" disabled={busy || !canWrite}>إرسال الطلب</button></div>
       </form>
       <div className="order-list">

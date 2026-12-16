@@ -10,6 +10,7 @@ const { registers } = require('../modules/admin-ops/registers');
 const { report, AREA_PERMS } = require('../modules/admin-ops/reports');
 const acc = require('../modules/admin-ops/accounting');
 const { intParam, wrap } = require('./helpers');
+const { idempotent } = require('../middleware/idempotency');
 
 const engine = makeEngine(registers);
 const ANY = ['admin_ops:read', 'workorder:create', 'workorder:manage', 'complaint:create', 'complaint:manage', 'security:manage',
@@ -59,20 +60,20 @@ function registerAdminOpsRoutes(r) {
   r.get(`${base}/reports/:area`, ...auth, wrap(async (req, res) => res.json(await report(req.params.area, req.query, req.user))));
 
   // Fixed assets and depreciation
-  r.post(`${base}/fixed-assets/depreciation`, ...auth, wrap(async (req, res) => res.status(201).json(await acc.runDepreciation(req.body, req.user))));
-  r.post(`${base}/fixed-assets/:id/acquisition`, ...auth, intParam, wrap(async (req, res) => res.status(201).json(await acc.postAcquisition(req.params.id, req.body, req.user))));
-  r.post(`${base}/fixed-assets/:id/dispose`, ...auth, intParam, wrap(async (req, res) => res.json(await acc.disposeAsset(req.params.id, req.body, req.user))));
+  r.post(`${base}/fixed-assets/depreciation`, ...auth, idempotent, wrap(async (req, res) => res.status(201).json(await acc.runDepreciation(req.body, req.user))));
+  r.post(`${base}/fixed-assets/:id/acquisition`, ...auth, intParam, idempotent, wrap(async (req, res) => res.status(201).json(await acc.postAcquisition(req.params.id, req.body, req.user))));
+  r.post(`${base}/fixed-assets/:id/dispose`, ...auth, intParam, idempotent, wrap(async (req, res) => res.json(await acc.disposeAsset(req.params.id, req.body, req.user))));
   r.get(`${base}/fixed-assets/:id/history`, ...auth, intParam, wrap(async (req, res) => res.json(await acc.assetHistory(req.params.id, req.user))));
 
   // Petty cash
-  r.post(`${base}/petty-cash-funds/:id/issue`, ...auth, intParam, wrap(async (req, res) => res.status(201).json(await acc.pettyIssue(req.params.id, req.body, req.user))));
-  r.post(`${base}/petty-cash-funds/:id/expense`, ...auth, intParam, wrap(async (req, res) => res.status(201).json(await acc.pettyExpense(req.params.id, req.body, req.user))));
-  r.post(`${base}/petty-cash-funds/:id/settle`, ...auth, intParam, wrap(async (req, res) => res.json(await acc.pettySettle(req.params.id, req.user))));
-  r.post(`${base}/petty-cash-funds/:id/return`, ...auth, intParam, wrap(async (req, res) => res.status(201).json(await acc.pettyReturn(req.params.id, req.body, req.user))));
+  r.post(`${base}/petty-cash-funds/:id/issue`, ...auth, intParam, idempotent, wrap(async (req, res) => res.status(201).json(await acc.pettyIssue(req.params.id, req.body, req.user))));
+  r.post(`${base}/petty-cash-funds/:id/expense`, ...auth, intParam, idempotent, wrap(async (req, res) => res.status(201).json(await acc.pettyExpense(req.params.id, req.body, req.user))));
+  r.post(`${base}/petty-cash-funds/:id/settle`, ...auth, intParam, idempotent, wrap(async (req, res) => res.json(await acc.pettySettle(req.params.id, req.user))));
+  r.post(`${base}/petty-cash-funds/:id/return`, ...auth, intParam, idempotent, wrap(async (req, res) => res.status(201).json(await acc.pettyReturn(req.params.id, req.body, req.user))));
   r.delete(`${base}/petty-cash-entries/:id`, ...auth, intParam, wrap(async (req, res) => res.json(await acc.pettyRejectExpense(req.params.id, req.user))));
 
   // Stores issues to departments
-  r.post(`${base}/supply-issues`, ...auth, wrap(async (req, res) => res.status(201).json(await acc.issueToDepartment(req.body, req.user))));
+  r.post(`${base}/supply-issues`, ...auth, idempotent, wrap(async (req, res) => res.status(201).json(await acc.issueToDepartment(req.body, req.user))));
 
   // Generic registers (after the specific paths above)
   r.get(`${base}/schema/:key`, ...auth, wrap(async (req, res) => res.json(engine.schema(req.params.key, req.user))));
