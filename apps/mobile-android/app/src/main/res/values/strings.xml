@@ -158,6 +158,7 @@
     <string name="flag_critical">حرج</string>
     <string name="flag_high">مرتفع</string>
     <string name="flag_low">منخفض</string>
+    <string name="flag_abnormal">غير طبيعي</string>
     <string name="flag_normal">طبيعي</string>
     <string name="from_n">من %1$s</string>
     <string name="give_dose">إعطاء</string>

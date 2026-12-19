@@ -103,7 +103,7 @@ const cleanTests = (tests) => tests.map((t) => ({
   value: t.value,
   unit: t.unit || null,
   referenceRange: t.referenceRange || null,
-  flag: ['normal', 'low', 'high', 'critical'].includes(t.flag) ? t.flag : 'normal'
+  flag: ['normal', 'low', 'high', 'abnormal', 'critical'].includes(t.flag) ? t.flag : 'normal'
 }));
 
 // Flags and reference ranges for values not saved yet, so the screen colours them while typing.

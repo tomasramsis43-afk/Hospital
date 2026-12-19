@@ -121,12 +121,13 @@ fun labFlagLabel(f: String) = when (f) {
     "critical" -> stringResource(R.string.flag_critical)
     "high" -> stringResource(R.string.flag_high)
     "low" -> stringResource(R.string.flag_low)
+    "abnormal" -> stringResource(R.string.flag_abnormal)
     else -> stringResource(R.string.flag_normal)
 }
 
 fun labFlagTone(f: String) = when (f) {
     "critical" -> Tone.Danger
-    "high", "low" -> Tone.Warning
+    "high", "low", "abnormal" -> Tone.Warning
     else -> Tone.Success
 }
 

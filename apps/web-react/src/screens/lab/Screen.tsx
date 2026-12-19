@@ -19,7 +19,7 @@ type Globals = { LabDialogs: LabDialogs; Code128: { svg(code: string, o: { modul
 const g = () => window as unknown as Globals;
 const STATUS: Record<string, string> = { final: 'بانتظار الاعتماد', verified: 'معتمدة', corrected: 'نسخة سابقة' };
 const INV_STATUS: Record<string, string> = { sent: 'أُرسلت للخزنة', approved: 'معتمدة بانتظار التحصيل', partial: 'سداد جزئي' };
-const FLAGS: Array<[string, string]> = [['normal', 'طبيعي'], ['low', 'منخفض'], ['high', 'مرتفع'], ['critical', 'حرج']];
+const FLAGS: Array<[string, string]> = [['normal', 'طبيعي'], ['low', 'منخفض'], ['high', 'مرتفع'], ['abnormal', 'غير طبيعي'], ['critical', 'حرج']];
 const dt = (d: string) => new Date(d).toLocaleString('ar-EG-u-nu-latn');
 const fmtMins = (m: number) => (m >= 60 ? `${Math.floor(m / 60)}س ${m % 60}د` : `${m}د`);
 const orderBadge = (o: Order) => (o.heldInvoiceNumber ? 'قبل السداد' : o.status === 'paid' ? (o.notes?.startsWith('inpatient') ? 'تنويم' : 'مدفوع') : 'جارٍ');
@@ -72,11 +72,12 @@ function ResultCard({ r, title, canWork, onChanged, onCorrect, showWho }: { r: R
       {showWho && who && <div className="muted">{who}</div>}
       <table>
         <tbody>{r.tests.map((t, i) => {
-          const mark = t.flag === 'high' ? ' ↑' : t.flag === 'low' ? ' ↓' : '';
+          const arrow = t.flag === 'high' ? '↑ ' : t.flag === 'low' ? '↓ ' : '';
+          const word = t.flag === 'normal' ? '' : FLAGS.find(([k]) => k === t.flag)?.[1] || '';
           return (
             <tr key={i}>
               <td><button className="link-btn" type="button" title="مقارنة بالنتائج السابقة" onClick={act(() => g().LabDialogs.trend(r.patientId, t.name))}><bdi translate="no">{t.name}</bdi></button></td>
-              <td className={t.flag === 'critical' ? 'critical' : mark ? 'out-of-range' : ''}><bdi>{t.value}</bdi>{mark}</td>
+              <td className={t.flag === 'critical' ? 'critical' : word ? 'out-of-range' : ''}><bdi>{t.value}</bdi>{word && <span>{` ${arrow}${word}`}</span>}</td>
               <td><bdi>{t.unit || '—'}</bdi></td><td><bdi>{t.referenceRange || '—'}</bdi></td>
             </tr>
           );

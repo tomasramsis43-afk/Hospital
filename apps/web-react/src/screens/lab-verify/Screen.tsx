@@ -1,6 +1,7 @@
 import { langToggle } from '../../lib/legacy';
 import { useEffect, useRef, useState } from 'react';
 
+const FLAG_WORD: Record<string, string> = { low: 'منخفض', high: 'مرتفع', abnormal: 'غير طبيعي', critical: 'حرج' };
 type Test = { name: string; value: string; unit?: string; referenceRange?: string; flag?: string };
 type Result = { status: string; message?: string; patient: { name: string; mrn?: string }; verifiedAt: string; verifiedBy?: string; version: number; expiresAt: string; tests: Test[] };
 type State = { kind: 'loading' } | { kind: 'error'; text: string } | { kind: 'ok'; d: Result };
@@ -46,7 +47,7 @@ export function Screen() {
                   <tbody>{d.tests.map((t, i) => (
                     <tr key={i}>
                       <td>{t.name}</td>
-                      <td className={t.flag === 'critical' ? 'critical' : undefined}>{t.value + (t.flag === 'high' ? ' ↑' : t.flag === 'low' ? ' ↓' : '')}</td>
+                      <td className={t.flag === 'critical' ? 'critical' : undefined}>{t.value + (FLAG_WORD[t.flag || ''] ? ` ${t.flag === 'high' ? '↑ ' : t.flag === 'low' ? '↓ ' : ''}${FLAG_WORD[t.flag || '']}` : '')}</td>
                       <td>{t.unit || '—'}</td>
                       <td>{t.referenceRange || '—'}</td>
                     </tr>

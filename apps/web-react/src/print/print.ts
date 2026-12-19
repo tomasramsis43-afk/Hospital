@@ -627,7 +627,7 @@ function rangeBar(value: any, range: any) {
 function printLabReport(data: any, logo: any) {
   const patient = data.patient || { name: data.patientName, mrn: data.mrn };
   const reports = data.reports || (data.tests ? [data] : []);
-  const FLAG: Doc = { low: ['L ↓', 'flag'], high: ['H ↑', 'flag'], critical: ['حرج', 'crit'] };
+  const FLAG: Doc = { low: ['↓ منخفض', 'flag'], high: ['↑ مرتفع', 'flag'], abnormal: ['غير طبيعي', 'flag'], critical: ['حرج', 'crit'] };
   const gender = ({ male: 'ذكر', female: 'أنثى' } as Doc)[patient.gender] || patient.gender || '';
   const age = patient.dateOfBirth ? Math.floor((Date.now() - new Date(patient.dateOfBirth).getTime()) / 31557600000) : '';
   const critical = reports.flatMap((r: any) => (r.tests || []).filter((t: any) => t.flag === 'critical'));

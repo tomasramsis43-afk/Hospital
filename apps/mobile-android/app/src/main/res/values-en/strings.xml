@@ -158,6 +158,7 @@
     <string name="flag_critical">Critical</string>
     <string name="flag_high">High</string>
     <string name="flag_low">Low</string>
+    <string name="flag_abnormal">Abnormal</string>
     <string name="flag_normal">Normal</string>
     <string name="from_n">From %1$s</string>
     <string name="give_dose">Give</string>

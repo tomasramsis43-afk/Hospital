@@ -105,8 +105,13 @@ function matchRange(ranges, { gender, age }) {
   return found.length === 1 ? found[0] : null; // overlapping ranges: do not guess
 }
 
+const NEGATIVE_RESULT = /^(neg(ative)?|non[\s-]?reactive|not detected|nil|-ve|سالب|لا يوجد)(\s|$|\()/i;
+const POSITIVE_RESULT = /^(pos(itive)?|reactive|detected|\+ve|\+|موجب)(\s|$|\()/i;
+
+// A range with negative: true is a yes/no test: a negative result is normal, a positive one is flagged abnormal.
 function flagFor(value, r) {
   const text = String(value).trim();
+  if (r?.negative) return NEGATIVE_RESULT.test(text) ? 'normal' : POSITIVE_RESULT.test(text) ? 'abnormal' : null;
   if (!r || !/^-?\d+(\.\d+)?$/.test(text)) return null;
   const v = Number(text);
   if ((r.criticalLow != null && v <= r.criticalLow) || (r.criticalHigh != null && v >= r.criticalHigh)) return 'critical';
@@ -115,7 +120,8 @@ function flagFor(value, r) {
   return r.low != null || r.high != null ? 'normal' : null;
 }
 
-const rangeText = (r) => (r.low != null && r.high != null ? `${r.low} - ${r.high}`
+const rangeText = (r) => (r.negative ? 'Negative'
+  : r.low != null && r.high != null ? `${r.low} - ${r.high}`
   : r.low != null ? `≥ ${r.low}` : r.high != null ? `≤ ${r.high}` : null);
 
 // Server-side flags for catalogue items (code "T<testId>"); a manual "critical" is never downgraded.

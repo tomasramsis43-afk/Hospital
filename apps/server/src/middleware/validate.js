@@ -42,7 +42,7 @@ const labTests = z.array(z.object({
   value: text(200),
   unit: optional(text(40)),
   referenceRange: optional(text(80)),
-  flag: z.enum(['normal', 'low', 'high', 'critical']).default('normal')
+  flag: z.enum(['normal', 'low', 'high', 'abnormal', 'critical']).default('normal')
 })).min(1).max(100);
 
 // Patient registration: an Egyptian mobile is 11 digits, a national ID 14 digits.

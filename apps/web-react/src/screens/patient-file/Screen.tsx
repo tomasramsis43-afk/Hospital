@@ -398,9 +398,10 @@ export function Screen() {
         body: <>
           <p className="muted">{e.detail}{r.verifiedByName && <span>{` · اعتمدها ${r.verifiedByName}`}</span>}</p>
           <ResultsTable head={['الفحص', 'النتيجة', 'المعدل الطبيعي']} rows={(r.tests || []).map((t) => {
-            const flag = String(t.flag || '').toUpperCase();
-            const cls = flag.startsWith('H') ? 'flag-h' : flag.startsWith('L') ? 'flag-l' : '';
-            return [t.name || t.code || '', <span className={cls}><bdi>{t.value ?? ''}</bdi> <bdi>{t.unit || ''}</bdi>{flag && flag !== 'N' && <> <span className="badge danger">{flag}</span></>}</span>, <bdi>{t.referenceRange || ''}</bdi>];
+            const flag = String(t.flag || '').toLowerCase();
+            const word = ({ low: 'منخفض', l: 'منخفض', high: 'مرتفع', h: 'مرتفع', abnormal: 'غير طبيعي', critical: 'حرج' } as Record<string, string>)[flag];
+            const cls = flag.startsWith('h') ? 'flag-h' : flag.startsWith('l') ? 'flag-l' : '';
+            return [t.name || t.code || '', <span className={cls}><bdi>{t.value ?? ''}</bdi> <bdi>{t.unit || ''}</bdi>{word && <> <span className="badge danger">{word}</span></>}</span>, <bdi>{t.referenceRange || ''}</bdi>];
           })} />
         </>
       });
