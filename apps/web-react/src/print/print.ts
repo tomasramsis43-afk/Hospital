@@ -625,37 +625,58 @@ function rangeBar(value: any, range: any) {
 
 // Lab sheet styles, scoped to .labrep so no other printed document changes.
 const LAB_CSS = `<style>
-  .labrep .lab-title { display: flex; justify-content: space-between; align-items: center; margin: 0 0 10px; padding: 6px 12px; background: #0A63D1; color: #fff; border-radius: 6px; font-weight: 700; font-size: 13px; }
-  .labrep .lab-title small { font-weight: 500; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; opacity: .92; }
-  .labrep .pt { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 0; border: 1px solid #9FB8DA; border-radius: 8px; overflow: hidden; margin-bottom: 10px; break-inside: avoid; }
-  .labrep .pt > div { padding: 7px 11px; border-inline-start: 1px solid #D5E2F3; }
-  .labrep .pt > div:first-child { border-inline-start: 0; background: #F3F7FD; }
-  .labrep .pt .nm { font-size: 15px; font-weight: 700; line-height: 1.35; }
-  .labrep .pt .kv { grid-template-columns: auto 1fr; font-size: 11.5px; gap: 2px 10px; }
+  .labrep .lh { border-bottom: 3px solid #0A63D1; padding-bottom: 14px; }
+  .labrep .lh-title strong { font-size: 20px; font-weight: 800; }
+  .labrep .lh-title .en { letter-spacing: .16em; font-weight: 700; }
+  .labrep .pt { border: 1px solid #C7C7CC; border-radius: 10px; overflow: hidden; margin-bottom: 10px; break-inside: avoid; }
+  .labrep .pt-top { display: grid; grid-template-columns: 2fr 1fr 1fr; background: #EEF4FC; border-bottom: 1px solid #D2D2D7; }
+  .labrep .pt-bot { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
+  .labrep .pt-top > div, .labrep .pt-bot > div { padding: 8px 12px; border-inline-start: 1px solid #D2D2D7; min-width: 0; }
+  .labrep .pt-bot > div { border-inline-start-color: #E5E5EA; }
+  .labrep .pt-top > div:first-child, .labrep .pt-bot > div:first-child { border-inline-start: 0; }
+  .labrep .pt .l { font-size: 10.5px; color: #55555A; }
+  .labrep .pt .v { font-size: 12.5px; font-weight: 700; margin-top: 2px; }
+  .labrep .pt .nm { font-size: 15px; font-weight: 800; line-height: 1.35; margin-top: 1px; }
   .labrep .sum3 { display: flex; gap: 8px; margin-bottom: 10px; break-inside: avoid; }
-  .labrep .sum3 > div { flex: 1; border: 1px solid #D2D2D7; border-radius: 8px; padding: 5px 10px; font-size: 11.5px; }
-  .labrep .sum3 b { display: block; font-size: 16px; line-height: 1.3; }
+  .labrep .sum3 > div { flex: 1; border: 1px solid #D2D2D7; border-radius: 8px; padding: 5px 10px; font-size: 11px; color: #3A3A3C; }
+  .labrep .sum3 b { display: block; font-size: 16px; line-height: 1.3; color: #1D1D1F; }
   .labrep .sum3 .bad b { color: #8A4B00; }
   .labrep .sum3 .crit-box { border-color: #A4161A; background: #FDF3F3; }
   .labrep .sum3 .crit-box b { color: #A4161A; }
-  .labrep .ord { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin: 14px 0 0; padding: 5px 10px; background: #EEF4FC; border: 1px solid #9FB8DA; border-bottom: 0; border-radius: 8px 8px 0 0; font-size: 12.5px; font-weight: 700; break-after: avoid; }
-  .labrep .ord small { font-weight: 500; font-size: 11px; color: #3A3A3C; }
-  .labrep table.lt { margin: 0 0 4px; border: 1px solid #9FB8DA; border-radius: 0 0 8px 8px; overflow: hidden; }
-  .labrep table.lt thead th { background: #fff; color: #3A3A3C; font-size: 10.5px; letter-spacing: .03em; text-transform: uppercase; border-bottom: 1.5px solid #0A63D1; padding: 5px 8px; }
-  .labrep table.lt th small { display: block; font-weight: 500; font-size: 9.5px; color: #6E6E73; text-transform: none; letter-spacing: 0; }
-  .labrep table.lt td { padding: 6px 8px; border-bottom: 1px solid #E5E5EA; vertical-align: middle; }
-  .labrep table.lt tbody tr:nth-child(even) td { background: #FAFAFC; }
+  .labrep .alert { display: flex; align-items: center; gap: 10px; }
+  .labrep .alert .tag { flex: none; background: #A4161A; color: #fff; font-weight: 800; font-size: 11px; padding: 2px 8px; border-radius: 4px; }
+  .labrep .ord { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin: 14px 2px 6px; break-after: avoid; }
+  .labrep .ord-no { font-size: 14px; font-weight: 800; color: #0A63D1; }
+  .labrep .ord-ver { display: inline-block; margin-inline-start: 8px; font-size: 10.5px; font-weight: 700; color: #8A4B00; border: 1px solid #E0B97A; background: #FFF8EC; border-radius: 999px; padding: 1px 8px; }
+  .labrep .ord small { font-size: 10.5px; color: #55555A; }
+  .labrep .lt-box { border: 1px solid #C7C7CC; border-radius: 8px; overflow: hidden; }
+  .labrep table.lt { margin: 0; }
+  .labrep table.lt thead th { background: #EEF4FC; color: #1D1D1F; font-size: 11px; font-weight: 700; border-bottom: 1px solid #9FB8DA; padding: 6px 8px; }
+  .labrep table.lt th small { font-weight: 400; color: #55555A; margin-inline-start: 4px; }
+  .labrep table.lt td { padding: 6px 8px; border-bottom: 1px solid #E5E5EA; vertical-align: middle; background: #fff; }
+  .labrep table.lt tbody tr:nth-child(even) td { background: #fff; }
   .labrep table.lt tbody tr:last-child td { border-bottom: 0; }
-  .labrep tr.row-flag td, .labrep tr.row-crit td { background: #FFF8EB !important; }
-  .labrep tr.row-crit td { background: #FDF3F3 !important; }
-  .labrep .res { font-size: 14px; }
-  .labrep .fb { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 4px; font-size: 11px; font-weight: 700; color: #fff; margin-inline-end: 4px; }
-  .labrep .fb-flag { background: #B86E00; }
-  .labrep .fb-crit { background: #A4161A; }
-  .labrep .fw { font-size: 11px; }
-  .labrep .rr { font-size: 12px; }
-  .labrep .vline { display: flex; justify-content: space-between; gap: 10px; margin: 4px 2px 0; font-size: 11px; color: #3A3A3C; }
-  .labrep .endrep { display: flex; align-items: center; gap: 10px; margin: 16px 0 4px; color: #6E6E73; font-size: 11px; break-inside: avoid; }
+  .labrep .it { font-size: 12.5px; }
+  .labrep .res { font-size: 14px; font-weight: 800; }
+  .labrep .un { font-size: 11.5px; color: #3A3A3C; }
+  .labrep .rr { font-size: 11.5px; }
+  .labrep .fp { display: inline-block; font-size: 10.5px; font-weight: 800; padding: 1px 7px; border-radius: 4px; border: 1px solid; white-space: nowrap; }
+  .labrep .f-high .res, .labrep .f-abnormal .res { color: #8A4B00; }
+  .labrep .f-low .res { color: #0A3D80; }
+  .labrep .f-critical .res { color: #A4161A; }
+  .labrep .f-high .fp, .labrep .f-abnormal .fp { color: #8A4B00; background: #FFF4E3; border-color: #E0B97A; }
+  .labrep .f-low .fp { color: #0A3D80; background: #EEF4FC; border-color: #9FB8DA; }
+  .labrep .f-critical .fp { color: #fff; background: #A4161A; border-color: #A4161A; }
+  .labrep table.lt tbody tr.f-critical td { background: #FDF3F3; }
+  .labrep .f-high .rng-v, .labrep .f-abnormal .rng-v { background: #8A4B00; box-shadow: 0 0 0 1px #8A4B00; }
+  .labrep .f-low .rng-v { background: #0A3D80; box-shadow: 0 0 0 1px #0A3D80; }
+  .labrep .f-critical .rng-v { background: #A4161A; box-shadow: 0 0 0 1px #A4161A; }
+  .labrep .rng { max-width: 150px; }
+  .labrep .vline { display: flex; justify-content: space-between; gap: 10px; margin: 5px 2px 0; font-size: 11px; color: #3A3A3C; }
+  .labrep .lab-legend { margin-top: 10px; font-size: 10.5px; gap: 6px 16px; }
+  .labrep .lg-high { color: #8A4B00; }
+  .labrep .lg-low { color: #0A3D80; }
+  .labrep .endrep { display: flex; align-items: center; gap: 10px; margin: 14px 0 4px; color: #55555A; font-size: 10.5px; letter-spacing: .08em; break-inside: avoid; }
   .labrep .endrep::before, .labrep .endrep::after { content: ""; flex: 1; border-top: 1px solid #C7C7CC; }
   .labrep .disc { font-size: 10.5px; color: #55555A; line-height: 1.6; margin: 8px 0 0; break-inside: avoid; }
   .labrep .disc li { margin-inline-start: 16px; }
@@ -668,9 +689,7 @@ const LAB_CSS = `<style>
 function printLabReport(data: any, logo: any) {
   const patient = data.patient || { name: data.patientName, mrn: data.mrn };
   const reports = data.reports || (data.tests ? [data] : []);
-  const FLAG: Doc = {
-    low: ['L', 'منخفض', 'flag'], high: ['H', 'مرتفع', 'flag'], abnormal: ['A', 'غير طبيعي', 'flag'], critical: ['C!', 'حرج', 'crit']
-  };
+  const FLAG: Doc = { low: '↓ منخفض', high: '↑ مرتفع', abnormal: 'غير طبيعي', critical: 'حرج' };
   const gender = ({ male: 'ذكر', female: 'أنثى' } as Doc)[patient.gender] || patient.gender || '';
   const age = patient.dateOfBirth ? Math.floor((Date.now() - new Date(patient.dateOfBirth).getTime()) / 31557600000) : '';
   const allTests = reports.flatMap((r: any) => r.tests || []);
@@ -683,70 +702,75 @@ function printLabReport(data: any, logo: any) {
   const latest = (key: string) => reports.map((r: any) => r[key]).filter(Boolean).sort().pop();
   const sampleTypes: Doc = { blood: 'دم', urine: 'بول', stool: 'براز', serum: 'مصل', plasma: 'بلازما', swab: 'مسحة', csf: 'سائل شوكي', sputum: 'بلغم' };
   const sType = (v: any) => sampleTypes[String(v || '').toLowerCase()] || v || '';
+  const cell = (label: string, value: any) => `<div><div class="l">${esc(label)}</div><div class="v">${value}</div></div>`;
+  const when = (v: any) => `<bdi>${esc(fmtDate(v))}</bdi>`;
 
   const sections = reports.map((r: any) => {
     const meta = [
       r.sampleType && `العينة: ${esc(sType(r.sampleType))}`,
-      r.receivedAt && `استلام: <bdi>${esc(fmtDate(r.receivedAt))}</bdi>`,
-      r.barcode && `<bdi>${esc(r.barcode)}</bdi>`
+      r.receivedAt && `استلام: ${when(r.receivedAt)}`,
+      r.barcode && `باركود <bdi dir="ltr">${esc(r.barcode)}</bdi>`
     ].filter(Boolean).join(' · ');
     return `
-      <div class="ord"><span>طلب <bdi>#${esc(r.orderId)}</bdi>${r.version > 1 ? ` · نسخة معدّلة ${esc(r.version)}` : ''}</span>${meta ? `<small>${meta}</small>` : ''}</div>
-      <table class="t lt">
+      <div class="ord"><span><span class="ord-no">طلب <bdi dir="ltr">#${esc(r.orderId)}</bdi></span>${r.version > 1 ? `<span class="ord-ver">نسخة معدّلة ${esc(r.version)}</span>` : ''}</span>${meta ? `<small>${meta}</small>` : ''}</div>
+      <div class="lt-box"><table class="t lt">
         <thead><tr>
           <th style="width:31%">التحليل<small>Test</small></th>
-          <th style="width:14%">النتيجة<small>Result</small></th>
-          <th style="width:13%">الدلالة<small>Flag</small></th>
-          <th style="width:12%">الوحدة<small>Unit</small></th>
-          <th>المعدل المرجعي<small>Reference range</small></th>
+          <th style="width:14%">النتيجة</th>
+          <th style="width:15%">الدلالة</th>
+          <th style="width:13%">الوحدة</th>
+          <th>المعدل المرجعي</th>
         </tr></thead>
         <tbody>${(r.tests || []).map((t: any) => {
     const f = FLAG[t.flag];
-    return `<tr${f ? ` class="row-${f[2]}"` : ''}>
+    return `<tr${f ? ` class="f-${t.flag}"` : ''}>
             <td><div class="it"><bdi>${esc(t.name)}</bdi></div></td>
             <td class="res"><bdi>${esc(t.value)}</bdi></td>
-            <td>${f ? `<span class="fb fb-${f[2]}">${f[0]}</span><span class="fw ${f[2]}">${f[1]}</span>` : ''}</td>
-            <td><bdi>${esc(t.unit || '')}</bdi></td>
+            <td>${f ? `<span class="fp">${f}</span>` : ''}</td>
+            <td class="un"><bdi>${esc(t.unit || '')}</bdi></td>
             <td><div class="rr"><bdi>${esc(t.referenceRange || '')}</bdi></div>${rangeBar(t.value, t.referenceRange)}</td>
           </tr>`;
   }).join('')}</tbody>
-      </table>
-      <div class="vline"><span>اعتمده: <b>${esc(r.verifiedBy || '—')}</b></span>${r.verifiedAt ? `<span>اعتُمد إلكترونياً <bdi>${esc(fmtDate(r.verifiedAt))}</bdi></span>` : ''}</div>`;
+      </table></div>
+      <div class="vline"><span>اعتمده: <b>${esc(r.verifiedBy || '—')}</b>${r.verifiedAt ? ` · اعتُمد إلكترونياً ${when(r.verifiedAt)}` : ''}</span><span>التحاليل: ${esc((r.tests || []).length)}</span></div>`;
   }).join('');
+
+  const details = [
+    first.sampleType && cell('نوع العينة', esc(sType(first.sampleType))),
+    first.receivedAt && cell('استلام العينة', when(first.receivedAt)),
+    latest('enteredAt') && cell('إدخال النتيجة', when(latest('enteredAt'))),
+    latest('verifiedAt') && cell('الاعتماد', when(latest('verifiedAt'))),
+    cell('تاريخ الطباعة', `<bdi>${esc(printedAt())}</bdi>`)
+  ].filter(Boolean).join('');
 
   const body = `${LAB_CSS}<div class="labrep">
       ${letterhead({
     title: 'تقرير نتائج المعمل', titleEn: 'Laboratory Report', number: first.orderId ? `#${first.orderId}` : '',
     logo, qr: [patient.mrn, ...reports.map((r: any) => r.orderId)].filter(Boolean).join('|')
   })}
-      <div class="lab-title"><span>نتائج التحاليل الطبية</span><small>Clinical Laboratory Results</small></div>
-      <section class="pt">
-        <div><div class="nm">${esc(patient.name || '')}</div>
-          <div class="kv"><span>الرقم الطبي</span><span>${ltr(patient.mrn)}</span>
-          <span>السن / النوع</span><span>${[age !== '' ? `${esc(age)} سنة` : '', esc(gender)].filter(Boolean).join(' · ') || '—'}</span></div></div>
-        <div><div class="kv">
-          <span>عدد الطلبات</span><span>${esc(reports.length)}</span>
-          ${first.sampleType ? `<span>نوع العينة</span><span>${esc(sType(first.sampleType))}</span>` : ''}
-          ${first.receivedAt ? `<span>استلام العينة</span><span><bdi>${esc(fmtDate(first.receivedAt))}</bdi></span>` : ''}</div></div>
-        <div><div class="kv">
-          ${latest('enteredAt') ? `<span>إدخال النتيجة</span><span><bdi>${esc(fmtDate(latest('enteredAt')))}</bdi></span>` : ''}
-          ${latest('verifiedAt') ? `<span>الاعتماد</span><span><bdi>${esc(fmtDate(latest('verifiedAt')))}</bdi></span>` : ''}
-          <span>تاريخ الطباعة</span><span><bdi>${esc(printedAt())}</bdi></span></div></div>
+      <section class="pt" aria-label="بيانات المريض">
+        <div class="pt-top">
+          <div><div class="l">اسم المريض</div><div class="nm">${esc(patient.name || '')}</div></div>
+          ${cell('الرقم الطبي (MRN)', ltr(patient.mrn))}
+          ${cell('السن / النوع', [age !== '' ? `${esc(age)} سنة` : '', esc(gender)].filter(Boolean).join(' · ') || '—')}
+        </div>
+        <div class="pt-bot">${details}</div>
       </section>
       <div class="sum3">
+        <div><span>عدد الطلبات</span><b>${esc(reports.length)}</b></div>
         <div><span>عدد التحاليل</span><b>${esc(allTests.length)}</b></div>
         <div class="${abnormalCount ? 'bad' : ''}"><span>خارج المعدل الطبيعي</span><b>${esc(abnormalCount)}</b></div>
         ${critical.length ? `<div class="crit-box"><span>قيم حرجة</span><b>${esc(critical.length)}</b></div>` : ''}
       </div>
-      ${critical.length ? `<div class="alert"><b>قيمة حرجة:</b> ${critical.map((t: any) => `<bdi>${esc(t.name)} ${esc(t.value)} ${esc(t.unit || '')}</bdi>`).join('، ')} — يجب إبلاغ الطبيب المعالج فوراً.</div>` : ''}
+      ${critical.length ? `<div class="alert"><span class="tag">قيمة حرجة</span><span>${critical.map((t: any) => `<bdi>${esc(t.name)} ${esc(t.value)} ${esc(t.unit || '')}</bdi>`).join('، ')} — يجب إبلاغ الطبيب المعالج فوراً.</span></div>` : ''}
       ${sections}
-      <div class="legend lab-legend"><span><b>H</b> أعلى من المعدل</span><span><b>L</b> أقل من المعدل</span><span><b class="crit-t">C!</b> حرج — يستلزم إبلاغاً فورياً</span><span><i class="rng-key"></i>المعدل المرجعي</span><span><i class="dot-key"></i>قيمة المريض</span></div>
+      <div class="legend lab-legend"><span><b class="lg-high">↑ مرتفع</b> أعلى من المعدل</span><span><b class="lg-low">↓ منخفض</b> أقل من المعدل</span><span><b class="crit-t">حرج</b> يستلزم إبلاغاً فورياً</span><span><i class="rng-key"></i>المعدل المرجعي</span><span><i class="dot-key"></i>قيمة المريض</span></div>
+      <div class="endrep">نهاية التقرير · End of report</div>
       ${signatures([
     { label: 'أخصائي المعمل', name: enterers.join('، ') },
     { label: 'مراجعة واعتماد', name: verifiers.join('، ') },
     { label: 'ختم المعمل', stamp: true }
   ])}
-      <div class="endrep">نهاية التقرير · End of report</div>
       <div class="disc"><ul>
         <li>النتائج تخص العينة المستلمة فقط، وتُفسَّر بمعرفة الطبيب المعالج مع الحالة السريرية للمريض.</li>
         <li>التقرير صادر إلكترونياً من نظام المعمل ومعتمد بتوقيع المراجع الظاهر أعلاه؛ أي تعديل بخط اليد يُلغيه.</li>
