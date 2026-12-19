@@ -164,11 +164,13 @@ async function trend(patientId, testName, user) {
 async function loadReports(where, args, user) {
   const { rows } = await getPool().query(
     `SELECT DISTINCT ON (r.order_id) r.*, p.full_name AS patient_name, p.mrn, p.gender, p.date_of_birth,
-            uv.full_name AS verified_by_name, s.barcode
+            uv.full_name AS verified_by_name, ue.full_name AS entered_by_name,
+            s.barcode, s.sample_type, s.received_at
        FROM lab_results r
        JOIN patients p ON p.id = r.patient_id
        LEFT JOIN lab_samples s ON s.id = r.sample_id
        LEFT JOIN users uv ON uv.id = r.verified_by
+       LEFT JOIN users ue ON ue.id = r.entered_by
       WHERE r.branch_id = $1 AND ${where}
       ORDER BY r.order_id, r.version DESC`, [branchOf(user), ...args]);
   return rows;
@@ -184,7 +186,8 @@ async function recordPrint(rows, user) {
 
 const toReport = (r) => ({
   resultId: r.id, orderId: r.order_id, version: r.version, barcode: r.barcode, tests: r.tests,
-  verifiedBy: r.verified_by_name, verifiedAt: r.verified_at, enteredAt: r.entered_at
+  verifiedBy: r.verified_by_name, verifiedAt: r.verified_at, enteredAt: r.entered_at,
+  enteredBy: r.entered_by_name, sampleType: r.sample_type, receivedAt: r.received_at
 });
 
 // Latest version of one result's order; refuses anything not verified.
