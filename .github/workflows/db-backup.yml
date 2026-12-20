@@ -1,6 +1,7 @@
 name: Database backup
-# Encrypted backup of the production database to Google Drive about every 5 hours (00:23, 05:23,
-# 10:23, 15:23 and 20:23 UTC), with a full restore test each time and an e-mail report.
+# Encrypted backup of the production database about every 5 hours (00:23, 05:23,
+# 10:23, 15:23 and 20:23 UTC), with a full restore test each time and an e-mail report. Each encrypted file is kept
+# as an artifact of the run for 90 days, and also uploaded to Google Drive when the GDRIVE_TOKEN secret is set.
 # Steps and restore instructions: scripts/backup-to-drive.sh. Setup: docs/BACKUP.md.
 #
 # This workflow backs up the Neon database. When the hospital runs with DATA_MODE=local the live data is on the
@@ -53,9 +54,21 @@ jobs:
           RCLONE_CONFIG_GDRIVE_TYPE: drive
           RCLONE_CONFIG_GDRIVE_SCOPE: drive.file
           RCLONE_CONFIG_GDRIVE_TOKEN: ${{ secrets.GDRIVE_TOKEN }}
+          BACKUP_OUT_DIR: ${{ runner.temp }}/backup-out
           DRIVE_FOLDER: Hospital-Backups
           RETENTION_DAYS: '14'
           MAIL_USERNAME: ${{ secrets.MAIL_USERNAME }}
           MAIL_APP_PASSWORD: ${{ secrets.MAIL_APP_PASSWORD }}
           MAIL_TO: ${{ secrets.MAIL_TO }}
         run: bash scripts/backup-to-drive.sh
+
+      # The encrypted file (AES-256, BACKUP_PASSPHRASE) is kept as an artifact of this run, so a backup is saved
+      # even with no Google Drive permission. Download it from the run page; restore steps in docs/BACKUP.md.
+      - name: Keep the encrypted backup as an artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: hospital-backup-${{ github.run_id }}
+          path: ${{ runner.temp }}/backup-out/
+          if-no-files-found: error
+          retention-days: 90
+          compression-level: 0

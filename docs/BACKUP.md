@@ -54,9 +54,19 @@
 
 GitHub ← **Actions** ← **Database backup** ← **Run workflow**. خلال دقائق يظهر الملف في Drive وتصلك الرسالة.
 
+## أين تُحفظ النسخ
+
+- **GitHub Actions (دائماً):** كل تشغيل ناجح يحفظ الملف المشفّر كـ Artifact باسم `hospital-backup-<رقم التشغيل>`
+  لمدة 90 يوماً: Actions ← Database backup ← افتح التشغيل ← **Artifacts** ← تنزيل (ملف zip بداخله `.dump.gpg`
+  وبصمته `.sha256`). لا يحتاج هذا أي إذن إضافي.
+- **Google Drive (اختياري):** عند ضبط `GDRIVE_TOKEN` يُرفع الملف أيضاً إلى مجلد `Hospital-Backups`. إذا كانت القيمة
+  فارغة يتخطى النسخ Drive ويكمل عادياً؛ وإذا رفض Google الإذن يفشل التشغيل في خطوة `drive check` قبل النسخ.
+- **تنبيه:** إذا كان المستودع عاماً فأي مستخدم مسجّل في GitHub يستطيع تنزيل الـ Artifact. الملف مشفّر AES-256 ولا يُفتح
+  بدون `BACKUP_PASSPHRASE`، لكن الأفضل أن يكون المستودع خاصاً، أو أن تكون كلمة السر طويلة جداً وغير مستخدمة في أي مكان آخر.
+
 ## الاسترجاع
 
-1. نزّل الملف `hospital-<الوقت>.dump.gpg` من Drive.
+1. نزّل الملف `hospital-<الوقت>.dump.gpg` من Artifacts التشغيل في GitHub (وفك ضغط الـ zip) أو من Drive.
 2. فك التشفير (يطلب كلمة السر): `gpg --decrypt hospital-....dump.gpg > hospital.dump`
 3. الاسترجاع في قاعدة **فارغة** (فرع جديد في Neon مثلاً، وليس قاعدة الإنتاج مباشرة):
    `pg_restore --no-owner --no-privileges -d "<رابط القاعدة الفارغة>" hospital.dump`

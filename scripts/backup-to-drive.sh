@@ -6,14 +6,17 @@
 #   1. pg_dump of the whole database (custom format, compressed)
 #   2. restore test: the dump is restored into an empty database and the row counts are compared
 #   3. encryption with AES-256 (gpg, passphrase from BACKUP_PASSPHRASE)
-#   4. upload to Google Drive (rclone remote "gdrive", folder DRIVE_FOLDER) and removal of old copies
-#      (the Drive permission is checked first, before the dump, so a bad token fails in seconds)
+#   4. the encrypted file is kept in BACKUP_OUT_DIR when set (the workflow saves it as a GitHub Actions artifact)
+#      and/or uploaded to Google Drive (rclone remote "gdrive", folder DRIVE_FOLDER) with removal of old copies.
+#      Drive is optional: with an empty GDRIVE_TOKEN in the workflow it is skipped; a token Google refuses fails at
+#      the start, before the dump. At least one of the two places is required.
 #   5. e-mail report, on success and on failure
 #
 # Required:  BACKUP_DATABASE_URL   read-only role that can read every table (hospital_backup)
 #            BACKUP_PASSPHRASE     encryption passphrase: keep a copy of it, a backup cannot be opened without it
-#            rclone remote "gdrive" (RCLONE_CONFIG_GDRIVE_* variables)
-# Optional:  RESTORE_CHECK_URL     empty scratch database for the restore test (skipped when unset)
+#            somewhere to keep the file: BACKUP_OUT_DIR and/or the rclone remote "gdrive" (RCLONE_CONFIG_GDRIVE_*)
+# Optional:  BACKUP_OUT_DIR        folder that receives the encrypted file (the workflow uploads it as an artifact)
+#            RESTORE_CHECK_URL     empty scratch database for the restore test (skipped when unset)
 #            DRIVE_FOLDER          default Hospital-Backups
 #            RETENTION_DAYS        default 14
 #            MAIL_USERNAME, MAIL_APP_PASSWORD, MAIL_TO   Gmail address, its app password, recipient
@@ -77,32 +80,38 @@ Backup FAILED.
 
 ${REPORT}
 افتح GitHub → Actions → Database backup لمعرفة السبب.
-آخر نسخة ناجحة ما زالت في Google Drive، مجلد $DRIVE_FOLDER."
+آخر نسخة ناجحة ما زالت محفوظة: GitHub → Actions → Database backup (Artifacts)، أو Google Drive مجلد $DRIVE_FOLDER."
   exit "$code"
 }
 trap on_error ERR
 
 STEP="drive check"
-# Check the Google Drive permission before the dump, so a missing or revoked token fails in seconds with a clear
-# message instead of after the whole dump and restore test. In the workflow the token comes from the GDRIVE_TOKEN
-# secret; an empty value there (secret never saved, or saved empty) is what made every upload fail from 13 Dec 2026.
-DRIVE_FIX="جدّد إذن Google Drive: نفّذ على جهازك  rclone authorize \"drive\" \"eyJzY29wZSI6ImRyaXZlLmZpbGUifQ\"
+# Check the Google Drive permission before the dump, so a revoked token fails in seconds with a clear message
+# instead of after the whole dump and restore test. In the workflow the token comes from the GDRIVE_TOKEN secret;
+# an empty secret means Drive is not set up and is skipped (the file is still kept as an artifact). An empty
+# GDRIVE_TOKEN is what made every upload fail from 13 Dec 2026, when Drive was the only place a backup could go.
+DRIVE_FIX="جدّد إذن Google Drive: نفّذ  rclone authorize \"drive\" \"eyJzY29wZSI6ImRyaXZlLmZpbGUifQ\"
 وضع السطر الذي يبدأ بـ {\"access_token\": كاملاً في GitHub → Settings → Secrets and variables → Actions → GDRIVE_TOKEN.
 الخطوات كاملة في docs/BACKUP.md، القسم 3.
 Renew the Drive permission and save it as the GDRIVE_TOKEN secret (docs/BACKUP.md, section 3)."
+DRIVE="on"
 if [[ -n "${RCLONE_CONFIG_GDRIVE_TYPE:-}" && -z "${RCLONE_CONFIG_GDRIVE_TOKEN:-}" ]]; then
-  REPORT="إذن Google Drive غير موجود: قيمة GDRIVE_TOKEN فارغة / the GDRIVE_TOKEN secret is empty.
-$DRIVE_FIX
-"
-  false
-fi
-if ! rclone lsf --max-depth 1 "gdrive:" >/dev/null; then
+  DRIVE="off"
+  log "google drive not configured, skipped"
+elif ! rclone lsf --max-depth 1 "gdrive:" >/dev/null; then
   REPORT="Google Drive رفض الإذن (منتهي أو مسحوب) / Google Drive refused the saved permission.
 $DRIVE_FIX
 "
   false
+else
+  log "drive ok"
 fi
-log "drive ok"
+if [[ "$DRIVE" == "off" && -z "${BACKUP_OUT_DIR:-}" ]]; then
+  REPORT="لا يوجد مكان لحفظ النسخة: Google Drive غير مضبوط و BACKUP_OUT_DIR غير محدد / nowhere to keep the backup.
+$DRIVE_FIX
+"
+  false
+fi
 
 # Row counts of every table, one "table count" line each.
 COUNT_SQL="SELECT c.relname, (xpath('/row/n/text()', query_to_xml(format('SELECT count(*) AS n FROM %I.%I', n.nspname, c.relname), false, true, '')))[1]::text FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p');"
@@ -181,6 +190,19 @@ rm -f "$WORK/$NAME"
 SHA="$(sha256sum "$WORK/$NAME.gpg" | cut -d' ' -f1)"
 SIZE_ENC="$(du -h "$WORK/$NAME.gpg" | cut -f1)"
 
+PLACES=""
+if [[ -n "${BACKUP_OUT_DIR:-}" ]]; then
+  STEP="keep"
+  mkdir -p "$BACKUP_OUT_DIR"
+  cp "$WORK/$NAME.gpg" "$BACKUP_OUT_DIR/$NAME.gpg"
+  printf '%s  %s\n' "$SHA" "$NAME.gpg" > "$BACKUP_OUT_DIR/$NAME.gpg.sha256"
+  PLACES="GitHub → Actions → Database backup → هذا التشغيل / this run → Artifacts → $NAME.gpg
+"
+  log "kept for the artifact"
+fi
+
+KEPT="-"
+if [[ "$DRIVE" == "on" ]]; then
 STEP="upload"
 log "uploading to Google Drive"
 rclone copyto --quiet "$WORK/$NAME.gpg" "gdrive:$DRIVE_FOLDER/$NAME.gpg"
@@ -197,18 +219,21 @@ STEP="retention"
 rclone delete --quiet --min-age "${RETENTION_DAYS}d" --include 'hospital-*.dump.gpg' "gdrive:$DRIVE_FOLDER"
 KEPT="$(rclone lsf --include 'hospital-*.dump.gpg' "gdrive:$DRIVE_FOLDER" | wc -l)"
 log "retention ok"
+PLACES="${PLACES}Google Drive → $DRIVE_FOLDER → $NAME.gpg
+"
+fi
 
 STEP="report"
 send_mail "✅ نسخة احتياطية ناجحة — $STAMP" "تمت النسخة الاحتياطية لقاعدة بيانات المستشفى بنجاح.
 Hospital database backup completed.
 
 الوقت / Time (UTC): $STAMP
-الملف / File: Google Drive → $DRIVE_FOLDER → $NAME.gpg
-الحجم / Size: $SIZE_ENC (مشفّر / encrypted, AES-256) — قبل التشفير $SIZE_DUMP
+الملف / File:
+$PLACESالحجم / Size: $SIZE_ENC (مشفّر / encrypted, AES-256) — قبل التشفير $SIZE_DUMP
 الجداول في النسخة / Tables in dump: $TABLES_IN_DUMP
 $RESTORE_LINE
 SHA-256: $SHA
-النسخ المحفوظة / Copies kept: $KEPT (آخر $RETENTION_DAYS يوم)
+النسخ المحفوظة في Drive / Copies kept in Drive: $KEPT (آخر $RETENTION_DAYS يوم)
 
 لفتح النسخة تحتاج كلمة سر التشفير (BACKUP_PASSPHRASE)."
 log "done"
