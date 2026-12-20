@@ -7,6 +7,7 @@
 #   2. restore test: the dump is restored into an empty database and the row counts are compared
 #   3. encryption with AES-256 (gpg, passphrase from BACKUP_PASSPHRASE)
 #   4. upload to Google Drive (rclone remote "gdrive", folder DRIVE_FOLDER) and removal of old copies
+#      (the Drive permission is checked first, before the dump, so a bad token fails in seconds)
 #   5. e-mail report, on success and on failure
 #
 # Required:  BACKUP_DATABASE_URL   read-only role that can read every table (hospital_backup)
@@ -80,6 +81,28 @@ ${REPORT}
   exit "$code"
 }
 trap on_error ERR
+
+STEP="drive check"
+# Check the Google Drive permission before the dump, so a missing or revoked token fails in seconds with a clear
+# message instead of after the whole dump and restore test. In the workflow the token comes from the GDRIVE_TOKEN
+# secret; an empty value there (secret never saved, or saved empty) is what made every upload fail from 13 Dec 2026.
+DRIVE_FIX="جدّد إذن Google Drive: نفّذ على جهازك  rclone authorize \"drive\" \"eyJzY29wZSI6ImRyaXZlLmZpbGUifQ\"
+وضع السطر الذي يبدأ بـ {\"access_token\": كاملاً في GitHub → Settings → Secrets and variables → Actions → GDRIVE_TOKEN.
+الخطوات كاملة في docs/BACKUP.md، القسم 3.
+Renew the Drive permission and save it as the GDRIVE_TOKEN secret (docs/BACKUP.md, section 3)."
+if [[ -n "${RCLONE_CONFIG_GDRIVE_TYPE:-}" && -z "${RCLONE_CONFIG_GDRIVE_TOKEN:-}" ]]; then
+  REPORT="إذن Google Drive غير موجود: قيمة GDRIVE_TOKEN فارغة / the GDRIVE_TOKEN secret is empty.
+$DRIVE_FIX
+"
+  false
+fi
+if ! rclone lsf --max-depth 1 "gdrive:" >/dev/null; then
+  REPORT="Google Drive رفض الإذن (منتهي أو مسحوب) / Google Drive refused the saved permission.
+$DRIVE_FIX
+"
+  false
+fi
+log "drive ok"
 
 # Row counts of every table, one "table count" line each.
 COUNT_SQL="SELECT c.relname, (xpath('/row/n/text()', query_to_xml(format('SELECT count(*) AS n FROM %I.%I', n.nspname, c.relname), false, true, '')))[1]::text FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p');"
