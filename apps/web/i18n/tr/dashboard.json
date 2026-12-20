@@ -139,8 +139,8 @@
  "منذ {0} ساعة": "{0} h ago",
  "منذ {0} يوم": "{0} days ago",
  "موافقات معلقة": "Pending approvals",
- "نبض المستشفى اليوم: المرضى، الأسرّة، الطلبات والتنبيهات.": "Today at the hospital: patients, beds, orders and alerts.",
- "نبض المستشفى: المرضى، الإيراد، الأسرّة، الانتظار والتنبيهات.": "The hospital at a glance: patients, revenue, beds, waiting and alerts.",
+ "المستشفى اليوم: المرضى، الأسرّة، الطلبات والتنبيهات.": "Today at the hospital: patients, beds, orders and alerts.",
+ "المستشفى في لمحة: المرضى، الإيراد، الأسرّة، الانتظار والتنبيهات.": "The hospital at a glance: patients, revenue, beds, waiting and alerts.",
  "يحتاج انتباهك": "Needs attention",
  "ينتظرون الآن في العيادات": "Waiting in clinics now"
 }
