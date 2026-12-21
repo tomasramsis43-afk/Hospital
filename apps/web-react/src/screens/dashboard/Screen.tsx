@@ -384,7 +384,7 @@ export function Screen() {
       <div className="page-header page-header-row">
         <div>
           <h1 className="page-title">لوحة قيادة المستشفى</h1>
-          <p className="page-subtitle">نبض المستشفى: المرضى، الإيراد، الأسرّة، الانتظار والتنبيهات.</p>
+          <p className="page-subtitle">المستشفى في لمحة: المرضى، الإيراد، الأسرّة، الانتظار والتنبيهات.</p>
         </div>
         <div className="dash-actions">
           <Segmented label="الفترة" value={period} options={[['day', PERIOD_TEXT.day.tab], ['week', PERIOD_TEXT.week.tab], ['month', PERIOD_TEXT.month.tab]]} onChange={choose} />
